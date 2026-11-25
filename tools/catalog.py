@@ -27,6 +27,21 @@ FIRST_PARTY = "RepriseOS/repriseos-extensions"
 MIB = 1024 * 1024
 
 
+def required_libraries(doc):
+    """The required library ids. For SDKs older than RVX API 1.84, which have no
+    libraries(), the table is read here."""
+    if hasattr(manifest, "libraries"):
+        return manifest.libraries(doc)[0]
+    if "libraries" in doc:
+        required = doc["libraries"].get("required", [])
+        if not isinstance(required, list) or not all(
+            isinstance(i, str) for i in required
+        ):
+            raise ValueError("libraries.required is a list of extension ids")
+        return required
+    return manifest.requires(doc)
+
+
 def relative(value):
     if not isinstance(value, str) or not all(
         re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]*", part) for part in value.split("/")
@@ -162,7 +177,7 @@ def snapshot(identifier, source, version, read_file, package, release):
     entry.update(
         category=manifest.category(doc),
         api=doc["api"],
-        requires=manifest.requires(doc),
+        requires=required_libraries(doc),
         firmware_id=f"{header['firmware']:08x}",
         repo=source["repo"],
         source_path=source.get("path", ""),
@@ -359,7 +374,7 @@ def local_manifest(identifier, source):
     doc = tomllib.loads((folder / "manifest.toml").read_text())
     if doc["id"] != identifier or not (folder / "listing.toml").is_file():
         raise ValueError(f"{identifier}: expected matching local manifest and listing")
-    return {"category": manifest.category(doc), "requires": manifest.requires(doc)}
+    return {"category": manifest.category(doc), "requires": required_libraries(doc)}
 
 
 def review(sources, previous, body=None, index=None):
