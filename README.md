@@ -21,5 +21,6 @@ This repository hosts the source for these RepriseOS extensions and accepts prop
 - [iAP Auth Bypass](extensions/iap-auth-bypass/) lets accessories use authentication-gated iAP commands without an Apple authentication chip.
 - [EU Volume Limit](extensions/eu-volume-limit/) gives an EU iPod the volume behaviour of a non-EU one when its limit switch is off.
 - [Homebrew](extensions/homebrew/) lists apps and games from `/Reprise/Apps` and `/Reprise/Games` under Extras and starts them without an Apple signature.
+- [Long Audio Fix](extensions/long-audio-fix/) plays AAC and Apple Lossless files longer than 13.5 hours to the end.
 
 To add your extension to the catalog, open a PR following the [submission guide](catalog/README.md). Later releases are picked up automatically.

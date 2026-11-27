@@ -2,9 +2,9 @@
 SDK ?= ../osos-lab/rvx-sdk
 OUT ?= build
 extensions := album-artists appearance balance bass-enhancement channels clicker-modes \
-              compressor crossfeed dsp equalizer eu-volume-limit fatigue-reduction file-info \
-              homebrew iap-auth-bypass night-shift playback-log playback-queue sound-menu \
-              surround
+              compressor crossfeed dsp equalizer eu-volume-limit fatigue-reduction \
+              file-info homebrew iap-auth-bypass long-audio-fix night-shift \
+              playback-log playback-queue sound-menu surround
 
 .PHONY: all $(extensions)
 all: $(extensions) $(OUT)/assets.json
