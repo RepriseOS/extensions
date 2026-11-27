@@ -30,12 +30,13 @@ from RevolaOS extensions, revision a32d616f5a06, as are the Sound Menu rows of
 Crossfeed, Balance and Equalizer. Channels, Compressor and Fatigue Reduction are
 ported from Rockbox and Bass Enhancement and Surround are based on it (see the
 Rockbox entry below). The Fatigue Reduction and Sound Menu icons are Cupertino
-Icons glyphs (MIT), see the LICENSE.cupertino-icons beside each. Fast Seek and
-Long Audio Fix are from RevolaOS extensions, revision
-c179e6dc21ea8a32e46bf9af1d0906c8793190e8; they are the same fixes as kayboll’s
-RepriseOS pull requests 63 and 62. Their catalog icons are Cupertino Icons
-glyphs (MIT), see the LICENSE.cupertino-icons beside each. The original RevolaOS
-notice follows.
+Icons glyphs (MIT), see the LICENSE.cupertino-icons beside each. Sleep Timer,
+Fast Seek and Long Audio Fix are from RevolaOS extensions, revision
+c179e6dc21ea8a32e46bf9af1d0906c8793190e8. Sleep Timer is based on kayboll’s
+RepriseOS Sleep Timer shortcut; Fast Seek and Long Audio Fix are the same fixes
+as kayboll’s RepriseOS pull requests 63 and 62. Their catalog icons and the
+Sleep Timer moon are Cupertino Icons glyphs (MIT), see the
+LICENSE.cupertino-icons beside each. The original RevolaOS notice follows.
 
 RevolaOS
 Copyright (C) 2026 The RevolaOS Authors. GPL-3.0-only.

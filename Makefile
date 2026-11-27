@@ -4,7 +4,7 @@ OUT ?= build
 extensions := album-artists appearance balance bass-enhancement channels clicker-modes \
               compressor crossfeed dsp equalizer eu-volume-limit fast-seek \
               fatigue-reduction file-info homebrew iap-auth-bypass long-audio-fix \
-              night-shift playback-log playback-queue sound-menu surround
+              night-shift playback-log playback-queue sleep-timer sound-menu surround
 
 .PHONY: all $(extensions)
 all: $(extensions) $(OUT)/assets.json
