@@ -27,5 +27,6 @@ This repository hosts the source for these RepriseOS extensions and accepts prop
 - [Chapter Menu](extensions/chapter-menu/) lists the chapters of a podcast or iTunes U episode, or of the playing track, in its context menu and jumps to one.
 - [Chapter Marks](extensions/chapter-marks/) leaves the chapter marks off the Now Playing bar when there are too many to tell apart.
 - [Progress Indicator](extensions/progress-indicator/) shows a half-filled status circle for partially played podcasts and iTunes U items.
+- [Cover Grid](extensions/cover-grid/) shows albums as a grid of covers, from a row in Music after Cover Flow and on the main menu.
 
 To add your extension to the catalog, open a PR following the [submission guide](catalog/README.md). Later releases are picked up automatically.

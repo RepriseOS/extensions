@@ -2,7 +2,7 @@
 SDK ?= ../osos-lab/rvx-sdk
 OUT ?= build
 extensions := album-artists appearance balance bass-enhancement channels chapter-marks \
-              chapter-menu clicker-modes compressor crossfeed dsp equalizer \
+              chapter-menu clicker-modes compressor cover-grid crossfeed dsp equalizer \
               eu-volume-limit fast-seek fatigue-reduction file-info homebrew \
               iap-auth-bypass long-audio-fix night-shift playback-log playback-queue \
               progress-indicator sleep-timer sound-menu surround
@@ -34,6 +34,7 @@ check:
 	$(PYTHON) extensions/compressor/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/chapter-marks/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/chapter-menu/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/cover-grid/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/crossfeed/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/dsp/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/equalizer/tests/run.py "$(abspath $(SDK))"
