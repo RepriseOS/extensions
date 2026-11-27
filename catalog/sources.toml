@@ -122,3 +122,8 @@ tag_prefix = "chapter-menu/v"
 repo = "RepriseOS/repriseos-extensions"
 path = "extensions/chapter-marks"
 tag_prefix = "chapter-marks/v"
+
+[progress-indicator]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/progress-indicator"
+tag_prefix = "progress-indicator/v"

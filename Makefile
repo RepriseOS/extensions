@@ -5,7 +5,7 @@ extensions := album-artists appearance balance bass-enhancement channels chapter
               chapter-menu clicker-modes compressor crossfeed dsp equalizer \
               eu-volume-limit fast-seek fatigue-reduction file-info homebrew \
               iap-auth-bypass long-audio-fix night-shift playback-log playback-queue \
-              sleep-timer sound-menu surround
+              progress-indicator sleep-timer sound-menu surround
 
 .PHONY: all $(extensions)
 all: $(extensions) $(OUT)/assets.json
@@ -40,6 +40,7 @@ check:
 	$(PYTHON) extensions/fatigue-reduction/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/file-info/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/surround/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/progress-indicator/tests/run.py "$(abspath $(SDK))"
 	@mkdir -p "$(OUT)"
 	$(CC) $(TEST_FLAGS) -Iextensions/shared extensions/night-shift/test.c -o "$(OUT)/test-night-shift"
 	"$(OUT)/test-night-shift"
