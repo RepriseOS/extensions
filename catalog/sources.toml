@@ -98,6 +98,11 @@ repo = "RepriseOS/repriseos-extensions"
 path = "extensions/sound-menu"
 tag_prefix = "sound-menu/v"
 
+[fast-seek]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/fast-seek"
+tag_prefix = "fast-seek/v"
+
 [long-audio-fix]
 repo = "RepriseOS/repriseos-extensions"
 path = "extensions/long-audio-fix"
