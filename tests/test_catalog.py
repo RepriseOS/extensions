@@ -4,6 +4,7 @@ import io
 import json
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -11,6 +12,9 @@ from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import catalog
+
+BALANCE = tomllib.loads((catalog.ROOT / "extensions/balance/manifest.toml").read_text())
+BALANCE_API = 0x10000 | int(BALANCE["api"].split(".")[1])
 
 
 class CatalogTests(unittest.TestCase):
@@ -54,13 +58,13 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(entries["crossfeed"]["requires"], ["dsp"])
 
     @contextlib.contextmanager
-    def balance_release(self, cores=(("0.4.0", 0x10052),), listing=b""):
+    def balance_release(self, cores=(("0.4.0", BALANCE_API),), listing=b""):
         source = self.sources["balance"]
         repo = source["repo"]
         folder = catalog.ROOT / source["path"]
         package = (self.packages / "balance.rvx").read_bytes()
         release = {
-            "tag_name": "balance/v0.1.1",
+            "tag_name": f"balance/v{BALANCE['version']}",
             "published_at": "2026-11-24T00:00:00Z",
             "assets": [
                 {"name": "balance.rvx", "size": len(package), "state": "uploaded"}
@@ -89,7 +93,7 @@ class CatalogTests(unittest.TestCase):
             self.assertEqual(catalog.generate(sources, self.out, catalog.remote), [])
             before = self.entries()
             self.assertEqual(before["balance"]["min_repriseos"], "0.4.0")
-            release["tag_name"] = "balance/v0.1.2"
+            release["tag_name"] = "balance/v99.0.0"
             self.assertTrue(catalog.generate(sources, self.out, catalog.remote))
             self.assertEqual(before, self.entries())
             self.assertTrue((self.out / before["balance"]["package"]["url"]).exists())
@@ -103,14 +107,15 @@ class CatalogTests(unittest.TestCase):
                     catalog.generate(sources, self.out, catalog.remote), []
                 )
             self.assertEqual(self.entries(), {})
-            self.assertIn("balance 0.1.0 waits for", stderr.getvalue())
+            self.assertIn(f"balance {BALANCE['version']} waits for", stderr.getvalue())
 
     def test_held_back_update_keeps_the_published_entry(self):
         sources = {"balance": self.sources["balance"]}
         with self.balance_release():
             self.assertEqual(catalog.generate(sources, self.out, catalog.remote), [])
         index = self.out / "catalog-v1.json"
-        index.write_text(index.read_text().replace('"0.1.0"', '"0.0.9"'))
+        version = f'"{BALANCE["version"]}"'
+        index.write_text(index.read_text().replace(version, '"0.0.9"'))
         before = self.entries()
         with self.balance_release(cores=[("0.4.0", 0x10040)]):
             with contextlib.redirect_stderr(io.StringIO()):
@@ -354,7 +359,7 @@ class CatalogTests(unittest.TestCase):
             catalog.snapshot(
                 "balance",
                 source,
-                "0.1.1",
+                BALANCE["version"],
                 lambda path: (folder / path).read_bytes(),
                 package,
                 None,

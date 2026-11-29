@@ -1,11 +1,11 @@
 id = "compressor"
 name = "Compressor"
 description = "Turn loud passages down so quiet ones can be heard without touching the volume."
-version = "0.1.0"
+version = "0.1.4"
 author = "RevolaOS contributors"
 note = "Ported from Rockbox"
 license = "GPL-3.0-only"
-api = "1.89"
+api = "1.97"
 stability = "beta"
 category = "effects"
 
