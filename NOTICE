@@ -43,8 +43,8 @@ upstream changes are ported individually; each port names its upstream
 commit in the commit message.
 Copyright (C) lgreitis and RepriseOS contributors. GPL-3.0-only.
 Modified by the RevolaOS authors since 2026-11-08.
-RepriseOS's history at the fork point is archived in
-https://github.com/paviro/revola-repriseos-heritage.
+RepriseOS's history at the fork point is archived in the
+revola-repriseos-heritage repository.
 
 Files that carry an "Adapted from" or copyright header keep that header.
 
