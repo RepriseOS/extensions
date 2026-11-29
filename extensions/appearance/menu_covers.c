@@ -6,6 +6,8 @@
 #include "style.h"
 
 const char *const menu_covers_labels[3] = {"Theme", "On", "Off"};
+const char *const menu_covers_captions[3] = {
+    "Use the Theme Default", "Covers in Main and Music", "Icons in Main and Music"};
 static int choice; /* the setting */
 
 void menu_covers_set(int value)

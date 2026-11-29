@@ -22,6 +22,8 @@ enum {
 };
 
 const char *const now_playing_cover_labels[3] = {"Theme", "Tilted", "Flat"};
+const char *const now_playing_cover_captions[3] = {
+    "Use the Theme Default", "Tilted With Reflection", "Flat Cover"};
 static int cover_choice; /* the setting */
 static void *
     drawing_view; /* the album art view inside its draw, where the renderer is called */

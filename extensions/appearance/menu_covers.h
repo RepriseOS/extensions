@@ -10,6 +10,7 @@
 enum { COVERS_THEME, COVERS_ON, COVERS_OFF };
 
 extern const char *const menu_covers_labels[3];
+extern const char *const menu_covers_captions[3];
 void menu_covers_set(int choice);
 int menu_covers_enabled(void);
 /* (provider, slot): the artwork lookup the menus make; 0 hides the cover. */

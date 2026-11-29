@@ -2830,7 +2830,7 @@ static void dark_mode_contracts(void)
     assert(!strcmp(dark_mode_caption(), "Theme only supports light mode"));
     latch_unload();
     look_switch("", 0, ACCENT_DEFAULT, PANE_THEME);
-    assert(!strcmp(dark_mode_caption(), "Off"));
+    assert(!strcmp(dark_mode_caption(), "Always Light"));
     latch_unload();
     look_unload();
     provided = NULL;

@@ -43,12 +43,22 @@
 const struct rv_api *api;
 rv_extension_handle self;
 
+/* Dark Mode's Auto caption says when no time zone is set; the choice
+ * screen's pane asks for it. */
+static const char *auto_caption(const struct rv_context *ctx, uint32_t value)
+{
+    (void)ctx;
+    return value == DARK_AUTO ? schedule_caption() : NULL;
+}
+
 static const struct rv_setting settings[] = {
-    RV_SETTING_CHOICE(KEY_DARK, "Dark Mode", DARK_OFF, dark_mode_labels),
+    RV_SETTING_CHOICE(KEY_DARK, "Dark Mode", DARK_OFF, dark_mode_labels,
+                      .captions = dark_mode_captions, .caption_text = auto_caption),
     RV_SETTING_CHOICE(KEY_ACCENT, "Accent", ACCENT_DEFAULT, accent_labels),
-    RV_SETTING_CHOICE(KEY_MENU_COVERS, "Menu Covers", COVERS_THEME, menu_covers_labels),
+    RV_SETTING_CHOICE(KEY_MENU_COVERS, "Menu Covers", COVERS_THEME, menu_covers_labels,
+                      .captions = menu_covers_captions),
     RV_SETTING_CHOICE(KEY_NOW_PLAYING_COVER, "Now Playing Cover", NP_COVER_THEME,
-                      now_playing_cover_labels),
+                      now_playing_cover_labels, .captions = now_playing_cover_captions),
     RV_SETTING_BOOL(KEY_AVAILABLE, "Appearance", 1),
 };
 
@@ -189,18 +199,6 @@ static const char *accent_caption(const struct rv_context *ctx)
                                             : accent_labels[style_accent()];
 }
 
-static const char *covers_caption(const struct rv_context *ctx)
-{
-    (void)ctx;
-    return menu_covers_enabled() ? "On" : "Off";
-}
-
-static const char *cover_caption(const struct rv_context *ctx)
-{
-    (void)ctx;
-    return flat_cover_flat() ? "Flat" : "Tilted";
-}
-
 /* The Appearance menu: each row with its own pane caption and icon, and an id
  * other extensions anchor their rows on. */
 static const struct rv_row rows[] = {
@@ -215,8 +213,8 @@ static const struct rv_pane panes[] = {
     {.caption_text = theme_caption, .bitmap = RV_BITMAP("settings-theme")},
     {.caption_text = accent_caption, .bitmap = RV_BITMAP("settings-accent")},
     {.caption_text = dark_pane, .bitmap = RV_BITMAP("settings-moon")},
-    {.caption_text = covers_caption, .bitmap = RV_BITMAP("settings-covers")},
-    {.caption_text = cover_caption, .bitmap = RV_BITMAP("settings-cover")},
+    {.caption_setting = KEY_MENU_COVERS, .bitmap = RV_BITMAP("settings-covers")},
+    {.caption_setting = KEY_NOW_PLAYING_COVER, .bitmap = RV_BITMAP("settings-cover")},
 };
 /* The choice screens the rows open, declared for their pane icons; the
  * screens the core makes from the settings have none. */

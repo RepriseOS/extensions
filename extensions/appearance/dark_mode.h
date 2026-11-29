@@ -9,6 +9,7 @@
 enum { DARK_AUTO, DARK_ON, DARK_OFF };
 
 extern const char *const dark_mode_labels[3];
+extern const char *const dark_mode_captions[3];
 void dark_mode_set(int mode);
 int dark_mode_auto(void);
 /* Whether the setting asks for the dark appearance right now. */

@@ -15,6 +15,8 @@
 #include <stddef.h>
 
 const char *const night_shift_labels[3] = {"Auto", "On", "Off"};
+const char *const night_shift_captions[3] = {"Sunset to Sunrise", "Warm Colors",
+                                             "Neutral Colors"};
 
 /* Per-channel gain /256 at full warmth: about the middle of iOS's range. */
 static const uint16_t warm_gain[3] = {256, 216, 150};
@@ -93,9 +95,7 @@ void night_shift_stop(void)
 
 const char *night_shift_caption(void)
 {
-    if (mode == NIGHT_SHIFT_AUTO)
-        return schedule_caption();
-    return mode == NIGHT_SHIFT_ON ? "Warm colors" : "Standard colors";
+    return mode == NIGHT_SHIFT_AUTO ? schedule_caption() : night_shift_captions[mode];
 }
 
 uint32_t night_shift_init_gamma(uint32_t red, uint32_t green, uint32_t blue,

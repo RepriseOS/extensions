@@ -19,8 +19,17 @@ rv_extension_handle self;
 
 enum { MODE = 1 };
 
+/* Auto's caption says when no time zone is set; the choice screen's pane
+ * asks for it. */
+static const char *auto_caption(const struct rv_context *ctx, uint32_t value)
+{
+    (void)ctx;
+    return value == NIGHT_SHIFT_AUTO ? schedule_caption() : NULL;
+}
+
 static const struct rv_setting settings[] = {
-    RV_SETTING_CHOICE(MODE, "Night Shift", NIGHT_SHIFT_OFF, night_shift_labels),
+    RV_SETTING_CHOICE(MODE, "Night Shift", NIGHT_SHIFT_OFF, night_shift_labels,
+                      .captions = night_shift_captions, .caption_text = auto_caption),
 };
 
 static struct rv_timer *timer; /* the minute tick while on Auto */

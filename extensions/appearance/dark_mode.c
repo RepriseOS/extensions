@@ -6,6 +6,8 @@
 #include "style.h"
 
 const char *const dark_mode_labels[3] = {"Auto", "On", "Off"};
+const char *const dark_mode_captions[3] = {"Sunset to Sunrise", "Always Dark",
+                                           "Always Light"};
 static int choice = DARK_OFF;
 
 void dark_mode_set(int value)
@@ -36,5 +38,5 @@ const char *dark_mode_caption(void)
         return note;
     if (choice == DARK_AUTO)
         return schedule_caption();
-    return style_dark() ? "On" : "Off";
+    return dark_mode_captions[style_dark() ? DARK_ON : DARK_OFF];
 }
