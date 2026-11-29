@@ -1,1 +1,13 @@
-details = "Open Settings > Sorting to choose the order of Cover Flow, the Albums list and an artist's albums: by name, artist, year, newest first or last added. The jump labels and the quick scroll overlay follow the order."
+details = "Open Settings > Sorting to choose the order of Cover Flow, the Albums list, an artist's albums, Songs, Audiobooks, Movies and Music Videos: by name, artist, album, year, newest first or last added. Playing from a list follows its order, and the jump labels and the quick scroll overlay follow it too."
+
+[[screenshots]]
+file = "screenshots/sorting.png"
+alt = "Settings > Sorting lists Cover Flow, Albums, Artist's Albums, Songs, Audiobooks, Movies and Music Videos with their orders; the pane says Albums A to Z by Artist."
+
+[[screenshots]]
+file = "screenshots/albums.png"
+alt = "The Albums choice screen offers Name, Artist, Year, Newest and Last Added; the pane says Newest Albums First for the highlighted choice."
+
+[[screenshots]]
+file = "screenshots/songs.png"
+alt = "Songs sorted by artist: the four Umbra songs by Azaleh & Kori come before A Album 1 by The Chronos."

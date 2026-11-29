@@ -1,13 +1,15 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* The quick scroll overlay of a sorted album list: a year shows as text on a
- * wider box, and each year is a stop. Apple classifies a label by its first
- * character, draws letters as text and anything starting with a digit as its
- * 123 bitmap, and steps between runs of rows that classify alike. */
+/* The quick scroll overlay of a sorted album or track list: a year shows
+ * as text on a wider box, and each year is a stop. Apple classifies a label
+ * by its first character, draws letters as text and anything starting with
+ * a digit as its 123 bitmap, and steps between runs of rows that classify
+ * alike. */
 
 #include "overlay.h"
 #include "shared.h"
 #include "sort.h"
+#include "songs.h"
 #include "osos-2.0.5.h"
 #include "rv_api.h"
 #include <stdint.h>
@@ -123,18 +125,20 @@ static void show_year(void *model, const char *year)
     }
 }
 
-/* The year label of the album label read last, as UTF-8, empty for any
- * other label; the overlay's label that matched it, until the overlay
- * shows it. */
+/* The year label of the jump label read last, album or song, as UTF-8,
+ * empty for any other label; the overlay's label that matched it, until the
+ * overlay shows it. */
 static char year_label[5];
 static void *year_text;
 
-uint32_t read_jump_label(uint32_t browser, uint32_t index, uint32_t out,
-                         const void *next)
+/* A label this module serves in place of Apple's: a year label is kept for
+ * the classifier to recognise. */
+static uint32_t serve(int served, uint32_t browser, uint32_t index, uint32_t out,
+                      const void *next)
 {
     uint16_t *counted = ptr(out);
     year_label[0] = 0;
-    if (!sort_jump_label(ptr(browser), (int)index, counted))
+    if (!served)
         return api->hook_next(next, browser, index, out, 0, 0, 0);
     if (counted[0] == 4) {
         for (unsigned i = 0; i < 4; i++)
@@ -142,6 +146,20 @@ uint32_t read_jump_label(uint32_t browser, uint32_t index, uint32_t out,
         year_label[4] = 0;
     }
     return 0;
+}
+
+uint32_t read_jump_label(uint32_t browser, uint32_t index, uint32_t out,
+                         const void *next)
+{
+    return serve(sort_jump_label(ptr(browser), (int)index, ptr(out)), browser, index,
+                 out, next);
+}
+
+uint32_t read_song_jump_label(uint32_t browser, uint32_t index, uint32_t out,
+                              const void *next)
+{
+    return serve(songs_jump_label(ptr(browser), (int)index, ptr(out)), browser, index,
+                 out, next);
 }
 
 /* The year of an upper-cased quick scroll label when it is the year label

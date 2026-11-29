@@ -1,13 +1,15 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 /* Library Sorting: Settings > Sorting chooses the order of Cover Flow, the
- * Albums list and an artist's albums. The album builders' calls sort a
- * browser's rows once Apple has built them (sort.c); Cover Flow's rows are
- * final only when its merged build returns, so its call sorts them there.
+ * Albums list, an artist's albums and the track lists. The album builders'
+ * calls sort a browser's rows once Apple has built them (sort.c); Cover
+ * Flow's rows are final only when its merged build returns, so its call
+ * sorts them there. A track list takes one of Apple's order modes (songs.c).
  * The quick scroll overlay shows and steps by the years (overlay.c). */
 
 #include "shared.h"
 #include "sort.h"
+#include "songs.h"
 #include "overlay.h"
 #include "../album-artists/service.h"
 #include "osos-2.0.5.h"
@@ -20,7 +22,15 @@
 const struct rv_api *api;
 rv_extension_handle self;
 
-enum { KEY_COVER_FLOW = 1, KEY_ALBUMS, KEY_ARTIST_ALBUMS };
+enum {
+    KEY_COVER_FLOW = 1,
+    KEY_ALBUMS,
+    KEY_ARTIST_ALBUMS,
+    KEY_SONGS,
+    KEY_AUDIOBOOKS,
+    KEY_MOVIES,
+    KEY_MUSIC_VIDEOS
+};
 
 enum { COVER_FLOW_ARTIST = 0 }; /* the Artist label's index in cover_flow_labels */
 
@@ -32,6 +42,12 @@ static const char *const albums_labels[] = {"Name", "Artist", "Year", "Newest",
                                             "Last Added"};
 static const char *const artist_albums_labels[] = {"Name", "Year", "Newest",
                                                    "Last Added"};
+static const char *const songs_labels[] = {"Name", "Artist", "Album", "Year",
+                                           "Last Added"};
+static const char *const audiobooks_labels[] = {"Name", "Author", "Last Added"};
+static const char *const movies_labels[] = {"Name", "Year", "Last Added"};
+static const char *const music_videos_labels[] = {"Album", "Name", "Year",
+                                                  "Last Added"};
 
 /* The panes' description of each order, one per label. */
 static const char *const cover_flow_captions[] = {
@@ -43,11 +59,89 @@ static const char *const albums_captions[] = {
 static const char *const artist_albums_captions[] = {
     "Albums A to Z", "Oldest Albums First", "Newest Albums First",
     "Last Added Albums First"};
+static const char *const songs_captions[] = {"Songs A to Z", "Songs A to Z by Artist",
+                                             "Songs by Album", "Oldest Songs First",
+                                             "Last Added Songs First"};
+static const char *const audiobooks_captions[] = {
+    "Audiobooks A to Z", "Audiobooks A to Z by Author", "Last Added Audiobooks First"};
+static const char *const movies_captions[] = {"Movies A to Z", "Oldest Movies First",
+                                              "Last Added Movies First"};
+static const char *const music_videos_captions[] = {
+    "Music Videos by Album", "Music Videos A to Z", "Oldest Music Videos First",
+    "Last Added Music Videos First"};
 _Static_assert(RV_COUNT(cover_flow_captions) == RV_COUNT(cover_flow_labels),
                "captions");
 _Static_assert(RV_COUNT(albums_captions) == RV_COUNT(albums_labels), "captions");
 _Static_assert(RV_COUNT(artist_albums_captions) == RV_COUNT(artist_albums_labels),
                "captions");
+_Static_assert(RV_COUNT(songs_captions) == RV_COUNT(songs_labels), "captions");
+_Static_assert(RV_COUNT(audiobooks_captions) == RV_COUNT(audiobooks_labels),
+               "captions");
+_Static_assert(RV_COUNT(movies_captions) == RV_COUNT(movies_labels), "captions");
+_Static_assert(RV_COUNT(music_videos_captions) == RV_COUNT(music_videos_labels),
+               "captions");
+
+/* The track lists' orders, one per label. Apple's Date Added mode runs from
+ * the oldest song, so Last Added walks it back; its Year mode walked back
+ * would play each album from its last track. */
+#define TRACKS_ADDED {MediaOrderMode_DateAdded, 1}
+static const struct track_order songs_orders[] = {{0, 0},
+                                                  {MediaOrderMode_Artist, 0},
+                                                  {MediaOrderMode_Album, 0},
+                                                  {MediaOrderMode_Year, 0},
+                                                  TRACKS_ADDED};
+static const struct track_order audiobooks_orders[] = {
+    {0, 0}, {MediaOrderMode_Artist, 0}, TRACKS_ADDED};
+static const struct track_order movies_orders[] = {
+    {0, 0}, {MediaOrderMode_Year, 0}, TRACKS_ADDED};
+static const struct track_order music_videos_orders[] = {
+    {0, 0}, {MediaOrderMode_Title, 0}, {MediaOrderMode_Year, 0}, TRACKS_ADDED};
+_Static_assert(RV_COUNT(songs_orders) == RV_COUNT(songs_labels), "orders");
+_Static_assert(RV_COUNT(audiobooks_orders) == RV_COUNT(audiobooks_labels), "orders");
+_Static_assert(RV_COUNT(movies_orders) == RV_COUNT(movies_labels), "orders");
+_Static_assert(RV_COUNT(music_videos_orders) == RV_COUNT(music_videos_labels),
+               "orders");
+
+/* The track lists by the MediaKind mask their menu row includes and the
+ * selector they show by: Songs, Audiobooks and Movies by title; Music Videos
+ * groups by artist, and its All Albums and one artist's list show by album,
+ * as an artist's All Songs does under Music. */
+static const struct {
+    uint32_t kinds;
+    uint8_t selector;
+    uint16_t key;
+    const struct track_order *orders;
+} track_lists[] = {
+    {MediaKind_Music | MediaKind_MusicVideo, MediaOrderSelector_Title, KEY_SONGS,
+     songs_orders},
+    {MediaKind_Audiobook, MediaOrderSelector_Title, KEY_AUDIOBOOKS, audiobooks_orders},
+    {MediaKind_Movie, MediaOrderSelector_Title, KEY_MOVIES, movies_orders},
+    {MediaKind_MusicVideo, MediaOrderSelector_Album, KEY_MUSIC_VIDEOS,
+     music_videos_orders},
+};
+
+const struct track_order *track_order_of(void *browser)
+{
+    if (registry_slot(browser) == REGISTRY_SLOTS)
+        return NULL;
+    uint8_t selector = RV_FIELD(browser, MediaBrowser_order_selector, uint8_t);
+    uint32_t kinds = RV_FIELD(browser, MediaBrowser_include_kinds, uint32_t);
+    for (unsigned i = 0; i < RV_COUNT(track_lists); i++)
+        if (track_lists[i].kinds == kinds && track_lists[i].selector == selector)
+            return &track_lists[i]
+                        .orders[api->setting_get_int(self, track_lists[i].key)];
+    return NULL;
+}
+
+int track_mode_chosen(uint32_t mode)
+{
+    for (unsigned i = 0; i < RV_COUNT(track_lists); i++)
+        if (track_lists[i]
+                .orders[api->setting_get_int(self, track_lists[i].key)]
+                .mode == mode)
+            return 1;
+    return 0;
+}
 
 static int album_artists_running(void)
 {
@@ -96,6 +190,13 @@ static const struct rv_setting settings[] = {
                       .caption_text = albums_caption),
     RV_SETTING_CHOICE(KEY_ARTIST_ALBUMS, "Artist's Albums", 0, artist_albums_labels,
                       .captions = artist_albums_captions),
+    RV_SETTING_CHOICE(KEY_SONGS, "Songs", 0, songs_labels, .captions = songs_captions),
+    RV_SETTING_CHOICE(KEY_AUDIOBOOKS, "Audiobooks", 0, audiobooks_labels,
+                      .captions = audiobooks_captions),
+    RV_SETTING_CHOICE(KEY_MOVIES, "Movies", 0, movies_labels,
+                      .captions = movies_captions),
+    RV_SETTING_CHOICE(KEY_MUSIC_VIDEOS, "Music Videos", 0, music_videos_labels,
+                      .captions = music_videos_captions),
 };
 
 static int in_cover_flow;            /* Cover Flow's merged build is running */
@@ -137,8 +238,10 @@ static void clear_built(void)
 /* A changed order applies from the next build. */
 static void setting_changed(uint16_t key)
 {
-    (void)key;
-    clear_built();
+    if (key < KEY_SONGS || key == RV_SETTING_KEY_ALL)
+        clear_built();
+    if (key >= KEY_SONGS)
+        songs_reset(0);
 }
 
 /* Cover Flow's order, one per label: Artist keeps Apple's, or sorts by Album
@@ -231,6 +334,7 @@ static uint32_t destroy_model(uint32_t model, const void *next)
         if (flow_sorted == browser)
             flow_sorted = NULL;
         sort_forget(browser);
+        songs_forget(browser);
     }
     return api->hook_next(next, model, 0, 0, 0, 0, 0);
 }
@@ -241,6 +345,7 @@ static void unload(void)
     overlay_unload();
     clear_built();
     sort_forget(NULL);
+    songs_reset(1);
 }
 
 static const struct rv_hook hooks[] = {
@@ -261,6 +366,26 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_QuickScrollModel_AddGlyphs_slot, add_glyphs),
     RV_HOOK_FILTER(RV_SITE_QuickScrollModel_AddGlyphs_Derived_slot, add_glyphs),
     RV_HOOK_FILTER(RV_SITE_LibraryBrowser_Destroy_entry, destroy_model),
+    RV_HOOK_FILTER(RV_SITE_MediaBrowser_CountSongs_BuildSongs_call, songs_build),
+    RV_HOOK_FILTER(RV_SITE_MediaBrowser_FindSongRowByDbid_BuildSongs_call, songs_build),
+    RV_HOOK_FILTER(RV_SITE_OnTheGo_AddBrowserSelection_AddToOnTheGo_call,
+                   songs_add_to_on_the_go),
+    RV_HOOK_FILTER(RV_SITE_OnTheGo_AddSelection_GetOrderMode_call, songs_play_mode),
+    RV_HOOK_FILTER(RV_SITE_MediaBrowser_BuildSongs_GetOrderMode_call, songs_build_mode),
+    RV_HOOK_FILTER(RV_SITE_MediaPlayer_PlayBrowserSelection_GetOrderMode_call,
+                   songs_play_mode),
+    RV_HOOK_FILTER(RV_SITE_MediaPlayer_PlayBrowserSelection_GetOrderModeSingle_call,
+                   songs_play_mode),
+    RV_HOOK_FILTER(RV_SITE_MediaPlayer_RebuildPlaybackListFromBrowser_GetOrderMode_call,
+                   songs_play_mode),
+    RV_HOOK_FILTER(RV_SITE_MediaPlayer_PlayBrowserSelection_GetOrderFlag_call,
+                   songs_play_flag),
+    RV_HOOK_FILTER(RV_SITE_MediaPlayer_PlayBrowserSelection_GetOrderFlagSingle_call,
+                   songs_play_flag),
+    RV_HOOK_FILTER(RV_SITE_MediaPlayer_RebuildPlaybackListFromBrowser_GetOrderFlag_call,
+                   songs_play_flag),
+    RV_HOOK_FILTER(RV_SITE_LibraryBrowser_CopySongJumpLabel_ReadSongJumpLabel_call,
+                   read_song_jump_label),
 };
 
 /* The Sorting menu: each row's pane describes its order. */
@@ -268,11 +393,19 @@ static const struct rv_row rows[] = {
     RV_ROW_SETTING("Cover Flow", KEY_COVER_FLOW, .id = "cover-flow"),
     RV_ROW_SETTING("Albums", KEY_ALBUMS, .id = "albums"),
     RV_ROW_SETTING("Artist's Albums", KEY_ARTIST_ALBUMS, .id = "artist-albums"),
+    RV_ROW_SETTING("Songs", KEY_SONGS, .id = "songs"),
+    RV_ROW_SETTING("Audiobooks", KEY_AUDIOBOOKS, .id = "audiobooks"),
+    RV_ROW_SETTING("Movies", KEY_MOVIES, .id = "movies"),
+    RV_ROW_SETTING("Music Videos", KEY_MUSIC_VIDEOS, .id = "music-videos"),
 };
 static const struct rv_pane panes[] = {
     {.caption_setting = KEY_COVER_FLOW, .bitmap = RV_BITMAP("settings-sorting")},
     {.caption_setting = KEY_ALBUMS, .bitmap = RV_BITMAP("settings-sorting")},
     {.caption_setting = KEY_ARTIST_ALBUMS, .bitmap = RV_BITMAP("settings-sorting")},
+    {.caption_setting = KEY_SONGS, .bitmap = RV_BITMAP("settings-sorting")},
+    {.caption_setting = KEY_AUDIOBOOKS, .bitmap = RV_BITMAP("settings-sorting")},
+    {.caption_setting = KEY_MOVIES, .bitmap = RV_BITMAP("settings-sorting")},
+    {.caption_setting = KEY_MUSIC_VIDEOS, .bitmap = RV_BITMAP("settings-sorting")},
 };
 
 /* The Sorting list, and the choice screens the rows open, declared for their
@@ -285,6 +418,14 @@ static const struct rv_screen screens[] = {
                      .bitmap = RV_BITMAP("settings-sorting")),
     RV_SCREEN_CHOICE("artist-albums", "Artist's Albums", KEY_ARTIST_ALBUMS,
                      artist_albums_labels, .bitmap = RV_BITMAP("settings-sorting")),
+    RV_SCREEN_CHOICE("songs", "Songs", KEY_SONGS, songs_labels,
+                     .bitmap = RV_BITMAP("settings-sorting")),
+    RV_SCREEN_CHOICE("audiobooks", "Audiobooks", KEY_AUDIOBOOKS, audiobooks_labels,
+                     .bitmap = RV_BITMAP("settings-sorting")),
+    RV_SCREEN_CHOICE("movies", "Movies", KEY_MOVIES, movies_labels,
+                     .bitmap = RV_BITMAP("settings-sorting")),
+    RV_SCREEN_CHOICE("music-videos", "Music Videos", KEY_MUSIC_VIDEOS,
+                     music_videos_labels, .bitmap = RV_BITMAP("settings-sorting")),
 };
 
 static const struct rv_menu_entry entries[] = {

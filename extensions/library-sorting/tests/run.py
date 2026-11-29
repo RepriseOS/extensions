@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Run the sort tests with a staged SDK: python3 tests/run.py SDK."""
+"""Run the sort and track list tests with a staged SDK: python3 tests/run.py SDK."""
 
 import re
 import subprocess
@@ -26,23 +26,24 @@ with tempfile.TemporaryDirectory(prefix="library-sorting-tests-") as name:
     )
     for header in ("rv_api.h", "rv_libc.h", "rv_media.h"):
         (work / header).write_text((sdk / header).read_text())
-    executable = work / "sort_contracts"
-    subprocess.run(
-        [
-            "cc",
-            "-std=c11",
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-            "-g",
-            "-fsanitize=address,undefined",
-            "-I",
-            str(work),
-            str(root / "sort_contracts.c"),
-            "-o",
-            str(executable),
-        ],
-        check=True,
-    )
-    subprocess.run([str(executable)], check=True)
+    for test in ("sort_contracts", "songs_contracts"):
+        executable = work / test
+        subprocess.run(
+            [
+                "cc",
+                "-std=c11",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                "-g",
+                "-fsanitize=address,undefined",
+                "-I",
+                str(work),
+                str(root / f"{test}.c"),
+                "-o",
+                str(executable),
+            ],
+            check=True,
+        )
+        subprocess.run([str(executable)], check=True)
 print("Library Sorting contracts passed")
