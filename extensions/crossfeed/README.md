@@ -2,7 +2,7 @@
 
 Ported from Rockbox's crossfeed (`lib/rbcodec/dsp/crossfeed.c`) by Thom Johansen, Bertrik Sikken and Michael Sevakis, GPL-2.0-or-later. Simple is Jan Meier's passive circuit.
 
-Feeds a delayed, filtered part of each headphone channel into the other, as with speakers. Runs first on the shared [output stage](https://github.com/paviro/revola/blob/main/docs/sdk/audio.md).
+Feeds a delayed, filtered part of each headphone channel into the other, as with speakers. Runs first on the shared [output stage](https://github.com/RepriseOS/repriseos/blob/main/rvx-sdk/docs/audio.md).
 
 Settings > Crossfeed plots what each ear hears, with Mode and the Custom values below. The wheel picks a value, Select edits it, holding Select resets it, Menu goes back. Changes apply immediately and are saved; the Custom values keep when the mode changes.
 
