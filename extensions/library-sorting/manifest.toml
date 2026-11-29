@@ -1,0 +1,18 @@
+id = "library-sorting"
+name = "Library Sorting"
+description = "Sort Cover Flow, Albums and an artist's albums by artist, year or date added."
+version = "0.1.1"
+author = "RevolaOS contributors"
+license = "GPL-3.0-only"
+api = "1.97"
+stability = "beta"
+category = "media"
+
+[[module]]
+name = "main"
+trigger = "always"
+
+[[asset]]
+name = "settings-sorting"
+file = "assets/settings-sorting.png"
+pane = "icon"

@@ -28,5 +28,6 @@ This repository hosts the source for these RepriseOS extensions and accepts prop
 - [Chapter Marks](extensions/chapter-marks/) leaves the chapter marks off the Now Playing bar when there are too many to tell apart.
 - [Progress Indicator](extensions/progress-indicator/) shows a half-filled status circle for partially played podcasts and iTunes U items.
 - [Cover Grid](extensions/cover-grid/) shows albums as a grid of covers, from a row in Music after Cover Flow and on the main menu.
+- [Library Sorting](extensions/library-sorting/) adds Settings > Sorting to order Cover Flow, the Albums list and an artist's albums by name, artist, year or last added.
 
 To add your extension to the catalog, open a PR following the [submission guide](catalog/README.md). Later releases are picked up automatically.

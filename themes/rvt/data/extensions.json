@@ -12,6 +12,7 @@
 {"asset": "settings-eq", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "equalizer", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-fatigue-reduction", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "fatigue-reduction", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "apps", "bytes": 49444, "depth": 32, "format": 6280, "height": 87, "id": "homebrew", "menu": false, "palette_colors": 0, "preload": "optional", "stride": 568, "width": 142}
+{"asset": "settings-sorting", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "library-sorting", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-night-shift", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "night-shift", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-playback-log", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "playback-log", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-info", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "reprise", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}

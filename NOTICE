@@ -43,8 +43,10 @@ from RevolaOS extensions, revision 72562b52fe7e4074a3479caac86b84ec1d285966. Its
 catalog icon is a Cupertino Icons glyph (MIT), see the LICENSE.cupertino-icons
 beside it. Cover Grid is from RevolaOS extensions, revision
 72562b52fe7e4074a3479caac86b84ec1d285966; its catalog icon is a Cupertino Icons
-glyph (MIT), see the LICENSE.cupertino-icons beside it. The original RevolaOS
-notice follows.
+glyph (MIT), see the LICENSE.cupertino-icons beside it. Library Sorting is from
+RevolaOS extensions, revision cc45c0213ec53ce15c0a478e971749f601abefa1. Its
+Settings icon is a Cupertino Icons glyph (MIT), see the LICENSE.cupertino-icons
+beside it. The original RevolaOS notice follows.
 
 RevolaOS
 Copyright (C) 2026 The RevolaOS Authors. GPL-3.0-only.
@@ -68,10 +70,11 @@ Third-party work included or built upon:
   reduction filters; Bass Enhancement and Surround are based on its perceptual
   bass enhancement and Haas surround. GPL-2.0-or-later.
 - Cupertino Icons (https://github.com/flutter/packages): the Appearance
-  Settings glyphs, the Fatigue Reduction ear and the Sleep Timer moon. MIT,
-  see appearance/assets/LICENSE.cupertino-icons,
-  fatigue-reduction/assets/LICENSE.cupertino-icons and
-  sleep-timer/assets/LICENSE.cupertino-icons.
+  Settings glyphs, the Fatigue Reduction ear, the Sleep Timer moon and the
+  Library Sorting arrows. MIT, see appearance/assets/LICENSE.cupertino-icons,
+  fatigue-reduction/assets/LICENSE.cupertino-icons,
+  sleep-timer/assets/LICENSE.cupertino-icons and
+  library-sorting/assets/LICENSE.cupertino-icons.
 - The Classic theme's dark background, carried by the Appearance extension, is
   RepriseOS's themes/dark/background-dark-image.png by lgreitis (5ec8799).
   GPL-3.0-only.

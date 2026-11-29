@@ -27,6 +27,7 @@ Regenerate this page with `python3 tools/extension_bitmaps_doc.py`.
 | `equalizer` | `settings-eq` | 78x121 | mask8 | - | yes |
 | `fatigue-reduction` | `settings-fatigue-reduction` | 78x121 | mask8 | - | yes |
 | `homebrew` | `apps` | 142x87 | bgra8888 | - | no |
+| `library-sorting` | `settings-sorting` | 78x121 | mask8 | - | yes |
 | `night-shift` | `settings-night-shift` | 78x121 | mask8 | - | yes |
 | `playback-log` | `settings-playback-log` | 78x121 | mask8 | - | yes |
 | `reprise` | `settings-info` | 78x121 | mask8 | - | yes |
