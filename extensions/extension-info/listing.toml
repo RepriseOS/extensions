@@ -1,0 +1,15 @@
+details = "Open Settings > Extensions to see every installed extension by category with its state and memory. An extension's page shows its version, description, the libraries it uses, the reason when it fails to start, its file and its memory. Files the core refused at boot are listed under Other with the reason. Usage shows how the iPod's memory is split between the library, the playback cache, the core and the extensions."
+
+icon = "assets/extensions.png"
+
+[[screenshots]]
+file = "screenshots/extensions.png"
+alt = "Settings > Extensions with Usage and the Effects, Media, System and Libraries rows, each counting the extensions running."
+
+[[screenshots]]
+file = "screenshots/extension.png"
+alt = "The Equalizer page: its version and author, description, and rows for the dsp library it uses, its file and its memory."
+
+[[screenshots]]
+file = "screenshots/usage.png"
+alt = "Memory Usage: a bar of the memory used by the library and system, the playback cache, the core and the extensions, and the free memory."
