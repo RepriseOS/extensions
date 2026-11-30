@@ -5,6 +5,7 @@ version = "0.1.2"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 api = "1.89"
+stability = "beta"
 category = "media"
 
 [libraries]
