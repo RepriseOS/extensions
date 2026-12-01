@@ -1,10 +1,10 @@
 id = "library-sorting"
 name = "Library Sorting"
 description = "Sort albums, songs, audiobooks, movies and music videos by name, artist, year or date added."
-version = "0.1.1"
+version = "0.1.2"
 author = "RevolaOS contributors"
 license = "GPL-3.0-only"
-api = "1.97"
+api = "1.101"
 stability = "beta"
 category = "media"
 
