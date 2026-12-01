@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* What File Info offers other extensions through api->extension_service. */
+/* What File Info offers other extensions through rv_extension_service. */
 
 #ifndef FILE_INFO_SERVICE_H
 #define FILE_INFO_SERVICE_H

@@ -48,7 +48,7 @@ uint32_t menu_covers_query(uint32_t provider, uint32_t slot, const void *next)
 {
     if (slot == 0 && !menu_covers_enabled())
         return 0;
-    return api->hook_next(next, provider, slot, 0, 0, 0, 0);
+    return rv_hook_next(next, provider, slot, 0, 0, 0, 0);
 }
 
 static uint32_t blocks_for(uint32_t albums, uint32_t slot)
@@ -91,7 +91,7 @@ uint32_t menu_covers_load(uint32_t provider, const void *next)
         MediaArtworkAlbumSourceRef_Get(p + MediaArtworkProvider_album_source);
     if (menu_covers_enabled() || !source) {
         dropped = 0;
-        return api->hook_next(next, provider, 0, 0, 0, 0, 0);
+        return rv_hook_next(next, provider, 0, 0, 0, 0, 0);
     }
     uint32_t albums[4];
     for (uint32_t slot = 0; slot < 4; slot++)
@@ -106,7 +106,7 @@ uint32_t menu_covers_load(uint32_t provider, const void *next)
     uint32_t **audio_albums = MediaArtworkAlbumSource_GetSlot(source, 0);
     audio_albums[1] = audio_albums[0];
     *total -= audio;
-    uint32_t result = api->hook_next(next, provider, 0, 0, 0, 0, 0);
+    uint32_t result = rv_hook_next(next, provider, 0, 0, 0, 0, 0);
     *total += audio;
     return result;
 }
@@ -157,12 +157,12 @@ static void idle_check(void *arg)
 {
     (void)arg;
     if (!menu_covers_enabled() || !dropped) {
-        rv_timer_cancel(api, self, &idle_timer);
+        rv_timer_cancel(self, &idle_timer);
         return;
     }
     if (rv_input_idle_ms() >= IDLE_RELOAD_MS && !rv_player_playing() &&
-        on_main_menu() && api->media_library_reload(self) == RV_OK)
-        rv_timer_cancel(api, self, &idle_timer);
+        on_main_menu() && rv_media_library_reload(self) == RV_OK)
+        rv_timer_cancel(self, &idle_timer);
 }
 
 static const char *const offers[] = {
@@ -183,7 +183,7 @@ void menu_covers_follow(enum follow_cause cause)
     shown = (int8_t)on;
     uint8_t *provider = MediaArtworkProvider;
     if (!on) {
-        rv_timer_cancel(api, self, &idle_timer);
+        rv_timer_cancel(self, &idle_timer);
         if (audio_loaded(provider))
             free_audio(provider);
         return;
@@ -193,8 +193,8 @@ void menu_covers_follow(enum follow_cause cause)
     /* The offer's Later leaves the covers to the idle reload. Reload loads
      * them. The load ends the wait. */
     if (cause != FOLLOW_LOAD && cause != FOLLOW_SCHEDULE)
-        api->media_library_reload_offer(self, "Menu Covers",
-                                        offers[cause == FOLLOW_LOOK], NULL);
+        rv_media_library_reload_offer(self, "Menu Covers", offers[cause == FOLLOW_LOOK],
+                                      NULL, NULL);
     if (!idle_timer)
-        idle_timer = api->timer_start(self, IDLE_CHECK_MS, 1, idle_check, NULL);
+        idle_timer = rv_timer_start(self, IDLE_CHECK_MS, 1, idle_check, NULL);
 }

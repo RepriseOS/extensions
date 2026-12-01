@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* What Album Artists offers other extensions through api->extension_service. */
+/* What Album Artists offers other extensions through rv_extension_service. */
 
 #ifndef ALBUM_ARTISTS_SERVICE_H
 #define ALBUM_ARTISTS_SERVICE_H

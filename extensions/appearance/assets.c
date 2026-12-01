@@ -23,8 +23,8 @@ static int providing; /* the core's provider is ours */
 struct asset_entry *assets_reserve(uint32_t count)
 {
     if (pending)
-        api->free(self, pending);
-    pending = count ? api->alloc(self, count * sizeof *pending) : NULL;
+        rv_free(self, pending);
+    pending = count ? rv_alloc(self, count * sizeof *pending) : NULL;
     pending_count = pending ? count : 0;
     return pending;
 }
@@ -32,7 +32,7 @@ struct asset_entry *assets_reserve(uint32_t count)
 void assets_commit(void)
 {
     if (live)
-        api->free(self, live);
+        rv_free(self, live);
     live = pending;
     live_count = pending_count;
     pending = NULL;
@@ -84,9 +84,9 @@ static int replacement_read(uint32_t owner, uint32_t asset, void *out, uint32_t 
     const struct asset_entry *entry = find(owner, asset);
     if (!entry || stored != entry->bytes || !look_file_open(look_active(), &file))
         return 0;
-    int whole = api->file_seek(self, file, entry->offset) == RV_OK &&
+    int whole = rv_file_seek(self, file, entry->offset) == RV_OK &&
                 read_exact(file, out, stored);
-    api->file_close(self, file);
+    rv_file_close(self, file);
     return whole;
 }
 
@@ -130,13 +130,13 @@ int assets_bind(void)
         assets_release();
         return 1;
     }
-    providing = api->asset_set_provider(self, &provider) == RV_OK;
+    providing = rv_asset_set_provider(self, &provider) == RV_OK;
     return providing;
 }
 
 void assets_release(void)
 {
     if (providing)
-        api->asset_set_provider(self, NULL);
+        rv_asset_set_provider(self, NULL);
     providing = 0;
 }

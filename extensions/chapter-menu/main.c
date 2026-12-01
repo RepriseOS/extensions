@@ -68,10 +68,8 @@ static const struct rv_descriptor extension = {
     RV_ENTRIES(entries),
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *api,
-                                            rv_extension_handle self)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle self)
 {
-    (void)api;
     (void)self;
     return &extension;
 }

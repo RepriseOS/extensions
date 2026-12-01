@@ -14,8 +14,6 @@
 #include "rv_sites.h"
 #include "rv_ui.h"
 
-static const struct rv_api *api;
-
 static uint32_t clicker_get(void *preferences)
 {
     typedef uint32_t (*get_fn)(void *, uint32_t, uint32_t);
@@ -41,7 +39,7 @@ static uint32_t on_action(uint32_t controller, uint32_t name, uint32_t argument,
 {
     void *preferences = PreferencesService_Get();
     if (!preferences || !name || strcmp((const char *)name, "ToggleSetting_Clicker"))
-        return api->hook_next(next, controller, name, argument, 0, 0, 0);
+        return rv_hook_next(next, controller, name, argument, 0, 0, 0);
     if (argument == ActionSupportQuery)
         return 1;
     uint32_t value;
@@ -76,7 +74,7 @@ static uint32_t on_property(uint32_t model, uint32_t type, uint32_t property,
     if (!preferences ||
         (!image && !((row || property == SettingsProperty_ClickerDescription) &&
                      type == Property_String)))
-        return api->hook_next(next, model, type, property, out, 0, 0);
+        return rv_hook_next(next, model, type, property, out, 0, 0);
     uint32_t value = clicker_get(preferences);
     void *service = UI_GetResourceService();
     if (image) {
@@ -117,10 +115,8 @@ static const struct rv_descriptor extension = {
     RV_HOOKS(hooks),
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     (void)handle;
-    api = core;
     return &extension;
 }

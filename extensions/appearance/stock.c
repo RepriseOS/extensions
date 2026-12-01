@@ -11,12 +11,12 @@ static struct rv_file *kept; /* the file while a switch holds it open */
 static struct rv_file *open_firmware(void)
 {
     struct rv_file *file;
-    return api->firmware_open(self, &file) == RV_OK ? file : NULL;
+    return rv_firmware_open(self, &file) == RV_OK ? file : NULL;
 }
 
 static int read_at(struct rv_file *file, uint32_t offset, void *out, uint32_t bytes)
 {
-    return api->file_seek(self, file, offset) == RV_OK && read_exact(file, out, bytes);
+    return rv_file_seek(self, file, offset) == RV_OK && read_exact(file, out, bytes);
 }
 
 static int crc_matches(uint32_t crc, uint32_t index)
@@ -35,14 +35,14 @@ int stock_file_matches(void)
              left = main_module->catalog_size(last);
     uint32_t crc = 0xffffffffu;
     int ok =
-        api->file_seek(self, file, main_module->catalog_file_offset(last)) == RV_OK;
+        rv_file_seek(self, file, main_module->catalog_file_offset(last)) == RV_OK;
     while (ok && left) {
         uint32_t n = left < sizeof piece ? left : sizeof piece;
         ok = read_exact(file, piece, n);
         crc = main_module->crc32_update(crc, piece, n);
         left -= n;
     }
-    api->file_close(self, file);
+    rv_file_close(self, file);
     return ok && crc_matches(crc, last);
 }
 
@@ -56,7 +56,7 @@ int stock_open(void)
 void stock_close(void)
 {
     if (kept)
-        api->file_close(self, kept);
+        rv_file_close(self, kept);
     kept = NULL;
 }
 
@@ -84,7 +84,7 @@ int stock_fetch(uint32_t index, uint8_t *dest)
     if (!file)
         return 0;
     int ok = fetch(file, index, dest);
-    api->file_close(self, file);
+    rv_file_close(self, file);
     return ok;
 }
 

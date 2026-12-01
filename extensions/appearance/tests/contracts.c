@@ -41,7 +41,7 @@ static uint8_t stock_bank[sizeof host_bank];
 uint8_t Palette_White[4] = {255, 255, 255, 255};
 
 /* The main module's sources, then the switch module's; switch.c defines
- * `api`, `self` and `main_module`. */
+ * `self` and `main_module`. */
 #include "../catalog.c"
 #include "../crc.c"
 #include "../flat_cover.c"
@@ -212,7 +212,7 @@ static struct rv_file firmware_file;
 static int firmware_open_now, firmware_missing, opens, closes;
 static int corrupt_asset = -1; /* this asset's last byte reads back wrong */
 
-static int firmware_open(rv_extension_handle s, struct rv_file **file)
+int rv_firmware_open(rv_extension_handle s, struct rv_file **file)
 {
     (void)s;
     if (firmware_missing)
@@ -264,8 +264,8 @@ void GameGraphics_GetCurrentPixelBuffer(void **out_pixels)
     *out_pixels = render_target;
 }
 
-static int file_read(rv_extension_handle s, struct rv_file *f, void *out,
-                     uint32_t bytes, uint32_t *got)
+int rv_file_read(rv_extension_handle s, struct rv_file *f, void *out, uint32_t bytes,
+                 uint32_t *got)
 {
     (void)s;
     uint32_t n = f->at >= f->size          ? 0
@@ -277,7 +277,7 @@ static int file_read(rv_extension_handle s, struct rv_file *f, void *out,
     return RV_OK;
 }
 
-static int file_seek(rv_extension_handle s, struct rv_file *f, uint32_t offset)
+int rv_file_seek(rv_extension_handle s, struct rv_file *f, uint32_t offset)
 {
     (void)s;
     f->at = offset;
@@ -286,7 +286,7 @@ static int file_seek(rv_extension_handle s, struct rv_file *f, uint32_t offset)
 
 static int allocations, alloc_fails; /* blocks out; the next alloc returns NULL */
 
-static void *alloc(rv_extension_handle s, uint32_t bytes)
+void *rv_alloc(rv_extension_handle s, uint32_t bytes)
 {
     (void)s;
     if (alloc_fails) {
@@ -297,18 +297,18 @@ static void *alloc(rv_extension_handle s, uint32_t bytes)
     return calloc(1, bytes);
 }
 
-static void release(rv_extension_handle s, void *block)
+void rv_free(rv_extension_handle s, void *block)
 {
     (void)s;
     allocations--;
     free(block);
 }
 
-/* hook_next records what a handler passed on and returns `next_result`. */
+/* rv_hook_next records what a handler passed on and returns `next_result`. */
 static uint32_t passed[7], next_result = 0x600d;
 
-static uint32_t hook_next(const void *next, uint32_t a, uint32_t b, uint32_t c,
-                          uint32_t d, uint32_t e, uint32_t f)
+uint32_t rv_hook_next(const void *next, uint32_t a, uint32_t b, uint32_t c, uint32_t d,
+                      uint32_t e, uint32_t f)
 {
     (void)next;
     passed[0] = a, passed[1] = b, passed[2] = c, passed[3] = d, passed[4] = e,
@@ -319,7 +319,7 @@ static uint32_t hook_next(const void *next, uint32_t a, uint32_t b, uint32_t c,
 static int binds,
     bind_failures_at; /* hooks bound now; the bind that fails (1-based), 0 for none */
 
-static int hook_bind(rv_extension_handle s, const struct rv_hook *hook)
+int rv_hook_bind(rv_extension_handle s, const struct rv_hook *hook)
 {
     (void)s;
     (void)hook;
@@ -329,7 +329,7 @@ static int hook_bind(rv_extension_handle s, const struct rv_hook *hook)
     return RV_OK;
 }
 
-static int hook_unbind(rv_extension_handle s, const struct rv_hook *hook)
+int rv_hook_unbind(rv_extension_handle s, const struct rv_hook *hook)
 {
     (void)s;
     (void)hook;
@@ -356,7 +356,8 @@ struct built {
 static struct built opened_theme, classic_asset;
 static struct rv_file opened_file, classic_file;
 static int open_files;
-static const struct built *provided; /* the file content_open returns for PROVIDED_ID */
+static const struct built
+    *provided; /* the file rv_content_open returns for PROVIDED_ID */
 #define PROVIDED_ID "test"
 static void build_theme(struct built *b, const char *id, const char *name);
 static void build_file_at(struct built *b, const char *id, const char *name,
@@ -364,7 +365,7 @@ static void build_file_at(struct built *b, const char *id, const char *name,
                           uint32_t nlight, const struct rec *dark, uint32_t ndark,
                           const uint8_t *tint, const uint8_t *prefix);
 
-static int content_open(rv_extension_handle s, const char *name, struct rv_file **file)
+int rv_content_open(rv_extension_handle s, const char *name, struct rv_file **file)
 {
     (void)s;
     char id[RVT_ID_BYTES] = {0};
@@ -386,7 +387,7 @@ static int content_open(rv_extension_handle s, const char *name, struct rv_file 
     return RV_OK;
 }
 
-static void file_close(rv_extension_handle s, struct rv_file *file)
+void rv_file_close(rv_extension_handle s, struct rv_file *file)
 {
     (void)s;
     if (file == &firmware_file) {
@@ -399,9 +400,9 @@ static void file_close(rv_extension_handle s, struct rv_file *file)
     open_files--;
 }
 
-static int content_list(rv_extension_handle s, const char *name,
-                        void (*each)(const char *entry, int is_folder, void *arg),
-                        void *arg)
+int rv_content_list(rv_extension_handle s, const char *name,
+                    void (*each)(const char *entry, int is_folder, void *arg),
+                    void *arg)
 {
     (void)s;
     assert(!strcmp(name, "Themes"));
@@ -415,13 +416,13 @@ static int content_list(rv_extension_handle s, const char *name,
 static int32_t setting_ints[8];
 static char theme_id_setting[RVT_ID_BYTES];
 
-static int32_t setting_get_int(rv_extension_handle s, uint16_t key)
+int32_t rv_setting_get_int(rv_extension_handle s, uint16_t key)
 {
     (void)s;
     return setting_ints[key];
 }
 
-static int setting_set_int(rv_extension_handle s, uint16_t key, int32_t value)
+int rv_setting_set_int(rv_extension_handle s, uint16_t key, int32_t value)
 {
     (void)s;
     setting_ints[key] = value;
@@ -430,8 +431,8 @@ static int setting_set_int(rv_extension_handle s, uint16_t key, int32_t value)
     return RV_OK;
 }
 
-static uint32_t setting_read(rv_extension_handle s, uint16_t key, void *out,
-                             uint32_t capacity)
+uint32_t rv_setting_read(rv_extension_handle s, uint16_t key, void *out,
+                         uint32_t capacity)
 {
     (void)s;
     assert(key == KEY_THEME);
@@ -440,8 +441,8 @@ static uint32_t setting_read(rv_extension_handle s, uint16_t key, void *out,
     return n;
 }
 
-static int setting_write(rv_extension_handle s, uint16_t key, uint8_t type,
-                         const void *data, uint32_t bytes)
+int rv_setting_write(rv_extension_handle s, uint16_t key, uint8_t type,
+                     const void *data, uint32_t bytes)
 {
     (void)s;
     assert(key == KEY_THEME && type == RV_SETTING_TYPE_STRING &&
@@ -454,7 +455,7 @@ static int setting_write(rv_extension_handle s, uint16_t key, uint8_t type,
 /* The switch module loads on request; the classic asset is a plain dark pack. */
 static int module_loaded, module_load_fails;
 
-static int module_load(rv_extension_handle s, uint32_t module)
+int rv_module_load(rv_extension_handle s, uint32_t module)
 {
     (void)s;
     assert(module == SWITCH_MODULE);
@@ -464,14 +465,14 @@ static int module_load(rv_extension_handle s, uint32_t module)
     return RV_OK;
 }
 
-static void module_unload(rv_extension_handle s, uint32_t module)
+void rv_module_unload(rv_extension_handle s, uint32_t module)
 {
     (void)s;
     assert(module == SWITCH_MODULE);
     module_loaded = 0;
 }
 
-static int asset_open(rv_extension_handle s, const char *name, struct rv_file **file)
+int rv_asset_open(rv_extension_handle s, const char *name, struct rv_file **file)
 {
     (void)s;
     assert(!strcmp(name, "classic"));
@@ -486,20 +487,20 @@ static int asset_open(rv_extension_handle s, const char *name, struct rv_file **
 static const rv_color *canvas_colors;
 static int redraws;
 
-static int ui_set_colors(rv_extension_handle s, const rv_color *colors)
+int rv_ui_set_colors(rv_extension_handle s, const rv_color *colors)
 {
     (void)s;
     canvas_colors = colors;
     return RV_OK;
 }
 
-static void ui_refresh(rv_extension_handle s, const char *screen)
+void rv_ui_refresh(rv_extension_handle s, const char *screen)
 {
     (void)s;
     assert(!strcmp(screen, "theme"));
 }
 
-static void ui_redraw(rv_extension_handle s)
+void rv_ui_redraw(rv_extension_handle s)
 {
     (void)s;
     redraws++;
@@ -507,7 +508,7 @@ static void ui_redraw(rv_extension_handle s)
 static const struct rv_asset_provider *core_provider;
 static int provider_held; /* another extension has it */
 
-static int asset_set_provider(rv_extension_handle s, const struct rv_asset_provider *p)
+int rv_asset_set_provider(rv_extension_handle s, const struct rv_asset_provider *p)
 {
     (void)s;
     if (provider_held)
@@ -538,7 +539,7 @@ static const struct main_service host_service = {
     .assets_drop = assets_drop,
 };
 
-static const void *module_service(rv_extension_handle s, uint32_t module)
+const void *rv_module_service(rv_extension_handle s, uint32_t module)
 {
     (void)s;
     if (module == SWITCH_MODULE)
@@ -549,74 +550,39 @@ static const void *module_service(rv_extension_handle s, uint32_t module)
 
 static int timers;
 
-static struct rv_timer *timer_start(rv_extension_handle s, uint32_t ms, int repeat,
-                                    void (*callback)(void *arg), void *arg)
+struct rv_timer *rv_timer_start(rv_extension_handle s, uint32_t ms, int repeat,
+                                void (*callback)(void *arg), void *arg)
 {
     (void)s, (void)ms, (void)repeat, (void)callback, (void)arg;
     timers++;
     return (struct rv_timer *)&timers;
 }
 
-static void timer_stop(rv_extension_handle s, struct rv_timer *timer)
+void rv_timer_stop(rv_extension_handle s, struct rv_timer *timer)
 {
     (void)s, (void)timer;
     timers--;
 }
 
-static void ui_pane_refresh(rv_extension_handle s)
-{
-    (void)s;
-}
-
 static int reload_offers, reloads;
 static int reload_result = RV_OK, offer_result = RV_OK;
 
-static int media_library_reload(rv_extension_handle s)
+int rv_media_library_reload(rv_extension_handle s)
 {
     (void)s;
     reloads++;
     return reload_result;
 }
 
-static int media_library_reload_offer(rv_extension_handle s, const char *title,
-                                      const char *detail,
-                                      void (*later)(rv_extension_handle))
+int rv_media_library_reload_offer(rv_extension_handle s, const char *title,
+                                  const char *detail, void (*later)(void *arg),
+                                  void *arg)
 {
-    (void)s, (void)detail, (void)later;
+    (void)s, (void)detail, (void)later, (void)arg;
     assert(!strcmp(title, "Menu Covers"));
     reload_offers++;
     return offer_result;
 }
-static struct rv_api fake = {
-    .hook_bind = hook_bind,
-    .hook_unbind = hook_unbind,
-    .hook_next = hook_next,
-    .file_read = file_read,
-    .file_seek = file_seek,
-    .file_close = file_close,
-    .alloc = alloc,
-    .free = release,
-    .content_open = content_open,
-    .content_list = content_list,
-    .module_service = module_service,
-    .setting_get_int = setting_get_int,
-    .setting_set_int = setting_set_int,
-    .setting_read = setting_read,
-    .setting_write = setting_write,
-    .module_load = module_load,
-    .module_unload = module_unload,
-    .asset_open = asset_open,
-    .ui_set_colors = ui_set_colors,
-    .ui_refresh = ui_refresh,
-    .ui_redraw = ui_redraw,
-    .asset_set_provider = asset_set_provider,
-    .firmware_open = firmware_open,
-    .timer_start = timer_start,
-    .timer_stop = timer_stop,
-    .ui_pane_refresh = ui_pane_refresh,
-    .media_library_reload = media_library_reload,
-    .media_library_reload_offer = media_library_reload_offer,
-};
 
 static void put16(uint8_t *p, uint32_t v)
 {
@@ -972,7 +938,7 @@ static void reader_contracts(void)
            !strcmp(look.name, "Test") && look.appearances == RVT_APPEARANCE_DARK &&
            place.offset == RVT_HEADER_BYTES &&
            place.bytes == b.size - RVT_HEADER_BYTES);
-    file_close(NULL, opened);
+    rv_file_close(NULL, opened);
     provided = NULL;
     assert(apply(&b, assets));
 
@@ -2067,13 +2033,13 @@ static void scan_contracts(void)
     struct pack_place place;
     char id[RVT_ID_BYTES] = "t05";
     assert(theme_open(id, 1, &file, &look, &place) == THEME_OK && look.dark && file);
-    file_close(NULL, file);
+    rv_file_close(NULL, file);
     assert(theme_open(id, 0, &file, &look, &place) == THEME_NOT_IN_APPEARANCE &&
            look.dark && file);
     assert(!strcmp(look.id, "t05") && look.appearances == RVT_APPEARANCE_DARK);
     assert(place.offset == RVT_HEADER_BYTES &&
            place.bytes == opened_theme.size - RVT_HEADER_BYTES);
-    file_close(NULL, file);
+    rv_file_close(NULL, file);
     strcpy(id, "classic");
     assert(theme_open(id, 1, &file, &look, &place) == THEME_UNAVAILABLE && !file);
     strcpy(id, "broken");
@@ -2188,25 +2154,26 @@ static void classic_mapping(void)
 
 enum { COPIED_DAY = 0x0dad8001 };
 
-static uint32_t ui_stock_view(uint32_t view)
+static int copied_panes; /* whether the fake core has the copied pane */
+
+uint32_t rv_ui_stock_view(uint32_t view)
 {
-    return view == COPIED_DAY ? RES_Alarms_PickDate_Preivew_NumericDay : view;
+    return copied_panes && view == COPIED_DAY ? RES_Alarms_PickDate_Preivew_NumericDay
+                                              : view;
 }
 
 /* The day number of a copied Calendars pane keeps its stock black in dark
- * mode, as the stock pane's does; a core without ui_stock_view leaves the id. */
+ * mode, as the stock pane's does. */
 static void copied_view_text(void)
 {
     style_set_dark(1);
     expect_text(black, RES_Alarms_PickDate_Preivew_NumericDay, 0, 0, 0);
-    assert(stock_id(COPIED_DAY) == COPIED_DAY);
-    fake.size = sizeof fake;
-    fake.ui_stock_view = ui_stock_view;
-    assert(stock_id(COPIED_DAY) == RES_Alarms_PickDate_Preivew_NumericDay);
-    assert(stock_id(ORDINARY_VIEW) == ORDINARY_VIEW);
-    expect_text(black, stock_id(COPIED_DAY), 0, 0, 0);
-    fake.size = 0;
-    fake.ui_stock_view = NULL;
+    assert(rv_ui_stock_view(COPIED_DAY) == COPIED_DAY);
+    copied_panes = 1;
+    assert(rv_ui_stock_view(COPIED_DAY) == RES_Alarms_PickDate_Preivew_NumericDay);
+    assert(rv_ui_stock_view(ORDINARY_VIEW) == ORDINARY_VIEW);
+    expect_text(black, rv_ui_stock_view(COPIED_DAY), 0, 0, 0);
+    copied_panes = 0;
     style_set_dark(0);
 }
 
@@ -2737,7 +2704,7 @@ static void look_contracts(void)
     style_set_dark(0);
     style_set_accent(ACCENT_DEFAULT);
     strcpy(theme_id_setting, "example");
-    setting_set_int(NULL, KEY_DARK, DARK_ON);
+    rv_setting_set_int(NULL, KEY_DARK, DARK_ON);
     setting_ints[KEY_ACCENT] = ACCENT_DEFAULT;
     setting_ints[KEY_AVAILABLE] = 1;
     folder_count = 0;
@@ -2786,8 +2753,8 @@ static void look_contracts(void)
            !look_problem(PANE_DARK) && !look_problem(PANE_THEME) &&
            !strcmp(look_appearance_note(), "Theme only supports light mode"));
     latch_unload();
-    setting_set_int(NULL, KEY_DARK,
-                    DARK_ON); /* the press, as the store sees it first */
+    rv_setting_set_int(NULL, KEY_DARK,
+                       DARK_ON); /* the press, as the store sees it first */
     look_switch(id, 1, ACCENT_DEFAULT, PANE_DARK);
     assert(!look_state.active.dark && setting_ints[KEY_DARK] == DARK_OFF &&
            !look_problem(PANE_DARK) &&
@@ -2800,7 +2767,7 @@ static void look_contracts(void)
            setting_ints[KEY_DARK] == DARK_ON &&
            !strcmp(look_appearance_note(), "Theme only supports dark mode"));
     latch_unload();
-    setting_set_int(NULL, KEY_DARK, DARK_OFF);
+    rv_setting_set_int(NULL, KEY_DARK, DARK_OFF);
     look_switch(id, 0, ACCENT_DEFAULT, PANE_DARK);
     assert(look_state.active.dark && setting_ints[KEY_DARK] == DARK_ON &&
            !look_problem(PANE_DARK) &&
@@ -2933,11 +2900,11 @@ static void dark_mode_contracts(void)
 {
     struct built light_only;
     char id[RVT_ID_BYTES];
-    setting_set_int(NULL, KEY_DARK, DARK_ON);
+    rv_setting_set_int(NULL, KEY_DARK, DARK_ON);
     assert(dark_mode_wanted() && !dark_mode_auto());
-    setting_set_int(NULL, KEY_DARK, DARK_OFF);
+    rv_setting_set_int(NULL, KEY_DARK, DARK_OFF);
     assert(!dark_mode_wanted());
-    setting_set_int(NULL, KEY_DARK, DARK_AUTO);
+    rv_setting_set_int(NULL, KEY_DARK, DARK_AUTO);
     assert(dark_mode_auto() && dark_mode_wanted()); /* Berlin, 23:00 */
     clock_now[DateTime_hour] = 13;
     assert(!dark_mode_wanted());
@@ -3117,7 +3084,7 @@ static void covers_contracts(void)
 
 int main(void)
 {
-    rv_module_entry(&fake, NULL);
+    rv_module_entry(NULL);
     assert(main_module == &host_service);
     build_bank();
 

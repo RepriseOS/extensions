@@ -14,7 +14,6 @@
 #include "rv_ui.h"
 #include "shared.h"
 
-static const struct rv_api *api;
 static rv_extension_handle self;
 
 enum { DEPTH_BAND, DEPTH_PARAMETER, DEPTH_EDIT, DEPTHS };
@@ -133,8 +132,8 @@ static void draw_response(const struct rv_context *ctx, const struct rv_canvas *
     }
     label(PARAM_PRECUT, precut, value);
     int right = c->width - 8;
-    int value_width = c->gfx->measure(RV_FONT_TEXT, value);
-    int title_width = c->gfx->measure(RV_FONT_TEXT, title);
+    int value_width = rv_gfx_measure(RV_FONT_TEXT, value);
+    int title_width = rv_gfx_measure(RV_FONT_TEXT, title);
     rv_canvas_text(c, right - value_width - 6 - title_width, 3, title_width, 24, title,
                    0, RV_ALIGN_LEFT, RV_CANVAS_MUTED);
     rv_canvas_text(c, right - value_width, 3, value_width, 24, value, 0, RV_ALIGN_RIGHT,
@@ -206,11 +205,10 @@ static void draw_parameters(const struct rv_context *ctx, const struct rv_canvas
                     PARAM_COUNT - INLINE_COUNT);
 }
 
-static void draw(const struct rv_context *ctx, const struct rv_gfx *g, int width,
-                 int height)
+static void draw(const struct rv_context *ctx, int width, int height)
 {
     struct rv_canvas c;
-    rv_canvas_begin(&c, g, width, height);
+    rv_canvas_begin(&c, width, height);
     if (editor.response) {
         draw_response(ctx, &c);
         return;
@@ -286,7 +284,7 @@ static int input(const struct rv_context *ctx, const struct rv_input *input)
             break;
         }
     }
-    api->ui_invalidate(self);
+    rv_ui_invalidate(self, NULL);
     return 1;
 }
 
@@ -313,10 +311,8 @@ static const struct rv_descriptor module = {
     RV_SCREENS(screens),
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    api = core;
     self = handle;
     return &module;
 }

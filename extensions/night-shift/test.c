@@ -50,22 +50,22 @@ static uint32_t passed[3];
 
 enum { next_result = 3 };
 
-static void *allocate(rv_extension_handle ext, uint32_t bytes)
+void *rv_alloc(rv_extension_handle ext, uint32_t bytes)
 {
     (void)ext;
     allocations++;
     return calloc(1, bytes);
 }
 
-static void release(rv_extension_handle ext, void *ptr)
+void rv_free(rv_extension_handle ext, void *ptr)
 {
     (void)ext;
     allocations--;
     free(ptr);
 }
 
-static uint32_t next(const void *ctx, uint32_t a, uint32_t b, uint32_t c, uint32_t d,
-                     uint32_t e, uint32_t f)
+uint32_t rv_hook_next(const void *ctx, uint32_t a, uint32_t b, uint32_t c, uint32_t d,
+                      uint32_t e, uint32_t f)
 {
     (void)ctx;
     (void)d;
@@ -81,9 +81,7 @@ static void put16(uint8_t *dest, uint16_t value)
 {
     memcpy(dest, &value, sizeof value);
 }
-static const struct rv_api mock = {
-    .alloc = allocate, .free = release, .hook_next = next};
-const struct rv_api *api = &mock;
+
 rv_extension_handle self;
 
 /* Sunrise and sunset against NOAA's formula in double precision, in UTC. */

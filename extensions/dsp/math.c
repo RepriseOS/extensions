@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* rv_exp, rv_log and rv_sin_cos adapted from RepriseOS payload/eq_coefficients.c
+/* dsp_exp, dsp_log and dsp_sin_cos adapted from RepriseOS payload/eq_coefficients.c
  * (8fc840d) by lgreitis. */
 
-#include "rv_dsp.h"
+#include "dsp.h"
 
-double rv_exp(double x)
+double dsp_exp(double x)
 {
     double sum = 1.0, term = 1.0;
     for (unsigned int n = 1; n <= 18; n++) {
@@ -15,7 +15,7 @@ double rv_exp(double x)
 }
 
 /* Range reduction by halving, then the atanh series. */
-double rv_log(double value)
+double dsp_log(double value)
 {
     int power = 0;
     while (value >= 2.0) {
@@ -34,7 +34,7 @@ double rv_log(double value)
     return 2.0 * sum + power * 0.693147180559945309;
 }
 
-void rv_sin_cos(double x, double *sine, double *cosine)
+void dsp_sin_cos(double x, double *sine, double *cosine)
 {
     double s = x, c = 1.0, st = x, ct = 1.0;
     for (unsigned int n = 1; n <= 11; n++) {
@@ -48,7 +48,7 @@ void rv_sin_cos(double x, double *sine, double *cosine)
 }
 
 /* Newton iteration from above. */
-double rv_sqrt(double value)
+double dsp_sqrt(double value)
 {
     if (!(value > 0.0))
         return 0.0;
@@ -58,7 +58,7 @@ double rv_sqrt(double value)
     return root;
 }
 
-double rv_decibels(int tenths, unsigned int divisor)
+double dsp_decibels(int tenths, unsigned int divisor)
 {
-    return rv_exp(2.302585092994045684 * tenths / divisor);
+    return dsp_exp(2.302585092994045684 * tenths / divisor);
 }

@@ -387,7 +387,7 @@ def process_tests(dll):
 
     def expected(frames, rate):
         """One process call: a pending set is taken unless an on/off fade
-        lasts, a new rate takes it at once, then rv_fade_run_limited's blend."""
+        lasts, a new rate takes it at once, then dsp_fade_run_limited's blend."""
         pending = engine["pending"]
         if (pending is not None and not switching()) or rate != engine["new"].rate:
             take(pending if pending is not None else engine["new"].chosen, rate)

@@ -27,7 +27,7 @@
 
 #include "crossfeed.h"
 #include "q31.h"
-#include "rv_dsp.h"
+#include "dsp.h"
 #include "rv_libc.h"
 
 enum {
@@ -48,12 +48,7 @@ struct crossfeed_state {
 };
 static struct crossfeed_state playing, fading;
 static struct rv_effect effect;
-static struct rv_limiter limiter;
-
-void crossfeed_start(const struct rv_api *core)
-{
-    effect.api = core;
-}
+static struct dsp_limiter limiter;
 
 void crossfeed_publish(const struct crossfeed_set *set)
 {
@@ -102,8 +97,8 @@ static void take(uint32_t rate)
      * silence. A new rate alone keeps what the limiter holds, which plays out. */
     int turns_on = set->mode != CROSSFEED_OFF && was == CROSSFEED_OFF;
     if (turns_on)
-        rv_limiter_rest(&limiter);
-    rv_effect_taken(&effect, rate, turns_on ? RV_LIMITER_FRAMES : 0);
+        dsp_limiter_rest(&limiter);
+    rv_effect_taken(&effect, rate, turns_on ? DSP_LIMITER_FRAMES : 0);
 }
 
 static void simple(struct crossfeed_state *state, const int16_t *in, int32_t *out,
@@ -179,6 +174,6 @@ void crossfeed_process(int16_t *samples, uint32_t frames, uint32_t rate)
 {
     if (rv_effect_pending(&effect, rate))
         take(rate);
-    rv_fade_run_limited(&effect.fade, &limiter, run, &playing, &fading, samples,
-                        frames);
+    dsp_fade_run_limited(&effect.fade, &limiter, run, &playing, &fading, samples,
+                         frames);
 }

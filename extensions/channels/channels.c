@@ -27,8 +27,6 @@
 #include "channels.h"
 #include "rv_audio.h"
 
-static const struct rv_api *api;
-
 static struct channels_set next;
 static struct rv_handoff handoff;
 
@@ -40,14 +38,9 @@ struct channels_state {
 static struct channels_state playing, fading;
 static struct rv_fade fade;
 
-void channels_start(const struct rv_api *core)
-{
-    api = core;
-}
-
 void channels_publish(const struct channels_set *set)
 {
-    rv_handoff_publish(api, &handoff, &next, set, sizeof next);
+    rv_handoff_publish(&handoff, &next, set, sizeof next);
 }
 
 void channels_coefficients(unsigned int percent, int32_t *gain_out, int32_t *cross_out)

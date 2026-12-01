@@ -8,7 +8,6 @@
 #include "rv_ui.h"
 #include <stddef.h>
 
-static const struct rv_api *api;
 static rv_extension_handle self;
 static int stopping;
 
@@ -50,7 +49,7 @@ static struct borrower *remember(void *model)
     for (struct borrower *b = borrowers; b; b = b->next)
         if (b->model == model)
             return b;
-    struct borrower *b = api->alloc(self, sizeof *b);
+    struct borrower *b = rv_alloc(self, sizeof *b);
     if (b) {
         *b = (struct borrower){.next = borrowers, .model = model};
         borrowers = b;
@@ -64,18 +63,18 @@ static uint32_t destroy(uintptr_t model, const void *next)
         struct borrower *b = *link;
         if (b->model == (void *)model) {
             *link = b->next;
-            api->free(self, b);
+            rv_free(self, b);
             break;
         }
     }
-    return api->hook_next(next, model, 0, 0, 0, 0, 0);
+    return rv_hook_next(next, model, 0, 0, 0, 0, 0);
 }
 
 static uint32_t property(uintptr_t model_address, uint32_t type, uint32_t property,
                          uint32_t row, const void *next, uintptr_t *out)
 {
     uint32_t handled =
-        api->hook_next(next, model_address, type, property, row, (uintptr_t)out, 0);
+        rv_hook_next(next, model_address, type, property, row, (uintptr_t)out, 0);
     if (!handled || stopping || type != Property_Drawable || (int32_t)row < 0 ||
         (property != Property_PodcastStatus &&
          property != Property_PodcastStatusSelected &&
@@ -136,7 +135,7 @@ static void unload(void)
             if (progress_bitmap_owns(RV_FIELD(icon, Bitmap_pixels, const void *)))
                 Bitmap_LoadResource(icon, b->native[selected], 0, 0);
         }
-        api->free(self, b);
+        rv_free(self, b);
     }
 }
 
@@ -151,10 +150,8 @@ static const struct rv_descriptor descriptor = {
     .unload = unload,
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    api = core;
     self = handle;
     return &descriptor;
 }

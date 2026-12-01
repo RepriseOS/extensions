@@ -22,7 +22,6 @@
 #define KEY_IN_MUSIC 1 /* Settings > Music Menu and Main Menu flip these two */
 #define KEY_IN_MAIN 2
 
-static const struct rv_api *api;
 static rv_extension_handle self;
 
 /* Play Last flag of the Add to On-The-Go in progress, -1 when none is. */
@@ -34,7 +33,7 @@ static uint32_t on_the_go_add(uint32_t otg, uint32_t row, uint32_t browser,
                               uint32_t save, const void *next)
 {
     if (adding < 0)
-        return api->hook_next(next, otg, row, browser, save, 0, 0);
+        return rv_hook_next(next, otg, row, browser, save, 0, 0);
     if ((int32_t)row == -1)
         queue_add_browser((void *)browser, adding);
     return 1;
@@ -88,7 +87,7 @@ static uint32_t toggle_stopped(uint32_t player, const void *next)
 {
     if (queue_start_idle())
         return 1;
-    return api->hook_next(next, player, 0, 0, 0, 0, 0);
+    return rv_hook_next(next, player, 0, 0, 0, 0, 0);
 }
 
 static int upcoming(const struct rv_context *ctx)
@@ -107,7 +106,7 @@ static void refresh_queue(void *arg)
 {
     (void)arg;
     if (queue_changed())
-        api->ui_refresh(self, "queue");
+        rv_ui_refresh(self, "queue");
 }
 
 static void queue_opened(const struct rv_context *ctx)
@@ -116,7 +115,7 @@ static void queue_opened(const struct rv_context *ctx)
     if (queue_views++)
         return;
     queue_changed();
-    refresh_timer = api->timer_start(self, 500, 1, refresh_queue, NULL);
+    refresh_timer = rv_timer_start(self, 500, 1, refresh_queue, NULL);
 }
 
 static void queue_closed(const struct rv_context *ctx)
@@ -124,7 +123,7 @@ static void queue_closed(const struct rv_context *ctx)
     (void)ctx;
     if (--queue_views)
         return;
-    rv_timer_cancel(api, self, &refresh_timer);
+    rv_timer_cancel(self, &refresh_timer);
 }
 
 static uint32_t song_count(const struct rv_context *ctx)
@@ -156,7 +155,7 @@ static int song_select(const struct rv_context *ctx, uint32_t index)
         UI_GetControllerRegistry(), "TMediaNowPlayingCntlr", "TMediaNowPlayingCntlr");
     if (created)
         rv_controller_push(ctx->controller, created);
-    api->ui_select(self, "queue", 0);
+    rv_ui_select(self, "queue", 0);
     return 0;
 }
 
@@ -178,21 +177,21 @@ static int can_move_down(const struct rv_context *ctx)
 static void move_top(const struct rv_context *ctx)
 {
     queue_move(ctx->row, 0);
-    api->ui_refresh(self, "queue");
+    rv_ui_refresh(self, "queue");
 }
 
 static void move_up(const struct rv_context *ctx)
 {
     if (ctx->row > 0)
         queue_move(ctx->row, ctx->row - 1);
-    api->ui_refresh(self, "queue");
+    rv_ui_refresh(self, "queue");
 }
 
 static void move_down(const struct rv_context *ctx)
 {
     if (ctx->row >= 0)
         queue_move(ctx->row, ctx->row + 1);
-    api->ui_refresh(self, "queue");
+    rv_ui_refresh(self, "queue");
 }
 
 static void move_bottom(const struct rv_context *ctx)
@@ -200,14 +199,14 @@ static void move_bottom(const struct rv_context *ctx)
     uint32_t count = queue_rows();
     if (count)
         queue_move(ctx->row, count - 1);
-    api->ui_refresh(self, "queue");
+    rv_ui_refresh(self, "queue");
 }
 
 static void remove_song(const struct rv_context *ctx)
 {
     queue_remove(ctx->row);
-    api->ui_refresh(self, "queue");
-    api->ui_select(self, "queue", ctx->row > 0 ? (uint32_t)ctx->row - 1 : 0);
+    rv_ui_refresh(self, "queue");
+    rv_ui_select(self, "queue", ctx->row > 0 ? (uint32_t)ctx->row - 1 : 0);
 }
 
 /* Browse Album, Artist and Compilation as the stock song list offers them:
@@ -302,7 +301,7 @@ static void browse_compilation(const struct rv_context *ctx)
 
 static const struct file_info_service *file_info(void)
 {
-    return api->extension_service(FILE_INFO_ID);
+    return rv_extension_service(FILE_INFO_ID);
 }
 
 static int can_show_info(const struct rv_context *ctx)
@@ -341,7 +340,7 @@ static int clear_chosen(const struct rv_context *ctx, uint32_t index)
     (void)ctx;
     if (index == 0) {
         queue_clear();
-        api->ui_refresh(self, "queue");
+        rv_ui_refresh(self, "queue");
     }
     return 1;
 }
@@ -400,7 +399,7 @@ static void changed(uint16_t key)
     if (key == RV_SETTING_KEY_ALL) {
         int import = first_load;
         first_load = 0;
-        migrate_menu_visibility(api, self, import, OLD_MENU_KEY, KEY_IN_MUSIC, 1,
+        migrate_menu_visibility(self, import, OLD_MENU_KEY, KEY_IN_MUSIC, 1,
                                 KEY_IN_MAIN, 0);
     }
 }
@@ -419,10 +418,8 @@ static const struct rv_descriptor extension = {
     RV_ENTRIES(entries),
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    api = core;
     self = handle;
     return &extension;
 }

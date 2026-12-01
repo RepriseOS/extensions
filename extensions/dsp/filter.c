@@ -6,7 +6,7 @@
  * Coefficients adapted from RepriseOS payload/eq_coefficients.c (93f6a45) by
  * lgreitis. */
 
-#include "rv_dsp.h"
+#include "dsp.h"
 
 #define SCALE 16777216
 
@@ -31,26 +31,26 @@ static int stable(int32_t out[5], const double b[3], const double a[3])
            (int64_t)SCALE - out[3] + out[4] > 0;
 }
 
-int rv_dsp_biquad(int32_t out[5], unsigned int type, unsigned int hz,
-                  unsigned int q_tenths, int gain_tenths_db,
-                  unsigned int precut_tenths_db, unsigned int rate)
+int dsp_biquad(int32_t out[5], unsigned int type, unsigned int hz,
+               unsigned int q_tenths, int gain_tenths_db, unsigned int precut_tenths_db,
+               unsigned int rate)
 {
-    if (type > RV_DSP_HIGH_SHELF || hz < 20 || hz > 20000 || q_tenths < 3 ||
+    if (type > DSP_HIGH_SHELF || hz < 20 || hz > 20000 || q_tenths < 3 ||
         q_tenths > 50 || gain_tenths_db < -120 || gain_tenths_db > 120 ||
         precut_tenths_db > 100 || (rate != 44100 && rate != 48000))
         return 0;
 
     double b[3] = {1.0, 0.0, 0.0}, d[3] = {1.0, 0.0, 0.0};
-    double attenuation = rv_decibels(-(int)precut_tenths_db, 200);
-    if (type != RV_DSP_FLAT && gain_tenths_db != 0) {
+    double attenuation = dsp_decibels(-(int)precut_tenths_db, 200);
+    if (type != DSP_FLAT && gain_tenths_db != 0) {
         double s, c;
-        rv_sin_cos(6.283185307179586477 * hz / rate, &s, &c);
-        double a = rv_decibels(gain_tenths_db, 400);
+        dsp_sin_cos(6.283185307179586477 * hz / rate, &s, &c);
+        double a = dsp_decibels(gain_tenths_db, 400);
         double alpha = s * 5.0 / q_tenths;
 
         /* RBJ Audio EQ Cookbook, using Q for both bells and shelves.
          * https://www.w3.org/TR/audio-eq-cookbook/ */
-        if (type == RV_DSP_PEAKING) {
+        if (type == DSP_PEAKING) {
             b[0] = 1.0 + alpha * a;
             b[1] = -2.0 * c;
             b[2] = 1.0 - alpha * a;
@@ -60,8 +60,8 @@ int rv_dsp_biquad(int32_t out[5], unsigned int type, unsigned int hz,
         } else {
             /* The high shelf is the low shelf at z -> -z: cos(w) and the odd
              * terms change sign, which floating point represents exactly. */
-            double sign = type == RV_DSP_LOW_SHELF ? 1.0 : -1.0, m = sign * c;
-            double beta = 2.0 * rv_decibels(gain_tenths_db, 800) * alpha;
+            double sign = type == DSP_LOW_SHELF ? 1.0 : -1.0, m = sign * c;
+            double beta = 2.0 * dsp_decibels(gain_tenths_db, 800) * alpha;
             b[0] = a * ((a + 1.0) - (a - 1.0) * m + beta);
             b[1] = sign * 2.0 * a * ((a - 1.0) - (a + 1.0) * m);
             b[2] = a * ((a + 1.0) - (a - 1.0) * m - beta);
@@ -88,8 +88,8 @@ static void shelf(double n[2], double d[2], unsigned int hz, int gain_tenths, in
                   unsigned int rate)
 {
     double s, c;
-    rv_sin_cos(3.141592653589793238 * hz / rate, &s, &c);
-    double g = rv_decibels(gain_tenths, 400);
+    dsp_sin_cos(3.141592653589793238 * hz / rate, &s, &c);
+    double g = dsp_decibels(gain_tenths, 400);
     if (low) {
         n[0] = s * g + c;
         n[1] = s * g - c;
@@ -103,17 +103,17 @@ static void shelf(double n[2], double d[2], unsigned int hz, int gain_tenths, in
     }
 }
 
-int rv_dsp_bishelf(int32_t out[5], unsigned int low_hz, unsigned int high_hz,
-                   int low_gain_tenths, int high_gain_tenths, int gain_tenths,
-                   unsigned int rate)
+int dsp_bishelf(int32_t out[5], unsigned int low_hz, unsigned int high_hz,
+                int low_gain_tenths, int high_gain_tenths, int gain_tenths,
+                unsigned int rate)
 {
     if (low_hz < 20 || low_hz > 20000 || high_hz < 20 || high_hz > 20000 ||
         low_gain_tenths < -240 || low_gain_tenths > 240 || high_gain_tenths < -240 ||
         high_gain_tenths > 240 || gain_tenths < -240 || gain_tenths > 240 ||
         (rate != 44100 && rate != 48000))
         return 0;
-    /* 10^(dB / 20) as the square of 10^(dB / 40), which keeps rv_exp in range. */
-    double half = rv_decibels(gain_tenths, 400), gain = half * half;
+    /* 10^(dB / 20) as the square of 10^(dB / 40), which keeps dsp_exp in range. */
+    double half = dsp_decibels(gain_tenths, 400), gain = half * half;
     double b[3] = {gain, 0.0, 0.0}, d[3] = {1.0, 0.0, 0.0};
     if (low_gain_tenths != 0 || high_gain_tenths != 0) {
         double ln[2], ld[2], hn[2], hd[2];
@@ -129,9 +129,9 @@ int rv_dsp_bishelf(int32_t out[5], unsigned int low_hz, unsigned int high_hz,
     return stable(out, b, d);
 }
 
-void rv_dsp_attenuate(int32_t coefficients[3], unsigned int precut_tenths_db)
+void dsp_attenuate(int32_t coefficients[3], unsigned int precut_tenths_db)
 {
-    double gain = rv_decibels(-(int)precut_tenths_db, 200);
+    double gain = dsp_decibels(-(int)precut_tenths_db, 200);
     for (unsigned int i = 0; i < 3; i++) {
         double scaled = coefficients[i] * gain;
         coefficients[i] = (int32_t)(scaled + (scaled < 0.0 ? -0.5 : 0.5));
@@ -145,7 +145,7 @@ static __attribute__((noinline)) int power_tenths(double power, int round_up)
         return -480;
     if (!(power < 63095.7344480193))
         return 480;
-    double tenths = rv_log(power) * 43.42944819032518;
+    double tenths = dsp_log(power) * 43.42944819032518;
     int result = (int)tenths;
     if (round_up)
         return result < tenths ? result + 1 : result;
@@ -185,20 +185,20 @@ static double stage_power(const struct peak_stage *stages, unsigned int count, d
     return denominator > 0.0 ? numerator / denominator : 1e30;
 }
 
-void rv_dsp_response(const int32_t (*coefficients)[5], unsigned int count,
-                     unsigned int rate, int16_t *tenths, unsigned int points)
+void dsp_response(const int32_t (*coefficients)[5], unsigned int count,
+                  unsigned int rate, int16_t *tenths, unsigned int points)
 {
-    struct peak_stage stages[RV_DSP_STAGES];
-    if (count > RV_DSP_STAGES) {
+    struct peak_stage stages[DSP_STAGES];
+    if (count > DSP_STAGES) {
         memset(tenths, 0, points * sizeof *tenths);
         return;
     }
     peak_stages(stages, coefficients, count);
     /* ln 1000 over the steps: three decades from 20 Hz. */
-    double ratio = rv_exp(6.907755278982137 / (points - 1)), hz = 20.0;
+    double ratio = dsp_exp(6.907755278982137 / (points - 1)), hz = 20.0;
     for (unsigned int i = 0; i < points; i++) {
         double s, c;
-        rv_sin_cos(6.283185307179586477 * hz / rate, &s, &c);
+        dsp_sin_cos(6.283185307179586477 * hz / rate, &s, &c);
         tenths[i] = (int16_t)power_tenths(stage_power(stages, count, c), 0);
         hz *= ratio;
     }
@@ -214,7 +214,7 @@ static double peak_power(const struct peak_stage *stages, unsigned int count, do
 static double tan_half(double hz, unsigned int rate)
 {
     double s, c;
-    rv_sin_cos(6.283185307179586477 * hz / rate, &s, &c);
+    dsp_sin_cos(6.283185307179586477 * hz / rate, &s, &c);
     return s / (1.0 + c);
 }
 
@@ -243,20 +243,20 @@ static double peak_refine(const struct peak_stage *stages, unsigned int count, d
     return f1 > f2 ? f1 : f2;
 }
 
-int rv_dsp_peak(const int32_t (*coefficients)[5], unsigned int count, unsigned int rate)
+int dsp_peak(const int32_t (*coefficients)[5], unsigned int count, unsigned int rate)
 {
     enum { POINTS = 48 };
-    struct peak_stage stages[RV_DSP_STAGES];
-    double grid[POINTS], starts[POINTS + RV_DSP_STAGES];
+    struct peak_stage stages[DSP_STAGES];
+    double grid[POINTS], starts[POINTS + DSP_STAGES];
     unsigned int start_count = 0;
-    if (count > RV_DSP_STAGES || (rate != 44100 && rate != 48000))
+    if (count > DSP_STAGES || (rate != 44100 && rate != 48000))
         return 0;
     peak_stages(stages, coefficients, count);
 
     /* RBJ filters keep their shape on a log tan(w / 2) axis, so a uniform grid
      * there resolves narrow bells near Nyquist as well as at low frequencies. */
     double low = tan_half(20.0, rate), high = tan_half(20000.0, rate);
-    double ratio = rv_exp(rv_log(high / low) / (POINTS - 1)), u = low;
+    double ratio = dsp_exp(dsp_log(high / low) / (POINTS - 1)), u = low;
     double best = 0.0;
     for (unsigned int k = 0; k < POINTS; k++) {
         grid[k] = peak_power(stages, count, u);
@@ -278,10 +278,10 @@ int rv_dsp_peak(const int32_t (*coefficients)[5], unsigned int count, unsigned i
                a2 = coefficients[i][4] / (double)SCALE;
         if (!(a2 > 0.0) || a1 * a1 >= 4.0 * a2)
             continue;
-        double c = -a1 / (2.0 * rv_sqrt(a2));
+        double c = -a1 / (2.0 * dsp_sqrt(a2));
         if (!(c > -1.0 && c < 1.0))
             continue;
-        u = rv_sqrt((1.0 - c) / (1.0 + c));
+        u = dsp_sqrt((1.0 - c) / (1.0 + c));
         if (u >= low && u <= high)
             starts[start_count++] = u;
     }

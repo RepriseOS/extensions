@@ -140,7 +140,7 @@ void Bitmap_LoadResource(void *b, const void *resource, uint32_t a, uint32_t fla
         (const uint8_t *)resource + BMap_payload;
 }
 
-static void *allocate(rv_extension_handle h, uint32_t bytes)
+void *rv_alloc(rv_extension_handle h, uint32_t bytes)
 {
     (void)h;
     if (fail_alloc)
@@ -149,15 +149,15 @@ static void *allocate(rv_extension_handle h, uint32_t bytes)
     return calloc(1, bytes);
 }
 
-static void release(rv_extension_handle h, void *p)
+void rv_free(rv_extension_handle h, void *p)
 {
     (void)h;
     allocations--;
     free(p);
 }
 
-static uint32_t next_call(const void *next, uintptr_t m, uintptr_t type, uintptr_t prop,
-                          uintptr_t row, uintptr_t out, uintptr_t unused)
+uint32_t rv_hook_next(const void *next, uintptr_t m, uintptr_t type, uintptr_t prop,
+                      uintptr_t row, uintptr_t out, uintptr_t unused)
 {
     (void)row;
     (void)unused;
@@ -174,8 +174,6 @@ static uint32_t next_call(const void *next, uintptr_t m, uintptr_t type, uintptr
     *(uintptr_t *)out = (uintptr_t)icon_of((void *)m, selected);
     return native_result;
 }
-static const struct rv_api test_api = {
-    .alloc = allocate, .free = release, .hook_next = next_call};
 
 static void put_word(uint8_t *p, uint32_t value)
 {
@@ -256,7 +254,7 @@ int main(void)
             b[32 + colors * 4 + j] = j % colors;
         check_pixels(v);
     }
-    rv_module_entry(&test_api, NULL);
+    rv_module_entry(NULL);
     assert(!render());
     bookmark = 60000;
     assert(render());

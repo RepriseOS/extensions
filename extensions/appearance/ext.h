@@ -5,8 +5,7 @@
 #include "rv_api.h"
 #include <stdint.h>
 
-/* The core's table and this extension's handle, set by each module's entry. */
-extern const struct rv_api *api;
+/* This extension's handle, set by each module's entry. */
 extern rv_extension_handle self;
 
 /* The settings. KEY_AVAILABLE shows the Appearance row: on from load until a
@@ -27,7 +26,7 @@ enum {
 static inline int read_exact(struct rv_file *file, void *out, uint32_t bytes)
 {
     uint32_t got = 0;
-    return api->file_read(self, file, out, bytes, &got) == RV_OK && got == bytes;
+    return rv_file_read(self, file, out, bytes, &got) == RV_OK && got == bytes;
 }
 
 #endif

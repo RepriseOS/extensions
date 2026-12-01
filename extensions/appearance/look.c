@@ -86,7 +86,7 @@ static void apply_roles(void)
     const uint8_t *text = style_color(RVT_ROLE_TEXT),
                   *background = style_color(RVT_ROLE_BACKGROUND);
     if (!style_not_stock()) {
-        api->ui_set_colors(self, NULL);
+        rv_ui_set_colors(self, NULL);
         return;
     }
     canvas_roles[RV_COLOR_BACKGROUND] = argb(background);
@@ -111,13 +111,13 @@ static void apply_roles(void)
         canvas_roles[RV_COLOR_BAR_END] = OPAQUE | SelectionBarColor_GradientEnd;
         canvas_roles[RV_COLOR_BAR_BOTTOM_LINE] = OPAQUE | SelectionBarColor_BottomLine;
     }
-    api->ui_set_colors(self, canvas_roles);
+    rv_ui_set_colors(self, canvas_roles);
 }
 
 static uint32_t theme_setting(char id[RVT_ID_BYTES])
 {
     memset(id, 0, RVT_ID_BYTES);
-    return api->setting_read(self, KEY_THEME, id, RVT_ID_BYTES - 1);
+    return rv_setting_read(self, KEY_THEME, id, RVT_ID_BYTES - 1);
 }
 
 /* Writes the settings to say what is on the screen; `asked` is the appearance
@@ -128,27 +128,27 @@ static void settings_write_back(int asked)
     busy = 1;
     theme_setting(id);
     if (!standing_in && memcmp(id, look_state.active.id, RVT_ID_BYTES))
-        api->setting_write(self, KEY_THEME, RV_SETTING_TYPE_STRING,
+        rv_setting_write(self, KEY_THEME, RV_SETTING_TYPE_STRING,
                            look_state.active.id,
                            (uint32_t)strlen(look_state.active.id));
     if (asked != look_state.active.dark)
-        api->setting_set_int(self, KEY_DARK,
+        rv_setting_set_int(self, KEY_DARK,
                              look_state.active.dark ? DARK_ON : DARK_OFF);
-    if ((unsigned)api->setting_get_int(self, KEY_ACCENT) != look_state.active.accent)
-        api->setting_set_int(self, KEY_ACCENT, (int32_t)look_state.active.accent);
+    if ((unsigned)rv_setting_get_int(self, KEY_ACCENT) != look_state.active.accent)
+        rv_setting_set_int(self, KEY_ACCENT, (int32_t)look_state.active.accent);
     busy = 0;
 }
 
 static const struct switch_service *switcher_load(void)
 {
-    switcher_loaded = api->module_load(self, SWITCH_MODULE) == RV_OK;
-    return switcher_loaded ? api->module_service(self, SWITCH_MODULE) : NULL;
+    switcher_loaded = rv_module_load(self, SWITCH_MODULE) == RV_OK;
+    return switcher_loaded ? rv_module_service(self, SWITCH_MODULE) : NULL;
 }
 
 static void switcher_unload(void)
 {
     if (switcher_loaded)
-        api->module_unload(self, SWITCH_MODULE);
+        rv_module_unload(self, SWITCH_MODULE);
     switcher_loaded = 0;
 }
 
@@ -168,7 +168,7 @@ static void finish(enum switch_result result, int asked, int accent,
     if (result == SWITCH_RESTORE_FAILED) {
         theming_off = 1;
         busy = 1;
-        api->setting_set_int(self, KEY_AVAILABLE, 0);
+        rv_setting_set_int(self, KEY_AVAILABLE, 0);
         busy = 0;
     }
     switcher_unload();
@@ -185,8 +185,8 @@ static void finish(enum switch_result result, int asked, int accent,
         problem_at = pane;
     }
     selection_bar_apply();
-    api->ui_refresh(self, "theme");
-    api->ui_redraw(self);
+    rv_ui_refresh(self, "theme");
+    rv_ui_redraw(self);
     latch_finish();
 }
 
@@ -221,7 +221,7 @@ void look_switch(const char *id, int dark, unsigned accent, enum look_pane pane)
                 accent == look_state.active.accent) {
                 /* The theme's one appearance is on the screen already: only
                  * the settings have to say so. */
-                api->file_close(self, file);
+                rv_file_close(self, file);
                 finish(SWITCH_OK, asked, 0, pane);
                 return;
             }
@@ -240,14 +240,14 @@ void look_switch(const char *id, int dark, unsigned accent, enum look_pane pane)
         result = switcher->apply(file, &look, &pack);
     }
     if (file)
-        api->file_close(self, file);
+        rv_file_close(self, file);
     finish(result, asked, 0, at);
 }
 
 void look_select(const char *id)
 {
     look_switch(id, dark_mode_wanted(),
-                (unsigned)api->setting_get_int(self, KEY_ACCENT), PANE_THEME);
+                (unsigned)rv_setting_get_int(self, KEY_ACCENT), PANE_THEME);
 }
 
 void look_accent(unsigned accent)
@@ -280,6 +280,6 @@ void look_unload(void)
     latch_unload();
     render_bind(0);
     selection_bar_restore();
-    api->ui_set_colors(self, NULL);
-    api->ui_redraw(self);
+    rv_ui_set_colors(self, NULL);
+    rv_ui_redraw(self);
 }

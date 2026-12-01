@@ -15,24 +15,21 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-enum { BASS_PRESET = 8, FRAMES = 2048, D = RV_LIMITER_FRAMES };
+enum { BASS_PRESET = 8, FRAMES = 2048, D = DSP_LIMITER_FRAMES };
 
 static uint8_t record[ThreeBandEQ_bytes + 16]; /* the last 16 bytes a guard */
 static unsigned int loads, resets, passes, irq_depth;
 
-static uint32_t irq_save(void)
+uint32_t rv_irq_save(void)
 {
     assert(!irq_depth++);
     return 0x13;
 }
 
-static void irq_restore(uint32_t state)
+void rv_irq_restore(uint32_t state)
 {
     assert(state == 0x13 && irq_depth-- == 1);
 }
-
-static const struct rv_api fake_api = {.irq_save = irq_save,
-                                       .irq_restore = irq_restore};
 
 static uint8_t *stage(void *eq, unsigned int i)
 {
@@ -51,7 +48,7 @@ void EQ_LoadPresetCoefficients(struct ThreeBandEQ *eq)
         int32_t shelf[5] = {UNITY, 0, 0, 0, 0};
         int bass = i == 1 && preset == BASS_PRESET && supported(rate);
         if (bass)
-            assert(rv_dsp_biquad(shelf, EQ_LOW_SHELF, 1000, 7, 60, 0, rate));
+            assert(dsp_biquad(shelf, EQ_LOW_SHELF, 1000, 7, 60, 0, rate));
         RV_FIELD(stage(eq, i), EQStage_b0, int32_t) = shelf[0];
         RV_FIELD(stage(eq, i), EQStage_b1, int32_t) = shelf[1];
         RV_FIELD(stage(eq, i), EQStage_b2, int32_t) = shelf[2];
@@ -176,14 +173,14 @@ static int max_difference(const int16_t *a, const int16_t *b, unsigned int frame
 }
 
 /* The cascade alone, in place, saturated. */
-static void cascade_in_place(struct rv_dsp_stage *stages, int16_t *samples,
+static void cascade_in_place(struct dsp_stage *stages, int16_t *samples,
                              unsigned int frames)
 {
-    int32_t wide[RV_LIMITER_CHUNK_FRAMES * 2];
-    for (unsigned int done = 0; done < frames; done += RV_LIMITER_CHUNK_FRAMES) {
-        rv_dsp_cascade_run(stages, EQ_BANDS, samples + done * 2, wide,
-                           RV_LIMITER_CHUNK_FRAMES);
-        for (unsigned int i = 0; i < RV_LIMITER_CHUNK_FRAMES * 2; i++)
+    int32_t wide[DSP_LIMITER_CHUNK_FRAMES * 2];
+    for (unsigned int done = 0; done < frames; done += DSP_LIMITER_CHUNK_FRAMES) {
+        dsp_cascade_run(stages, EQ_BANDS, samples + done * 2, wide,
+                        DSP_LIMITER_CHUNK_FRAMES);
+        for (unsigned int i = 0; i < DSP_LIMITER_CHUNK_FRAMES * 2; i++)
             samples[done * 2 + i] = rv_saturate16(wide[i]);
     }
 }
@@ -230,8 +227,8 @@ static void flat(uint8_t *values, unsigned int precut)
 
 static void histories_at_rest(void)
 {
-    struct rv_dsp_stage rest;
-    rv_dsp_cascade_rest(&rest, 1);
+    struct dsp_stage rest;
+    dsp_cascade_rest(&rest, 1);
     for (unsigned int i = 0; i < EQ_BANDS; i++)
         for (unsigned int c = 0; c < 2; c++) {
             for (unsigned int n = 0; n < 4; n++)
@@ -243,9 +240,8 @@ static void histories_at_rest(void)
 int main(void)
 {
     static int16_t samples[FRAMES * 2], expected[FRAMES * 2], previous[FRAMES * 2];
-    static struct rv_dsp_stage old_stages[EQ_BANDS], new_stages[EQ_BANDS];
+    static struct dsp_stage old_stages[EQ_BANDS], new_stages[EQ_BANDS];
     uint8_t values[EQ_VALUES], untouched[sizeof record];
-    eq_engine_start(&fake_api);
     memset(record + ThreeBandEQ_bytes, 0xdb, 16);
 
     /* Before the first load, Apple's process runs. */
@@ -295,7 +291,7 @@ int main(void)
             new_stages[i].a2 = -custom[bank][i][4];
             new_stages[i].bypass = 0;
         }
-        rv_dsp_cascade_rest(new_stages, EQ_BANDS);
+        dsp_cascade_rest(new_stages, EQ_BANDS);
         noise(samples, 256);
         memcpy(expected, samples, 512 * sizeof *samples);
         memcpy(previous, samples, 512 * sizeof *samples);
@@ -351,7 +347,7 @@ int main(void)
     values[EQ_PRECUT] = EQ_PRECUT_AUTO;
     assert(eq_publish(values));
     assert(custom_precut[0] >= 60 && custom_precut[0] <= 61 &&
-           rv_dsp_peak(custom[0], 5, 44100) <= 0);
+           dsp_peak(custom[0], 5, 44100) <= 0);
     load(EQ_CUSTOM_PRESET, 44100);
     assert(reference(custom[0], EQ_BANDS, samples, expected, FRAMES) <= 32767.5);
     process(samples, FRAMES);
@@ -407,7 +403,7 @@ int main(void)
     double ratio = wide_reference[(at - 1) * 2] / wide_reference[at * 2];
     assert(fabs((double)samples[(at - 1 + D) * 2] / samples[(at + D) * 2] - ratio) <
            0.02);
-    rv_limiter_rest(&limiter); /* rather than wait out the release */
+    dsp_limiter_rest(&limiter); /* rather than wait out the release */
 
     /* An Apple preset: its stages are copied, the first cut by the peak, and
      * its record is left as Apple's loader wrote it. */
@@ -416,12 +412,12 @@ int main(void)
     assert(loads == before + 1 && RV_FIELD(record, ThreeBandEQ_enabled, uint8_t));
     assert(!plays_custom && next.count == 1);
     int32_t shelf[5], attenuated[5];
-    assert(rv_dsp_biquad(shelf, EQ_LOW_SHELF, 1000, 7, 60, 0, 44100));
+    assert(dsp_biquad(shelf, EQ_LOW_SHELF, 1000, 7, 60, 0, 44100));
     assert(RV_FIELD(stage(record, 1), EQStage_b0, int32_t) == shelf[0]);
-    int peak = rv_dsp_peak((const int32_t (*)[5])shelf, 1, 44100);
+    int peak = dsp_peak((const int32_t (*)[5])shelf, 1, 44100);
     assert(peak >= 60 && peak <= 61 && (native_precut & 0xff) == (uint32_t)peak);
     memcpy(attenuated, shelf, sizeof shelf);
-    rv_dsp_attenuate(attenuated, (unsigned int)peak);
+    dsp_attenuate(attenuated, (unsigned int)peak);
     assert(!memcmp(next.coefficients[0], attenuated, sizeof attenuated));
     uint32_t cached = native_precut;
     load(BASS_PRESET, 44100);

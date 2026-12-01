@@ -72,8 +72,8 @@ static int name_valid(const uint8_t *text, uint32_t size)
 static int header_read(struct rv_file *file, uint8_t *header)
 {
     uint32_t got = 0;
-    if (api->file_seek(self, file, 0) != RV_OK ||
-        api->file_read(self, file, header, RVT_HEADER_BYTES, &got) != RV_OK ||
+    if (rv_file_seek(self, file, 0) != RV_OK ||
+        rv_file_read(self, file, header, RVT_HEADER_BYTES, &got) != RV_OK ||
         got != RVT_HEADER_BYTES)
         return 0;
     uint8_t zero[4] = {0};
@@ -158,14 +158,14 @@ static int theme_file_open(const char *id, struct rv_file **file)
 {
     char path[sizeof FOLDER + RVT_ID_BYTES + sizeof SUFFIX];
     path_of(id, path);
-    return api->content_open(self, path, file) == RV_OK;
+    return rv_content_open(self, path, file) == RV_OK;
 }
 
 int look_file_open(const struct look *look, struct rv_file **file)
 {
     if (look->id[0])
         return theme_file_open(look->id, file);
-    return look->dark && api->asset_open(self, RESERVED_ID, file) == RV_OK;
+    return look->dark && rv_asset_open(self, RESERVED_ID, file) == RV_OK;
 }
 
 int look_pack_place(struct rv_file *file, struct look *look, struct pack_place *pack)
@@ -185,7 +185,7 @@ int theme_file_matches(const char *id, uint32_t crc)
     if (!theme_file_open(id, &file))
         return 0;
     int same = header_read(file, header) && le32(header + RVT_HEADER_CRC) == crc;
-    api->file_close(self, file);
+    rv_file_close(self, file);
     return same;
 }
 
@@ -199,7 +199,7 @@ static void count_entry(const char *entry, int is_folder, void *arg)
 uint32_t theme_count(void)
 {
     uint32_t n = 0;
-    api->content_list(self, FOLDER, count_entry, &n);
+    rv_content_list(self, FOLDER, count_entry, &n);
     return n;
 }
 
@@ -238,13 +238,13 @@ uint32_t theme_scan(struct theme_entry *out, uint32_t capacity, int *overflow)
     struct look look;
     struct rv_file *file;
     uint8_t header[RVT_HEADER_BYTES];
-    api->content_list(self, FOLDER, collect, &s);
+    rv_content_list(self, FOLDER, collect, &s);
     uint32_t kept = 0;
     for (uint32_t i = 0; i < s.count; i++) {
         if (!theme_file_open(out[i].id, &file))
             continue;
         int ok = header_read(file, header) && header_look(header, out[i].id, &look);
-        api->file_close(self, file);
+        rv_file_close(self, file);
         if (!ok)
             continue;
         memcpy(out[kept].id, look.id, RVT_ID_BYTES);
@@ -273,7 +273,7 @@ enum theme_result theme_open(const char *id, int dark, struct rv_file **file,
         if (pack_place(header, dark, pack))
             return result;
     }
-    api->file_close(self, *file);
+    rv_file_close(self, *file);
     *file = NULL;
     return THEME_UNAVAILABLE;
 }

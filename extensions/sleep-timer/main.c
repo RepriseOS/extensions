@@ -16,7 +16,6 @@
 
 #define POLL_MS 2000 /* the App counts the minutes on its own timer */
 
-static const struct rv_api *api;
 static rv_extension_handle self;
 static struct rv_timer *poll;
 static uint32_t shown; /* minutes on the image Now Playing has, 0 for none */
@@ -51,30 +50,30 @@ static void tick(void *arg)
     if (want != shown)
         refresh();
     if (!active_choice())
-        rv_timer_cancel(api, self, &poll);
+        rv_timer_cancel(self, &poll);
 }
 
 static uint32_t property(uintptr_t model, uint32_t type, uint32_t which, uintptr_t out,
                          const void *next)
 {
-    uint32_t handled = api->hook_next(next, model, type, which, out, 0, 0);
+    uint32_t handled = rv_hook_next(next, model, type, which, out, 0, 0);
     if (type != Property_Bitmap || which != Property_ShuffleImage)
         return handled;
     uintptr_t *image = (uintptr_t *)out;
     if (stopping || !active_choice()) {
         /* Now Playing takes this answer in place of ours. */
-        indicator_free(api, self);
+        indicator_free(self);
         shown = 0;
         return handled;
     }
     const void *bitmap =
-        indicator_build(api, self, remaining(), handled ? (void *)*image : NULL);
+        indicator_build(self, remaining(), handled ? (void *)*image : NULL);
     if (!bitmap)
         return handled;
     *image = (uintptr_t)bitmap;
     shown = remaining();
     if (!poll)
-        poll = api->timer_start(self, POLL_MS, 1, tick, NULL);
+        poll = rv_timer_start(self, POLL_MS, 1, tick, NULL);
     return 1;
 }
 
@@ -117,7 +116,7 @@ static void unload(void)
 {
     stopping = 1;
     refresh();
-    indicator_free(api, self);
+    indicator_free(self);
 }
 
 static const struct rv_hook hooks[] = {
@@ -141,10 +140,8 @@ static const struct rv_descriptor extension = {
     .unload = unload,
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    api = core;
     self = handle;
     return &extension;
 }

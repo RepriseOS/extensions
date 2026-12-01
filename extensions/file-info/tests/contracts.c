@@ -76,12 +76,11 @@ static uint32_t read_album_artist(const void *record, uint16_t *text,
 }
 static const struct album_artists_service album_artists = {.read = read_album_artist};
 
-static const void *extension_service(const char *id)
+const void *rv_extension_service(const char *id)
 {
     assert(!strcmp(id, ALBUM_ARTISTS_ID));
     return album_artists_present ? &album_artists : NULL;
 }
-static const struct rv_api fake_api = {.extension_service = extension_service};
 
 static int item_valid = 1;
 
@@ -247,7 +246,6 @@ static void expect_labels(const char *const *labels, uint32_t count)
 
 int main(void)
 {
-    info_init(&fake_api);
     set(MediaItem_title_method, get_title);
     set(MediaItem_artist_method, get_artist);
     set(MediaItem_album_method, get_album);

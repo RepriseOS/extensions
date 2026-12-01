@@ -10,7 +10,7 @@
  *
  * Up to four browsers share the registry; one context per slot remembers
  * which are owned. Rows, tokens, jump table and the per-row artwork ids come
- * from api->alloc and are freed here before Apple's own clear, which frees
+ * from rv_alloc and are freed here before Apple's own clear, which frees
  * them with Heap_Free otherwise.
  *
  * Adapted from RepriseOS payload/album_artists.c and album_artists_index.h
@@ -77,13 +77,13 @@ static const uint16_t unknown[] = {'U', 'n', 'k', 'n', 'o', 'w', 'n'};
 
 static void *zalloc(uint32_t bytes)
 {
-    return api->alloc(self, bytes);
+    return rv_alloc(self, bytes);
 }
 
 static void release(void *block)
 {
     if (block)
-        api->free(self, block);
+        rv_free(self, block);
 }
 
 static struct context *context_for(void *browser)
@@ -542,7 +542,7 @@ done:
 uint32_t build_artists(uint32_t browser, const void *next)
 {
     if (!context_for(ptr(browser)))
-        return api->hook_next(next, browser, 0, 0, 0, 0, 0);
+        return rv_hook_next(next, browser, 0, 0, 0, 0, 0);
     return build(ptr(browser));
 }
 
@@ -550,7 +550,7 @@ uint32_t build_artists_slot(uint32_t model, const void *next)
 {
     void *browser = browser_of(ptr(model));
     if (!context_for(browser))
-        return api->hook_next(next, model, 0, 0, 0, 0, 0);
+        return rv_hook_next(next, model, 0, 0, 0, 0, 0);
     return build(browser);
 }
 
@@ -560,7 +560,7 @@ uint32_t clear_artists(uint32_t browser, const void *next)
 {
     if (context_for(ptr(browser)))
         drop_rows(ptr(browser));
-    return api->hook_next(next, browser, 0, 0, 0, 0, 0);
+    return rv_hook_next(next, browser, 0, 0, 0, 0, 0);
 }
 
 /* A group's name as a counted UTF-16 string of at most 255 units, Apple's
@@ -630,7 +630,7 @@ uint32_t read_artist_name(uint32_t browser, uint32_t index, uint32_t out,
                           const void *next)
 {
     if (!context_for(ptr(browser)))
-        return api->hook_next(next, browser, index, out, 0, 0, 0);
+        return rv_hook_next(next, browser, index, out, 0, 0, 0);
     return (uint32_t)group_name(ptr(browser), (int)index, ptr(out));
 }
 
@@ -638,7 +638,7 @@ uint32_t read_artist_jump_label(uint32_t browser, uint32_t index, uint32_t out,
                                 const void *next)
 {
     if (!context_for(ptr(browser)))
-        return api->hook_next(next, browser, index, out, 0, 0, 0);
+        return rv_hook_next(next, browser, index, out, 0, 0, 0);
     return (uint32_t)group_letter(ptr(browser), (int)index, ptr(out));
 }
 
@@ -646,12 +646,11 @@ uint32_t read_artist_jump_label(uint32_t browser, uint32_t index, uint32_t out,
  * browser matches the entry against the selected group instead of the artist
  * text. Nonzero rejects the entry. */
 uint32_t artist_filter_compare(uint32_t browser, uint32_t left, uint32_t left_units,
-                               uint32_t right, const void *next, uint32_t right_units,
-                               uint32_t entry)
+                               uint32_t right, const void *next, uint32_t right_units)
 {
     if (!context_for(ptr(browser)))
-        return api->hook_next(next, 0, left, left_units, right, right_units, entry);
-    return (uint32_t)outside_selected_group(ptr(browser), ptr(entry));
+        return rv_hook_next(next, 0, left, left_units, right, right_units, 0);
+    return (uint32_t)outside_selected_group(ptr(browser), ptr(rv_hook_added(next)));
 }
 
 /* Album rows, in every browser: an album and its Album Artist (the Artist as
@@ -881,7 +880,7 @@ uint32_t album_build(uint32_t browser, uint32_t unused, uint32_t field_low,
 {
     int built = RV_FIELD(ptr(browser), MediaBrowser_album_tokens, void *) != NULL;
     uint32_t result =
-        api->hook_next(next, browser, unused, field_low, field_high, callback, 0);
+        rv_hook_next(next, browser, unused, field_low, field_high, callback, 0);
     finish_build(ptr(browser), !result && !built);
     return result;
 }
@@ -910,11 +909,10 @@ static int outside_selected_album(void *browser, const struct MediaEntry *entry)
 /* The album filter's compare in MediaBrowser_EvaluateEntryFilters. Nonzero
  * rejects the entry. */
 uint32_t album_filter_compare(uint32_t browser, uint32_t left, uint32_t left_units,
-                              uint32_t right, const void *next, uint32_t right_units,
-                              uint32_t entry)
+                              uint32_t right, const void *next, uint32_t right_units)
 {
-    uint32_t result =
-        api->hook_next(next, 0, left, left_units, right, right_units, entry);
+    uint32_t entry = rv_hook_added(next);
+    uint32_t result = rv_hook_next(next, 0, left, left_units, right, right_units, 0);
     return result ? result : (uint32_t)outside_selected_album(ptr(browser), ptr(entry));
 }
 
@@ -922,7 +920,7 @@ uint32_t album_subtitle(uint32_t model, uint32_t index, uint32_t out, const void
 {
     void *browser = browser_of(ptr(model));
     if (!context_for(browser))
-        return api->hook_next(next, model, index, out, 0, 0, 0);
+        return rv_hook_next(next, model, index, out, 0, 0, 0);
     album_artist_subtitle(browser, (int)index, ptr(out));
     return 0;
 }
@@ -959,7 +957,7 @@ uint32_t select_artwork_source(uint32_t selection, uint32_t category, const void
         release_artwork();
     void *previous = artwork_model_reference;
     artwork_model_reference = custom ? reference : NULL;
-    uint32_t result = api->hook_next(next, selection, category, 0, 0, 0, 0);
+    uint32_t result = rv_hook_next(next, selection, category, 0, 0, 0, 0);
     artwork_model_reference = previous;
     return result;
 }
@@ -968,7 +966,7 @@ uint32_t select_artwork_source(uint32_t selection, uint32_t category, const void
 RV_ARM uint32_t create_artwork_provider(uint32_t kind, uint32_t selector,
                                         const void *next)
 {
-    uint32_t provider = api->hook_next(next, kind, selector, 0, 0, 0, 0);
+    uint32_t provider = rv_hook_next(next, kind, selector, 0, 0, 0, 0);
     if (!provider || kind != ArtworkSource_SelectorKind ||
         selector != AlbumArtwork_Selector || !artwork_model_reference)
         return provider;
@@ -999,7 +997,7 @@ uint32_t destroy_model(uint32_t model, const void *next)
         RV_FIELD(ptr(model), LibraryBrowser_ownership, uint8_t) =
             LibraryBrowserOwnership_Borrowed;
         LibraryModelRef_Release(&((struct artwork_model *)ptr(model))->owner_reference);
-        return api->hook_next(next, model, 0, 0, 0, 0, 0);
+        return rv_hook_next(next, model, 0, 0, 0, 0, 0);
     }
     void *browser = browser_of(ptr(model));
     struct context *context = context_for(browser);
@@ -1014,7 +1012,7 @@ uint32_t destroy_model(uint32_t model, const void *next)
         clear_groups(browser);
         *context = (struct context){0};
     }
-    return api->hook_next(next, model, 0, 0, 0, 0, 0);
+    return rv_hook_next(next, model, 0, 0, 0, 0, 0);
 }
 
 /* Opening the list */

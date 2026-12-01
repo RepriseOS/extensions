@@ -6,13 +6,11 @@
 #define EQUALIZER_ENGINE_H
 #include "shared.h"
 
-struct rv_api;
 struct ThreeBandEQ;
 
 /* The Custom preset is the DSP preset and the EQ menu row after Apple's last. */
 #define EQ_CUSTOM_PRESET EQ_PresetCount
 
-void eq_engine_start(const struct rv_api *core);
 /* Before the hooks are unbound: turns the EQ off if it plays the Custom preset,
  * which Apple's own code cannot. */
 void eq_engine_stop(void);

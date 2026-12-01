@@ -19,7 +19,7 @@
 static unsigned live_blocks;
 static int fail_alloc;
 
-static void *host_alloc(rv_extension_handle s, uint32_t bytes)
+void *rv_alloc(rv_extension_handle s, uint32_t bytes)
 {
     (void)s;
     if (fail_alloc && ++fail_alloc == 4)
@@ -30,7 +30,7 @@ static void *host_alloc(rv_extension_handle s, uint32_t bytes)
     return block;
 }
 
-static void host_free(rv_extension_handle s, void *block)
+void rv_free(rv_extension_handle s, void *block)
 {
     (void)s;
     assert(live_blocks);
@@ -41,15 +41,13 @@ static void host_free(rv_extension_handle s, void *block)
 /* Apple's side of a filter: the text compare's result, a build's status. */
 static uint32_t next_result;
 
-static uint32_t host_next(const void *next, uint32_t a, uint32_t b, uint32_t c,
-                          uint32_t d, uint32_t e, uint32_t f)
+uint32_t rv_hook_next(const void *next, uint32_t a, uint32_t b, uint32_t c, uint32_t d,
+                      uint32_t e, uint32_t f)
 {
     (void)next, (void)a, (void)b, (void)c, (void)d, (void)e, (void)f;
     return next_result;
 }
-static const struct rv_api host_api = {
-    .alloc = host_alloc, .free = host_free, .hook_next = host_next};
-const struct rv_api *api = &host_api;
+
 rv_extension_handle self;
 
 /* One owned browser over a TrackData, a list of six entries and their records. */

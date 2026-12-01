@@ -49,7 +49,7 @@ def close(actual, expected, delta):
 
 
 def bishelf_tests(dll):
-    fn = dll.rv_dsp_bishelf
+    fn = dll.dsp_bishelf
     fn.argtypes = [ctypes.POINTER(ctypes.c_int32), ctypes.c_uint, ctypes.c_uint]
     fn.argtypes += [ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint]
     # Rockbox's fatigue reduction and bass enhancement shelves, and the limits.
@@ -92,7 +92,7 @@ def bishelf_tests(dll):
 
 
 def cascade_tests(dll):
-    run = dll.rv_dsp_cascade_run
+    run = dll.dsp_cascade_run
     run.argtypes = [
         ctypes.POINTER(Stage),
         ctypes.c_uint,
@@ -100,10 +100,10 @@ def cascade_tests(dll):
     ]
     run.argtypes += [ctypes.POINTER(ctypes.c_int32), ctypes.c_uint]
     run.restype = None
-    rest = dll.rv_dsp_cascade_rest
+    rest = dll.dsp_cascade_rest
     rest.argtypes = [ctypes.POINTER(Stage), ctypes.c_uint]
     rest.restype = None
-    biquad = dll.rv_dsp_biquad
+    biquad = dll.dsp_biquad
     assert ctypes.sizeof(Stage) == 64
 
     def stage(coefficients, bypass=0):
@@ -180,18 +180,18 @@ def cascade_tests(dll):
 
 
 def math_tests(dll):
-    exp, log, sqrt = dll.rv_exp, dll.rv_log, dll.rv_sqrt
+    exp, log, sqrt = dll.dsp_exp, dll.dsp_log, dll.dsp_sqrt
     for fn in (exp, log, sqrt):
         fn.argtypes = [ctypes.c_double]
         fn.restype = ctypes.c_double
-    sin_cos = dll.rv_sin_cos
+    sin_cos = dll.dsp_sin_cos
     sin_cos.argtypes = [
         ctypes.c_double,
         ctypes.POINTER(ctypes.c_double),
         ctypes.POINTER(ctypes.c_double),
     ]
     sin_cos.restype = None
-    decibels = dll.rv_decibels
+    decibels = dll.dsp_decibels
     decibels.argtypes = [ctypes.c_int, ctypes.c_uint]
     decibels.restype = ctypes.c_double
     for x in (-1.4, -0.5, 0, 0.3, 1.4):
@@ -210,16 +210,16 @@ def math_tests(dll):
 
 
 def biquad_tests(dll):
-    biquad = dll.rv_dsp_biquad
+    biquad = dll.dsp_biquad
     biquad.argtypes = [ctypes.POINTER(ctypes.c_int32)] + [ctypes.c_uint] * 3
     biquad.argtypes += [ctypes.c_int, ctypes.c_uint, ctypes.c_uint]
-    response = dll.rv_dsp_response
+    response = dll.dsp_response
     response.argtypes = [ctypes.POINTER(Biquad), ctypes.c_uint, ctypes.c_uint]
     response.argtypes += [ctypes.POINTER(ctypes.c_int16), ctypes.c_uint]
     response.restype = None
-    peak = dll.rv_dsp_peak
+    peak = dll.dsp_peak
     peak.argtypes = [ctypes.POINTER(Biquad), ctypes.c_uint, ctypes.c_uint]
-    attenuate = dll.rv_dsp_attenuate
+    attenuate = dll.dsp_attenuate
     attenuate.argtypes = [ctypes.POINTER(ctypes.c_int32), ctypes.c_uint]
     attenuate.restype = None
 

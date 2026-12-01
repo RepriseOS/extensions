@@ -5,7 +5,7 @@
  * without a math library, then |H| along a log frequency axis. Only the editor
  * module carries this. */
 
-#include "rv_dsp.h"
+#include "dsp.h"
 #include "shared.h"
 
 /* The one-pole coefficient as design.c has it, from the same tangent. */
@@ -15,7 +15,7 @@ static double coefficient(unsigned int hz, unsigned int rate)
     if (x > 0.45 * 3.141592653589793238)
         x = 0.45 * 3.141592653589793238;
     double s, c;
-    rv_sin_cos(x, &s, &c);
+    dsp_sin_cos(x, &s, &c);
     double t = s / c;
     return 2.0 * t / (1.0 + t);
 }
@@ -37,7 +37,7 @@ static int16_t to_tenths(double re, double im)
     double power = re * re + im * im;
     if (power < 1e-9)
         return SURROUND_NO_PATH;
-    double db = rv_log(power) * 43.42944819032518;
+    double db = dsp_log(power) * 43.42944819032518;
     return (int16_t)(db + (db < 0.0 ? -0.5 : 0.5));
 }
 
@@ -45,7 +45,7 @@ void surround_response(const struct surround_set *set, unsigned int rate, int16_
                        int16_t *delayed, unsigned int points)
 {
     /* 20 Hz to 20 kHz is three decades; each point is one step of that. */
-    double ratio = rv_exp(6.907755278982137052 / (points - 1));
+    double ratio = dsp_exp(6.907755278982137052 / (points - 1));
     if (!set->on || set->mix == 0) {
         for (unsigned int i = 0; i < points; i++) {
             kept[i] = 0;
@@ -58,7 +58,7 @@ void surround_response(const struct surround_set *set, unsigned int rate, int16_
     double hz = 20.0;
     for (unsigned int i = 0; i < points; i++) {
         double s, c, low_re, low_im, high_re, high_im;
-        rv_sin_cos(6.283185307179586477 * hz / rate, &s, &c);
+        dsp_sin_cos(6.283185307179586477 * hz / rate, &s, &c);
         one_pole(k_low, c, s, &low_re, &low_im);
         one_pole(k_high, c, s, &high_re, &high_im);
         double kept_re = high_re - low_re, kept_im = high_im - low_im;

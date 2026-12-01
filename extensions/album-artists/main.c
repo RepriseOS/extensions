@@ -21,7 +21,6 @@
 #include "rv_ui.h"
 #include <stddef.h>
 
-const struct rv_api *api;
 rv_extension_handle self;
 
 /* The reader of the dataset parse in progress, for the mhod hooks. */
@@ -32,7 +31,7 @@ static uint32_t import_track_dataset(uint32_t reader, const void *next)
 {
     fields_import_begin((void *)reader);
     importing = (void *)reader;
-    uint32_t status = api->hook_next(next, reader, 0, 0, 0, 0, 0);
+    uint32_t status = rv_hook_next(next, reader, 0, 0, 0, 0, 0);
     importing = NULL;
     fields_import_end((int)status);
     return status;
@@ -46,14 +45,14 @@ static uint32_t discard_mhod(uint32_t target, uint32_t bytes, uint32_t record,
     if (importing && (type == MHOD_ALBUM_ARTIST || type == MHOD_SORT_ARTIST ||
                       type == MHOD_SORT_ALBUM_ARTIST))
         return (uint32_t)fields_import_mhod(importing, bytes, (void *)record, type);
-    return api->hook_next(next, target, bytes, record, type, 0, 0);
+    return rv_hook_next(next, target, bytes, record, type, 0, 0);
 }
 
 static uint32_t destroy_storage(uint32_t track_data, const void *next)
 {
     browser_invalidate((void *)track_data);
     fields_destroy((void *)track_data);
-    return api->hook_next(next, track_data, 0, 0, 0, 0, 0);
+    return rv_hook_next(next, track_data, 0, 0, 0, 0, 0);
 }
 
 static void unload(void)
@@ -118,7 +117,7 @@ static void changed(uint16_t key)
     if (key == RV_SETTING_KEY_ALL) {
         int import = first_load;
         first_load = 0;
-        migrate_menu_visibility(api, self, import, OLD_MENU_KEY, KEY_IN_MUSIC, 1,
+        migrate_menu_visibility(self, import, OLD_MENU_KEY, KEY_IN_MUSIC, 1,
                                 KEY_IN_MAIN, 0);
     }
 }
@@ -133,10 +132,8 @@ static const struct rv_descriptor extension = {
     .service = &service,
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    api = core;
     self = handle;
     return &extension;
 }

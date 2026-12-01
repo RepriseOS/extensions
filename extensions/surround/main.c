@@ -12,7 +12,6 @@
 #include "rv_ui.h"
 #include "shared.h"
 
-static const struct rv_api *api;
 static rv_extension_handle self;
 
 static const struct rv_setting settings[] = {
@@ -29,13 +28,13 @@ static const struct rv_setting settings[] = {
 static void publish(void)
 {
     struct surround_set set = {
-        .on = (uint8_t)api->setting_get_int(self, KEY_ON),
-        .delay_ms = (uint8_t)delay_ms(api->setting_get_int(self, KEY_DELAY)),
-        .emphasis = (uint8_t)api->setting_get_int(self, KEY_EMPHASIS),
-        .side_only = (uint8_t)api->setting_get_int(self, KEY_SIDE_ONLY),
-        .mix = (uint8_t)mix_percent(api->setting_get_int(self, KEY_MIX)),
-        .low_hz = (uint16_t)low_hz(api->setting_get_int(self, KEY_LOW)),
-        .high_hz = (uint16_t)high_hz(api->setting_get_int(self, KEY_HIGH)),
+        .on = (uint8_t)rv_setting_get_int(self, KEY_ON),
+        .delay_ms = (uint8_t)delay_ms(rv_setting_get_int(self, KEY_DELAY)),
+        .emphasis = (uint8_t)rv_setting_get_int(self, KEY_EMPHASIS),
+        .side_only = (uint8_t)rv_setting_get_int(self, KEY_SIDE_ONLY),
+        .mix = (uint8_t)mix_percent(rv_setting_get_int(self, KEY_MIX)),
+        .low_hz = (uint16_t)low_hz(rv_setting_get_int(self, KEY_LOW)),
+        .high_hz = (uint16_t)high_hz(rv_setting_get_int(self, KEY_HIGH)),
     };
     surround_publish(&set);
 }
@@ -55,7 +54,7 @@ static uint32_t on_output(uint32_t samples, uint32_t frames, uint32_t context,
     if (rv_audio_stereo16((const void *)context, frames, 8000, SURROUND_MAX_RATE,
                           &rate))
         surround_process((int16_t *)samples, frames, rate);
-    return api->hook_next(next, samples, frames, context, 0, 0, 0);
+    return rv_hook_next(next, samples, frames, context, 0, 0, 0);
 }
 
 static const struct rv_hook hooks[] = {
@@ -79,11 +78,8 @@ static const struct rv_descriptor extension = {
     RV_ENTRIES(entries),
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    api = core;
     self = handle;
-    surround_start(core);
     return &extension;
 }

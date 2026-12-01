@@ -157,7 +157,7 @@ def tone_tests(dll):
 def response_tests(dll):
     """The editor's curve of each strength is the cut design's response, so it
     peaks at 0 dB or just below."""
-    response = dll.rv_dsp_response
+    response = dll.dsp_response
     response.argtypes = [ctypes.POINTER(Biquad), ctypes.c_uint, ctypes.c_uint]
     response.argtypes += [ctypes.POINTER(ctypes.c_int16), ctypes.c_uint]
     response.restype = None

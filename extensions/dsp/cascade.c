@@ -5,13 +5,13 @@
  * carries samples with nine fraction bits in 32, which leaves 42 dB of headroom
  * between stages, and leaves its output wide for the limiter. */
 
-#include "rv_dsp.h"
+#include "dsp.h"
 
 enum {
     HALF_STEP = 1 << 23, /* the error at rest, so the first output rounds */
 };
 
-void rv_dsp_cascade_rest(struct rv_dsp_stage *stages, unsigned int count)
+void dsp_cascade_rest(struct dsp_stage *stages, unsigned int count)
 {
     for (unsigned int i = 0; i < count; i++)
         for (unsigned int channel = 0; channel < 2; channel++) {
@@ -23,7 +23,7 @@ void rv_dsp_cascade_rest(struct rv_dsp_stage *stages, unsigned int count)
 
 /* Direct form I. The 24 bits each output drops go into the next one (first-order
  * error feedback), so low-frequency poles do not amplify the rounding noise. */
-static void run(struct rv_dsp_stage *stage, int32_t *samples, unsigned int frames)
+static void run(struct dsp_stage *stage, int32_t *samples, unsigned int frames)
 {
     const int32_t b0 = stage->b0, b1 = stage->b1, b2 = stage->b2, a1 = stage->a1,
                   a2 = stage->a2;
@@ -57,8 +57,8 @@ static void run(struct rv_dsp_stage *stage, int32_t *samples, unsigned int frame
     }
 }
 
-void rv_dsp_cascade_run(struct rv_dsp_stage *stages, unsigned int count,
-                        const int16_t *in, int32_t *out, uint32_t frames)
+void dsp_cascade_run(struct dsp_stage *stages, unsigned int count, const int16_t *in,
+                     int32_t *out, uint32_t frames)
 {
     for (unsigned int i = 0; i < frames * 2; i++)
         out[i] = (int32_t)in[i] * 512;

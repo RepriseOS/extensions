@@ -17,7 +17,7 @@
  * Q30 and the gains Q15, so every product needs 64 bits. */
 
 #include "surround.h"
-#include "rv_dsp.h"
+#include "dsp.h"
 #include "rv_libc.h"
 
 enum {
@@ -41,12 +41,7 @@ struct surround_state {
 };
 static struct surround_state playing, fading;
 static struct rv_effect effect;
-static struct rv_limiter limiter;
-
-void surround_start(const struct rv_api *core)
-{
-    effect.api = core;
-}
+static struct dsp_limiter limiter;
 
 void surround_publish(const struct surround_set *set)
 {
@@ -98,9 +93,9 @@ static void take(uint32_t rate)
      * on with a new rate has no fade, so its first frames are silence. */
     int turns_on = playing.on && !was_on;
     if (turns_on)
-        rv_limiter_rest(&limiter);
+        dsp_limiter_rest(&limiter);
     rv_effect_taken(&effect, rate,
-                    turns_on                ? length + RV_LIMITER_FRAMES
+                    turns_on                ? length + DSP_LIMITER_FRAMES
                     : restart && playing.on ? length
                                             : 0);
 }
@@ -161,6 +156,6 @@ void surround_process(int16_t *samples, uint32_t frames, uint32_t rate)
     int lead = effect.fade.remaining > RV_FADE_FRAMES;
     if ((rv_effect_pending(&effect, rate) && !lead) || rate != effect.rate)
         take(rate);
-    rv_fade_run_limited(&effect.fade, &limiter, run, &playing, &fading, samples,
+    dsp_fade_run_limited(&effect.fade, &limiter, run, &playing, &fading, samples,
                         frames);
 }

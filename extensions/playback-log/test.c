@@ -144,8 +144,8 @@ static int mock_seek(void *h, uint64_t n, int w)
 
 enum { FINISH, COMPLETE };
 
-static uint32_t mock_next(const void *next, uint32_t a, uint32_t b, uint32_t c,
-                          uint32_t d, uint32_t e, uint32_t f)
+uint32_t rv_hook_next(const void *next, uint32_t a, uint32_t b, uint32_t c, uint32_t d,
+                      uint32_t e, uint32_t f)
 {
     (void)a;
     (void)b;
@@ -163,14 +163,14 @@ static uint32_t mock_next(const void *next, uint32_t a, uint32_t b, uint32_t c,
     return 0;
 }
 
-static int32_t mock_enabled(rv_extension_handle ext, uint16_t key)
+int32_t rv_setting_get_int(rv_extension_handle ext, uint16_t key)
 {
     (void)ext;
     assert(key == ENABLED);
     return 0;
 }
 
-uint32_t (reprise_legacy_preference)(uint32_t key, void *data, uint32_t capacity)
+uint32_t(reprise_legacy_preference)(uint32_t key, void *data, uint32_t capacity)
 {
     (void)key;
     (void)data;
@@ -178,10 +178,32 @@ uint32_t (reprise_legacy_preference)(uint32_t key, void *data, uint32_t capacity
     return 0;
 }
 
-static const void *mock_service(const char *id)
+const void *rv_extension_service(const char *id)
 {
     assert(!strcmp(id, ALBUM_ARTISTS_ID));
     return NULL;
+}
+
+/* The settings store holds nothing: no value was written before. */
+uint32_t rv_setting_read(rv_extension_handle ext, uint16_t key, void *out,
+                         uint32_t capacity)
+{
+    (void)ext;
+    (void)key;
+    (void)out;
+    (void)capacity;
+    return 0;
+}
+
+int rv_setting_write(rv_extension_handle ext, uint16_t key, uint8_t type,
+                     const void *data, uint32_t bytes)
+{
+    (void)ext;
+    (void)key;
+    (void)type;
+    (void)data;
+    (void)bytes;
+    return 0;
 }
 
 static void configure(const char *text)
@@ -200,12 +222,6 @@ static unsigned count(const char *p, unsigned n, char c)
 
 int main(void)
 {
-    static const struct rv_api mock = {
-        .hook_next = mock_next,
-        .setting_get_int = mock_enabled,
-        .extension_service = mock_service,
-    };
-    api = &mock;
     load_config();
     assert(config.format == CFW_LOG_SCROBBLER);
     strcpy(filenames[2], old_config_path);

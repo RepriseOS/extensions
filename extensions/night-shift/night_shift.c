@@ -31,7 +31,7 @@ static void load(unsigned next)
 {
     if (next == strength)
         return;
-    if (!tables && !(tables = api->alloc(self, 3 * DisplayGamma_Entries * 4)))
+    if (!tables && !(tables = rv_alloc(self, 3 * DisplayGamma_Entries * 4)))
         return;
     for (int channel = 0; channel < 3; channel++) {
         uint32_t gain = WARMEST - (WARMEST - warm_gain[channel]) * next / WARMEST;
@@ -43,7 +43,7 @@ static void load(unsigned next)
                                tables + 2 * DisplayGamma_Entries);
     strength = next;
     if (!next) {
-        api->free(self, tables);
+        rv_free(self, tables);
         tables = NULL;
     }
 }
@@ -106,5 +106,5 @@ uint32_t night_shift_init_gamma(uint32_t red, uint32_t green, uint32_t blue,
         green = (uint32_t)(tables + DisplayGamma_Entries);
         blue = (uint32_t)(tables + 2 * DisplayGamma_Entries);
     }
-    return api->hook_next(next, red, green, blue, 0, 0, 0);
+    return rv_hook_next(next, red, green, blue, 0, 0, 0);
 }

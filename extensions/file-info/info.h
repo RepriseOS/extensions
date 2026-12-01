@@ -10,8 +10,5 @@
 uint32_t info_rows(const void *item);
 const char *info_row(const void *item, uint32_t index, const char **value);
 void info_release(void);
-/* The core table, for the Album Artists service. */
-struct rv_api;
-void info_init(const struct rv_api *api);
 
 #endif

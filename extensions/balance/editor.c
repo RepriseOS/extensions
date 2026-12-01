@@ -11,7 +11,6 @@
 #include "rv_ui.h"
 #include "shared.h"
 
-static const struct rv_api *api;
 static rv_extension_handle self;
 
 enum { DEPTHS = 1 }; /* the wheel edits the one value */
@@ -29,7 +28,7 @@ static struct rv_editor editor;
 
 static int position(void)
 {
-    return rv_clamp(api->setting_get_int(self, KEY_BALANCE), 0, BALANCE_STEPS - 1);
+    return rv_clamp(rv_setting_get_int(self, KEY_BALANCE), 0, BALANCE_STEPS - 1);
 }
 
 static int isqrt(int n)
@@ -125,12 +124,11 @@ static void draw_field(const struct rv_canvas *c, int height)
     rv_canvas_fields(c, height - FIELD_HEIGHT, FIELD_HEIGHT, &title, &value, &state, 1);
 }
 
-static void draw(const struct rv_context *ctx, const struct rv_gfx *g, int width,
-                 int height)
+static void draw(const struct rv_context *ctx, int width, int height)
 {
     struct rv_canvas c;
     (void)ctx;
-    rv_canvas_begin(&c, g, width, height);
+    rv_canvas_begin(&c, width, height);
     draw_image(&c, height - FIELD_HEIGHT - FIELD_GAP, position());
     draw_field(&c, height);
 }
@@ -139,7 +137,7 @@ static void draw(const struct rv_context *ctx, const struct rv_gfx *g, int width
 static void set_position(int next)
 {
     if (next != position())
-        api->setting_set_int(self, KEY_BALANCE, next);
+        rv_setting_set_int(self, KEY_BALANCE, next);
 }
 
 static int input(const struct rv_context *ctx, const struct rv_input *input)
@@ -159,7 +157,7 @@ static int input(const struct rv_context *ctx, const struct rv_input *input)
     default:
         break;
     }
-    api->ui_invalidate(self);
+    rv_ui_invalidate(self, NULL);
     return 1;
 }
 
@@ -180,10 +178,8 @@ static const struct rv_descriptor module = {
     RV_SCREENS(screens),
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    api = core;
     self = handle;
     return &module;
 }

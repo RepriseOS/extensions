@@ -13,7 +13,6 @@
 #include "rv_ui.h"
 #include "shared.h"
 
-static const struct rv_api *api;
 static rv_extension_handle self;
 
 static const struct rv_setting settings[] = {
@@ -26,8 +25,8 @@ static const struct rv_setting settings[] = {
 static void publish(void)
 {
     struct channels_set set = {
-        .mode = (uint8_t)api->setting_get_int(self, KEY_MODE),
-        .width = (uint8_t)api->setting_get_int(self, KEY_WIDTH),
+        .mode = (uint8_t)rv_setting_get_int(self, KEY_MODE),
+        .width = (uint8_t)rv_setting_get_int(self, KEY_WIDTH),
     };
     channels_publish(&set);
 }
@@ -46,7 +45,7 @@ static uint32_t on_output(uint32_t samples, uint32_t frames, uint32_t context,
     uint32_t rate;
     if (rv_audio_stereo16((const void *)context, frames, 0, UINT32_MAX, &rate))
         channels_process((int16_t *)samples, frames);
-    return api->hook_next(next, samples, frames, context, 0, 0, 0);
+    return rv_hook_next(next, samples, frames, context, 0, 0, 0);
 }
 
 static const struct rv_hook hooks[] = {
@@ -60,11 +59,11 @@ static const char *caption(const struct rv_context *ctx)
 {
     static char text[8];
     (void)ctx;
-    int mode = api->setting_get_int(self, KEY_MODE);
+    int mode = rv_setting_get_int(self, KEY_MODE);
     if (mode != CHANNELS_CUSTOM)
         return mode_labels[mode];
     rv_format(text, sizeof text, "%u %%",
-              width_percent(api->setting_get_int(self, KEY_WIDTH)));
+              width_percent(rv_setting_get_int(self, KEY_WIDTH)));
     return text;
 }
 
@@ -84,11 +83,8 @@ static const struct rv_descriptor extension = {
     RV_ENTRIES(entries),
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    api = core;
     self = handle;
-    channels_start(core);
     return &extension;
 }

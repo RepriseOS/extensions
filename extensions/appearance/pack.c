@@ -63,9 +63,9 @@ int pack_open(struct rv_file *file, uint32_t header_crc, const struct pack_place
     uint8_t pack_header[RVT_PACK_HEADER_BYTES];
     uint32_t crc;
     memset(pack, 0, sizeof *pack);
-    if (api->file_seek(self, file, RVT_HEADER_CRC) != RV_OK ||
+    if (rv_file_seek(self, file, RVT_HEADER_CRC) != RV_OK ||
         !read_exact(file, &crc, sizeof crc) || crc != header_crc ||
-        api->file_seek(self, file, place->offset) != RV_OK ||
+        rv_file_seek(self, file, place->offset) != RV_OK ||
         !read_exact(file, pack_header, sizeof pack_header))
         return 0;
     pack->body = place->offset + RVT_PACK_HEADER_BYTES;
@@ -262,7 +262,7 @@ int pack_apply(struct pack *pack, uint32_t *written, const uint32_t *current)
             pending[asset / 32] &= ~(1u << (asset % 32));
         } else {
             if (bit_test(pending, asset) ||
-                (!scratch && !(scratch = api->alloc(self, RVT_SCRATCH_BYTES))))
+                (!scratch && !(scratch = rv_alloc(self, RVT_SCRATCH_BYTES))))
                 goto done;
             uint8_t *table = (uint8_t *)payload;
             uint32_t pairs = 0;
@@ -351,6 +351,6 @@ int pack_apply(struct pack *pack, uint32_t *written, const uint32_t *current)
     ok = 1;
 done:
     if (scratch)
-        api->free(self, scratch);
+        rv_free(self, scratch);
     return ok;
 }

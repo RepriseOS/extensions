@@ -14,7 +14,6 @@
 #include "schedule.h"
 #include <stddef.h>
 
-const struct rv_api *api;
 rv_extension_handle self;
 
 enum { MODE = 1 };
@@ -44,7 +43,7 @@ static void tick(void *arg)
     night_shift_follow(&s);
     if (zone_known != (s.state != SCHEDULE_NO_ZONE)) {
         zone_known = !zone_known;
-        api->ui_pane_refresh(self);
+        rv_ui_refresh(self, NULL);
     }
 }
 
@@ -56,14 +55,14 @@ static void watch(int on)
 {
     struct schedule s;
     if (on && !timer) {
-        timer = api->timer_start(self, 60 * 1000, 1, tick, NULL);
+        timer = rv_timer_start(self, 60 * 1000, 1, tick, NULL);
         schedule_read(&s);
         zone_known = s.state != SCHEDULE_NO_ZONE;
         if (!zone_known)
-            api->timer_start(self, 1000, 0, tick, NULL);
+            rv_timer_start(self, 1000, 0, tick, NULL);
     }
     if (!on)
-        rv_timer_cancel(api, self, &timer);
+        rv_timer_cancel(self, &timer);
 }
 
 static void setting_changed(uint16_t key)
@@ -71,12 +70,12 @@ static void setting_changed(uint16_t key)
     if (key == RV_SETTING_KEY_ALL) {
         int import = first_load;
         first_load = 0;
-        migrate_switch(api, self, import, MODE, 0x5448474e, 0x31544e53, NIGHT_SHIFT_ON,
+        migrate_switch(self, import, MODE, 0x5448474e, 0x31544e53, NIGHT_SHIFT_ON,
                        NIGHT_SHIFT_OFF, RV_SETTING_TYPE_INT);
     } else if (key != MODE) {
         return;
     }
-    int mode = api->setting_get_int(self, MODE);
+    int mode = rv_setting_get_int(self, MODE);
     night_shift_set(mode);
     watch(mode == NIGHT_SHIFT_AUTO);
 }
@@ -90,12 +89,6 @@ static const char *pane_caption(const struct rv_context *ctx)
 static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_DisplayPipe_Init_SetGammaTables_call,
                    night_shift_init_gamma),
-};
-
-/* Declared for its pane icon; the screen the core makes from the setting has none. */
-static const struct rv_screen screens[] = {
-    RV_SCREEN_CHOICE("night-shift", "Night Shift", MODE, night_shift_labels,
-                     .bitmap = RV_BITMAP("settings-night-shift")),
 };
 
 static const struct rv_menu_entry entries[] = {
@@ -119,14 +112,11 @@ static const struct rv_descriptor extension = {
     RV_SETTINGS(settings),
     .unload = unload,
     .setting_changed = setting_changed,
-    RV_SCREENS(screens),
     RV_ENTRIES(entries),
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    api = core;
     self = handle;
     return &extension;
 }

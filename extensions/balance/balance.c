@@ -13,8 +13,6 @@
 #include "balance.h"
 #include "rv_audio.h"
 
-static const struct rv_api *api;
-
 static uint8_t next;
 static struct rv_handoff handoff;
 
@@ -26,15 +24,10 @@ struct balance_state {
 static struct balance_state playing = {0, 32768}, fading;
 static struct rv_fade fade;
 
-void balance_start(const struct rv_api *core)
-{
-    api = core;
-}
-
 void balance_publish(unsigned int index)
 {
     uint8_t set = (uint8_t)(index >= BALANCE_STEPS ? BALANCE_CENTRE : index);
-    rv_handoff_publish(api, &handoff, &next, &set, sizeof set);
+    rv_handoff_publish(&handoff, &next, &set, sizeof set);
 }
 
 /* Takes over the index the UI task left. Left of centre the right ear is

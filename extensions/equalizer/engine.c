@@ -15,13 +15,13 @@
 
 #include "engine.h"
 #include "osos-2.0.5.h"
-#include "rv_dsp.h"
+#include "dsp.h"
 #include "rv_libc.h"
 
 /* The saved band types are the library's filter types. */
-_Static_assert((int)EQ_OFF == RV_DSP_FLAT && (int)EQ_PEAKING == RV_DSP_PEAKING &&
-                   (int)EQ_LOW_SHELF == RV_DSP_LOW_SHELF &&
-                   (int)EQ_HIGH_SHELF == RV_DSP_HIGH_SHELF,
+_Static_assert((int)EQ_OFF == DSP_FLAT && (int)EQ_PEAKING == DSP_PEAKING &&
+                   (int)EQ_LOW_SHELF == DSP_LOW_SHELF &&
+                   (int)EQ_HIGH_SHELF == DSP_HIGH_SHELF,
                "band types");
 
 enum {
@@ -29,8 +29,6 @@ enum {
     PRECUT_LIMIT = 100,
     UNITY = 1 << 24,
 };
-
-static const struct rv_api *api;
 
 /* The Custom preset at 44.1 and 48 kHz, each stage b0, b1, b2, a1, a2, and the
  * precut inside its first stage. */
@@ -60,14 +58,9 @@ static uint32_t native_precut;
 
 /* Pump task only. The limiter runs while a stage does; a flat set passes the
  * audio through, and a change between the two fades its delay in or out. */
-static struct rv_dsp_stage playing[EQ_BANDS], fading[EQ_BANDS];
+static struct dsp_stage playing[EQ_BANDS], fading[EQ_BANDS];
 static struct rv_fade fade;
-static struct rv_limiter limiter;
-
-void eq_engine_start(const struct rv_api *core)
-{
-    api = core;
-}
+static struct dsp_limiter limiter;
 
 static int supported(unsigned int rate)
 {
@@ -77,7 +70,7 @@ static int supported(unsigned int rate)
 static unsigned int precut_for(const int32_t (*set)[5], unsigned int count,
                                unsigned int rate)
 {
-    int peak = rv_dsp_peak(set, count, rate);
+    int peak = dsp_peak(set, count, rate);
     return peak <= 0 ? 0 : peak > PRECUT_LIMIT ? PRECUT_LIMIT : (unsigned int)peak;
 }
 
@@ -104,31 +97,31 @@ int eq_publish(const uint8_t values[EQ_VALUES])
             automatic ? 0 : (unsigned int)-eq_precut_tenths(values[EQ_PRECUT]);
         for (unsigned int band = 0; band < EQ_BANDS; band++) {
             const uint8_t *v = values + band * (EQ_PARAMETERS - 1);
-            if (!rv_dsp_biquad(
-                    banks[bank][band], v[EQ_TYPE], eq_frequencies[v[EQ_FREQUENCY]],
-                    (unsigned int)eq_q_tenths(v[EQ_Q]), eq_gain_tenths(v[EQ_GAIN]),
-                    band ? 0 : precut[bank], rate))
+            if (!dsp_biquad(banks[bank][band], v[EQ_TYPE],
+                            eq_frequencies[v[EQ_FREQUENCY]],
+                            (unsigned int)eq_q_tenths(v[EQ_Q]),
+                            eq_gain_tenths(v[EQ_GAIN]), band ? 0 : precut[bank], rate))
                 return 0;
         }
         if (automatic) {
             precut[bank] = precut_for(banks[bank], EQ_BANDS, rate);
-            rv_dsp_attenuate(banks[bank][0], precut[bank]);
+            dsp_attenuate(banks[bank][0], precut[bank]);
         }
     }
-    uint32_t state = api->irq_save();
+    uint32_t state = rv_irq_save();
     memcpy(custom, banks, sizeof custom);
     custom_precut[0] = (uint8_t)precut[0];
     custom_precut[1] = (uint8_t)precut[1];
     if (plays_custom)
         leave(custom[custom_bank], EQ_BANDS, 1);
-    api->irq_restore(state);
+    rv_irq_restore(state);
     return 1;
 }
 
 unsigned int eq_custom_response(int16_t *tenths, unsigned int points)
 {
     unsigned int bank = custom_bank;
-    rv_dsp_response(custom[bank], EQ_BANDS, bank ? 48000 : 44100, tenths, points);
+    dsp_response(custom[bank], EQ_BANDS, bank ? 48000 : 44100, tenths, points);
     return custom_precut[bank];
 }
 
@@ -161,15 +154,15 @@ static void prepare(struct ThreeBandEQ *eq)
             native_precut = cached;
         }
         if (count)
-            rv_dsp_attenuate(set[0], cached & 0xff);
+            dsp_attenuate(set[0], cached & 0xff);
     }
-    uint32_t state = api->irq_save();
+    uint32_t state = rv_irq_save();
     owner = eq;
     plays_custom = preset == EQ_CUSTOM_PRESET && count;
     custom_bank = (uint8_t)bank;
     leave(plays_custom ? custom[bank] : set, count, 0);
     stopped = !RV_FIELD(eq, ThreeBandEQ_enabled, uint8_t);
-    api->irq_restore(state);
+    rv_irq_restore(state);
 }
 
 void eq_load(struct ThreeBandEQ *eq, const void *next_hook)
@@ -188,7 +181,7 @@ void eq_reset(struct ThreeBandEQ *eq, const void *next_hook)
     rest_pending = 1;
 }
 
-static int running(const struct rv_dsp_stage *stages)
+static int running(const struct dsp_stage *stages)
 {
     for (unsigned int i = 0; i < EQ_BANDS; i++)
         if (!stages[i].bypass)
@@ -210,16 +203,16 @@ static void take(void)
             fading[i].bypass = 1;
     for (unsigned int i = 0; i < EQ_BANDS; i++) {
         const int32_t *c = set.coefficients[i];
-        rv_dsp_stage_set(&playing[i], c);
+        dsp_stage_set(&playing[i], c);
         playing[i].bypass =
             i >= set.count || (c[0] == UNITY && !(c[1] | c[2] | c[3] | c[4]));
     }
-    rv_dsp_cascade_rest(playing, EQ_BANDS);
+    dsp_cascade_rest(playing, EQ_BANDS);
     int was = running(fading), now = running(playing);
     if (now && !was)
-        rv_limiter_rest(&limiter);
+        dsp_limiter_rest(&limiter);
     if (was != now)
-        rv_fade_start(&fade, now ? RV_LIMITER_FRAMES : 0);
+        rv_fade_start(&fade, now ? DSP_LIMITER_FRAMES : 0);
     else if (set.fade)
         rv_fade_start(&fade, 0);
     else
@@ -230,7 +223,7 @@ static int cascade(void *stages, const int16_t *in, int32_t *out, uint32_t frame
 {
     if (!running(stages))
         return 0;
-    rv_dsp_cascade_run(stages, EQ_BANDS, in, out, frames);
+    dsp_cascade_run(stages, EQ_BANDS, in, out, frames);
     return 1;
 }
 
@@ -249,21 +242,21 @@ void eq_process(struct ThreeBandEQ *eq, int16_t *samples, uint32_t frames,
         take();
     if (rest_pending) {
         rest_pending = 0;
-        rv_dsp_cascade_rest(playing, EQ_BANDS);
+        dsp_cascade_rest(playing, EQ_BANDS);
         /* A load resets right after it, so a fade of the delay stays. */
         if (running(playing) == running(fading))
             fade.remaining = 0;
     }
-    rv_fade_run_limited(&fade, &limiter, cascade, playing, fading, samples, frames);
+    dsp_fade_run_limited(&fade, &limiter, cascade, playing, fading, samples, frames);
 }
 
 void eq_engine_stop(void)
 {
     struct ThreeBandEQ *eq = owner;
-    uint32_t state = api->irq_save();
+    uint32_t state = rv_irq_save();
     if (eq && RV_FIELD(eq, ThreeBandEQ_preset, uint32_t) == EQ_CUSTOM_PRESET) {
         RV_FIELD(eq, ThreeBandEQ_enabled, uint8_t) = 0;
         RV_FIELD(eq, ThreeBandEQ_preset, uint32_t) = 0;
     }
-    api->irq_restore(state);
+    rv_irq_restore(state);
 }

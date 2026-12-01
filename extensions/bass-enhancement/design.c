@@ -11,7 +11,7 @@
  * Based on Rockbox lib/rbcodec/dsp/pbe.c (Copyright (C) 2014 by Chiwen
  * Chang). */
 
-#include "rv_dsp.h"
+#include "dsp.h"
 #include "shared.h"
 
 struct bell {
@@ -42,18 +42,18 @@ int bass_design(int32_t out[BASS_STAGES][5], unsigned int *precut_tenths,
     if (strength >= BASS_STRENGTHS)
         return 0;
     unsigned int percent = bass_percent(strength);
-    if (!rv_dsp_bishelf(out[0], 20, SHELF_HZ, 0, scaled(SHELF_GAIN, percent),
-                        scaled(OVERALL_GAIN, percent), rate))
+    if (!dsp_bishelf(out[0], 20, SHELF_HZ, 0, scaled(SHELF_GAIN, percent),
+                     scaled(OVERALL_GAIN, percent), rate))
         return 0;
     for (unsigned int i = 0; i < BASS_STAGES - 1; i++)
-        if (!rv_dsp_biquad(out[i + 1], RV_DSP_PEAKING, bells[i].hz, bells[i].q_tenths,
-                           scaled(bells[i].gain_tenths, percent), 0, rate))
+        if (!dsp_biquad(out[i + 1], DSP_PEAKING, bells[i].hz, bells[i].q_tenths,
+                        scaled(bells[i].gain_tenths, percent), 0, rate))
             return 0;
-    int peak = strength == BASS_OFF ? 0 : rv_dsp_peak(out, BASS_STAGES, rate);
+    int peak = strength == BASS_OFF ? 0 : dsp_peak(out, BASS_STAGES, rate);
     unsigned int precut = peak <= 0             ? 0
                           : peak > PRECUT_LIMIT ? PRECUT_LIMIT
                                                 : (unsigned int)peak;
-    rv_dsp_attenuate(out[0], precut);
+    dsp_attenuate(out[0], precut);
     *precut_tenths = precut;
     return 1;
 }

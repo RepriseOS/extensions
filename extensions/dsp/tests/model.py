@@ -21,7 +21,7 @@ HALF_STEP = 1 << 23
 
 
 class Stage(ctypes.Structure):
-    """struct rv_dsp_stage."""
+    """struct dsp_stage."""
 
     _fields_ = [
         ("b0", ctypes.c_int32),
@@ -36,7 +36,7 @@ class Stage(ctypes.Structure):
 
 
 def cascade_model(stages, samples):
-    """rv_dsp_cascade_run in Python integers: nine fraction bits between stages,
+    """dsp_cascade_run in Python integers: nine fraction bits between stages,
     24 bits of error fed into the next output, saturation on overflow."""
     wide = [s * 512 for s in samples]
     for stage in stages:
@@ -72,7 +72,7 @@ def saturate(value):
 
 
 class Limiter:
-    """rv_limiter, integer for integer."""
+    """dsp_limiter, integer for integer."""
 
     FRAMES, SHIFT, RELEASE, INPUT, UNITY = 32, 5, 12, (1 << 19) - 1, 1 << 30
 
@@ -126,7 +126,7 @@ def power(bank, hz, rate, unity=1):
 
 
 def cookbook(kind, hz, q_tenths, gain, precut, rate):
-    """rv_dsp_biquad's RBJ cookbook biquad, a bell (1), low shelf (2) or high
+    """dsp_biquad's RBJ cookbook biquad, a bell (1), low shelf (2) or high
     shelf (3), as b0, b1, b2, a1, a2 over a0."""
     if gain == 0:
         return [10 ** (-precut / 200), 0, 0, 0, 0]

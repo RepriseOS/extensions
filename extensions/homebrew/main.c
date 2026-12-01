@@ -22,7 +22,6 @@
 
 #define PATH_BYTES 258 /* the text of Apple's legacy path, as the core's file layer */
 
-static const struct rv_api *api;
 static rv_extension_handle self;
 
 /* A root as the games service scans it, as the manifest's content folder, and
@@ -102,8 +101,8 @@ static uint32_t on_manifest_reader(void *reader, const char *manifest, uint32_t 
 {
     if (volume == FileVolume_Disk && is_homebrew_manifest(manifest))
         signature = 0;
-    return api->hook_next(next, (uint32_t)reader, (uint32_t)manifest, volume,
-                          (uint32_t)signature, 0, 0);
+    return rv_hook_next(next, (uint32_t)reader, (uint32_t)manifest, volume,
+                        (uint32_t)signature, 0, 0);
 }
 
 struct folders {
@@ -143,13 +142,13 @@ static void set_apps_count(int count)
     int shown = apps_count;
     apps_count = count;
     if (shown >= 0 && count != shown)
-        api->ui_pane_refresh(self);
+        rv_ui_refresh(self, NULL);
 }
 
 static void count_apps(void)
 {
     int count = 0;
-    api->content_list(self, apps_root.content, count_package, &count);
+    rv_content_list(self, apps_root.content, count_package, &count);
     set_apps_count(count);
 }
 
@@ -158,18 +157,18 @@ static void count_apps(void)
 static void scan_root(void *games, void *list, const struct root *root)
 {
     struct folders f = {1, 0, NULL};
-    api->content_list(self, root->content, count_folder, &f);
+    rv_content_list(self, root->content, count_folder, &f);
     if (root == &apps_root)
         set_apps_count(f.ids);
-    char *ids = api->alloc(self, f.bytes);
+    char *ids = rv_alloc(self, f.bytes);
     if (listed_ids)
-        api->free(self, listed_ids);
+        rv_free(self, listed_ids);
     listed_ids = ids;
     listed_root = root;
     if (!ids)
         return;
     f.out = ids;
-    api->content_list(self, root->content, copy_folder, &f);
+    rv_content_list(self, root->content, copy_folder, &f);
     *f.out = 0;
     GamesService_ScanRoot(games, list, FileVolume_Disk, root->path);
 }
@@ -182,7 +181,7 @@ static uint32_t on_build_list(void *games, const void *next)
         built = wanted;
         fresh = 0;
     }
-    return api->hook_next(next, (uint32_t)games, 0, 0, 0, 0, 0);
+    return rv_hook_next(next, (uint32_t)games, 0, 0, 0, 0, 0);
 }
 
 static uint32_t on_scan_built_in_root(void *games, void *list, uint32_t volume,
@@ -190,7 +189,7 @@ static uint32_t on_scan_built_in_root(void *games, void *list, uint32_t volume,
 {
     if (wanted == APPS)
         return 0;
-    return api->hook_next(next, (uint32_t)games, (uint32_t)list, volume, (uint32_t)root, 0, 0);
+    return rv_hook_next(next, (uint32_t)games, (uint32_t)list, volume, (uint32_t)root, 0, 0);
 }
 
 static uint32_t on_scan_disk_root(void *games, void *list, uint32_t volume, const char *root,
@@ -202,7 +201,7 @@ static uint32_t on_scan_disk_root(void *games, void *list, uint32_t volume, cons
         return 0;
     }
     uint32_t result =
-        api->hook_next(next, (uint32_t)games, (uint32_t)list, volume, (uint32_t)root, 0, 0);
+        rv_hook_next(next, (uint32_t)games, (uint32_t)list, volume, (uint32_t)root, 0, 0);
     scan_root(games, list, &games_root);
     count_apps();
     return result;
@@ -271,7 +270,7 @@ static uint32_t on_build_path(struct NativeString *out, uint32_t kind, struct Na
         NativeString_InitUtf8(out, path);
         return 0;
     }
-    return api->hook_next(next, (uint32_t)out, kind, (uint32_t)id, storage, (uint32_t)leaf, 0);
+    return rv_hook_next(next, (uint32_t)out, kind, (uint32_t)id, storage, (uint32_t)leaf, 0);
 }
 
 /* The caption of a row while the list is apps: Apple's words for the play count
@@ -286,7 +285,7 @@ static uint32_t on_played_string(void *resources, uint32_t id, const void *next)
         if (id == RES_GamesMenu_PlayedTimes_String)
             return (uint32_t)"Opened %d Times";
     }
-    return api->hook_next(next, (uint32_t)resources, id, 0, 0, 0, 0);
+    return rv_hook_next(next, (uint32_t)resources, id, 0, 0, 0, 0);
 }
 
 /* Apple keeps loaded row icons by artwork id, row + 1, across screens, so the
@@ -296,7 +295,7 @@ static uint32_t on_played_string(void *resources, uint32_t id, const void *next)
 
 static uint32_t on_artwork_id(void *games, uint32_t row, uint32_t *out_id, const void *next)
 {
-    uint32_t found = api->hook_next(next, (uint32_t)games, row, (uint32_t)out_id, 0, 0, 0);
+    uint32_t found = rv_hook_next(next, (uint32_t)games, row, (uint32_t)out_id, 0, 0, 0);
     if (found && listed_root == &apps_root)
         *out_id += APPS_ARTWORK_BASE;
     return found;
@@ -316,7 +315,7 @@ static uint32_t on_artwork_path(void *games, uint32_t id, void *out, const void 
     id = apple_artwork_id(id);
     if (!id)
         return 0;
-    return api->hook_next(next, (uint32_t)games, id, (uint32_t)out, 0, 0, 0);
+    return rv_hook_next(next, (uint32_t)games, id, (uint32_t)out, 0, 0, 0);
 }
 
 static uint32_t on_artwork_storage(void *games, uint32_t id, const void *next)
@@ -324,7 +323,7 @@ static uint32_t on_artwork_storage(void *games, uint32_t id, const void *next)
     id = apple_artwork_id(id);
     if (!id)
         return 0;
-    return api->hook_next(next, (uint32_t)games, id, 0, 0, 0, 0);
+    return rv_hook_next(next, (uint32_t)games, id, 0, 0, 0, 0);
 }
 
 /* Empties Apple's list, which frees its entries, and forgets their ids. */
@@ -332,7 +331,7 @@ static void clear_list(void)
 {
     GamesService_ClearList(service);
     if (listed_ids)
-        api->free(self, listed_ids);
+        rv_free(self, listed_ids);
     listed_ids = NULL;
 }
 
@@ -399,7 +398,7 @@ static void open_apps(const struct rv_context *ctx)
     }
     wanted = APPS;
     GamesService_BuildList(GamesService_Get());
-    if (api->ui_push(ctx->self, "apps", NULL) == RV_OK)
+    if (rv_ui_push(ctx->self, "apps", NULL) == RV_OK)
         return;
     wanted = GAMES;
     if (kept)
@@ -458,9 +457,8 @@ static const struct rv_descriptor extension = {
     .unload = unload,
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core, rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    api = core;
     self = handle;
     return &extension;
 }

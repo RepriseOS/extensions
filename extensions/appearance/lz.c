@@ -19,7 +19,7 @@ static int next_byte(struct lz_input *in)
 {
     if (!in->have) {
         uint32_t n = in->left < sizeof in->chunk ? in->left : sizeof in->chunk, got = 0;
-        if (!n || api->file_read(self, in->file, in->chunk, n, &got) != RV_OK ||
+        if (!n || rv_file_read(self, in->file, in->chunk, n, &got) != RV_OK ||
             got != n)
             return -1;
         in->crc = crc32_update(in->crc, in->chunk, n);

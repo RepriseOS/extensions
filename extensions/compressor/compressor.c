@@ -26,7 +26,7 @@
  * and shifts apply unchanged. */
 
 #include "compressor.h"
-#include "rv_dsp.h"
+#include "dsp.h"
 #include "rv_libc.h"
 
 enum {
@@ -51,12 +51,7 @@ struct compressor_state {
 };
 static struct compressor_state playing, fading;
 static struct rv_effect effect;
-static struct rv_limiter limiter;
-
-void compressor_start(const struct rv_api *core)
-{
-    effect.api = core;
-}
+static struct dsp_limiter limiter;
 
 void compressor_publish(const struct compressor_set *set)
 {
@@ -105,9 +100,9 @@ static void take(uint32_t rate)
             reset(&playing, rate);
     }
     if (on && !was_on)
-        rv_limiter_rest(&limiter);
+        dsp_limiter_rest(&limiter);
     rv_effect_taken(&effect, rate,
-                    on && !was_on ? playing.delay_length + RV_LIMITER_FRAMES : 0);
+                    on && !was_on ? playing.delay_length + DSP_LIMITER_FRAMES : 0);
 }
 
 /* The gain the curve gives a sidechain level, S7.24: between the two entries
@@ -197,6 +192,6 @@ void compressor_process(int16_t *samples, uint32_t frames, uint32_t rate)
 {
     if (rv_effect_pending(&effect, rate))
         take(rate);
-    rv_fade_run_limited(&effect.fade, &limiter, run, &playing, &fading, samples,
-                        frames);
+    dsp_fade_run_limited(&effect.fade, &limiter, run, &playing, &fading, samples,
+                         frames);
 }

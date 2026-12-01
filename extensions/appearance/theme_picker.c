@@ -57,7 +57,7 @@ static void scan(void)
         return;
     if (capacity > THEMES)
         capacity = THEMES;
-    entries = api->alloc(self, capacity * sizeof *entries);
+    entries = rv_alloc(self, capacity * sizeof *entries);
     if (!entries) {
         problem = "Not enough memory";
         return;
@@ -71,7 +71,7 @@ void theme_picker_closed(const struct rv_context *ctx)
 {
     (void)ctx;
     if (entries)
-        api->free(self, entries);
+        rv_free(self, entries);
     entries = NULL;
     problem = NULL;
     count = overflow = scanned = 0;

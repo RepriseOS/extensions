@@ -13,7 +13,6 @@
 #include "rv_ui.h"
 #include <stddef.h>
 
-static const struct rv_api *api;
 static rv_extension_handle self;
 
 /* The item File Info shows when another extension opened it, held until the
@@ -76,7 +75,7 @@ static int open(void *record)
     info_release();
     MediaItem_InitFromRecord((struct MediaItem *)opened, record, 0);
     holding = 1;
-    int status = api->ui_push(self, "info", opened);
+    int status = rv_ui_push(self, "info", opened);
     if (status != RV_OK)
         release();
     return status;
@@ -112,11 +111,8 @@ static const struct rv_descriptor extension = {
     .service = &service,
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *table,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    api = table;
     self = handle;
-    info_init(api);
     return &extension;
 }

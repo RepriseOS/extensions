@@ -54,13 +54,13 @@ static void header(uint8_t *b, uint16_t format, uint16_t stride, uint16_t depth,
     put_word(b + BMap_payload_bytes, payload);
 }
 
-/* Draws `text` into a scratch block from `api` and leaves its coverage, trimmed
+/* Draws `text` into a scratch block from rv_alloc and leaves its coverage, trimmed
  * to the ink, at the start of the block, SCRATCH_W bytes a row; the ink's width
  * and height in *ink_w and *ink_h. NULL when nothing could be drawn. */
-static uint8_t *draw_minutes(const struct rv_api *api, rv_extension_handle self,
-                             const char *text, int *ink_w, int *ink_h)
+static uint8_t *draw_minutes(rv_extension_handle self, const char *text, int *ink_w,
+                             int *ink_h)
 {
-    uint8_t *scratch = api->alloc(self, BMap_payload + SCRATCH_W * SCRATCH_H * 4);
+    uint8_t *scratch = rv_alloc(self, BMap_payload + SCRATCH_W * SCRATCH_H * 4);
     if (!scratch)
         return NULL;
     header(scratch, BMapFormat_BGRA8888, SCRATCH_W * 4, 32, SCRATCH_W, SCRATCH_H,
@@ -102,7 +102,7 @@ static uint8_t *draw_minutes(const struct rv_api *api, rv_extension_handle self,
         }
     }
     if (right < 0) {
-        api->free(self, scratch);
+        rv_free(self, scratch);
         return NULL;
     }
     for (int y = top; y <= bottom; y++)
@@ -142,15 +142,15 @@ static int glyph_usable(const uint8_t *g, int *w, int *h)
            word(g + BMap_payload) <= 256;
 }
 
-void indicator_free(const struct rv_api *api, rv_extension_handle self)
+void indicator_free(rv_extension_handle self)
 {
     if (built)
-        api->free(self, built);
+        rv_free(self, built);
     built = NULL;
 }
 
-const void *indicator_build(const struct rv_api *api, rv_extension_handle self,
-                            uint32_t minutes, const void *shuffle)
+const void *indicator_build(rv_extension_handle self, uint32_t minutes,
+                            const void *shuffle)
 {
     if (built && built_minutes == minutes && built_shuffle == shuffle)
         return built;
@@ -160,7 +160,7 @@ const void *indicator_build(const struct rv_api *api, rv_extension_handle self,
     else
         rv_format(text, sizeof text, "%lu:%02lu", minutes / 60, minutes % 60);
     int text_w, text_h;
-    uint8_t *cover = draw_minutes(api, self, text, &text_w, &text_h);
+    uint8_t *cover = draw_minutes(self, text, &text_w, &text_h);
     if (!cover)
         return NULL;
     int glyph_w = 0, glyph_h = 0;
@@ -170,9 +170,9 @@ const void *indicator_build(const struct rv_api *api, rv_extension_handle self,
     int timer = text_w + MOON_GAP + MOON_SIZE;
     int width = timer + (shuffle ? CHAIN_GAP + glyph_w : 0);
     uint32_t pixels = BMap_payload + 4 + LEVELS * 4;
-    uint8_t *b = api->alloc(self, pixels + (uint32_t)(width * HEIGHT));
+    uint8_t *b = rv_alloc(self, pixels + (uint32_t)(width * HEIGHT));
     if (!b) {
-        api->free(self, cover);
+        rv_free(self, cover);
         return NULL;
     }
     header(b, BMapFormat_Indexed8, (uint16_t)width, 8, (uint32_t)width, HEIGHT,
@@ -201,8 +201,8 @@ const void *indicator_build(const struct rv_api *api, rv_extension_handle self,
             else
                 *out = 0;
         }
-    api->free(self, cover);
-    indicator_free(api, self);
+    rv_free(self, cover);
+    indicator_free(self);
     built = b;
     built_minutes = minutes;
     built_shuffle = shuffle;

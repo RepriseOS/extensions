@@ -11,7 +11,6 @@
 #include "rv_ui.h"
 #include "shared.h"
 
-static const struct rv_api *api;
 static rv_extension_handle self;
 
 static const struct rv_setting settings[] = {
@@ -21,7 +20,7 @@ static const struct rv_setting settings[] = {
 static void setting_changed(uint16_t key)
 {
     (void)key;
-    balance_publish((unsigned int)api->setting_get_int(self, KEY_BALANCE));
+    balance_publish((unsigned int)rv_setting_get_int(self, KEY_BALANCE));
 }
 
 /* The processed output before Apple submits it: (samples, frames, context).
@@ -32,7 +31,7 @@ static uint32_t on_output(uint32_t samples, uint32_t frames, uint32_t context,
     uint32_t rate;
     if (rv_audio_stereo16((const void *)context, frames, 0, UINT32_MAX, &rate))
         balance_process((int16_t *)samples, frames);
-    return api->hook_next(next, samples, frames, context, 0, 0, 0);
+    return rv_hook_next(next, samples, frames, context, 0, 0, 0);
 }
 
 static const struct rv_hook hooks[] = {
@@ -56,11 +55,8 @@ static const struct rv_descriptor extension = {
     RV_ENTRIES(entries),
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    api = core;
     self = handle;
-    balance_start(core);
     return &extension;
 }

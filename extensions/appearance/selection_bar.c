@@ -58,7 +58,7 @@ void selection_bar_apply(void)
         memcpy(SelectionBar_RamGradient[1], colors[1], 4);
         memcpy(SelectionBar_RamHighlight, colors[2], 4);
         if (!custom)
-            custom = api->hook_bind(self, &ram_colors) == RV_OK;
+            custom = rv_hook_bind(self, &ram_colors) == RV_OK;
         redraw();
     } else {
         selection_bar_restore();
@@ -73,7 +73,7 @@ void selection_bar_restore(void)
         memcpy(SelectionBar_RamHighlight, stock_highlight, sizeof stock_highlight);
     }
     if (custom)
-        api->hook_unbind(self, &ram_colors);
+        rv_hook_unbind(self, &ram_colors);
     custom = 0;
     redraw();
 }

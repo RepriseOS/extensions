@@ -36,16 +36,11 @@ enum {
 /* Which of a bar view's own label colours a draw passes. */
 enum bar_slot { BAR_OTHER, BAR_LABEL, BAR_SELECTED };
 
-/* The stock id of view id `id`: a picture pane copied from an Apple template
- * gives its views new ids. */
-static uint32_t stock_id(uint32_t id)
-{
-    return RV_HAS(api, ui_stock_view) ? api->ui_stock_view(id) : id;
-}
-
+/* The stock id of a view: a picture pane copied from an Apple template gives
+ * its views new ids. */
 static uint32_t view_id(uint32_t view)
 {
-    return stock_id(RV_FIELD(view, View_id, uint32_t));
+    return rv_ui_stock_view(RV_FIELD(view, View_id, uint32_t));
 }
 
 static int same_rgb(const uint8_t *color, const uint8_t *other)
@@ -199,7 +194,7 @@ static uint32_t text_color(uint32_t context, uint32_t rgba, uint32_t view,
 {
     uint8_t mapped[4];
     const uint8_t *color = map_text((const uint8_t *)rgba, view_id(view), mapped);
-    return api->hook_next(next, context, (uint32_t)color, view, 0, 0, 0);
+    return rv_hook_next(next, context, (uint32_t)color, view, 0, 0, 0);
 }
 
 /* The colour a fill or clear onto `surface` uses. On a coverage mask the
@@ -221,7 +216,7 @@ static uint32_t fill_rect(uint32_t surface, uint32_t rect, uint32_t rgba, uint32
     uint8_t mapped[4];
     const uint8_t *color =
         fill_color((const void *)surface, (const uint8_t *)rgba, mapped);
-    return api->hook_next(next, surface, rect, (uint32_t)color, mode, clip, 0);
+    return rv_hook_next(next, surface, rect, (uint32_t)color, mode, clip, 0);
 }
 
 /* The fill rule for the background of view `id`, returning the rule it
@@ -238,7 +233,7 @@ static uint32_t background_fill(uint32_t context, uint32_t rect, uint32_t view,
                                 const void *next)
 {
     int outer = enter_background(view_id(view));
-    uint32_t result = api->hook_next(next, context, rect, view, 0, 0, 0);
+    uint32_t result = rv_hook_next(next, context, rect, view, 0, 0, 0);
     stock_fill = outer;
     return result;
 }
@@ -260,7 +255,7 @@ static uint32_t clear_color(uint32_t red, uint32_t green, uint32_t blue, uint32_
         green = fraction(background[1]);
         blue = fraction(background[2]);
     }
-    return api->hook_next(next, red, green, blue, alpha, 0, 0);
+    return rv_hook_next(next, red, green, blue, alpha, 0, 0);
 }
 
 /* (pixel, background, weight): the album art reflection fading to the background. */
@@ -269,7 +264,7 @@ static uint32_t reflection_blend(uint32_t pixel, uint32_t background, uint32_t w
 {
     if (background_themed())
         background = rgb565_pack(style_color(RVT_ROLE_BACKGROUND));
-    return api->hook_next(next, pixel, background, weight, 0, 0, 0);
+    return rv_hook_next(next, pixel, background, weight, 0, 0, 0);
 }
 
 /* (context, rgba, view): a bitmap view's mask colour. Tinted masks take their
@@ -278,7 +273,7 @@ static uint32_t bitmap_color(uint32_t context, uint32_t rgba, uint32_t view,
                              const void *next)
 {
     const uint8_t *tinted = tint_mask_color((const void *)view);
-    return api->hook_next(next, context, tinted ? (uint32_t)tinted : rgba, view, 0, 0,
+    return rv_hook_next(next, context, tinted ? (uint32_t)tinted : rgba, view, 0, 0,
                           0);
 }
 
@@ -300,7 +295,7 @@ static uint32_t keyboard_color(uint32_t context, uint32_t rgba, uint32_t view,
                                   KeyboardView_selected_letter_color);
     const uint8_t *color =
         map_bar_label((const uint8_t *)rgba, slot, WELL_BLACK, mapped);
-    return api->hook_next(next, context, (uint32_t)color, view, 0, 0, 0);
+    return rv_hook_next(next, context, (uint32_t)color, view, 0, 0, 0);
 }
 
 /* (context, rgba, view): an option bar's segment labels. */
@@ -315,7 +310,7 @@ static uint32_t option_bar_color(uint32_t context, uint32_t rgba, uint32_t view,
                               bar_slot(rgba, view, OptionBarView_label_color,
                                        OptionBarView_selected_label_color),
                               well, mapped);
-    return api->hook_next(next, context, (uint32_t)color, view, 0, 0, 0);
+    return rv_hook_next(next, context, (uint32_t)color, view, 0, 0, 0);
 }
 
 /* (context, rgba): a calendar day number. */
@@ -323,7 +318,7 @@ static uint32_t calendar_day_color(uint32_t context, uint32_t rgba, const void *
 {
     uint8_t mapped[4];
     const uint8_t *color = map_calendar_day((const uint8_t *)rgba, mapped);
-    return api->hook_next(next, context, (uint32_t)color, 0, 0, 0, 0);
+    return rv_hook_next(next, context, (uint32_t)color, 0, 0, 0, 0);
 }
 
 /* (context, rgba): the calendar's weekday names. */
@@ -334,30 +329,30 @@ static uint32_t calendar_header_color(uint32_t context, uint32_t rgba, const voi
     const uint8_t *themed = tint_calendar_text_color(CALENDAR_HEADER, mixed);
     if (themed)
         color = recolor(color, themed, mapped);
-    return api->hook_next(next, context, (uint32_t)color, 0, 0, 0, 0);
+    return rv_hook_next(next, context, (uint32_t)color, 0, 0, 0, 0);
 }
 
-/* (context, source, source_rect, rect, alpha, flags, view): a bitmap view's or
- * a menu row icon's blit, with the view the site pushes. */
+/* (context, source, source_rect, rect, alpha, flags): a bitmap view's or a
+ * menu row icon's blit; the site adds the view. */
 static uint32_t view_blit(uint32_t context, uint32_t source, uint32_t source_rect,
                           uint32_t rect, const void *next, uint32_t alpha,
-                          uint32_t flags, uint32_t view)
+                          uint32_t flags)
 {
-    tint_highlight_begin((const void *)view, (const void *)source);
+    tint_highlight_begin((const void *)rv_hook_added(next), (const void *)source);
     uint32_t result =
-        api->hook_next7(next, context, source, source_rect, rect, alpha, flags, view);
+        rv_hook_next(next, context, source, source_rect, rect, alpha, flags);
     tint_highlight_end();
     return result;
 }
 
-/* The same for a calendar day cell's marker, with the cell pushed. */
+/* The same for a calendar day cell's marker; the site adds the cell. */
 static uint32_t marker_blit(uint32_t context, uint32_t source, uint32_t source_rect,
                             uint32_t rect, const void *next, uint32_t alpha,
-                            uint32_t flags, uint32_t cell)
+                            uint32_t flags)
 {
-    tint_marker_highlight_begin((const void *)cell, (const void *)source);
+    tint_marker_highlight_begin((const void *)rv_hook_added(next), (const void *)source);
     uint32_t result =
-        api->hook_next7(next, context, source, source_rect, rect, alpha, flags, cell);
+        rv_hook_next(next, context, source, source_rect, rect, alpha, flags);
     tint_highlight_end();
     return result;
 }
@@ -391,12 +386,12 @@ int render_bind(int on)
 {
     if (on) {
         while (bound < THEMED_HOOKS &&
-               api->hook_bind(self, &themed_hooks[bound]) == RV_OK)
+               rv_hook_bind(self, &themed_hooks[bound]) == RV_OK)
             bound++;
         if (bound == THEMED_HOOKS)
             return 1;
     }
     while (bound)
-        api->hook_unbind(self, &themed_hooks[--bound]);
+        rv_hook_unbind(self, &themed_hooks[--bound]);
     return !on;
 }

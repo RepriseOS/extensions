@@ -19,8 +19,6 @@
 #include "rv_sites.h"
 #include "rv_ui.h"
 
-static const struct rv_api *api;
-
 static uint32_t word(const void *base, uint32_t offset)
 {
     return RV_FIELD(base, offset, uint32_t);
@@ -131,7 +129,7 @@ static void position(uint8_t *parser, uint32_t ms)
 static uint32_t on_seek(uint8_t *parser, uint32_t ms, const void *next)
 {
     position(parser, ms);
-    return api->hook_next(next, (uint32_t)parser, ms, 0, 0, 0, 0);
+    return rv_hook_next(next, (uint32_t)parser, ms, 0, 0, 0, 0);
 }
 
 static const struct rv_hook hooks[] = {
@@ -143,10 +141,8 @@ static const struct rv_descriptor extension = {
     RV_HOOKS(hooks),
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     (void)handle;
-    api = core;
     return &extension;
 }

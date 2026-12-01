@@ -40,7 +40,6 @@
 #include "tint.h"
 #include <stddef.h>
 
-const struct rv_api *api;
 rv_extension_handle self;
 
 /* Dark Mode's Auto caption says when no time zone is set; the choice
@@ -75,8 +74,8 @@ static void dark_follow(const struct schedule *s)
         night == look_active()->dark)
         return;
     memset(id, 0, sizeof id);
-    api->setting_read(self, KEY_THEME, id, sizeof id - 1);
-    look_switch(id, night, (unsigned)api->setting_get_int(self, KEY_ACCENT), PANE_DARK);
+    rv_setting_read(self, KEY_THEME, id, sizeof id - 1);
+    look_switch(id, night, (unsigned)rv_setting_get_int(self, KEY_ACCENT), PANE_DARK);
     menu_covers_follow(FOLLOW_SCHEDULE);
 }
 
@@ -88,7 +87,7 @@ static void tick(void *arg)
     dark_follow(&s);
     if (zone_known != (s.state != SCHEDULE_NO_ZONE)) {
         zone_known = !zone_known;
-        api->ui_pane_refresh(self);
+        rv_ui_refresh(self, NULL);
     }
 }
 
@@ -100,14 +99,14 @@ static void watch(int on)
 {
     struct schedule s;
     if (on && !timer) {
-        timer = api->timer_start(self, 60 * 1000, 1, tick, NULL);
+        timer = rv_timer_start(self, 60 * 1000, 1, tick, NULL);
         schedule_read(&s);
         zone_known = s.state != SCHEDULE_NO_ZONE;
         if (!zone_known)
-            api->timer_start(self, 1000, 0, tick, NULL);
+            rv_timer_start(self, 1000, 0, tick, NULL);
     }
     if (!on)
-        rv_timer_cancel(api, self, &timer);
+        rv_timer_cancel(self, &timer);
 }
 
 /* The stored theme in appearance `dark` with `accent` is what the screen shows. */
@@ -129,27 +128,27 @@ static void setting_changed(uint16_t key)
         return;
     if (key == RV_SETTING_KEY_ALL) {
         importing = 1;
-        migrate_switch(api, self, first_load, KEY_DARK, 0x4b524144, 0x314b5244, DARK_ON,
+        migrate_switch(self, first_load, KEY_DARK, 0x4b524144, 0x314b5244, DARK_ON,
                        DARK_OFF, RV_SETTING_TYPE_INT);
         importing = 0;
         first_load = 0;
     }
     if (key == RV_SETTING_KEY_ALL || key == KEY_DARK)
-        dark_mode_set(api->setting_get_int(self, KEY_DARK));
+        dark_mode_set(rv_setting_get_int(self, KEY_DARK));
     watch(dark_mode_auto());
     if (look_busy())
         return;
     int dark = dark_mode_wanted();
-    unsigned accent = (unsigned)api->setting_get_int(self, KEY_ACCENT);
+    unsigned accent = (unsigned)rv_setting_get_int(self, KEY_ACCENT);
     switch (key) {
     case RV_SETTING_KEY_ALL:
         /* At load, and after Reset All Settings emptied the store. */
-        if (!api->setting_get_int(self, KEY_AVAILABLE) && !look_theming_off())
-            api->setting_set_int(self, KEY_AVAILABLE, 1);
-        menu_covers_set(api->setting_get_int(self, KEY_MENU_COVERS));
-        flat_cover_set(api->setting_get_int(self, KEY_NOW_PLAYING_COVER));
+        if (!rv_setting_get_int(self, KEY_AVAILABLE) && !look_theming_off())
+            rv_setting_set_int(self, KEY_AVAILABLE, 1);
+        menu_covers_set(rv_setting_get_int(self, KEY_MENU_COVERS));
+        flat_cover_set(rv_setting_get_int(self, KEY_NOW_PLAYING_COVER));
         memset(id, 0, sizeof id);
-        api->setting_read(self, KEY_THEME, id, sizeof id - 1);
+        rv_setting_read(self, KEY_THEME, id, sizeof id - 1);
         if (!on_screen(id, dark, accent))
             look_switch(id, dark, accent, PANE_THEME);
         break;
@@ -157,7 +156,7 @@ static void setting_changed(uint16_t key)
         /* The stored theme, not the active one: while Classic stands in for a
          * theme whose file was missing, the ids differ and the theme is tried again. */
         memset(id, 0, sizeof id);
-        api->setting_read(self, KEY_THEME, id, sizeof id - 1);
+        rv_setting_read(self, KEY_THEME, id, sizeof id - 1);
         if (!on_screen(id, dark, accent))
             look_switch(id, dark, accent, PANE_DARK);
         break;
@@ -165,10 +164,10 @@ static void setting_changed(uint16_t key)
         look_accent(accent);
         break;
     case KEY_MENU_COVERS:
-        menu_covers_set(api->setting_get_int(self, KEY_MENU_COVERS));
+        menu_covers_set(rv_setting_get_int(self, KEY_MENU_COVERS));
         break;
     case KEY_NOW_PLAYING_COVER:
-        flat_cover_set(api->setting_get_int(self, KEY_NOW_PLAYING_COVER));
+        flat_cover_set(rv_setting_get_int(self, KEY_NOW_PLAYING_COVER));
         break;
     default:
         break;
@@ -220,19 +219,9 @@ static const struct rv_pane panes[] = {
     {.caption_setting = KEY_MENU_COVERS, .bitmap = RV_BITMAP("settings-covers")},
     {.caption_setting = KEY_NOW_PLAYING_COVER, .bitmap = RV_BITMAP("settings-cover")},
 };
-/* The choice screens the rows open, declared for their pane icons; the
- * screens the core makes from the settings have none. */
 static const struct rv_screen screens[] = {
     RV_SCREEN_LIST_PANES("appearance", "Appearance", rows, panes),
     THEME_PICKER_SCREEN,
-    RV_SCREEN_CHOICE("accent", "Accent", KEY_ACCENT, accent_labels,
-                     .bitmap = RV_BITMAP("settings-accent")),
-    RV_SCREEN_CHOICE("dark-mode", "Dark Mode", KEY_DARK, dark_mode_labels,
-                     .bitmap = RV_BITMAP("settings-moon")),
-    RV_SCREEN_CHOICE("menu-covers", "Menu Covers", KEY_MENU_COVERS, menu_covers_labels,
-                     .bitmap = RV_BITMAP("settings-covers")),
-    RV_SCREEN_CHOICE("now-playing-cover", "Now Playing Cover", KEY_NOW_PLAYING_COVER,
-                     now_playing_cover_labels, .bitmap = RV_BITMAP("settings-cover")),
 };
 
 static const struct rv_menu_entry entries[] = {
@@ -248,7 +237,7 @@ static const struct rv_menu_entry entries[] = {
 static uint32_t disk_mode_exit(const void *next)
 {
     look_volume_changed();
-    return api->hook_next(next, 0, 0, 0, 0, 0, 0);
+    return rv_hook_next(next, 0, 0, 0, 0, 0, 0);
 }
 
 /* The hooks bound in every look, the Menu Covers and Now Playing Cover hooks
@@ -303,10 +292,8 @@ static const struct rv_descriptor extension = {
     .service = &service,
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    api = core;
     self = handle;
     return &extension;
 }

@@ -15,7 +15,7 @@
  * 8 kHz of the treble cut, a bell at 3.15 kHz of its own cut, and a low shelf
  * below 200 Hz. Gains in tenths of a decibel. */
 
-#include "rv_dsp.h"
+#include "dsp.h"
 #include "shared.h"
 
 struct gains {
@@ -35,8 +35,8 @@ int fatigue_design(int32_t out[FATIGUE_STAGES][5], unsigned int strength,
     if (strength >= FATIGUE_STRENGTHS)
         return 0;
     const struct gains *g = &strengths[strength];
-    return rv_dsp_bishelf(out[0], 8000, 20000, 0, g->treble / 2, 0, rate) &&
-           rv_dsp_biquad(out[1], RV_DSP_PEAKING, 8000, 28, g->treble, 0, rate) &&
-           rv_dsp_biquad(out[2], RV_DSP_PEAKING, 3150, 28, g->presence, 0, rate) &&
-           rv_dsp_bishelf(out[3], 200, 1280, g->bass, 0, 0, rate);
+    return dsp_bishelf(out[0], 8000, 20000, 0, g->treble / 2, 0, rate) &&
+           dsp_biquad(out[1], DSP_PEAKING, 8000, 28, g->treble, 0, rate) &&
+           dsp_biquad(out[2], DSP_PEAKING, 3150, 28, g->presence, 0, rate) &&
+           dsp_bishelf(out[3], 200, 1280, g->bass, 0, 0, rate);
 }

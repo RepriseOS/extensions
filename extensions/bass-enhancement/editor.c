@@ -6,12 +6,11 @@
  * Menu steps back out. Every change plays at once. */
 
 #include "rv_canvas.h"
-#include "rv_dsp.h"
+#include "dsp.h"
 #include "rv_libc.h"
 #include "rv_ui.h"
 #include "shared.h"
 
-static const struct rv_api *api;
 static rv_extension_handle self;
 
 enum { DEPTHS = 1 }; /* the wheel edits the one value */
@@ -46,7 +45,7 @@ static struct {
 
 static int strength(void)
 {
-    return rv_clamp(api->setting_get_int(self, KEY_STRENGTH), BASS_OFF, BASS_100);
+    return rv_clamp(rv_setting_get_int(self, KEY_STRENGTH), BASS_OFF, BASS_100);
 }
 
 /* The chosen strength's curve with its precut, drawn for 44.1 kHz, the rate
@@ -59,7 +58,7 @@ static void compute_curve(void)
     editor.precut = 0;
     if (chosen != BASS_OFF &&
         bass_design(coefficients, &editor.precut, (unsigned int)chosen, 44100))
-        rv_dsp_response(coefficients, BASS_STAGES, 44100, editor.curve, PLOT_POINTS);
+        dsp_response(coefficients, BASS_STAGES, 44100, editor.curve, PLOT_POINTS);
     else
         memset(editor.curve, 0, sizeof editor.curve);
 }
@@ -87,13 +86,12 @@ static void draw_fields(const struct rv_canvas *c, int height)
     rv_canvas_fields(c, height - FIELD_HEIGHT, FIELD_HEIGHT, titles, values, states, 2);
 }
 
-static void draw(const struct rv_context *ctx, const struct rv_gfx *g, int width,
-                 int height)
+static void draw(const struct rv_context *ctx, int width, int height)
 {
     struct rv_canvas c;
     (void)ctx;
     struct rv_plot plot = plot_for(height);
-    rv_canvas_begin(&c, g, width, height);
+    rv_canvas_begin(&c, width, height);
     draw_plot(&c, &plot);
     draw_fields(&c, height);
 }
@@ -103,7 +101,7 @@ static void set_strength(int next)
 {
     if (next == strength())
         return;
-    api->setting_set_int(self, KEY_STRENGTH, next);
+    rv_setting_set_int(self, KEY_STRENGTH, next);
     compute_curve();
 }
 
@@ -124,7 +122,7 @@ static int input(const struct rv_context *ctx, const struct rv_input *input)
     default:
         break;
     }
-    api->ui_invalidate(self);
+    rv_ui_invalidate(self, NULL);
     return 1;
 }
 
@@ -146,10 +144,8 @@ static const struct rv_descriptor module = {
     RV_SCREENS(screens),
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    api = core;
     self = handle;
     return &module;
 }

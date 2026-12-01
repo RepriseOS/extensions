@@ -27,10 +27,8 @@ static const struct rv_descriptor extension = {
     RV_HOOKS(hooks),
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    (void)core;
     (void)handle;
     return &extension;
 }

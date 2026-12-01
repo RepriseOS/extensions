@@ -60,7 +60,7 @@ static void drop_chunks(void)
 {
     while (table.chunks) {
         struct chunk *next = table.chunks->next;
-        api->free(self, table.chunks);
+        rv_free(self, table.chunks);
         table.chunks = next;
     }
 }
@@ -71,7 +71,7 @@ static void clear(void)
         browser_invalidate(table.owner);
     drop_chunks();
     if (table.rows)
-        api->free(self, table.rows);
+        rv_free(self, table.rows);
     table.rows = NULL;
     table.count = 0;
     table.sealed = 0;
@@ -94,7 +94,7 @@ static void append(const void *record, const uint32_t *tokens)
 {
     struct chunk *chunk = table.chunks;
     if (!chunk || chunk->count == CHUNK_ROWS) {
-        chunk = api->alloc(self, sizeof *chunk);
+        chunk = rv_alloc(self, sizeof *chunk);
         if (!chunk)
             return;
         chunk->next = table.chunks;
@@ -147,7 +147,7 @@ static void sift(struct row *rows, uint32_t root, uint32_t count)
 static void finish(void)
 {
     uint32_t count = table.count;
-    struct row *rows = count ? api->alloc(self, count * sizeof *rows) : NULL;
+    struct row *rows = count ? rv_alloc(self, count * sizeof *rows) : NULL;
     uint32_t at = 0;
     while (table.chunks) {
         struct chunk *chunk = table.chunks;
@@ -155,7 +155,7 @@ static void finish(void)
             for (uint32_t i = 0; i < chunk->count; i++)
                 rows[at++] = chunk->rows[i];
         table.chunks = chunk->next;
-        api->free(self, chunk);
+        rv_free(self, chunk);
     }
     table.rows = rows;
     table.count = rows ? count : 0;

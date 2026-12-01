@@ -11,7 +11,6 @@
 #include "rv_ui.h"
 #include <stddef.h>
 
-static const struct rv_api *api;
 static rv_extension_handle self;
 
 /* The grid reopens on the last album while it exists; the screen module
@@ -42,7 +41,7 @@ static void open_grid(const struct rv_context *ctx)
     if (link.selected >= grid_album_count(model))
         link.selected = link.top = 0;
     link.top = grid_top_row(link.top, link.selected);
-    if (api->ui_push(self, "grid", &link) != RV_OK)
+    if (rv_ui_push(self, "grid", &link) != RV_OK)
         release();
 }
 
@@ -66,10 +65,8 @@ static const struct rv_descriptor extension = {
     RV_ENTRIES(entries),
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    api = core;
     self = handle;
     return &extension;
 }

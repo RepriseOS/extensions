@@ -10,7 +10,6 @@
 #include "rv_sites.h"
 #include "rv_ui.h"
 
-static const struct rv_api *api;
 static int hidden;
 
 static uint32_t draw_marks(uintptr_t view, uintptr_t context, uintptr_t bar,
@@ -19,13 +18,13 @@ static uint32_t draw_marks(uintptr_t view, uintptr_t context, uintptr_t bar,
     const int32_t *rect = (const int32_t *)bar;
     hidden = marks_hidden(rect[3] - rect[1],
                           RV_FIELD(view, ProgressBar_marker_count, uint32_t));
-    return api->hook_next(next, view, context, bar, 0, 0, 0);
+    return rv_hook_next(next, view, context, bar, 0, 0, 0);
 }
 
 static uint32_t blit_mark(uintptr_t cache, uintptr_t context, uintptr_t source,
                           uintptr_t rect, const void *next, uint32_t alpha)
 {
-    return hidden ? 0 : api->hook_next(next, cache, context, source, rect, alpha, 0);
+    return hidden ? 0 : rv_hook_next(next, cache, context, source, rect, alpha, 0);
 }
 
 static const struct rv_hook hooks[] = {
@@ -38,10 +37,8 @@ static const struct rv_descriptor descriptor = {
     RV_HOOKS(hooks),
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     (void)handle;
-    api = core;
     return &descriptor;
 }

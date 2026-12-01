@@ -17,7 +17,7 @@ union block {
     size_t bytes;
 };
 
-static void *host_alloc(rv_extension_handle self, uint32_t bytes)
+void *rv_alloc(rv_extension_handle self, uint32_t bytes)
 {
     (void)self;
     if (fail_alloc)
@@ -32,7 +32,7 @@ static void *host_alloc(rv_extension_handle self, uint32_t bytes)
     return block + 1;
 }
 
-static void host_free(rv_extension_handle self, void *memory)
+void rv_free(rv_extension_handle self, void *memory)
 {
     (void)self;
     union block *block = (union block *)memory - 1;
@@ -41,8 +41,7 @@ static void host_free(rv_extension_handle self, void *memory)
     live_bytes -= block->bytes;
     free(block);
 }
-static const struct rv_api host_api = {.alloc = host_alloc, .free = host_free};
-const struct rv_api *api = &host_api;
+
 rv_extension_handle self;
 
 /* The artist cache: a string the cache holds comes back as its token with

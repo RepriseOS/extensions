@@ -5,8 +5,6 @@
 
 #include <stdint.h>
 
-struct rv_api;
-
 enum {
     CHANNELS_STEREO,
     CHANNELS_MONO,
@@ -32,7 +30,6 @@ void channels_coefficients(unsigned int percent, int32_t *gain, int32_t *cross);
 /* `publish` leaves a set for the pump task from any task; `process` runs the
  * set that plays on `frames` interleaved stereo S16 frames in place, on the pump
  * task only. */
-void channels_start(const struct rv_api *core);
 void channels_publish(const struct channels_set *set);
 void channels_process(int16_t *samples, uint32_t frames);
 

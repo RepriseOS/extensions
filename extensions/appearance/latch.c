@@ -14,13 +14,13 @@ static const struct rv_hook watch =
 
 /* (wait, quit): one turn of the message loop; the result says a message was
  * handled. The first idle turn after the switch opens the latch and ends the
- * watch: a handler may unbind itself once hook_next has returned. */
+ * watch: a handler may unbind itself once rv_hook_next has returned. */
 static uint32_t process_message(uint32_t wait, uint32_t quit, const void *next)
 {
-    uint32_t handled = api->hook_next(next, wait, quit, 0, 0, 0, 0);
+    uint32_t handled = rv_hook_next(next, wait, quit, 0, 0, 0, 0);
     if (!handled && !loading) {
         latched = 0;
-        api->hook_unbind(self, &watch);
+        rv_hook_unbind(self, &watch);
     }
     return handled;
 }
@@ -30,7 +30,7 @@ int latch_begin(void)
     if (latched)
         return 0;
     /* Without memory for the watch the switch runs unlatched. */
-    latched = api->hook_bind(self, &watch) == RV_OK;
+    latched = rv_hook_bind(self, &watch) == RV_OK;
     loading = 1;
     return 1;
 }
@@ -48,6 +48,6 @@ int latch_held(void)
 void latch_unload(void)
 {
     if (latched)
-        api->hook_unbind(self, &watch);
+        rv_hook_unbind(self, &watch);
     loading = latched = 0;
 }

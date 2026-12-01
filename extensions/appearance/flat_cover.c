@@ -44,7 +44,7 @@ uint32_t flat_cover_view_draw(uint32_t view, uint32_t argument, uint32_t clip,
                               const void *next)
 {
     drawing_view = (void *)view;
-    uint32_t result = api->hook_next(next, view, argument, clip, 0, 0, 0);
+    uint32_t result = rv_hook_next(next, view, argument, clip, 0, 0, 0);
     drawing_view = NULL;
     return result;
 }
@@ -62,13 +62,13 @@ static int copyable(const uint8_t *image)
 uint32_t flat_cover_renderer_draw(uint32_t renderer, const void *next)
 {
     if (!flat_cover_flat() || !drawing_view)
-        return api->hook_next(next, renderer, 0, 0, 0, 0, 0);
+        return rv_hook_next(next, renderer, 0, 0, 0, 0, 0);
     const uint8_t *image = GLAlbumArtView_GetImage(drawing_view);
     void *buffer = NULL;
     if (image)
         GameGraphics_GetCurrentPixelBuffer(&buffer);
     if (!image || !buffer || !copyable(image))
-        return api->hook_next(next, renderer, 0, 0, 0, 0, 0);
+        return rv_hook_next(next, renderer, 0, 0, 0, 0, 0);
     const uint16_t *pixels = RV_FIELD(image, Bitmap_pixels, const uint16_t *);
     uint16_t *target = (uint16_t *)buffer + FLAT_Y * TARGET_WIDTH + FLAT_X;
     for (int row = 0; row < ART_SIZE; row++, target += TARGET_WIDTH)
@@ -79,5 +79,5 @@ uint32_t flat_cover_renderer_draw(uint32_t renderer, const void *next)
 
 uint32_t flat_cover_edge_lines(uint32_t buffer, const void *next)
 {
-    return flat_cover_flat() ? 0 : api->hook_next(next, buffer, 0, 0, 0, 0, 0);
+    return flat_cover_flat() ? 0 : rv_hook_next(next, buffer, 0, 0, 0, 0, 0);
 }

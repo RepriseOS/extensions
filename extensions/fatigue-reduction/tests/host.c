@@ -7,20 +7,17 @@
 #include "bank.h"
 #include "rv_libc.h"
 
-static uint32_t irq_save(void)
+uint32_t rv_irq_save(void)
 {
     return 0;
 }
 
-static void irq_restore(uint32_t state)
+void rv_irq_restore(uint32_t state)
 {
     (void)state;
 }
 
-static const struct rv_api api = {
-    .size = sizeof api, .irq_save = irq_save, .irq_restore = irq_restore};
-
-static struct bank bank = {.effect.api = &api};
+static struct bank bank = {0};
 
 struct test_set {
     uint8_t strength;

@@ -14,7 +14,6 @@
 #include "rv_ui.h"
 #include "shared.h"
 
-static const struct rv_api *api;
 static rv_extension_handle self;
 
 enum { DEPTH_PARAMETER, DEPTH_EDIT, DEPTHS };
@@ -36,8 +35,8 @@ enum {
     INLINE_TOP = 141, /* Mode | Precut, title left and value right */
     INLINE_HEIGHT = 27,
     INLINE_COUNT = PARAM_DIRECT,
-    CELL_TOP =
-        INLINE_TOP + INLINE_HEIGHT + 1, /* the cells run to the bottom of the canvas */
+    CELL_TOP = INLINE_TOP + INLINE_HEIGHT +
+        1, /* the cells run to the bottom of the canvas */
     CELL_COUNT = PARAM_COUNT - INLINE_COUNT,
 };
 
@@ -58,7 +57,7 @@ static struct {
 
 static int value(int parameter)
 {
-    return rv_clamp(api->setting_get_int(self, keys[parameter]), 0,
+    return rv_clamp(rv_setting_get_int(self, keys[parameter]), 0,
                     counts[parameter] - 1);
 }
 
@@ -126,12 +125,11 @@ static void draw_parameters(const struct rv_canvas *c)
                     values + INLINE_COUNT, states + INLINE_COUNT, CELL_COUNT);
 }
 
-static void draw(const struct rv_context *ctx, const struct rv_gfx *g, int width,
-                 int height)
+static void draw(const struct rv_context *ctx, int width, int height)
 {
     struct rv_canvas c;
     (void)ctx;
-    rv_canvas_begin(&c, g, width, height);
+    rv_canvas_begin(&c, width, height);
     draw_plot(&c);
     draw_parameters(&c);
 }
@@ -147,7 +145,7 @@ static void wheel(int delta)
     if (next == previous)
         return;
     /* Main republishes from setting_changed, so the change plays at once. */
-    api->setting_set_int(self, keys[editor.parameter], next);
+    rv_setting_set_int(self, keys[editor.parameter], next);
     compute_curve();
 }
 
@@ -157,7 +155,7 @@ static void reset(void)
     if (value(editor.parameter) == defaults[editor.parameter])
         return;
     /* Main republishes from setting_changed, so the change plays at once. */
-    api->setting_set_int(self, keys[editor.parameter], defaults[editor.parameter]);
+    rv_setting_set_int(self, keys[editor.parameter], defaults[editor.parameter]);
     compute_curve();
 }
 
@@ -178,7 +176,7 @@ static int input(const struct rv_context *ctx, const struct rv_input *input)
     default:
         break;
     }
-    api->ui_invalidate(self);
+    rv_ui_invalidate(self, NULL);
     return 1;
 }
 
@@ -200,10 +198,8 @@ static const struct rv_descriptor module = {
     RV_SCREENS(screens),
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    api = core;
     self = handle;
     return &module;
 }

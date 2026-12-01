@@ -8,14 +8,13 @@
 
 #include "engine.h"
 #include "presets.h"
-#include "../reprise/reprise.h"
 #include "osos-2.0.5.h"
+#include "reprise.h"
 #include "rv_libc.h"
 #include "rv_menus.h"
 #include "rv_sites.h"
 #include "rv_ui.h"
 
-static const struct rv_api *api;
 static rv_extension_handle self;
 
 /* The Custom preset that plays. */
@@ -63,7 +62,7 @@ static void load(void)
 {
     uint8_t stored[EQ_VALUES];
     const uint8_t *wanted = defaults;
-    if (api->setting_read(self, KEY_VALUES, stored, sizeof stored) == sizeof stored &&
+    if (rv_setting_read(self, KEY_VALUES, stored, sizeof stored) == sizeof stored &&
         valid(stored))
         wanted = stored;
     if (!memcmp(values, wanted, EQ_VALUES))
@@ -91,7 +90,7 @@ static void change(unsigned int slot, unsigned int choice)
 
 static void save(void)
 {
-    api->setting_write(self, KEY_VALUES, RV_SETTING_TYPE_BLOB, values, EQ_VALUES);
+    rv_setting_write(self, KEY_VALUES, RV_SETTING_TYPE_BLOB, values, EQ_VALUES);
 }
 
 static const struct eq_link link = {values, defaults, change,
@@ -110,7 +109,7 @@ static void import_legacy(void)
 {
     uint8_t stored[EQ_VALUES];
     if (reprise_legacy_preference &&
-        api->setting_read(self, KEY_VALUES, stored, sizeof stored) != sizeof stored) {
+        rv_setting_read(self, KEY_VALUES, stored, sizeof stored) != sizeof stored) {
         uint32_t record[EQ_VALUES + 1];
         uint32_t bytes = (reprise_legacy_preference)(LEGACY_KEY, record, sizeof record);
         int usable = bytes == sizeof record || bytes == sizeof record - 4;
@@ -124,18 +123,18 @@ static void import_legacy(void)
             usable = record[i] <= 0xff;
             stored[i] = (uint8_t)record[i];
         }
-        api->setting_write(self, KEY_VALUES, RV_SETTING_TYPE_BLOB,
+        rv_setting_write(self, KEY_VALUES, RV_SETTING_TYPE_BLOB,
                            usable && valid(stored) ? stored : defaults, EQ_VALUES);
     }
     int32_t shown;
     void *preferences = PreferencesService_Get();
-    if (preferences && api->setting_read(self, KEY_CUSTOM_SHOWN, &shown,
+    if (preferences && rv_setting_read(self, KEY_CUSTOM_SHOWN, &shown,
                                          sizeof shown) != sizeof shown) {
         typedef uint32_t (*get_fn)(void *, uint32_t, uint32_t);
         shown = RV_METHOD(preferences, Preferences_get_method,
                           get_fn)(preferences, Preference_EQMenuIndex,
                                   Service_Preferences) == EQ_PresetCount;
-        api->setting_write(self, KEY_CUSTOM_SHOWN, RV_SETTING_TYPE_BOOL, &shown,
+        rv_setting_write(self, KEY_CUSTOM_SHOWN, RV_SETTING_TYPE_BOOL, &shown,
                            sizeof shown);
     }
 }
@@ -143,7 +142,7 @@ static void import_legacy(void)
 static void open_editor(const struct rv_context *ctx)
 {
     (void)ctx;
-    api->ui_push(self, "editor", (void *)&link);
+    rv_ui_push(self, "editor", (void *)&link);
 }
 
 /* The Settings row shows while Custom plays. The stored flag carries over a
@@ -151,10 +150,10 @@ static void open_editor(const struct rv_context *ctx)
  * extensions load, and the preset it then takes is the one stored anyway. */
 static uint32_t eq_apply(uintptr_t player, uint32_t settings_id, const void *next)
 {
-    uint32_t result = api->hook_next(next, player, settings_id, 0, 0, 0, 0);
+    uint32_t result = rv_hook_next(next, player, settings_id, 0, 0, 0, 0);
     int custom = MediaPlayer_GetEQSettingsId((void *)player) == EQ_CUSTOM_SETTINGS_ID;
-    if (api->setting_get_int(self, KEY_CUSTOM_SHOWN) != custom)
-        api->setting_set_int(self, KEY_CUSTOM_SHOWN, custom);
+    if (rv_setting_get_int(self, KEY_CUSTOM_SHOWN) != custom)
+        rv_setting_set_int(self, KEY_CUSTOM_SHOWN, custom);
     return result;
 }
 
@@ -217,13 +216,10 @@ static const struct rv_descriptor extension = {
     RV_ENTRIES(entries),
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    api = core;
     self = handle;
-    eq_engine_start(core);
-    eq_presets_start(api->string_resource(self, "Custom"));
+    eq_presets_start(rv_resource_string(self, "Custom"));
     import_legacy();
     load();
     return &extension;

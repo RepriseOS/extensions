@@ -4,7 +4,7 @@ description = "Browse the chapters of a podcast or iTunes U episode, or of the p
 version = "0.1.5"
 author = "RevolaOS contributors"
 license = "GPL-3.0-only"
-api = "1.101"
+api = "2.0"
 stability = "beta"
 category = "media"
 

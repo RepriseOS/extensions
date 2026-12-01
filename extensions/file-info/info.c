@@ -106,7 +106,6 @@ static struct {
     char value[24]; /* the longest is "4294967295 kbps" */
 } info;
 
-static const struct rv_api *api;
 
 static const uint8_t *record(const void *item)
 {
@@ -162,7 +161,7 @@ static const char *text(const void *item, enum field field)
 static const char *album_artist(const void *item)
 {
     const struct album_artists_service *albums =
-        api->extension_service(ALBUM_ARTISTS_ID);
+        rv_extension_service(ALBUM_ARTISTS_ID);
     uint16_t units[256];
     uint32_t count = albums ? albums->read(record(item), units, 255) : 0;
     release_text();
@@ -375,11 +374,6 @@ const char *info_row(const void *item, uint32_t index, const char **out)
     /* The list can outlive the item when the library reloads. */
     *out = rv_item_valid(item) ? value(item, field) : info.value;
     return labels + label_offsets[field];
-}
-
-void info_init(const struct rv_api *core)
-{
-    api = core;
 }
 
 void info_release(void)

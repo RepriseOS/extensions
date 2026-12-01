@@ -7,7 +7,6 @@
 #include "rv_sites.h"
 #include "rv_ui.h"
 
-static const struct rv_api *api;
 static rv_extension_handle self;
 
 enum { ENABLED = 1 };
@@ -120,7 +119,7 @@ static void field_media_text(struct osos_media_item *item, enum osos_media_text 
         osos_media_item_text(item, field, &string);
     } else {
         const struct album_artists_service *albums =
-            api->extension_service(ALBUM_ARTISTS_ID);
+            rv_extension_service(ALBUM_ARTISTS_ID);
         uint16_t text[255];
         uint32_t units = albums ? albums->read(item->record, text, 255) : 0;
         osos_native_string_assign_utf16(&string, text, units);
@@ -533,7 +532,7 @@ static void finish(struct track_session *session_object, uint32_t position,
     uint32_t plays = logged ? osos_media_item_play_count(item) : 0;
     uint32_t skips = logged ? osos_media_item_skip_count(item) : 0;
     /* The native finish updates the counters; the item outlives it in the caller. */
-    api->hook_next(next, (uintptr_t)session_object, position, 0, 0, 0, 0);
+    rv_hook_next(next, (uintptr_t)session_object, position, 0, 0, 0, 0);
     if (logged)
         log_session(item, state, position, state == SESSION_PLAYED ? ENDED_END : ending,
                     plays, skips);
@@ -558,7 +557,7 @@ static int on_advance(struct osos_player *player, int index, int flags,
                       const void *next)
 {
     advancing = 1;
-    int result = api->hook_next(next, (uintptr_t)player, index, flags, 0, 0, 0);
+    int result = rv_hook_next(next, (uintptr_t)player, index, flags, 0, 0, 0);
     advancing = 0;
     return result;
 }
@@ -566,13 +565,13 @@ static int on_advance(struct osos_player *player, int index, int flags,
 static int on_notify(struct osos_player *player, uint32_t property, const void *next)
 {
     observe(player);
-    return api->hook_next(next, (uintptr_t)player, property, 0, 0, 0, 0);
+    return rv_hook_next(next, (uintptr_t)player, property, 0, 0, 0, 0);
 }
 
 static int on_event(struct osos_player *player, void *event, const void *next)
 {
     observe(player);
-    int result = api->hook_next(next, (uintptr_t)player, (uintptr_t)event, 0, 0, 0, 0);
+    int result = rv_hook_next(next, (uintptr_t)player, (uintptr_t)event, 0, 0, 0, 0);
     observe(player);
     return result;
 }
@@ -585,7 +584,7 @@ static void on_complete(struct track_session *object, const void *next)
                  object == listening.object && listening.started &&
                  !listening.finalized && object->state == 4 &&
                  osos_media_item_valid(&object->item);
-    api->hook_next(next, (uintptr_t)object, 0, 0, 0, 0, 0);
+    rv_hook_next(next, (uintptr_t)object, 0, 0, 0, 0, 0);
     if (logged && object->state == SESSION_PLAYED) {
         listening.running = 0;
         listening.finalized = 1;
@@ -622,11 +621,11 @@ static void changed(uint16_t key)
     if (key == RV_SETTING_KEY_ALL) {
         int import = !settings_ready;
         settings_ready = 0;
-        migrate_switch(api, self, import, ENABLED, 0x474f4c50, 1, 1, 0,
+        migrate_switch(self, import, ENABLED, 0x474f4c50, 1, 1, 0,
                        RV_SETTING_TYPE_BOOL);
         settings_ready = 1;
     }
-    enabled = api->setting_get_int(self, ENABLED);
+    enabled = rv_setting_get_int(self, ENABLED);
     listening.object = NULL;
     listening.running = listening.started = listening.finalized = 0;
     /* The player is constructed after boot preferences. Its first event starts timing. */
@@ -657,10 +656,8 @@ static const struct rv_descriptor extension = {
     .setting_changed = changed,
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    api = core;
     self = handle;
     load_config();
     return &extension;

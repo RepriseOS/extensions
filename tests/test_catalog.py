@@ -14,7 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import catalog
 
 BALANCE = tomllib.loads((catalog.ROOT / "extensions/balance/manifest.toml").read_text())
-BALANCE_API = 0x10000 | int(BALANCE["api"].split(".")[1])
+BALANCE_MAJOR, BALANCE_MINOR = (int(part) for part in BALANCE["api"].split("."))
+BALANCE_API = BALANCE_MAJOR << 16 | BALANCE_MINOR
 
 
 class CatalogTests(unittest.TestCase):
