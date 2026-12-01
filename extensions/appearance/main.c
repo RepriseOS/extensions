@@ -77,6 +77,7 @@ static void dark_follow(const struct schedule *s)
     memset(id, 0, sizeof id);
     api->setting_read(self, KEY_THEME, id, sizeof id - 1);
     look_switch(id, night, (unsigned)api->setting_get_int(self, KEY_ACCENT), PANE_DARK);
+    menu_covers_follow(FOLLOW_SCHEDULE);
 }
 
 static void tick(void *arg)
@@ -172,6 +173,9 @@ static void setting_changed(uint16_t key)
     default:
         break;
     }
+    menu_covers_follow(key == RV_SETTING_KEY_ALL ? FOLLOW_LOAD
+                       : key == KEY_MENU_COVERS  ? FOLLOW_ROW
+                                                 : FOLLOW_LOOK);
 }
 
 static const char *theme_caption(const struct rv_context *ctx)
@@ -252,6 +256,7 @@ static uint32_t disk_mode_exit(const void *next)
 static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_MediaArtworkProvider_GetSlotArtwork_entry,
                    menu_covers_query),
+    RV_HOOK_FILTER(RV_SITE_MediaArtworkProvider_LoadShowcases_entry, menu_covers_load),
     RV_HOOK_FILTER(RV_SITE_GLAlbumArtView_Draw_slot, flat_cover_view_draw),
     RV_HOOK_FILTER(RV_SITE_AlbumArt_RendererDraw_call, flat_cover_renderer_draw),
     RV_HOOK_FILTER(RV_SITE_AlbumArt_EdgeLines_call, flat_cover_edge_lines),

@@ -15,5 +15,22 @@ void menu_covers_set(int choice);
 int menu_covers_enabled(void);
 /* (provider, slot): the artwork lookup the menus make; 0 hides the cover. */
 uint32_t menu_covers_query(uint32_t provider, uint32_t slot, const void *next);
+/* (provider): MediaArtworkProvider_LoadShowcases; with covers off, slot 0
+ * gets no albums and no blocks. */
+uint32_t menu_covers_load(uint32_t provider, const void *next);
+
+/* What changed the look or the setting, for menu_covers_follow. */
+enum follow_cause {
+    FOLLOW_LOAD,     /* the settings as loaded, or Reset All Settings */
+    FOLLOW_ROW,      /* the Menu Covers row */
+    FOLLOW_LOOK,     /* a theme or Dark Mode choice */
+    FOLLOW_SCHEDULE, /* Dark Mode on Auto following the schedule */
+};
+
+/* After the setting or the look changed: covers turned off free the audio
+ * showcase. Covers turned on come back with the next library load. The
+ * Menu Covers row and a look offer a reload. Every switch on also reloads
+ * once the main menu sits idle. */
+void menu_covers_follow(enum follow_cause cause);
 
 #endif

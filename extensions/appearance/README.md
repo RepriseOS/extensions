@@ -9,8 +9,10 @@ Adds Settings > Appearance, after Brightness, with five rows:
 | Theme | replaces colours and artwork |
 | Accent | replaces the stock blue in the selection bar, the accent artwork and accent labels |
 | Dark Mode | turns the look dark: Auto, On or Off |
-| Menu Covers | shows the highlighted row's cover in the Main and Music menus; its Theme value follows the look, which is on for Classic |
+| Menu Covers | shows the highlighted row's cover in the Main and Music menus; its Theme value follows the look, which is on for Classic. Off also frees the covers kept for these menus |
 | Now Playing Cover | draws the Now Playing cover tilted with its reflection, or flat; its Theme value follows the look, which is tilted for Classic |
+
+Covers turned back on return with the next library load. Turning them on in Appearance offers a reload. Without one, the library reloads once the main menu has sat a minute without input or playback.
 
 Other extensions can add rows to the menu after any of these (their ids are `theme`, `accent`, `dark-mode`, `menu-covers` and `now-playing-cover`); Night Shift's row follows Dark Mode.
 

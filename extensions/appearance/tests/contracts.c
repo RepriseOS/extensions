@@ -87,6 +87,118 @@ void *App = host_app;
 #include "../../shared/schedule.c"
 #include "../dark_mode.c"
 
+/* The artwork provider's Apple side for Menu Covers: a provider in host
+ * memory whose audio showcase has albums while `audio_albums` is set, and
+ * counters for what taking it apart calls. */
+const int32_t MediaArtworkShowcaseAlbumsPerBlock[4] = {2, 2, 2, 3};
+const int32_t MediaArtworkShowcaseAlbumLimit[4] = {8, 8, 0, 12};
+static uint8_t host_provider[MediaArtworkProvider_pending + 16];
+void *MediaArtworkProvider;
+static int audio_albums, provider_stops, sessions_deleted, locks_held;
+
+int MediaArtworkShowcase_HasAlbums(const void *showcase)
+{
+    return showcase == host_provider + MediaArtworkProvider_showcases && audio_albums;
+}
+
+void MediaArtworkProvider_Stop(void *provider)
+{
+    assert(provider == host_provider && !locks_held);
+    provider_stops++;
+}
+
+void Lock_Acquire(void *lock)
+{
+    assert(lock == host_provider + MediaArtworkProvider_lock);
+    locks_held++;
+}
+
+void Lock_Release(void *lock)
+{
+    assert(lock == host_provider + MediaArtworkProvider_lock && locks_held);
+    locks_held--;
+}
+
+void ArtworkSession_Delete(void *session)
+{
+    (void)session;
+    assert(locks_held);
+    sessions_deleted++;
+}
+
+void MediaArtworkShowcase_ResizeAlbums(void *albums, uint32_t count, const void *fill)
+{
+    (void)fill;
+    assert(albums == host_provider + MediaArtworkProvider_showcases +
+                         MediaArtworkShowcase_albums);
+    assert(count == 0 && locks_held);
+    audio_albums = 0;
+}
+
+void *MediaArtworkShowcaseWindow_Construct(void *window)
+{
+    assert(window == host_provider + MediaArtworkProvider_windows);
+    memset(window, 0, MediaArtworkShowcaseWindow_hidden + 1);
+    return window;
+}
+
+void *MediaArtworkAlbumSourceRef_Get(void *reference)
+{
+    (void)reference;
+    return NULL;
+}
+
+void *MediaArtworkAlbumSource_GetSlot(void *source, uint32_t slot)
+{
+    (void)source, (void)slot;
+    return NULL;
+}
+
+uint32_t U32Vector_Size(const void *vector)
+{
+    (void)vector;
+    return 0;
+}
+
+static uint8_t host_player[MediaPlayer_play_state + 1];
+
+void *MediaPlayer_GetInstance(void)
+{
+    return host_player;
+}
+
+int MediaPlayer_IsPlaying(void *player)
+{
+    return ((uint8_t *)player)[MediaPlayer_play_state] == 1;
+}
+
+/* A backlight timer that last restarted at 0: the clock reads `idle_ms` later. */
+static uint8_t host_power[PowerController_backlight_timer + EventTimer_deadline_us + 4];
+void *PowerController_Instance = host_power;
+static uint32_t idle_ms;
+
+uint32_t Clock_GetMicroseconds(void)
+{
+    return idle_ms * 1000;
+}
+
+/* The navigator's top controller, on the main menu while `on_main` is set. */
+static uint8_t host_navigator[Navigator_top_controller + 8];
+static uint8_t host_controller[MainMediaMenuController_screen_definition +
+                               ScreenDefinition_screen + 4];
+static int on_main = 1;
+
+void *Navigator_Get(void)
+{
+    RV_FIELD(host_navigator, Navigator_top_controller, uint8_t *) = host_controller;
+    RV_FIELD(host_controller + MainMediaMenuController_screen_definition,
+             ScreenDefinition_screen, uint32_t) =
+        on_main ? RES_MainMenus_Main_Screen : RES_Settings_Legal_Screen;
+    return host_navigator;
+}
+
+#include "../menu_covers.c"
+
 /* The file under test: an rv_file is a cursor into a byte buffer. */
 struct rv_file {
     const uint8_t *data;
@@ -455,6 +567,26 @@ static void ui_pane_refresh(rv_extension_handle s)
 {
     (void)s;
 }
+
+static int reload_offers, reloads;
+static int reload_result = RV_OK, offer_result = RV_OK;
+
+static int media_library_reload(rv_extension_handle s)
+{
+    (void)s;
+    reloads++;
+    return reload_result;
+}
+
+static int media_library_reload_offer(rv_extension_handle s, const char *title,
+                                      const char *detail,
+                                      void (*later)(rv_extension_handle))
+{
+    (void)s, (void)detail, (void)later;
+    assert(!strcmp(title, "Menu Covers"));
+    reload_offers++;
+    return offer_result;
+}
 static struct rv_api fake = {
     .hook_bind = hook_bind,
     .hook_unbind = hook_unbind,
@@ -482,6 +614,8 @@ static struct rv_api fake = {
     .timer_start = timer_start,
     .timer_stop = timer_stop,
     .ui_pane_refresh = ui_pane_refresh,
+    .media_library_reload = media_library_reload,
+    .media_library_reload_offer = media_library_reload_offer,
 };
 
 static void put16(uint8_t *p, uint32_t v)
@@ -2836,6 +2970,151 @@ static void dark_mode_contracts(void)
     provided = NULL;
 }
 
+/* LoadShowcases' split as the firmware does it, for the budget rule. */
+static void apple_split(const uint32_t albums[4], uint32_t total, uint32_t budgets[4])
+{
+    int32_t rest = (int32_t)total, shared = 0;
+    for (uint32_t i = 0; i < 4; i++) {
+        budgets[i] = 0;
+        if (!albums[i])
+            continue;
+        if (albums[i] <= (uint32_t)MediaArtworkShowcaseAlbumLimit[i]) {
+            budgets[i] = blocks_for(albums[i], i);
+            rest -= (int32_t)budgets[i];
+        } else {
+            shared++;
+        }
+    }
+    if (shared <= 0 || rest <= 0)
+        return;
+    int32_t seen = 0;
+    for (uint32_t i = 0; i < 4; i++)
+        if (albums[i] > (uint32_t)MediaArtworkShowcaseAlbumLimit[i])
+            budgets[i] = (uint32_t)(rest / shared + (++seen <= rest % shared));
+}
+
+/* Menu Covers Off: slot 0's share is what Apple's split gives it, and the
+ * total lowered by it gives every other showcase what it gets with slot 0 in.
+ * Turned off, the audio showcase is taken apart under the provider's lock
+ * after Stop; turned on, covers come back by an offer or, on the main menu,
+ * an idle reload. */
+static void covers_contracts(void)
+{
+    static const uint32_t counts[] = {0, 1, 3, 8, 9, 12, 13, 40};
+    for (uint32_t total = 1; total <= 14; total++)
+        for (uint32_t a = 0; a < 8; a++)
+            for (uint32_t v = 0; v < 8; v++)
+                for (uint32_t p = 0; p < 8; p += 3)
+                    for (uint32_t f = 0; f < 8; f += 2) {
+                        uint32_t albums[4] = {counts[a], counts[v], counts[p],
+                                              counts[f]};
+                        uint32_t with[4], without[4];
+                        apple_split(albums, total, with);
+                        assert(audio_blocks(albums, total) == with[0]);
+                        albums[0] = 0;
+                        apple_split(albums, total - with[0], without);
+                        assert(!memcmp(with + 1, without + 1,
+                                       sizeof with - sizeof with[0]));
+                    }
+
+    static uint8_t session;
+    MediaArtworkProvider = host_provider;
+    RV_FIELD(host_provider, MediaArtworkProvider_state, uint8_t) = 3;
+    RV_FIELD(host_provider + MediaArtworkProvider_windows,
+             MediaArtworkShowcaseWindow_count, int32_t) = 9;
+    RV_FIELD(host_provider, MediaArtworkProvider_albums_total, int32_t) = 15;
+    RV_FIELD(host_provider, MediaArtworkProvider_current_slot, int8_t) = 0;
+    RV_FIELD(host_provider + MediaArtworkProvider_showcases,
+             MediaArtworkShowcase_session, void *) = &session;
+    audio_albums = 1;
+    shown = -1;
+    dropped = 0;
+    menu_covers_set(COVERS_ON);
+    menu_covers_follow(FOLLOW_LOAD);
+    assert(!provider_stops);
+    menu_covers_set(COVERS_OFF);
+    menu_covers_follow(FOLLOW_ROW);
+    assert(provider_stops == 1 && sessions_deleted == 1 && !locks_held &&
+           !audio_albums && dropped);
+    assert(!RV_FIELD(host_provider + MediaArtworkProvider_showcases,
+                     MediaArtworkShowcase_session, void *));
+    assert(RV_FIELD(host_provider, MediaArtworkProvider_albums_total, int32_t) == 6);
+    assert(RV_FIELD(host_provider, MediaArtworkProvider_current_slot, int8_t) == -1);
+    menu_covers_follow(FOLLOW_ROW);
+    assert(provider_stops == 1);
+
+    /* The row and a look offer a reload. Every switch on waits until the
+     * iPod is idle and nothing plays. */
+    menu_covers_set(COVERS_ON);
+    menu_covers_follow(FOLLOW_ROW);
+    assert(reload_offers == 1 && idle_timer);
+    menu_covers_set(COVERS_OFF);
+    menu_covers_follow(FOLLOW_LOOK);
+    assert(!idle_timer);
+    menu_covers_set(COVERS_THEME);
+    menu_covers_follow(FOLLOW_LOOK);
+    assert(reload_offers == 2 && idle_timer);
+    menu_covers_set(COVERS_OFF);
+    menu_covers_follow(FOLLOW_LOOK);
+    menu_covers_set(COVERS_ON);
+    menu_covers_follow(FOLLOW_SCHEDULE);
+    assert(reload_offers == 2 && idle_timer);
+    menu_covers_set(COVERS_OFF);
+    menu_covers_follow(FOLLOW_ROW);
+    assert(!idle_timer);
+    menu_covers_set(COVERS_ON);
+    menu_covers_follow(FOLLOW_LOAD);
+    assert(reload_offers == 2 && idle_timer);
+    idle_ms = IDLE_RELOAD_MS - 1;
+    idle_check(NULL);
+    assert(!reloads && idle_timer);
+    idle_ms = IDLE_RELOAD_MS;
+    host_player[MediaPlayer_play_state] = 1;
+    idle_check(NULL);
+    assert(!reloads && idle_timer);
+    host_player[MediaPlayer_play_state] = 2;
+    on_main = 0;
+    idle_check(NULL);
+    assert(!reloads && idle_timer);
+    on_main = 1;
+    reload_result = RV_CONFLICT;
+    idle_check(NULL);
+    assert(reloads == 1 && idle_timer);
+    reload_result = RV_OK;
+    idle_check(NULL);
+    assert(reloads == 2 && !idle_timer);
+
+    /* An offer that cannot open keeps the idle reload. Turned off, nothing
+     * waits. */
+    menu_covers_set(COVERS_OFF);
+    menu_covers_follow(FOLLOW_ROW);
+    dropped = 1;
+    offer_result = RV_CONFLICT;
+    menu_covers_set(COVERS_ON);
+    menu_covers_follow(FOLLOW_ROW);
+    assert(reload_offers == 3 && idle_timer);
+    offer_result = RV_OK;
+    menu_covers_set(COVERS_OFF);
+    idle_check(NULL);
+    assert(reloads == 2 && !idle_timer);
+
+    /* Nothing left out, nothing to reload: a library without song artwork. */
+    menu_covers_set(COVERS_OFF);
+    menu_covers_follow(FOLLOW_LOOK);
+    dropped = 0;
+    menu_covers_set(COVERS_ON);
+    menu_covers_follow(FOLLOW_ROW);
+    menu_covers_set(COVERS_OFF);
+    menu_covers_follow(FOLLOW_ROW);
+    menu_covers_set(COVERS_ON);
+    menu_covers_follow(FOLLOW_SCHEDULE);
+    assert(reload_offers == 3 && !idle_timer);
+    menu_covers_set(COVERS_THEME);
+    shown = -1;
+    dropped = 0;
+    MediaArtworkProvider = NULL;
+}
+
 int main(void)
 {
     rv_module_entry(&fake, NULL);
@@ -2867,5 +3146,7 @@ int main(void)
     schedule_contracts();
     dark_mode_contracts();
     puts("PASS: schedule, Dark Mode");
+    covers_contracts();
+    puts("PASS: Menu Covers");
     return 0;
 }
