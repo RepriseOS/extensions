@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 /* Settings > Extensions > Usage: a page in the style of Settings > About
- * (rv_gfx card) with the memory used and free on the band, then a bar drawn
+ * (rv_gfx_card) with the memory used and free on the band, then a bar drawn
  * from the About screen's capacity pieces and a legend with each part's size.
  * The parts are Apple's heap use (mostly the music library), the playback
  * cache (the block cache, carved from the heap), the core (the runtime image
@@ -61,7 +61,7 @@ static uint32_t extension_bytes(void)
 {
     uint32_t total = 0, count = RV_OPTIONAL(reprise_extension_count, 0);
     for (uint32_t i = 0; i < count; i++) {
-        struct reprise_extension e = {.size = sizeof e};
+        struct reprise_extension e = {0};
         if ((reprise_extension)(i, &e))
             total += e.live;
     }
@@ -101,7 +101,7 @@ static void layout_parts(const uint32_t *bytes, int width, int *widths)
     widths[largest] += width - sum;
 }
 
-static void draw_bar(const struct rv_gfx *g, int width, const uint32_t *bytes)
+static void draw_bar(int width, const uint32_t *bytes)
 {
     int widths[PARTS], x = BAR_LEFT;
     layout_parts(bytes, width - 2 * BAR_LEFT, widths);
@@ -112,33 +112,33 @@ static void draw_bar(const struct rv_gfx *g, int width, const uint32_t *bytes)
             continue;
         int from = x, to = x + widths[i];
         if (i == APPLE) {
-            g->bmap_rows(from, BAR_TOP, left, rows_of(left), 0);
+            rv_gfx_bmap_rows(from, BAR_TOP, left, rows_of(left), 0);
             from += CAP;
         }
         if (i == FREE)
             to -= CAP;
-        g->bmap_tile(from, BAR_TOP, to - from, fill);
+        rv_gfx_bmap_tile(from, BAR_TOP, to - from, fill);
         if (i == FREE)
-            g->bmap_rows(to, BAR_TOP, right, rows_of(right), 0);
+            rv_gfx_bmap_rows(to, BAR_TOP, right, rows_of(right), 0);
         x += widths[i];
     }
 }
 
 /* One line per part but free: its swatch, its name and its size. */
-static void draw_legend(const struct rv_gfx *g, int width, const uint32_t *bytes)
+static void draw_legend(int width, const uint32_t *bytes)
 {
-    int text_height = g->line_height(RV_FONT_TITLE);
+    int text_height = rv_gfx_line_height(RV_FONT_TITLE);
     for (int i = 0; i < FREE; i++) {
         int y = LEGEND_TOP + LEGEND_STEP * i;
         const void *swatch = piece(parts[i].swatch);
         if (swatch)
-            g->bmap_rows(LEGEND_LEFT, y + (text_height - rows_of(swatch)) / 2, swatch,
-                         rows_of(swatch), 0);
+            rv_gfx_bmap_rows(LEGEND_LEFT, y + (text_height - rows_of(swatch)) / 2,
+                             swatch, rows_of(swatch), 0);
         char size[16];
         put_size(size, size + sizeof size, bytes[i]);
-        g->text(LEGEND_LEFT + 20, y, RV_FONT_TITLE, WHITE, parts[i].label);
-        g->text(width - LEGEND_LEFT - g->measure(RV_FONT_TITLE, size), y, RV_FONT_TITLE,
-                WHITE, size);
+        rv_gfx_text(LEGEND_LEFT + 20, y, RV_FONT_TITLE, WHITE, parts[i].label);
+        rv_gfx_text(width - LEGEND_LEFT - rv_gfx_measure(RV_FONT_TITLE, size), y,
+                    RV_FONT_TITLE, WHITE, size);
     }
 }
 
@@ -156,8 +156,7 @@ char *usage_used(char *out, const char *end)
                     " Used");
 }
 
-void usage_draw(const struct rv_context *ctx, const struct rv_gfx *g, int width,
-                int height)
+void usage_draw(const struct rv_context *ctx, int width, int height)
 {
     (void)ctx;
     (void)height;
@@ -165,14 +164,14 @@ void usage_draw(const struct rv_context *ctx, const struct rv_gfx *g, int width,
     char used[24], available[24];
     /* The icon is decoded into this extension's memory on its first draw:
      * draw it before measuring, so the first frame counts it as the rest do. */
-    g->card(width, NULL, NULL, RV_BITMAP("extensions"));
+    rv_gfx_card(width, NULL, NULL, RV_BITMAP("extensions"));
     measure_parts(bytes);
     put_used(used, used + sizeof used, bytes);
     put_text(put_size(available, available + sizeof available, bytes[FREE]),
              available + sizeof available, " Free");
-    g->card(width, used, available, NULL);
-    draw_bar(g, width, bytes);
-    draw_legend(g, width, bytes);
+    rv_gfx_card(width, used, available, NULL);
+    draw_bar(width, bytes);
+    draw_legend(width, bytes);
 }
 
 int usage_input(const struct rv_context *ctx, const struct rv_input *in)

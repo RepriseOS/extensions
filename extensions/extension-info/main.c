@@ -9,16 +9,13 @@
 #include "rv_menus.h"
 #include "rv_ui.h"
 
-static const struct rv_api *api;
-
 static const char *installed(const struct rv_context *ctx)
 {
     (void)ctx;
     static char caption[24];
     if (!reprise_extension_count)
         return "";
-    uint32_t n =
-        api->format_number(caption, sizeof caption, (reprise_extension_count)());
+    uint32_t n = rv_format_number(caption, sizeof caption, (reprise_extension_count)());
     const char *suffix = " Installed";
     while (*suffix && n + 1 < sizeof caption)
         caption[n++] = *suffix++;
@@ -37,10 +34,8 @@ static const struct rv_descriptor extension = {
     RV_ENTRIES(entries),
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     (void)handle;
-    api = core;
     return &extension;
 }

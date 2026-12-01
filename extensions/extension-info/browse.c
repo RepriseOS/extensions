@@ -13,7 +13,6 @@
 #include "reprise.h"
 #include "rv_ui.h"
 
-const struct rv_api *api;
 static rv_extension_handle self;
 
 char *put_text(char *out, const char *end, const char *text)
@@ -27,12 +26,12 @@ char *put_text(char *out, const char *end, const char *text)
 
 char *put_size(char *out, const char *end, uint32_t bytes)
 {
-    return out + api->format_size(out, (uint32_t)(end - out), bytes);
+    return out + rv_format_size(out, (uint32_t)(end - out), bytes);
 }
 
 static char *put_number(char *out, const char *end, uint32_t value)
 {
-    return out + api->format_number(out, (uint32_t)(end - out), value);
+    return out + rv_format_number(out, (uint32_t)(end - out), value);
 }
 
 static int same(const char *a, const char *b)
@@ -53,7 +52,6 @@ static char title[40];
 /* Extension `index` as the core reports it at the call. */
 static int fetch(uint32_t index, struct reprise_extension *out)
 {
-    out->size = sizeof *out;
     return reprise_extension && (reprise_extension)(index, out);
 }
 
@@ -244,7 +242,7 @@ static void open_page(uint32_t index)
         return;
     page = index;
     put_text(title, title + sizeof title, label(&listed[index]));
-    api->ui_push(self, "extension", NULL);
+    rv_ui_push(self, "extension", NULL);
 }
 
 /* The list's rows: Usage, then the categories with an entry, with Libraries
@@ -288,9 +286,9 @@ static int list_select(const struct rv_context *ctx, uint32_t index)
 {
     (void)ctx;
     if (index == 0)
-        api->ui_push(self, "usage", NULL);
+        rv_ui_push(self, "usage", NULL);
     else if (index < list_row_count)
-        api->ui_push(self, categories[list_rows[index]].screen, NULL);
+        rv_ui_push(self, categories[list_rows[index]].screen, NULL);
     return 0;
 }
 
@@ -450,12 +448,12 @@ static void users_text(const struct reprise_extension *library, char *out,
 
 /* A row's value beside `label`: `names` when they fit, else their count
  * ("6 Extensions"). */
-static const char *fitting(const struct rv_gfx *g, int width, const char *label,
-                           const char *names, uint32_t count, const char *one,
-                           const char *many, char *out, const char *end)
+static const char *fitting(int width, const char *label, const char *names,
+                           uint32_t count, const char *one, const char *many, char *out,
+                           const char *end)
 {
-    int room = width - 2 * ROW_TEXT_LEFT - g->measure(RV_FONT_TITLE, label) - 12;
-    if (g->measure(RV_FONT_TITLE, names) <= room)
+    int room = width - 2 * ROW_TEXT_LEFT - rv_gfx_measure(RV_FONT_TITLE, label) - 12;
+    if (rv_gfx_measure(RV_FONT_TITLE, names) <= room)
         return names;
     put_text(put_text(put_number(out, end, count), end, " "), end,
              count == 1 ? one : many);
@@ -468,14 +466,14 @@ struct page_row {
 
 /* `count` rows from `y` down, each under a line in a grey between the
  * background and the dim text. */
-static void draw_rows(const struct rv_gfx *g, int width, int y,
-                      const struct page_row *rows, int count)
+static void draw_rows(int width, int y, const struct page_row *rows, int count)
 {
-    rv_color line = g->mix(g->color(RV_COLOR_BACKGROUND), g->color(RV_COLOR_DIM), 0x60);
+    rv_color line =
+        rv_gfx_mix(rv_gfx_color(RV_COLOR_BACKGROUND), rv_gfx_color(RV_COLOR_DIM), 0x60);
     for (int i = 0; i < count; i++, y += RV_GFX_ROW_HEIGHT) {
         struct rv_rect rule = {0, (int16_t)y, (int16_t)width, 1};
-        g->fill(&rule, line);
-        g->row(y, width, rows[i].label, rows[i].value, 0);
+        rv_gfx_fill(&rule, line);
+        rv_gfx_row(y, width, rows[i].label, rows[i].value, 0);
     }
 }
 
@@ -485,8 +483,7 @@ static void draw_rows(const struct rv_gfx *g, int width, int y,
  * 1 px above them and the descender space below, so it starts 1 px above the
  * line and is the line height less 1 px tall. Returns the y below it, or `y`
  * when stable or unset; *left is the x the text before it ends at. */
-static int stability_pill(const struct rv_gfx *g, int width, int y, uint8_t stability,
-                          int *left)
+static int stability_pill(int width, int y, uint8_t stability, int *left)
 {
     static const char *const names[] = {NULL, "Alpha", "Beta", NULL};
     const char *name = names[stability & 3];
@@ -494,31 +491,30 @@ static int stability_pill(const struct rv_gfx *g, int width, int y, uint8_t stab
     if (!name)
         return y;
     rv_color c = stability == 1 ? 0xffde894eu : 0xff0084dcu;
-    int16_t w = (int16_t)(g->measure(RV_FONT_TEXT, name) + 12),
-            h = (int16_t)(g->line_height(RV_FONT_TEXT) - 1);
+    int16_t w = (int16_t)(rv_gfx_measure(RV_FONT_TEXT, name) + 12),
+            h = (int16_t)(rv_gfx_line_height(RV_FONT_TEXT) - 1);
     int16_t x = (int16_t)(width - LEFT - w), top = (int16_t)(y - 1);
     struct rv_rect across = {x, (int16_t)(top + 1), w, (int16_t)(h - 2)},
                    down = {(int16_t)(x + 1), top, (int16_t)(w - 2), h};
-    g->fill(&across, c);
-    g->fill(&down, c);
-    g->text(x + 6, y, RV_FONT_TEXT, 0xffffffffu, name);
+    rv_gfx_fill(&across, c);
+    rv_gfx_fill(&down, c);
+    rv_gfx_text(x + 6, y, RV_FONT_TEXT, 0xffffffffu, name);
     *left = x - 6;
     return top + h;
 }
 
-static void page_draw(const struct rv_context *ctx, const struct rv_gfx *g, int width,
-                      int height)
+static void page_draw(const struct rv_context *ctx, int width, int height)
 {
     (void)ctx;
     struct rv_rect all = {0, 0, (int16_t)width, (int16_t)height};
-    g->fill(&all, g->color(RV_COLOR_BACKGROUND));
+    rv_gfx_fill(&all, rv_gfx_color(RV_COLOR_BACKGROUND));
     if (page >= listed_count)
         return;
     struct reprise_extension e;
     if (!fetch(core_index[page], &e))
         e = listed[page];
     char text[72], names[128], counted[24], memory[40];
-    int step = g->line_height(RV_FONT_TEXT) + PARAGRAPH_SPACING;
+    int step = rv_gfx_line_height(RV_FONT_TEXT) + PARAGRAPH_SPACING;
     int across = width - 2 * LEFT;
     struct page_row rows[3];
     int count = 0;
@@ -533,11 +529,11 @@ static void page_draw(const struct rv_context *ctx, const struct rv_gfx *g, int 
         const char *label = library ? "Used by" : "Uses";
         if (library || n)
             rows[count++] = (struct page_row){
-                label, n ? fitting(g, width, label, names, n,
-                                   library ? "Extension" : "Library",
-                                   library ? "Extensions" : "Libraries", counted,
-                                   counted + sizeof counted)
-                         : "None"};
+                label,
+                n ? fitting(width, label, names, n, library ? "Extension" : "Library",
+                            library ? "Extensions" : "Libraries", counted,
+                            counted + sizeof counted)
+                  : "None"};
     }
     rows[count++] = (struct page_row){"File", file_name(&e)};
     if (running(&e)) {
@@ -547,15 +543,16 @@ static void page_draw(const struct rv_context *ctx, const struct rv_gfx *g, int 
         rows[count++] = (struct page_row){"Memory", memory};
     }
     int top = height - ROWS_FROM_BOTTOM(count);
-    draw_rows(g, width, top, rows, count);
+    draw_rows(width, top, rows, count);
 
     if (refused(&e)) {
-        g->text(LEFT, TOP, RV_FONT_TITLE, g->color(RV_COLOR_TEXT),
-                state_text(&e, text, text + sizeof text));
-        int y = TOP + g->line_height(RV_FONT_TITLE) + 10;
+        rv_gfx_text(LEFT, TOP, RV_FONT_TITLE, rv_gfx_color(RV_COLOR_TEXT),
+                    state_text(&e, text, text + sizeof text));
+        int y = TOP + rv_gfx_line_height(RV_FONT_TITLE) + 10;
         int room = top - y - 10;
-        g->paragraph(LEFT, y, across, RV_FONT_TEXT, g->color(RV_COLOR_PARAGRAPH),
-                     refusal(&e), room > 0 ? (uint32_t)(room / step) : 0);
+        rv_gfx_paragraph(LEFT, y, across, RV_FONT_TEXT,
+                         rv_gfx_color(RV_COLOR_PARAGRAPH), refusal(&e),
+                         room > 0 ? (uint32_t)(room / step) : 0);
         return;
     }
 
@@ -567,25 +564,26 @@ static void page_draw(const struct rv_context *ctx, const struct rv_gfx *g, int 
                  e.author);
     /* The version line wraps before the pill, at most onto a second line. */
     int left;
-    int pill = stability_pill(g, width, y, e.stability, &left);
-    y = g->paragraph(LEFT, y, left - LEFT, RV_FONT_TITLE, g->color(RV_COLOR_TEXT), text,
-                     2);
+    int pill = stability_pill(width, y, e.stability, &left);
+    y = rv_gfx_paragraph(LEFT, y, left - LEFT, RV_FONT_TITLE,
+                         rv_gfx_color(RV_COLOR_TEXT), text, 2);
     if (y < pill)
         y = pill;
     if (*e.note)
-        y = g->paragraph(LEFT, y, across, RV_FONT_TEXT, g->color(RV_COLOR_DIM), e.note,
-                         1);
+        y = rv_gfx_paragraph(LEFT, y, across, RV_FONT_TEXT, rv_gfx_color(RV_COLOR_DIM),
+                             e.note, 1);
     y += 10;
 
     char reason[64];
     const char *why = problem(&e, reason, reason + sizeof reason);
     int room = top - y - 10;
     if (why)
-        room -= g->line_height(RV_FONT_TITLE);
-    y = g->paragraph(LEFT, y, across, RV_FONT_TEXT, g->color(RV_COLOR_PARAGRAPH),
-                     e.description, room > 0 ? (uint32_t)(room / step) : 0);
+        room -= rv_gfx_line_height(RV_FONT_TITLE);
+    y = rv_gfx_paragraph(LEFT, y, across, RV_FONT_TEXT,
+                         rv_gfx_color(RV_COLOR_PARAGRAPH), e.description,
+                         room > 0 ? (uint32_t)(room / step) : 0);
     if (why)
-        g->text(LEFT, y, RV_FONT_TITLE, PROBLEM, why);
+        rv_gfx_text(LEFT, y, RV_FONT_TITLE, PROBLEM, why);
 }
 
 static int page_input(const struct rv_context *ctx, const struct rv_input *input)
@@ -623,10 +621,8 @@ static const struct rv_descriptor module = {
     RV_SCREENS(screens),
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    api = core;
     self = handle;
     return &module;
 }
