@@ -23,7 +23,7 @@ static const struct rv_screen screens[] = {
 static const struct rv_menu_entry entries[] = {
     RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_MUSIC_MENU,
                   RV_ROW_PUSH("Sound", "sound"),
-                  .pane = RV_PANE(.caption = "Shape How Your Media Sounds",
+                  .pane = RV_PANE(.caption = "Shape Your Sound",
                                   .bitmap = RV_BITMAP("settings-sound"))),
 };
 
