@@ -614,7 +614,8 @@ static const struct rv_screen screens[] = {
         .dynamic.detail = RV_DETAIL_BELOW_SUBMENU, .dynamic.empty = "Update RepriseOS",
         .caption = meter, .bitmap = RV_BITMAP("extensions")),
     RV_SCREEN_CANVAS("extension", title, page_draw, page_input, .closed = page_closed),
-    RV_SCREEN_CANVAS("usage", "Memory Usage", usage_draw, usage_input),
+    RV_SCREEN_CANVAS("usage", "Memory Usage", usage_draw, usage_input,
+                     .canvas.background = RV_BACKGROUND_ABOUT),
     CATEGORY_ROWS(CATEGORY_SCREEN)};
 
 static const struct rv_descriptor module = {

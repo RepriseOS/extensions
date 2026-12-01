@@ -160,16 +160,17 @@ void usage_draw(const struct rv_context *ctx, const struct rv_gfx *g, int width,
                 int height)
 {
     (void)ctx;
+    (void)height;
     uint32_t bytes[PARTS];
     char used[24], available[24];
     /* The icon is decoded into this extension's memory on its first draw:
      * draw it before measuring, so the first frame counts it as the rest do. */
-    g->card(width, height, "", "", RV_BITMAP("extensions"));
+    g->card(width, NULL, NULL, RV_BITMAP("extensions"));
     measure_parts(bytes);
     put_used(used, used + sizeof used, bytes);
     put_text(put_size(available, available + sizeof available, bytes[FREE]),
              available + sizeof available, " Free");
-    g->card(width, height, used, available, RV_BITMAP("extensions"));
+    g->card(width, used, available, NULL);
     draw_bar(g, width, bytes);
     draw_legend(g, width, bytes);
 }
