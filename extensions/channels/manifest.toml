@@ -1,11 +1,11 @@
 id = "channels"
 name = "Channels"
 description = "Narrow or widen the stereo image, or play mono, one channel in both ears, karaoke or swapped channels."
-version = "0.1.4"
+version = "0.1.5"
 author = "RevolaOS contributors"
 note = "Ported from Rockbox"
 license = "GPL-3.0-only"
-api = "1.97"
+api = "1.101"
 stability = "beta"
 category = "effects"
 

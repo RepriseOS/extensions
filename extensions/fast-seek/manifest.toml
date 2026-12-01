@@ -1,10 +1,10 @@
 id = "fast-seek"
 name = "Fast Seek"
 description = "Seeking in long AAC and Apple Lossless files (audiobooks, podcasts) jumps straight to the target instead of stepping through every frame on the way."
-version = "0.1.4"
+version = "0.1.5"
 author = "RepriseOS and RevolaOS contributors"
 license = "GPL-3.0-only"
-api = "1.97"
+api = "1.101"
 stability = "beta"
 category = "media"
 

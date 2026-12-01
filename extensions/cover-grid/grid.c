@@ -44,6 +44,10 @@ enum {
     MARQUEE_TICK_MS = 40,
     MARQUEE_HOLD_TICKS = 25,
     MARQUEE_GAP = 40,
+    /* The caption rises with the title bar's drop when the grid settles:
+     * 90 ms in three steps. */
+    RISE_TICK_MS = 30,
+    RISE_STEPS = 3,
     IDLE_MS = 1000,
     /* After the session starts or the grid scrolls, cells still showing the
      * placeholder are checked this often, this many times, for a cover the
@@ -78,7 +82,8 @@ static struct {
     uint8_t placeholder_ready, drawn, poll_ticks;
     uint8_t covered, idle_ticks; /* an album's songs are above the grid */
     struct rv_timer *late_timer, *scrollbar_timer, *marquee_timer, *idle_timer,
-        *poll_timer;
+        *poll_timer, *rise_timer;
+    uint8_t rise; /* steps left: the caption sits rise / RISE_STEPS of its height low */
     uint32_t scrollbar_ms; /* since the last scroll */
     uint8_t scrollbar_alpha;
     char caption[256];
@@ -634,6 +639,13 @@ static void draw_caption(const struct rv_gfx *g, const struct rv_rect *clip,
     int y = grid.height, width = grid.width;
     if (!meets(clip, 0, y, width, GRID_CAPTION))
         return;
+    if (grid.rise) {
+        int low = GRID_CAPTION * grid.rise / RISE_STEPS;
+        fill(g, 0, y, width, low, background);
+        if (low == GRID_CAPTION)
+            return;
+        y += low;
+    }
     /* The bar's art is translucent at its edges, as it is over the Now Playing
      * background, so the strip is painted before it or the covers show
      * through. */
@@ -818,7 +830,24 @@ static void opened(const struct rv_context *ctx)
     memset(&grid, 0, sizeof grid);
     grid.link = ctx->arg;
     grid.caption_width = -1;
+    grid.rise = RISE_STEPS; /* below the screen until the grid settles */
     update_caption();
+}
+
+static void rise_tick(void *arg)
+{
+    (void)arg;
+    if (!--grid.rise)
+        stop_timer(&grid.rise_timer);
+    invalidate(0, grid.height, grid.width, GRID_CAPTION);
+}
+
+/* The title bar starts to drop in. */
+static void settled(const struct rv_context *ctx)
+{
+    (void)ctx;
+    if (grid.rise && !grid.rise_timer)
+        grid.rise_timer = api->timer_start(self, RISE_TICK_MS, 1, rise_tick, NULL);
 }
 
 static void release_grid(void)
@@ -828,6 +857,7 @@ static void release_grid(void)
     stop_timer(&grid.marquee_timer);
     stop_timer(&grid.idle_timer);
     stop_timer(&grid.poll_timer);
+    stop_timer(&grid.rise_timer);
     release_session();
     release_cache();
     if (grid.link && grid.link->reference)
@@ -844,8 +874,9 @@ static void closed(const struct rv_context *ctx)
 }
 
 static const struct rv_screen screens[] = {
-    RV_SCREEN_CANVAS("grid", "Cover Grid", draw, input, .opened = opened,
-                     .closed = closed),
+    RV_SCREEN_CANVAS("grid", "Cover Grid", draw, input,
+                     .transition = RV_TRANSITION_REVEAL, .opened = opened,
+                     .settled = settled, .closed = closed),
 };
 
 /* An unload while the grid is open, as after disk mode, gets no closed: the

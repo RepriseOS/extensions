@@ -1,11 +1,11 @@
 id = "dsp"
 name = "DSP"
 description = "Signal processing the audio effects share: the look-ahead limiter, filter designs, the biquad cascade and the maths behind them."
-version = "0.1.5"
+version = "0.1.6"
 author = "RevolaOS contributors"
 note = "Partly adapted from RepriseOS"
 license = "GPL-3.0-only"
-api = "1.97"
+api = "1.101"
 stability = "beta"
 category = "library"
 exports = [

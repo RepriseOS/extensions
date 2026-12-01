@@ -1,10 +1,10 @@
 id = "iap-auth-bypass"
 name = "iAP Auth Bypass"
 description = "Let accessories use authentication-gated iAP commands without an Apple authentication chip."
-version = "0.1.4"
+version = "0.1.5"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
-api = "1.97"
+api = "1.101"
 stability = "beta"
 category = "system"
 

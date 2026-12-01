@@ -1,10 +1,10 @@
 id = "reprise"
 name = "RepriseOS"
 description = "RepriseOS services its core provides to extensions. Nothing to install: list it under [libraries] optional."
-version = "0.1.2"
+version = "0.1.3"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
-api = "1.97"
+api = "1.101"
 category = "library"
 exports = [
     "reprise_legacy_preference",
