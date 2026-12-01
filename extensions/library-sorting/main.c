@@ -405,24 +405,9 @@ static const struct rv_pane panes[] = {
     {.caption_setting = KEY_MUSIC_VIDEOS, .bitmap = RV_BITMAP("settings-sorting")},
 };
 
-/* The Sorting list, and the choice screens the rows open, declared for their
- * pane icons; the screens the core makes from the settings have none. */
+/* The Sorting list; each row opens the screen the core makes from its setting. */
 static const struct rv_screen screens[] = {
     RV_SCREEN_LIST_PANES("sorting", "Sorting", rows, panes),
-    RV_SCREEN_CHOICE("cover-flow", "Cover Flow", KEY_COVER_FLOW, cover_flow_labels,
-                     .bitmap = RV_BITMAP("settings-sorting")),
-    RV_SCREEN_CHOICE("albums", "Albums", KEY_ALBUMS, albums_labels,
-                     .bitmap = RV_BITMAP("settings-sorting")),
-    RV_SCREEN_CHOICE("artist-albums", "Artist's Albums", KEY_ARTIST_ALBUMS,
-                     artist_albums_labels, .bitmap = RV_BITMAP("settings-sorting")),
-    RV_SCREEN_CHOICE("songs", "Songs", KEY_SONGS, songs_labels,
-                     .bitmap = RV_BITMAP("settings-sorting")),
-    RV_SCREEN_CHOICE("audiobooks", "Audiobooks", KEY_AUDIOBOOKS, audiobooks_labels,
-                     .bitmap = RV_BITMAP("settings-sorting")),
-    RV_SCREEN_CHOICE("movies", "Movies", KEY_MOVIES, movies_labels,
-                     .bitmap = RV_BITMAP("settings-sorting")),
-    RV_SCREEN_CHOICE("music-videos", "Music Videos", KEY_MUSIC_VIDEOS,
-                     music_videos_labels, .bitmap = RV_BITMAP("settings-sorting")),
 };
 
 static const struct rv_menu_entry entries[] = {
