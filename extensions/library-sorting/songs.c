@@ -57,7 +57,7 @@ static uint8_t set_flag(void *browser)
 static uint32_t walk(uint32_t browser, uint32_t row, const void *next)
 {
     uint8_t apple = set_flag(ptr(browser));
-    uint32_t result = api->hook_next(next, browser, row, 0, 0, 0, 0);
+    uint32_t result = rv_hook_next(next, browser, row, 0, 0, 0, 0);
     RV_FIELD(ptr(browser), MediaBrowser_order_flag, uint8_t) = apple;
     return result;
 }
@@ -79,12 +79,12 @@ uint32_t songs_add_to_on_the_go(uint32_t browser, uint32_t row, const void *next
             MediaBrowser_BuildSongs(b);
         RV_FIELD(b, MediaBrowser_order_flag, uint8_t) = apple;
     }
-    return api->hook_next(next, browser, row, 0, 0, 0, 0);
+    return rv_hook_next(next, browser, row, 0, 0, 0, 0);
 }
 
 uint32_t songs_build_mode(uint32_t browser, const void *next)
 {
-    uint32_t mode = api->hook_next(next, browser, 0, 0, 0, 0, 0);
+    uint32_t mode = rv_hook_next(next, browser, 0, 0, 0, 0, 0);
     void *b = ptr(browser);
     const struct track_order *order = track_order_of(b);
     unsigned slot = registry_slot(b);
@@ -105,14 +105,14 @@ uint32_t songs_build_mode(uint32_t browser, const void *next)
 
 uint32_t songs_play_mode(uint32_t browser, const void *next)
 {
-    uint32_t mode = api->hook_next(next, browser, 0, 0, 0, 0, 0);
+    uint32_t mode = rv_hook_next(next, browser, 0, 0, 0, 0, 0);
     const struct track_order *order = track_order_of(ptr(browser));
     return order && order->mode ? order->mode : mode;
 }
 
 uint32_t songs_play_flag(uint32_t browser, const void *next)
 {
-    uint32_t flag = api->hook_next(next, browser, 0, 0, 0, 0, 0);
+    uint32_t flag = rv_hook_next(next, browser, 0, 0, 0, 0, 0);
     const struct track_order *order = track_order_of(ptr(browser));
     return order && order->mode ? order->reverse : flag;
 }

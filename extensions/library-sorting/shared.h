@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* The core table and handle every file of the module calls through. */
+/* The handle every file of the module passes to the core. */
 
 #ifndef LIBRARY_SORTING_SHARED_H
 #define LIBRARY_SORTING_SHARED_H
@@ -8,7 +8,6 @@
 #include "rv_api.h"
 #include <stdint.h>
 
-extern const struct rv_api *api;
 extern rv_extension_handle self;
 
 /* A hook argument as the pointer it carries. */

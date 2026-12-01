@@ -79,7 +79,7 @@ static int make_wide_box(void)
         height * stride > payload - palette || BMap_payload + payload > bytes)
         return 0;
     uint32_t wide_payload = palette + height * WIDE_BOX_WIDTH;
-    uint8_t *wide = api->alloc(self, BMap_payload + wide_payload);
+    uint8_t *wide = rv_alloc(self, BMap_payload + wide_payload);
     if (!wide)
         return 0;
     for (uint32_t i = 0; i < BMap_payload + palette; i++)
@@ -95,15 +95,15 @@ static int make_wide_box(void)
             to[x] = from[x < half ? x : x < half + extra ? half : x - extra];
     }
     restore_box();
-    int stored = wide_box ? api->bmap_resource_update(self, wide_box, wide)
-                          : (wide_box = api->bmap_resource(self, wide)) != 0;
-    api->free(self, wide);
+    int stored = wide_box ? rv_resource_bmap_update(self, wide_box, wide)
+                          : (wide_box = rv_resource_bmap(self, wide)) != 0;
+    rv_free(self, wide);
     return stored;
 }
 
 static void show_year(void *model, const char *year)
 {
-    uint32_t redraw = api->ui_redraw_count();
+    uint32_t redraw = rv_ui_redraw_count();
     if (!wide_tried || wide_redraw != redraw) {
         wide_ok = make_wide_box();
         wide_tried = 1;
@@ -139,7 +139,7 @@ static uint32_t serve(int served, uint32_t browser, uint32_t index, uint32_t out
     uint16_t *counted = ptr(out);
     year_label[0] = 0;
     if (!served)
-        return api->hook_next(next, browser, index, out, 0, 0, 0);
+        return rv_hook_next(next, browser, index, out, 0, 0, 0);
     if (counted[0] == 4) {
         for (unsigned i = 0; i < 4; i++)
             year_label[i] = (char)counted[1 + i];
@@ -183,7 +183,7 @@ static uint32_t served_year(uint32_t label)
  * show_year); any other label gets Apple's box back. */
 uint32_t classify_label(uint32_t label, const void *next)
 {
-    uint32_t result = api->hook_next(next, label, 0, 0, 0, 0, 0);
+    uint32_t result = rv_hook_next(next, label, 0, 0, 0, 0, 0);
     year_text = served_year(label) ? ptr(label) : NULL;
     if (!year_text)
         restore_box();
@@ -202,7 +202,7 @@ uint32_t classify_step(uint32_t label, const void *next)
     uint32_t year = served_year(label);
     if (year)
         return PRIVATE_USE_FIRST + year % PRIVATE_USE_COUNT;
-    return api->hook_next(next, label, 0, 0, 0, 0, 0);
+    return rv_hook_next(next, label, 0, 0, 0, 0, 0);
 }
 
 /* The overlay's font draws only the characters its model preloads, A to Z:
@@ -210,7 +210,7 @@ uint32_t classify_step(uint32_t label, const void *next)
  * Apple's preload adds its letters. */
 uint32_t add_glyphs(uint32_t model, uint32_t property, uint32_t set, const void *next)
 {
-    uint32_t result = api->hook_next(next, model, property, set, 0, 0, 0);
+    uint32_t result = rv_hook_next(next, model, property, set, 0, 0, 0);
     uint32_t *bits = RV_FIELD(ptr(set), BitSet_bits, uint32_t *);
     uint32_t capacity = RV_FIELD(ptr(set), BitSet_capacity, uint32_t);
     for (const char *glyph = "'0123456789"; *glyph; glyph++) {

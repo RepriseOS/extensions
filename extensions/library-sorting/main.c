@@ -19,7 +19,6 @@
 #include "rv_ui.h"
 #include <stddef.h>
 
-const struct rv_api *api;
 rv_extension_handle self;
 
 enum {
@@ -128,24 +127,22 @@ const struct track_order *track_order_of(void *browser)
     uint32_t kinds = RV_FIELD(browser, MediaBrowser_include_kinds, uint32_t);
     for (unsigned i = 0; i < RV_COUNT(track_lists); i++)
         if (track_lists[i].kinds == kinds && track_lists[i].selector == selector)
-            return &track_lists[i]
-                        .orders[api->setting_get_int(self, track_lists[i].key)];
+            return &track_lists[i].orders[rv_setting_get_int(self, track_lists[i].key)];
     return NULL;
 }
 
 int track_mode_chosen(uint32_t mode)
 {
     for (unsigned i = 0; i < RV_COUNT(track_lists); i++)
-        if (track_lists[i]
-                .orders[api->setting_get_int(self, track_lists[i].key)]
-                .mode == mode)
+        if (track_lists[i].orders[rv_setting_get_int(self, track_lists[i].key)].mode ==
+            mode)
             return 1;
     return 0;
 }
 
 static int album_artists_running(void)
 {
-    return api->extension_service(ALBUM_ARTISTS_ID) != NULL;
+    return rv_extension_service(ALBUM_ARTISTS_ID) != NULL;
 }
 
 /* The Artist choices of Cover Flow and Albums read Album Artist while Album
@@ -252,7 +249,7 @@ static enum order cover_flow_order(void)
     static const enum order orders[] = {ORDER_STOCK, ORDER_ALBUM, ORDER_YEAR,
                                         ORDER_YEAR_NEWEST, ORDER_ADDED};
 
-    uint32_t value = (uint32_t)api->setting_get_int(self, KEY_COVER_FLOW);
+    uint32_t value = (uint32_t)rv_setting_get_int(self, KEY_COVER_FLOW);
     if (value == COVER_FLOW_ARTIST && album_artists_running())
         return ORDER_ARTIST;
     return orders[value];
@@ -269,7 +266,7 @@ static enum order order_of(void *browser)
         static const enum order artist[] = {ORDER_STOCK, ORDER_YEAR, ORDER_YEAR_NEWEST,
                                             ORDER_ADDED};
 
-        return artist[api->setting_get_int(self, KEY_ARTIST_ALBUMS)];
+        return artist[rv_setting_get_int(self, KEY_ARTIST_ALBUMS)];
     }
     if (RV_FIELD(browser, MediaBrowser_order_selector, uint8_t) ==
         MediaOrderSelector_Artist)
@@ -278,7 +275,7 @@ static enum order order_of(void *browser)
     static const enum order albums[] = {ORDER_STOCK, ORDER_ARTIST, ORDER_YEAR,
                                         ORDER_YEAR_NEWEST, ORDER_ADDED};
 
-    return albums[api->setting_get_int(self, KEY_ALBUMS)];
+    return albums[rv_setting_get_int(self, KEY_ALBUMS)];
 }
 
 /* MediaBrowser_BuildGroupedValues as MediaBrowser_BuildAlbums and
@@ -290,7 +287,7 @@ static uint32_t build(uint32_t browser, uint32_t unused, uint32_t field_low,
     void *b = ptr(browser);
     int cached = RV_FIELD(b, MediaBrowser_album_tokens, void *) != NULL;
     uint32_t result =
-        api->hook_next(next, browser, unused, field_low, field_high, callback, 0);
+        rv_hook_next(next, browser, unused, field_low, field_high, callback, 0);
     if (!result && !cached && !in_cover_flow &&
         RV_FIELD(b, MediaBrowser_album_tokens, void *)) {
         remember(b);
@@ -310,7 +307,7 @@ static uint32_t build_cover_flow(uint32_t browser, const void *next)
     int kept = RV_FIELD(b, MediaBrowser_albums, void *) !=
                RV_FIELD(b, MediaBrowser_albums_end, void *);
     in_cover_flow = 1;
-    uint32_t result = api->hook_next(next, browser, 0, 0, 0, 0, 0);
+    uint32_t result = rv_hook_next(next, browser, 0, 0, 0, 0, 0);
     in_cover_flow = 0;
     enum order order = cover_flow_order();
     if (!kept || b != flow_sorted || order != flow_sorted_order) {
@@ -336,7 +333,7 @@ static uint32_t destroy_model(uint32_t model, const void *next)
         sort_forget(browser);
         songs_forget(browser);
     }
-    return api->hook_next(next, model, 0, 0, 0, 0, 0);
+    return rv_hook_next(next, model, 0, 0, 0, 0, 0);
 }
 
 /* The lists go back to Apple's order. */
@@ -445,10 +442,8 @@ static const struct rv_descriptor extension = {
     RV_ENTRIES(entries),
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    api = core;
     self = handle;
     return &extension;
 }

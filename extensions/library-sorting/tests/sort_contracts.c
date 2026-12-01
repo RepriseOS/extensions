@@ -16,7 +16,7 @@
  * when the test offers it. */
 static unsigned live_blocks;
 
-static void *host_alloc(rv_extension_handle s, uint32_t bytes)
+void *rv_alloc(rv_extension_handle s, uint32_t bytes)
 {
     (void)s;
     void *block = calloc(1, bytes);
@@ -25,7 +25,7 @@ static void *host_alloc(rv_extension_handle s, uint32_t bytes)
     return block;
 }
 
-static void host_free(rv_extension_handle s, void *block)
+void rv_free(rv_extension_handle s, void *block)
 {
     (void)s;
     assert(live_blocks);
@@ -34,14 +34,12 @@ static void host_free(rv_extension_handle s, void *block)
 }
 static const struct album_artists_service *offered;
 
-static const void *host_service(const char *id)
+const void *rv_extension_service(const char *id)
 {
     assert(!strcmp(id, ALBUM_ARTISTS_ID));
     return offered;
 }
-static const struct rv_api host_api = {
-    .alloc = host_alloc, .free = host_free, .extension_service = host_service};
-const struct rv_api *api = &host_api;
+
 rv_extension_handle self;
 
 /* A browser of six rows over a list of eight songs. */

@@ -44,8 +44,8 @@ int track_mode_chosen(uint32_t mode)
 static uint32_t apple_mode = MediaOrderMode_Title;
 static int flag_seen = -1, build_flag_seen = -1, built_songs;
 
-static uint32_t host_hook_next(const void *next, uint32_t a, uint32_t b, uint32_t c,
-                               uint32_t d, uint32_t e, uint32_t f)
+uint32_t rv_hook_next(const void *next, uint32_t a, uint32_t b, uint32_t c, uint32_t d,
+                      uint32_t e, uint32_t f)
 {
     (void)next, (void)b, (void)c, (void)d, (void)e, (void)f;
     flag_seen = RV_FIELD(host_ptr(a), MediaBrowser_order_flag, uint8_t);
@@ -58,8 +58,7 @@ int MediaBrowser_BuildSongs(void *browser)
     built_songs++;
     return 0;
 }
-static const struct rv_api host_api = {.hook_next = host_hook_next};
-const struct rv_api *api = &host_api;
+
 rv_extension_handle self;
 
 static unsigned cleared, invalidated_year, invalidated_added;

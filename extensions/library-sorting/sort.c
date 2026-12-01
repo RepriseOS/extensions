@@ -53,13 +53,13 @@ static struct labels {
 
 static void *zalloc(uint32_t bytes)
 {
-    return api->alloc(self, bytes);
+    return rv_alloc(self, bytes);
 }
 
 static void release(void *block)
 {
     if (block)
-        api->free(self, block);
+        rv_free(self, block);
 }
 
 void sort_forget(void *browser)
@@ -379,7 +379,7 @@ void sort_albums(void *browser, enum order order)
     s->records = records;
     s->years = years;
     s->added = added;
-    s->albums = api->extension_service(ALBUM_ARTISTS_ID);
+    s->albums = rv_extension_service(ALBUM_ARTISTS_ID);
     s->order = order;
     TrackData_AcquireStringCaches(track_data);
     /* The index goes before the order's arrays come, keeping the peak down. */
