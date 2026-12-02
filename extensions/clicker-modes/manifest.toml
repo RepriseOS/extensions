@@ -4,7 +4,7 @@ description = "Choose where the click wheel sound plays: the iPod's speaker, hea
 version = "0.1.5"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
-api = "2.1"
+api = "2.4"
 stability = "beta"
 category = "system"
 

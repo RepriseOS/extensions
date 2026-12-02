@@ -22,5 +22,6 @@
 {"asset": "settings-night-shift", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "night-shift", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-playback-log", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "playback-log", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-info", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "reprise", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
+{"asset": "moon", "bytes": 160, "depth": 8, "format": 8, "height": 11, "id": "sleep-timer", "menu": false, "palette_colors": 0, "preload": "always", "stride": 12, "width": 11}
 {"asset": "settings-sound", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "sound-menu", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-surround", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "surround", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}

@@ -7,5 +7,5 @@ While the timer runs, Now Playing shows a moon and the minutes left. From an hou
 | | |
 |---|---|
 | Default | on |
-| Memory | image only, plus up to about 6 KB while the timer shows in Now Playing |
+| Memory | image and the moon; the core holds the Now Playing image while the timer runs |
 | Settings | none |

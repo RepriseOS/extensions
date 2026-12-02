@@ -5,20 +5,18 @@
  * Alarms > Sleep Timer sets, and returns to Now Playing. While the timer runs,
  * Now Playing shows the minutes left and a moon before the shuffle icon. */
 
-#include "indicator.h"
 #include "osos-2.0.5.h"
 #include "rv_api.h"
 #include "rv_libc.h"
-#include "rv_sites.h"
 #include "rv_ui.h"
 
 #define POLL_MS 2000 /* the App counts the minutes on its own timer */
 
 static rv_extension_handle self;
 static struct rv_timer *poll;
-static uint32_t shown; /* minutes on the image Now Playing has, 0 for none */
-static int stopping;
+static uint32_t shown; /* minutes Now Playing shows, 0 for none */
 static char label[16];
+static char left[8];
 
 static void *service(void)
 {
@@ -35,44 +33,38 @@ static uint32_t remaining(void)
     return RV_FIELD(App, App_sleep_timer_remaining, uint32_t);
 }
 
-/* Now Playing asks for the shuffle image again. */
-static void refresh(void)
-{
-    Model_Notify(NowPlayingModel_Get(), Property_Bitmap, Property_ShuffleImage);
-}
-
 static void tick(void *arg)
 {
     (void)arg;
     uint32_t want = active_choice() ? remaining() : 0;
     if (want != shown)
-        refresh();
+        rv_ui_refresh(self, NULL);
     if (!active_choice())
         rv_timer_cancel(self, &poll);
 }
 
-static uint32_t property(uintptr_t model, uint32_t type, uint32_t which, uintptr_t out,
-                         const void *next)
+static int running(const struct rv_context *ctx)
 {
-    uint32_t handled = rv_hook_next(next, model, type, which, out, 0, 0);
-    if (type != Property_Bitmap || which != Property_ShuffleImage)
-        return handled;
-    uintptr_t *image = (uintptr_t *)out;
-    if (stopping || !active_choice()) {
-        /* Now Playing takes this answer in place of ours. */
-        indicator_free(self);
+    (void)ctx;
+    if (!active_choice()) {
         shown = 0;
-        return handled;
+        return 0;
     }
-    const void *bitmap =
-        indicator_build(self, remaining(), handled ? (void *)*image : NULL);
-    if (!bitmap)
-        return handled;
-    *image = (uintptr_t)bitmap;
-    shown = remaining();
     if (!poll)
         poll = rv_timer_start(self, POLL_MS, 1, tick, NULL);
     return 1;
+}
+
+/* From an hour, h:mm. */
+static const char *minutes_left(const struct rv_context *ctx)
+{
+    (void)ctx;
+    shown = remaining();
+    if (shown < 60)
+        rv_format(left, sizeof left, "%lu", shown);
+    else
+        rv_format(left, sizeof left, "%lu:%02lu", shown / 60, shown % 60);
+    return left;
 }
 
 static uint32_t count(const struct rv_context *ctx)
@@ -100,7 +92,7 @@ static int choose(const struct rv_context *ctx, uint32_t index)
 {
     (void)ctx;
     AlarmsService_SelectSleepTimer(service(), index);
-    refresh();
+    rv_ui_refresh(self, NULL);
     return 1;
 }
 
@@ -109,17 +101,6 @@ static uint32_t active(const struct rv_context *ctx)
     (void)ctx;
     return active_choice();
 }
-
-static void unload(void)
-{
-    stopping = 1;
-    refresh();
-    indicator_free(self);
-}
-
-static const struct rv_hook hooks[] = {
-    RV_HOOK_FILTER(RV_SITE_NowPlayingModel_Property_slot, property),
-};
 
 static const struct rv_screen screens[] = {
     RV_SCREEN_DYNAMIC_LIST("timer", "Sleep Timer", count, row, .dynamic.select = choose,
@@ -130,12 +111,15 @@ static const struct rv_menu_entry entries[] = {
     RV_MENU_ENTRY(RV_MENU_NOW_PLAYING_CONTEXT, 0, RV_ROW_PUSH("Sleep Timer", "timer")),
 };
 
+static const struct rv_indicator indicators[] = {
+    {.text = minutes_left, .icon = RV_BITMAP("moon"), .available = running},
+};
+
 static const struct rv_descriptor extension = {
     .size = sizeof extension,
-    RV_HOOKS(hooks),
     RV_SCREENS(screens),
     RV_ENTRIES(entries),
-    .unload = unload,
+    RV_INDICATORS(indicators),
 };
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)

@@ -256,9 +256,10 @@ python3 -m rvt catalog show appearance/settings-moon
 | Bitmap | Art | Stored as |
 |---|---|---|
 | Settings icon (`menu` in the catalog) | Exactly 78 x 121; coverage is the alpha if any pixel is translucent, else the gray level; coloured opaque art is rejected | A Mask8 coverage mask drawn in the icon tint |
+| Status indicator icon (`mask8` without `menu`) | Exactly the catalog's width and height; coverage as for a Settings icon | A Mask8 coverage mask drawn in the ink of Now Playing's shuffle glyph |
 | Any other bitmap | Exactly the catalog's width and height, any RGBA | Indexed8 with a palette when the art has at most 256 colours, else BGRA8888; at most 65,536 bytes with its header |
 
-A `[tint]` role can list a picture as `<id>/<asset>` (`reprise/<asset>` for the core). `icon_tint = ["homebrew/apps"]` reads `extensions/homebrew/apps.png` as coverage, like a Settings icon, and draws it in that role. The PNG is needed in every appearance that lists it, `darkness_coverage` and `solid_coverage` do not apply, and Settings icons cannot be listed because they are already drawn in the icon tint.
+A `[tint]` role can list a picture as `<id>/<asset>` (`reprise/<asset>` for the core). `icon_tint = ["homebrew/apps"]` reads `extensions/homebrew/apps.png` as coverage, like a Settings icon, and draws it in that role. The PNG is needed in every appearance that lists it, `darkness_coverage` and `solid_coverage` do not apply, and Settings icons and indicator icons cannot be listed because they are already drawn in a tint.
 
 An unknown (id, asset) compiles only as a Settings icon, from a 78 x 121 coverage PNG, with a warning. Any other size is an error asking for `--extension`. The iPod ignores bitmaps no installed extension uses.
 

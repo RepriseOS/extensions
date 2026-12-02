@@ -1,13 +1,18 @@
 id = "sleep-timer"
 name = "Sleep Timer"
 description = "Set Apple's sleep timer from the Now Playing context menu and see the minutes left in Now Playing."
-version = "0.1.5"
+version = "0.1.6"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
-api = "2.1"
+api = "2.4"
 stability = "beta"
 category = "media"
 
 [[module]]
 name = "main"
 trigger = "always"
+
+[[asset]]
+name = "moon"
+file = "assets/moon.png"
+kind = "indicator"

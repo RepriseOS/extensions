@@ -63,7 +63,7 @@ def record(identifier, asset, width, height, menu=False, fmt=None, colors=0):
         fmt, colors, stride, depth = assets.MASK8, 0, assets.MENU_STRIDE, 8
     else:
         fmt = assets.INDEXED8 if fmt is None else fmt
-        depth = 8 if fmt == assets.INDEXED8 else 32
+        depth = 8 if fmt in (assets.INDEXED8, assets.MASK8) else 32
         stride = (width * depth // 8 + 3) & ~3
     return {
         "id": identifier,
@@ -534,6 +534,29 @@ class CompileTests(unittest.TestCase):
             THEME + "[light]\n",
             extensions,
             **{"light/extensions/third/logo.png": rgba_png(5, 1, bytes(20))},
+        )
+
+    def test_indicator_icons_stay_masks(self):
+        extensions = {
+            **assets.load_catalog(),
+            ("third", "mark"): record("third", "mark", 11, 11, fmt=assets.MASK8),
+        }
+        mark = rgba_png(11, 11, bytes((0, 0, 0, 200)) * (11 * 11))
+        build = self.theme(
+            THEME + "[light]\n", extensions, **{"light/extensions/third/mark.png": mark}
+        )
+        self.assertEqual(build.warnings, [])
+        found = {
+            a["name"]: a
+            for a in build.inspection["appearances"]["light"]["extension_bitmaps"]
+        }
+        self.assertEqual(found["third/mark"]["format"], "mask8")
+        self.rejects(
+            "light/extensions/third/mark.png: an indicator icon is drawn in the glyph "
+            "ink already; no tint role",
+            THEME + '[light.tint]\nicon_tint = ["third/mark"]\n',
+            extensions,
+            **{"light/extensions/third/mark.png": mark},
         )
 
     def test_tinted_pictures_carry_coverage_in_a_placeholder(self):

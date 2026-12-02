@@ -4,7 +4,7 @@ description = "List the installed extensions with their state and memory, the re
 version = "0.1.0"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
-api = "2.1"
+api = "2.4"
 stability = "beta"
 category = "system"
 
@@ -23,29 +23,29 @@ screens = ["extensions", "effects", "media", "system", "other", "libraries", "ex
 [[asset]]
 name = "extensions"
 file = "assets/extensions.png"
-pane = "icon"
+kind = "icon"
 
 [[asset]]
 name = "effects"
 file = "assets/effects.png"
-pane = "icon"
+kind = "icon"
 
 [[asset]]
 name = "media"
 file = "assets/media.png"
-pane = "icon"
+kind = "icon"
 
 [[asset]]
 name = "system"
 file = "assets/system.png"
-pane = "icon"
+kind = "icon"
 
 [[asset]]
 name = "other"
 file = "assets/other.png"
-pane = "icon"
+kind = "icon"
 
 [[asset]]
 name = "libraries"
 file = "assets/libraries.png"
-pane = "icon"
+kind = "icon"

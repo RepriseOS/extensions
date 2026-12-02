@@ -237,10 +237,11 @@ def encode(
     path: Path, where: str, record: dict | None, tint: str | None = None
 ) -> bytes:
     """The whole BMap of a PNG: the SDK's menu rule for a catalog record with
-    `menu`, else its picture rule at the record's size. Without a record a
-    78 x 121 coverage PNG is a menu bitmap; anything else needs the catalog.
-    A picture tinted on the iPod is read as coverage and stored in the
-    placeholder colour `tint`, which the iPod rewrites with the role's."""
+    `menu`, its mask rule for a mask record (a status indicator icon), else its
+    picture rule at the record's size. Without a record a 78 x 121 coverage PNG
+    is a menu bitmap; anything else needs the catalog. A picture tinted on the
+    iPod is read as coverage and stored in the placeholder colour `tint`, which
+    the iPod rewrites with the role's."""
     try:
         width, height, rgba = bitmaps.read_png(path.read_bytes())
     except ValueError as error:
@@ -257,13 +258,19 @@ def encode(
             where,
             f"expected {record['width']}x{record['height']}, got {width}x{height}",
         )
+    mask = not menu and record["format"] == bitmap.MASK8
     if tint is not None and menu:
         fail(where, "a Settings icon is drawn in the icon tint already; no tint role")
+    if tint is not None and mask:
+        fail(where, "an indicator icon is drawn in the glyph ink already; no tint role")
     try:
         if tint is not None:
             rgba = bitmaps.tinted_pixels(bitmaps.coverage(rgba), tint)
-        encoder = bitmap.encode_mask if menu else bitmap.encode_bmap
-        data = encoder(width, height, rgba)
+        if mask:
+            data = bitmap.encode_mask(width, height, rgba, kind="indicator")
+        else:
+            encoder = bitmap.encode_mask if menu else bitmap.encode_bmap
+            data = encoder(width, height, rgba)
     except ValueError as error:
         fail(where, str(error))
     if len(data) > rvtfile.EXTENSION_BITMAP_MAX_BYTES:

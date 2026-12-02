@@ -4,7 +4,7 @@ description = "Apps and games from /Reprise/Apps and /Reprise/Games under Extras
 version = "0.1.5"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
-api = "2.1"
+api = "2.4"
 stability = "beta"
 category = "system"
 content = ["Games", "Apps"]
@@ -16,4 +16,4 @@ trigger = "always"
 [[asset]]
 name = "apps"
 file = "assets/apps.png"
-pane = "picture"
+kind = "picture"

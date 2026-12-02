@@ -4,7 +4,7 @@ description = "Turns off the EU volume cap: 15% more volume with the limit switc
 version = "0.1.5"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
-api = "2.1"
+api = "2.4"
 stability = "beta"
 category = "media"
 

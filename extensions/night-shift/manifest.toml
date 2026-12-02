@@ -4,7 +4,7 @@ description = "Warm the display manually or follow sunset and sunrise in the iPo
 version = "0.1.9"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
-api = "2.1"
+api = "2.4"
 stability = "beta"
 category = "system"
 
@@ -18,4 +18,4 @@ trigger = "always"
 [[asset]]
 name = "settings-night-shift"
 file = "assets/settings-night-shift.png"
-pane = "icon"
+kind = "icon"

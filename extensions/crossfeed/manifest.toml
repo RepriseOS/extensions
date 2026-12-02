@@ -5,7 +5,7 @@ version = "0.1.6"
 author = "RepriseOS contributors"
 note = "Ported from Rockbox"
 license = "GPL-3.0-only"
-api = "2.1"
+api = "2.4"
 stability = "beta"
 category = "effects"
 
@@ -25,4 +25,4 @@ screens = ["editor"]
 [[asset]]
 name = "settings-crossfeed"
 file = "assets/settings-crossfeed.png"
-pane = "icon"
+kind = "icon"

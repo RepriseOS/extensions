@@ -4,7 +4,7 @@ description = "Dark Mode, Accent and themes that recolour the screens and replac
 version = "0.1.6"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
-api = "2.1"
+api = "2.4"
 stability = "beta"
 category = "system"
 content = "Themes"
@@ -23,32 +23,32 @@ trigger = "manual"
 [[asset]]
 name = "settings-appearance"
 file = "assets/settings-appearance.png"
-pane = "icon"
+kind = "icon"
 
 [[asset]]
 name = "settings-theme"
 file = "assets/settings-theme.png"
-pane = "icon"
+kind = "icon"
 
 [[asset]]
 name = "settings-moon"
 file = "assets/settings-moon.png"
-pane = "icon"
+kind = "icon"
 
 [[asset]]
 name = "settings-accent"
 file = "assets/settings-accent.png"
-pane = "icon"
+kind = "icon"
 
 [[asset]]
 name = "settings-covers"
 file = "assets/settings-covers.png"
-pane = "icon"
+kind = "icon"
 
 [[asset]]
 name = "settings-cover"
 file = "assets/settings-cover.png"
-pane = "icon"
+kind = "icon"
 
 [[asset]]
 name = "classic"

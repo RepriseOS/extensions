@@ -260,7 +260,7 @@ def snapshot(identifier, source, version, read_file, package, release):
             raise ValueError("models must be a list of iPod model names")
         entry["models"] = models
     icon = listing.get("icon") or next(
-        (a["file"] for a in doc.get("asset", []) if a.get("pane") == "icon"), None
+        (a["file"] for a in doc.get("asset", []) if a.get("kind") == "icon"), None
     )
     if icon:
         entry["icon"] = image(icon)

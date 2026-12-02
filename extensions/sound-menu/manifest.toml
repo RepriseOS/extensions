@@ -4,7 +4,7 @@ description = "A Sound menu in Settings with Apple's Volume Limit, EQ and Sound 
 version = "0.1.5"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
-api = "2.1"
+api = "2.4"
 stability = "alpha"
 category = "system"
 
@@ -15,4 +15,4 @@ trigger = "always"
 [[asset]]
 name = "settings-sound"
 file = "assets/settings-sound.png"
-pane = "icon"
+kind = "icon"

@@ -37,5 +37,6 @@ Regenerate this page with `python3 tools/extension_bitmaps_doc.py`.
 | `night-shift` | `settings-night-shift` | 78x121 | mask8 | - | yes |
 | `playback-log` | `settings-playback-log` | 78x121 | mask8 | - | yes |
 | `reprise` | `settings-info` | 78x121 | mask8 | - | yes |
+| `sleep-timer` | `moon` | 11x11 | mask8 | - | no |
 | `sound-menu` | `settings-sound` | 78x121 | mask8 | - | yes |
 | `surround` | `settings-surround` | 78x121 | mask8 | - | yes |
