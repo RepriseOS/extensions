@@ -121,22 +121,22 @@ static void draw_image(const struct rv_canvas *c, const struct image *image)
     for (int h = 1; h <= RADIUS; h++) {
         int y = CENTRE_Y - h;
         int d = isqrt(RADIUS * RADIUS - h * h);
-        sides(c, y, d_below, d, 1, RV_CANVAS_GRID);
+        sides(c, y, d_below, d, 1, RV_CANVAS_FILL);
         if (image->lobe) {
             int e = h * image->width / 100;
             if (e > d)
                 e = d;
-            rv_canvas_rect(c, centre - e, y, 2 * e + 1, 1, RV_CANVAS_SELECTION);
+            rv_canvas_rect(c, centre - e, y, 2 * e + 1, 1, RV_CANVAS_ACCENT_WASH);
             if (h <= d)
-                sides(c, y, h, h, 1, RV_CANVAS_GRID);
+                sides(c, y, h, h, 1, RV_CANVAS_FILL);
             sides(c, y, h == 1 ? e : e_below, e, 2, RV_CANVAS_ACCENT);
             e_below = e;
         } else if (h <= d) {
-            sides(c, y, h, h, 1, RV_CANVAS_GRID);
+            sides(c, y, h, h, 1, RV_CANVAS_FILL);
         }
         d_below = d;
     }
-    rv_canvas_rect(c, centre - RADIUS, CENTRE_Y, 2 * RADIUS + 1, 1, RV_CANVAS_GRID);
+    rv_canvas_rect(c, centre - RADIUS, CENTRE_Y, 2 * RADIUS + 1, 1, RV_CANVAS_FILL);
     if (image->baseline)
         rv_canvas_rect(c, centre - RADIUS, CENTRE_Y - 1, 2 * RADIUS + 1, 2,
                        RV_CANVAS_ACCENT);

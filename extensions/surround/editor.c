@@ -86,8 +86,8 @@ static void draw_plot(const struct rv_canvas *c)
     int off = editor.delayed[0] == SURROUND_NO_PATH;
     int kept_side =
         off || editor.parameter == PARAM_LOW || editor.parameter == PARAM_HIGH;
-    uint8_t kept_color = kept_side ? RV_CANVAS_ACCENT : RV_CANVAS_INACTIVE;
-    uint8_t late_color = kept_side ? RV_CANVAS_INACTIVE : RV_CANVAS_ACCENT;
+    uint8_t kept_color = kept_side ? RV_CANVAS_ACCENT : RV_CANVAS_DIM;
+    uint8_t late_color = kept_side ? RV_CANVAS_DIM : RV_CANVAS_ACCENT;
     const struct rv_canvas_legend legend[] = {{"In place", kept_color},
                                               {"Arrives late", late_color}};
 

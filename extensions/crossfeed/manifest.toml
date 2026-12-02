@@ -5,7 +5,7 @@ version = "0.1.6"
 author = "RevolaOS contributors"
 note = "Ported from Rockbox"
 license = "GPL-3.0-only"
-api = "2.0"
+api = "2.1"
 stability = "beta"
 category = "effects"
 

@@ -231,7 +231,7 @@ int rv_firmware_open(rv_extension_handle s, struct rv_file **file)
 
 /* The selection bar's RAM words and cached bitmap, and the Now Playing
  * service lookup, which finds nothing here. */
-uint8_t SelectionBar_RamGradient[2][4], SelectionBar_RamHighlight[4],
+uint8_t SelectionBar_RamGradientStart[4], SelectionBar_RamGradientEnd[4],
     SelectionGradient_Bitmap[0xa8];
 
 void *UI_FindServiceById(uint32_t service_id)

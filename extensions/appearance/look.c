@@ -98,18 +98,30 @@ static void apply_roles(void)
     color_mix(mixed, text, background, 66);
     canvas_roles[RV_COLOR_PARAGRAPH] = argb(mixed);
     canvas_roles[RV_COLOR_ACCENT_TEXT] = argb(style_color(RVT_ROLE_ACCENT_TEXT));
+    /* Fills, cell lines and the selected cell as the canvas kit mixed them. */
+    color_mix(mixed, background, text, 28);
+    canvas_roles[RV_COLOR_FILL] = argb(mixed);
+    color_mix(mixed, background, text, 46);
+    canvas_roles[RV_COLOR_SEPARATOR] = argb(mixed);
+    unsigned brightness =
+        54u * background[0] + 183u * background[1] + 19u * background[2];
+    color_mix(mixed, background, style_color(RVT_ROLE_ACCENT_TEXT),
+              brightness < 128 * 256 ? 64 : 40);
+    canvas_roles[RV_COLOR_ACCENT_WASH] = argb(mixed);
     /* The bar the lists get: the look's stops, or the stock ones when the
      * stock bar stays. The RAM renderer draws no bottom line. */
     if (style_selection_bar(bar)) {
-        canvas_roles[RV_COLOR_BAR_TOP_LINE] = argb(bar[2]);
-        canvas_roles[RV_COLOR_BAR_START] = argb(bar[0]);
-        canvas_roles[RV_COLOR_BAR_END] = canvas_roles[RV_COLOR_BAR_BOTTOM_LINE] =
-            argb(bar[1]);
+        canvas_roles[RV_COLOR_SELECTION_TOP_LINE] = argb(bar[2]);
+        canvas_roles[RV_COLOR_SELECTION_START] = argb(bar[0]);
+        canvas_roles[RV_COLOR_SELECTION_END] =
+            canvas_roles[RV_COLOR_SELECTION_BOTTOM_LINE] = argb(bar[1]);
     } else {
-        canvas_roles[RV_COLOR_BAR_TOP_LINE] = OPAQUE | SelectionBarColor_TopLine;
-        canvas_roles[RV_COLOR_BAR_START] = OPAQUE | SelectionBarColor_GradientStart;
-        canvas_roles[RV_COLOR_BAR_END] = OPAQUE | SelectionBarColor_GradientEnd;
-        canvas_roles[RV_COLOR_BAR_BOTTOM_LINE] = OPAQUE | SelectionBarColor_BottomLine;
+        canvas_roles[RV_COLOR_SELECTION_TOP_LINE] = OPAQUE | SelectionBarColor_TopLine;
+        canvas_roles[RV_COLOR_SELECTION_START] =
+            OPAQUE | SelectionBarColor_GradientStart;
+        canvas_roles[RV_COLOR_SELECTION_END] = OPAQUE | SelectionBarColor_GradientEnd;
+        canvas_roles[RV_COLOR_SELECTION_BOTTOM_LINE] =
+            OPAQUE | SelectionBarColor_BottomLine;
     }
     rv_ui_set_colors(self, canvas_roles);
 }

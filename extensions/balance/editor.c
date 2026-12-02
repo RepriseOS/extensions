@@ -93,17 +93,17 @@ static void draw_image(const struct rv_canvas *c, int baseline, int index)
     for (int h = 1; h <= RADIUS; h++) {
         int y = baseline - h;
         int d = isqrt(RADIUS * RADIUS - h * h);
-        side(c, y, d_below, d, 1, 1, RV_CANVAS_GRID);
-        side(c, y, d_below, d, 1, 0, RV_CANVAS_GRID);
+        side(c, y, d_below, d, 1, 1, RV_CANVAS_FILL);
+        side(c, y, d_below, d, 1, 0, RV_CANVAS_FILL);
         int l = h * left_gain >> 15, r = h * right_gain >> 15;
         if (l > d)
             l = d;
         if (r > d)
             r = d;
-        rv_canvas_rect(c, centre - l, y, l + r + 1, 1, RV_CANVAS_SELECTION);
+        rv_canvas_rect(c, centre - l, y, l + r + 1, 1, RV_CANVAS_ACCENT_WASH);
         if (h <= d) {
-            side(c, y, h, h, 1, 1, RV_CANVAS_GRID);
-            side(c, y, h, h, 1, 0, RV_CANVAS_GRID);
+            side(c, y, h, h, 1, 1, RV_CANVAS_FILL);
+            side(c, y, h, h, 1, 0, RV_CANVAS_FILL);
         }
         side(c, y, h == 1 ? l : l_below, l, 2, 1, RV_CANVAS_ACCENT);
         side(c, y, h == 1 ? r : r_below, r, 2, 0, RV_CANVAS_ACCENT);
@@ -111,7 +111,7 @@ static void draw_image(const struct rv_canvas *c, int baseline, int index)
         r_below = r;
         d_below = d;
     }
-    rv_canvas_rect(c, centre - RADIUS, baseline, 2 * RADIUS + 1, 1, RV_CANVAS_GRID);
+    rv_canvas_rect(c, centre - RADIUS, baseline, 2 * RADIUS + 1, 1, RV_CANVAS_FILL);
     tag_on_arm(c, baseline, left_gain, 1, "L");
     tag_on_arm(c, baseline, right_gain, 0, "R");
 }

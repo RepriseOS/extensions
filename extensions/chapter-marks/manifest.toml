@@ -4,7 +4,7 @@ description = "Leave the chapter marks off the Now Playing bar when there are to
 version = "0.1.5"
 author = "RevolaOS contributors"
 license = "GPL-3.0-only"
-api = "2.0"
+api = "2.1"
 stability = "beta"
 category = "media"
 

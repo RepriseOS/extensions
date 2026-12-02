@@ -4,7 +4,7 @@ description = "Show half-filled status circles for partially played podcasts and
 version = "0.1.5"
 author = "RevolaOS contributors"
 license = "GPL-3.0-only"
-api = "2.0"
+api = "2.1"
 stability = "beta"
 category = "media"
 

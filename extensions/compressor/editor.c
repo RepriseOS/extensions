@@ -142,8 +142,8 @@ static void draw_plot(const struct rv_canvas *c)
     static const char *const ticks[] = {"-36", "-24", "-12", "0 dB"};
     /* Off plays the input unchanged, so that line takes the accent. */
     const struct rv_canvas_legend legend[] = {
-        {"Unchanged", editor.on ? RV_CANVAS_INACTIVE : RV_CANVAS_ACCENT},
-        {"Compressed", editor.on ? RV_CANVAS_ACCENT : RV_CANVAS_INACTIVE},
+        {"Unchanged", editor.on ? RV_CANVAS_DIM : RV_CANVAS_ACCENT},
+        {"Compressed", editor.on ? RV_CANVAS_ACCENT : RV_CANVAS_DIM},
     };
     rv_plot_ticks(c, &plot, ticks, 4, TICK_TOP, TICK_HEIGHT);
     rv_plot_grid(c, &plot, scale, 4);
@@ -153,8 +153,8 @@ static void draw_plot(const struct rv_canvas *c)
         return;
     }
     rv_canvas_rect(c, plot_x(editor.in[1]), plot.top, 1, plot.bottom - plot.top + 1,
-                   RV_CANVAS_BORDER);
-    draw_curve(c, 0, 1, RV_CANVAS_INACTIVE);
+                   RV_CANVAS_SEPARATOR);
+    draw_curve(c, 0, 1, RV_CANVAS_DIM);
     draw_curve(c, 1, 2, RV_CANVAS_ACCENT);
 }
 

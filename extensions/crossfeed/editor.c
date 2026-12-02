@@ -85,8 +85,8 @@ static void draw_plot(const struct rv_canvas *c)
     static const char *const scale[] = {"0", "-12", "-24"};
     int off = value(PARAM_MODE) == CROSSFEED_OFF;
     int same_side = off || editor.parameter == PARAM_DIRECT;
-    uint8_t same_color = same_side ? RV_CANVAS_ACCENT : RV_CANVAS_INACTIVE;
-    uint8_t other_color = same_side ? RV_CANVAS_INACTIVE : RV_CANVAS_ACCENT;
+    uint8_t same_color = same_side ? RV_CANVAS_ACCENT : RV_CANVAS_DIM;
+    uint8_t other_color = same_side ? RV_CANVAS_DIM : RV_CANVAS_ACCENT;
     const struct rv_canvas_legend legend[] = {{"Same side", same_color},
                                               {"Other side", other_color}};
 

@@ -135,7 +135,7 @@ static void draw_response(const struct rv_context *ctx, const struct rv_canvas *
     int value_width = rv_gfx_measure(RV_FONT_TEXT, value);
     int title_width = rv_gfx_measure(RV_FONT_TEXT, title);
     rv_canvas_text(c, right - value_width - 6 - title_width, 3, title_width, 24, title,
-                   0, RV_ALIGN_LEFT, RV_CANVAS_MUTED);
+                   0, RV_ALIGN_LEFT, RV_CANVAS_PARAGRAPH);
     rv_canvas_text(c, right - value_width, 3, value_width, 24, value, 0, RV_ALIGN_RIGHT,
                    RV_CANVAS_TEXT);
     rv_format(high, sizeof high, "+%u", (unsigned int)editor.plot.top_value / 10);
@@ -149,17 +149,17 @@ static void draw_response(const struct rv_context *ctx, const struct rv_canvas *
 
 static void draw_bands(const struct rv_context *ctx, const struct rv_canvas *c)
 {
-    rv_canvas_rect(c, BAND_LEFT, BAND_TOP, BAND_WIDTH * EQ_BANDS, 1, RV_CANVAS_GRID);
-    rv_canvas_rect(c, BAND_LEFT, BAND_BOTTOM, BAND_WIDTH * EQ_BANDS, 1, RV_CANVAS_GRID);
+    rv_canvas_rect(c, BAND_LEFT, BAND_TOP, BAND_WIDTH * EQ_BANDS, 1, RV_CANVAS_FILL);
+    rv_canvas_rect(c, BAND_LEFT, BAND_BOTTOM, BAND_WIDTH * EQ_BANDS, 1, RV_CANVAS_FILL);
     rv_canvas_rect(c, BAND_LEFT + 2 + editor.band * BAND_WIDTH, 4, BAND_WIDTH - 4,
-                   INLINE_TOP - 7, RV_CANVAS_SELECTION);
+                   INLINE_TOP - 7, RV_CANVAS_ACCENT_WASH);
     rv_canvas_rect(c, BAND_LEFT, BAND_ZERO, BAND_WIDTH * EQ_BANDS, 1, RV_CANVAS_ZERO);
     rv_canvas_text(c, 2, BAND_TOP - 9, 34, 18, "+12", 0, RV_ALIGN_CENTER,
-                   RV_CANVAS_MUTED);
+                   RV_CANVAS_PARAGRAPH);
     rv_canvas_text(c, 2, BAND_ZERO - 9, 34, 18, "0", 0, RV_ALIGN_CENTER,
-                   RV_CANVAS_MUTED);
+                   RV_CANVAS_PARAGRAPH);
     rv_canvas_text(c, 2, BAND_BOTTOM - 9, 34, 18, "-12", 0, RV_ALIGN_CENTER,
-                   RV_CANVAS_MUTED);
+                   RV_CANVAS_PARAGRAPH);
     for (int band = 0; band < EQ_BANDS; band++) {
         char frequency[LABEL_BYTES];
         int x = BAND_LEFT + BAND_WIDTH / 2 + band * BAND_WIDTH;
@@ -167,10 +167,10 @@ static void draw_bands(const struct rv_context *ctx, const struct rv_canvas *c)
                                 (BAND_BOTTOM - BAND_ZERO) / 120;
         int selected = band == editor.band;
         int off = choice(ctx, band, PARAM_TYPE) == EQ_OFF;
-        uint8_t color = off        ? RV_CANVAS_BORDER
+        uint8_t color = off        ? RV_CANVAS_SEPARATOR
                         : selected ? RV_CANVAS_ACCENT
-                                   : RV_CANVAS_INACTIVE;
-        rv_canvas_rect(c, x - 8, BAND_TOP, 16, BAND_BOTTOM - BAND_TOP, RV_CANVAS_TRACK);
+                                   : RV_CANVAS_DIM;
+        rv_canvas_rect(c, x - 8, BAND_TOP, 16, BAND_BOTTOM - BAND_TOP, RV_CANVAS_FILL);
         rv_canvas_rect(c, x - 16, BAND_ZERO, 32, 1, RV_CANVAS_ZERO);
         int top = y < BAND_ZERO ? y : BAND_ZERO;
         int height = y < BAND_ZERO ? BAND_ZERO - y : y - BAND_ZERO;
@@ -181,7 +181,7 @@ static void draw_bands(const struct rv_context *ctx, const struct rv_canvas *c)
             c, x - 25, INLINE_TOP - 25, 50, 22,
             off ? "Off"
                 : label(PARAM_FREQUENCY, choice(ctx, band, PARAM_FREQUENCY), frequency),
-            0, RV_ALIGN_CENTER, selected ? RV_CANVAS_ACCENT : RV_CANVAS_MUTED);
+            0, RV_ALIGN_CENTER, selected ? RV_CANVAS_ACCENT : RV_CANVAS_PARAGRAPH);
     }
 }
 

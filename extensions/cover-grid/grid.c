@@ -31,8 +31,6 @@ enum {
     /* The hairline inside each cover's edge: the text colour at 15 %, so a cover
      * stays distinct from a background of its own tone. */
     HAIRLINE_ALPHA = 38,
-    /* An empty tile: the background 11 % toward the text. */
-    TILE_WEIGHT = 28,
     CAPTION_INSET = 8,
     /* The bar's art is this tall; the grid shows GRID_CAPTION of it and the
      * rest falls below the screen. The caption is centred on the whole of it,
@@ -674,7 +672,7 @@ static void draw(const struct rv_context *ctx, int width, int height)
     const struct rv_rect *clip = rv_gfx_clip();
     rv_color background = rv_gfx_color(RV_COLOR_BACKGROUND),
              text = rv_gfx_color(RV_COLOR_TEXT);
-    rv_color tile = rv_gfx_mix(background, text, TILE_WEIGHT);
+    rv_color tile = rv_gfx_color(RV_COLOR_FILL); /* an empty tile */
     grid.width = width;
     grid.height = height - GRID_CAPTION;
     grid.drawn = 1;

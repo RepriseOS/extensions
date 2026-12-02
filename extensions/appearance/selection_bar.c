@@ -1,9 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 /* The selection bar's drawer has two renderers for its cached bitmap: the
- * stock one blends fixed colours, the other a highlight line and a gradient
+ * stock one blends fixed colours, the other draws a top line and a gradient
  * from the RAM colour words, behind a branch the stock firmware never takes.
- * The look's colours go into the RAM words, the branch is made unconditional
+ * That renderer fills from the first word at the top to the second at the
+ * bottom, takes its top line from the second word as well and draws no bottom
+ * line. The look's stops go into the two words and its top line into a word of
+ * its own the line's literal is pointed at. The branch is made unconditional
  * and the cache's bounds cleared, so the next draw builds the bar from them;
  * restore puts the stock words back and lets the branch fall through again. */
 
@@ -15,12 +18,22 @@
 #include "rv_ui.h"
 #include "style.h"
 
-static uint8_t stock_gradient[2][4],
-    stock_highlight[4];   /* the RAM words as the firmware had them */
-static int saved, custom; /* the stock words are kept; the branch is bound */
-/* `b` to the RAM-colour renderer, in place of the stock `beq` there. */
-static const struct rv_hook ram_colors =
-    RV_HOOK_WORD(RV_SITE_SelectionBar_StyleBranch_word, 0xea000138);
+static uint8_t stock_start[4],
+    stock_end[4]; /* the RAM words as the firmware had them */
+static uint8_t top_line[4];
+static int saved, custom; /* the stock words are kept; the hooks are bound */
+static const struct rv_hook ram_colors[] = {
+    /* `b` to the RAM-colour renderer, in place of the stock `beq` there. */
+    RV_HOOK_WORD(RV_SITE_SelectionBar_StyleBranch_word, 0xea000138),
+    RV_HOOK_POINTER(RV_SITE_SelectionBar_TopLine_literal, top_line),
+};
+
+static void unbind(void)
+{
+    for (unsigned i = 0; i < RV_COUNT(ram_colors); i++)
+        rv_hook_unbind(self, &ram_colors[i]);
+    custom = 0;
+}
 
 static void redraw(void)
 {
@@ -49,16 +62,21 @@ void selection_bar_apply(void)
 {
     uint8_t colors[3][4];
     if (!saved) {
-        memcpy(stock_gradient, SelectionBar_RamGradient, sizeof stock_gradient);
-        memcpy(stock_highlight, SelectionBar_RamHighlight, sizeof stock_highlight);
+        memcpy(stock_start, SelectionBar_RamGradientStart, 4);
+        memcpy(stock_end, SelectionBar_RamGradientEnd, 4);
         saved = 1;
     }
     if (style_selection_bar(colors)) {
-        memcpy(SelectionBar_RamGradient[0], colors[0], 4);
-        memcpy(SelectionBar_RamGradient[1], colors[1], 4);
-        memcpy(SelectionBar_RamHighlight, colors[2], 4);
-        if (!custom)
-            custom = rv_hook_bind(self, &ram_colors) == RV_OK;
+        memcpy(SelectionBar_RamGradientStart, colors[0], 4);
+        memcpy(SelectionBar_RamGradientEnd, colors[1], 4);
+        memcpy(top_line, colors[2], 4);
+        if (!custom) {
+            custom = 1;
+            for (unsigned i = 0; i < RV_COUNT(ram_colors) && custom; i++)
+                custom = rv_hook_bind(self, &ram_colors[i]) == RV_OK;
+            if (!custom)
+                unbind();
+        }
         redraw();
     } else {
         selection_bar_restore();
@@ -69,11 +87,10 @@ void selection_bar_apply(void)
 void selection_bar_restore(void)
 {
     if (saved) {
-        memcpy(SelectionBar_RamGradient, stock_gradient, sizeof stock_gradient);
-        memcpy(SelectionBar_RamHighlight, stock_highlight, sizeof stock_highlight);
+        memcpy(SelectionBar_RamGradientStart, stock_start, 4);
+        memcpy(SelectionBar_RamGradientEnd, stock_end, 4);
     }
     if (custom)
-        rv_hook_unbind(self, &ram_colors);
-    custom = 0;
+        unbind();
     redraw();
 }
