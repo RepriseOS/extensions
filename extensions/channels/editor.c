@@ -2,8 +2,8 @@
 
 /* The Channels screen: the stereo image as a half disc, Left and Right at
  * its arms, with a lobe as wide as the chosen mode and width leave it. The
- * wheel picks Mode or Width, Select edits it, holding Select puts it back to
- * its default and Menu steps back out. Every change plays at once. */
+ * wheel picks Mode or, in Custom, Width. Select edits it, holding Select puts
+ * it back to its default and Menu steps back out. Every change plays at once. */
 
 #include "labels.h"
 #include "rv_canvas.h"
@@ -162,8 +162,11 @@ static void draw_image(const struct rv_canvas *c, const struct image *image)
         tag(c, centre, CENTRE_Y - TAG_RADIUS, image->top_tag);
 }
 
-/* The Width cell reads inactive while another mode than Custom plays it no part. */
-static void draw_parameters(const struct rv_canvas *c, int custom)
+/* Outside Custom the Width cell reads inactive and shows the width the mode
+ * plays. Swap mirrors the sides and plays -100 %. Karaoke plays only the side
+ * signal and shows a hyphen. Custom shows the stored width. */
+static void draw_parameters(const struct rv_canvas *c, int mode,
+                            const struct image *image)
 {
     char text[PARAM_COUNT][LABEL_BYTES];
     const char *values[PARAM_COUNT];
@@ -174,8 +177,16 @@ static void draw_parameters(const struct rv_canvas *c, int custom)
         states[parameter] = parameter != editor.parameter      ? RV_CELL_IDLE
                             : editor.input.depth == DEPTH_EDIT ? RV_CELL_EDITING
                                                                : RV_CELL_SELECTED;
-        if (!custom && parameter != PARAM_MODE)
-            states[parameter] |= RV_CELL_MUTED;
+    }
+    if (mode != CHANNELS_CUSTOM) {
+        values[PARAM_WIDTH] = "-";
+        if (mode == CHANNELS_SWAP) {
+            values[PARAM_WIDTH] = "-100 %";
+        } else if (image->lobe) {
+            rv_format_int(text[PARAM_WIDTH], LABEL_BYTES, image->width, " %");
+            values[PARAM_WIDTH] = text[PARAM_WIDTH];
+        }
+        states[PARAM_WIDTH] |= RV_CELL_MUTED;
     }
     rv_canvas_cells(c, CELL_TOP, c->height - CELL_TOP, titles, values, states,
                     PARAM_COUNT);
@@ -189,13 +200,15 @@ static void draw(const struct rv_context *ctx, int width, int height)
     int mode = value(PARAM_MODE);
     struct image image = image_of(mode, value(PARAM_WIDTH));
     draw_image(&c, &image);
-    draw_parameters(&c, mode == CHANNELS_CUSTOM);
+    draw_parameters(&c, mode, &image);
 }
 
 static void wheel(int delta)
 {
     if (editor.input.depth == DEPTH_PARAMETER) {
-        editor.parameter = rv_clamp(editor.parameter + delta, 0, PARAM_COUNT - 1);
+        /* Width plays only in Custom. The wheel stops at Mode in the other modes. */
+        int last = value(PARAM_MODE) == CHANNELS_CUSTOM ? PARAM_COUNT - 1 : PARAM_MODE;
+        editor.parameter = rv_clamp(editor.parameter + delta, 0, last);
         return;
     }
     int previous = value(editor.parameter);
