@@ -44,7 +44,8 @@
           "height": 240,
           "alt": "Balance set one decibel to the right with the stereo image above it."
         }
-      ]
+      ],
+      "min_repriseos": "0.4.0"
     },
     {
       "id": "crossfeed",
@@ -92,7 +93,8 @@
           "height": 240,
           "alt": "Crossfeed in Simple mode with the response graph for each ear."
         }
-      ]
+      ],
+      "min_repriseos": "0.4.0"
     },
     {
       "id": "dsp",
@@ -122,7 +124,8 @@
       },
       "stability": "beta",
       "note": "Partly adapted from RepriseOS",
-      "screenshots": []
+      "screenshots": [],
+      "min_repriseos": "0.4.0"
     },
     {
       "id": "night-shift",
@@ -174,7 +177,8 @@
           "height": 240,
           "alt": "Night Shift Off. The same Settings screen has its standard colors."
         }
-      ]
+      ],
+      "min_repriseos": "0.4.0"
     },
     {
       "id": "playback-log",
@@ -218,7 +222,8 @@
           "height": 240,
           "alt": "Playback Log enabled in Settings with its document icon."
         }
-      ]
+      ],
+      "min_repriseos": "0.4.0"
     }
   ]
 }
