@@ -1,11 +1,11 @@
 # Sleep Timer
 
-Adds Sleep Timer to the Now Playing context menu (hold Select) of a song, podcast episode, iTunes U episode or audiobook. It opens a list of Apple's sleep timer choices, Off, 15, 30, 60, 90 and 120 Minutes, with the active one highlighted. Choosing one sets Apple's timer, the one Extras > Alarms > Sleep Timer sets, and returns to Now Playing.
+Adds Sleep Timer to the Now Playing context menu (hold Select) of a song, podcast episode, iTunes U episode or audiobook. It lists Apple's sleep timer choices: Off, 15, 30, 60, 90 and 120 Minutes. Choosing one sets the same timer as Extras > Alarms > Sleep Timer and returns to Now Playing.
 
-While the timer runs, Now Playing shows the minutes left and a moon before the shuffle icon. From an hour the minutes read h:mm.
+While the timer runs, Now Playing shows a moon and the minutes left. From an hour up, the time reads h:mm.
 
 | | |
 |---|---|
 | Default | on |
-| Memory | image only; about 1 KB for the Now Playing image from setting the timer until Now Playing shows it stopped, and a 4.6 KB scratch while its minutes are drawn |
+| Memory | image only, plus up to about 6 KB while the timer shows in Now Playing |
 | Settings | none |

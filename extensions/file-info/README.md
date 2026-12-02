@@ -2,7 +2,7 @@
 
 Based on the RepriseOS core's [File Info](https://github.com/RepriseOS/repriseos/blob/acbb928/payload/file_info.c), by lgreitis and paviro.
 
-Adds File Info to the context menu (hold Select) of a song, podcast episode, iTunes U episode, audiobook, movie, TV episode or video playlist entry, and to the Now Playing context menu. Other extensions can open it for a record through its service. The screen lists the item's tags and file properties.
+Adds File Info to the context menu (hold Select) of a song, podcast episode, iTunes U episode, audiobook, movie, TV episode or video playlist entry, and to the Now Playing context menu. The screen lists the item's tags and file properties.
 
 | Media kind | Rows |
 |---|---|
@@ -13,7 +13,7 @@ Adds File Info to the context menu (hold Select) of a song, podcast episode, iTu
 | Music video | Title, Artist, Album Artist, Album, Year, Genre, Comment, Duration, Kind, Bitrate, File Size, Volume Adjustment, Rating, Play Count, Last Played, Date Added |
 | Movie, TV episode, rental | Title, Show, Year, Genre, Description, Release Date, Duration, Kind, Bitrate, File Size, Volume Adjustment, Rating, Play Count, Last Played, Date Added |
 
-Rows without a value are left out. Album Artist comes from the Album Artists extension while it runs, and only when it differs from the Artist.
+Rows without a value are left out. Album Artist shows while the Album Artists extension runs, for songs whose Album Artist differs from their Artist.
 
 | Row | Format |
 |---|---|
@@ -24,10 +24,8 @@ Rows without a value are left out. Album Artist comes from the Album Artists ext
 | Rating | stars out of five, or Unrated |
 | File Size | MiB with one decimal |
 
-Values are read from Apple's library when the screen opens, and go blank if the library reloads.
-
 | | |
 |---|---|
 | Default | on |
-| Memory | image only, plus about 130 bytes for the row table and the item it shows |
+| Memory | image only |
 | Settings | none |

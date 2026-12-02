@@ -1,10 +1,8 @@
 # Fast Seek
 
-Apple's MP4 parser seeks an AAC or Apple Lossless file (M4A, M4B) by stepping through every sample to the target, reading the sample-size table from disk in 128 KB windows. A backward seek starts from the first sample. A jump of several hours in an audiobook takes seconds and many disk reads. Chapters, the scrubber and resuming an episode all seek this way.
+Makes seeks in AAC and Apple Lossless files (M4A, M4B) jump close to the target. The stock player steps through every sample on the way. A jump of several hours in an audiobook takes seconds and many disk reads. With the extension, chapters, the scrubber and resuming an episode respond right away.
 
-The extension binds the entry of the sample walk. It finds the chunk holding the target from the in-memory time-to-sample and sample-to-chunk tables and starts the walk at that chunk's first sample, leaving Apple's loop at most a few seconds of audio in iTunes files. Files with more than one edit, or more than one frame length before the target, seek the stock way.
-
-Disabling it restores Apple's walk at once.
+Files with more than one edit list entry, or with changing frame lengths before the target, seek the stock way.
 
 | | |
 |---|---|

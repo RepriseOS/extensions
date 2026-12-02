@@ -1,11 +1,11 @@
 # Sound Menu
 
-Adds Settings > Sound, a menu that gathers the sound settings. Apple's Volume Limit, EQ and Sound Check rows move into it from Settings, and the audio extensions' rows that sit after them in Settings sit after them in Sound too. The Sound row sits where Volume Limit was. With the extension off, every row is back in its place in Settings.
+Adds Settings > Sound, a menu with the sound settings. Apple's Volume Limit, EQ and Sound Check rows move into it, with the audio extensions' rows after them. The Sound row takes Volume Limit's place in Settings.
 
-The moved rows stay Apple's: the same titles, values, screens and preview pane.
+The audio extensions' READMEs give each row's place after Volume Limit, EQ or Sound Check. With Sound Menu, those rows sit in Settings > Sound. Without it, they sit in Settings.
 
 | | |
 |---|---|
 | Default | off |
-| Memory | about 6 KB once opened: the list, its bindings and clones of the three rows' Settings layouts |
+| Memory | about 6 KB once opened |
 | Settings | none |

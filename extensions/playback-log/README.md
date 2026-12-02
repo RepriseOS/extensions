@@ -1,12 +1,12 @@
-# Playback log
+# Playback Log
 
-Settings > Playback Log is the only iPod control and is off by default. When on,
-tracks that end, are skipped or replaced are logged in UTF-8 at the disk root.
-The default `.scrobbler.log` is compatible with Rockbox/Audioscrobbler importers;
-use a desktop uploader to submit it. Keep the iPod clock and time zone correct.
+Logs the tracks you play to a file at the disk root, for scrobbling and listening reports. Turn it on in Settings > Playback Log. A track is logged when it ends, is skipped or is replaced. Keep the iPod's clock and time zone correct.
 
-For other reports, create `/Reprise/playback-log.cfg` and reboot. The old `/iPod_Control/Device/playback-log.cfg` is also read if the new file is absent.
+The default `.scrobbler.log` works with Rockbox and Audioscrobbler importers. Submit it with a desktop uploader.
 
+## Reports
+
+For other reports, create `/Reprise/playback-log.cfg` and reboot:
 
 ```ini
 format=both
@@ -16,26 +16,20 @@ columns=start_utc,artist,album,title,listened_ms,length_ms,ended
 ```
 
 - `format`: `scrobbler` (default), `detailed`, or `both`.
-- Podcast and audiobook flags accept `0` or `1`; both default to `0`.
-- `columns` selects and orders the detailed fields below. Omit it for all fields
-  in table order. It never changes the scrobbler format.
+- `include_podcasts` and `include_audiobooks` take `0` or `1`. Both default to `0`.
+- `columns` selects and orders the detailed fields below. Without it, the report has every field in table order. The scrobbler format stays fixed.
 - Blank lines, surrounding whitespace and lines starting with `#` are allowed.
-  Unknown or invalid settings are ignored. An empty, duplicate or unknown column
-  invalidates that entire list. Files over 1 KiB use defaults; lines over 511
-  bytes are ignored. The last valid value for a setting wins.
+- Unknown or invalid settings are ignored. The last valid value for a setting wins.
+- An empty, duplicate or unknown column voids the whole `columns` list.
+- A file over 1 KiB uses the defaults. Lines over 511 bytes are ignored.
 
-Full detailed reports use `playback-v3.tsv`. Custom layouts use
-`playback-v3-XXXXXXXX.tsv`, with a stable suffix determined by the ordered header.
-Changing columns therefore starts a separate file; returning to that layout
-appends to its existing file. A mismatched header is left untouched. Existing
-v2 `playback.tsv` files are preserved. Tags are limited to 255 UTF-8 bytes without
-splitting characters; tabs and newlines in tags become spaces.
+The full detailed report is `playback-v3.tsv`. A custom column list writes `playback-v3-XXXXXXXX.tsv`, with a suffix that matches the list. Changing the columns starts a new file. Going back to a list appends to its file. Tags are cut at 255 bytes. Tabs and newlines in tags become spaces.
 
-Scrobbler rows are `L` after half the track or four minutes of listening,
-whichever comes first, provided the track exceeds 30 seconds; otherwise `S`.
-Pauses and seek jumps do not count. Enabling mid-track starts counting then.
-Detailed reports retain shorter plays too. Rows are saved when a track ends or
-is left; an unfinished play is lost on an abrupt reset or power loss.
+## What counts
+
+A scrobbler row is `L` after half the track or four minutes of listening, whichever comes first, for tracks over 30 seconds. Other rows are `S`. Pauses and seeks are left out of the time listened. Turning the log on mid-track starts counting from there. Detailed reports keep shorter plays too.
+
+Rows are saved when a track ends or is left. A play in progress is lost on a reset or power loss.
 
 | Column | Meaning |
 |---|---|
@@ -43,13 +37,13 @@ is left; an unfinished play is lost on an abrupt reset or power loss.
 | `session` | First logged time after boot, `YYYYMMDD-HHMMSS` (local). Groups rows per boot. |
 | `end_utc` | When the track stopped, Unix seconds UTC. |
 | `utc_offset` | iPod time zone including DST, `+HH:MM`. |
-| `start_local` | Local time when logging first observed this play. |
+| `start_local` | Local time when logging first saw this play. |
 | `end_local` | When the track stopped, iPod local time `YYYY-MM-DD HH:MM:SS`. |
-| `listened_ms` | Accumulated playing time, excluding pauses and seek jumps. |
+| `listened_ms` | Time played, without pauses and seeks. |
 | `length_ms` | Track duration. |
-| `percent` | `listened_ms` as a percentage of `length_ms`; rewinding can make it exceed 100. |
+| `percent` | `listened_ms` as a percentage of `length_ms`; rewinding can push it over 100. |
 | `ended` | `end` (played to the end), `skip` (next/previous button), `change` (another selection or stop). |
-| `apple` | `played` or `skipped` when the stock firmware updated that counter, otherwise `none`. |
+| `apple` | `played` or `skipped` when the iPod updated that counter, otherwise `none`. |
 | `artist`, `album`, `title` | Tags from the iTunesDB. |
 | `album_artist` | The Album Artist from the Album Artists extension while it runs, when it differs from the artist; otherwise empty. |
 | `track`, `disc`, `year` | Numbers from the iTunesDB, `0` when missing. |
@@ -62,5 +56,9 @@ is left; an unfinished play is lost on an abrupt reset or power loss.
 | `repeat` | `off`, `one` or `all`. |
 | `queue_pos`, `queue_len` | Position in the playing queue (1-based) and its length. |
 | `persistent_id` | iTunes Persistent ID (16 hex digits), the same ID iTunes shows for the track. |
-| `start_utc` | Unix UTC seconds when logging first observed this play. |
-| `position_ms` | Final playback position, separate from time listened. |
+| `start_utc` | Unix UTC seconds when logging first saw this play. |
+| `position_ms` | Final playback position. |
+
+| | |
+|---|---|
+| Default | off |

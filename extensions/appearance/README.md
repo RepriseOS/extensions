@@ -9,24 +9,24 @@ Adds Settings > Appearance, after Brightness, with five rows:
 | Theme | replaces colours and artwork |
 | Accent | replaces the stock blue in the selection bar, the accent artwork and accent labels |
 | Dark Mode | turns the look dark: Auto, On or Off |
-| Menu Covers | shows the highlighted row's cover in the Main and Music menus; its Theme value follows the look, which is on for Classic. Off also frees the covers kept for these menus |
-| Now Playing Cover | draws the Now Playing cover tilted with its reflection, or flat; its Theme value follows the look, which is tilted for Classic |
+| Menu Covers | shows the highlighted row's cover in the Main and Music menus. Its Theme value uses the theme's choice, on for Classic |
+| Now Playing Cover | shows the Now Playing cover tilted with its reflection, or flat. Its Theme value uses the theme's choice, tilted for Classic |
 
-Covers turned back on return with the next library load. Turning them on in Appearance offers a reload. Without one, the library reloads once the main menu has sat a minute without input or playback.
+Menu Covers turned back on show after the music library reloads. The iPod offers to reload right away or later.
 
-Other extensions can add rows to the menu after any of these (their ids are `theme`, `accent`, `dark-mode`, `menu-covers` and `now-playing-cover`); Night Shift's row follows Dark Mode.
+Other extensions can add rows after any of these. Their ids are `theme`, `accent`, `dark-mode`, `menu-covers` and `now-playing-cover`. Night Shift's row follows Dark Mode.
 
-Themes are `<id>.rvt` files in `/Reprise/Themes/`, built with the compiler in this repository's [themes directory](../../themes/README.md), which also holds the Classic theme. The Theme row lists Classic and up to 64 themes by name, rescanned each time it opens. A theme with the id `classic` is ignored.
+## Themes
 
-A theme may have a light appearance, a dark one or both. With only one, Dark Mode shows that one, its row value says which, and the pane says "Theme only supports dark mode" or "Theme only supports light mode". If the chosen theme's file is missing, Classic shows and Theme says "Theme unavailable"; the choice comes back with the file.
+Themes are `<id>.rvt` files in `/Reprise/Themes/`. Build them with the compiler in the [themes directory](../../themes/README.md), which also holds the Classic theme. The Theme row lists Classic and up to 64 themes by name. A theme with the id `classic` is skipped.
 
-A theme that cannot be read leaves the look unchanged. One that fails part way through is undone to the stock light look, and the row the action came from says so. If the stock artwork cannot be restored from `/Reprise/Firmware/reprise.bin`, the Appearance row disappears until the next boot. Presses queued during a switch cannot reverse it. Turning the extension off restores the stock artwork.
+A theme may have a light appearance, a dark one or both. With only one, Dark Mode shows that one and the pane says "Theme only supports dark mode" or "Theme only supports light mode". If the chosen theme's file is missing, Classic shows and Theme says "Theme unavailable". The theme returns once the file is back.
+
+If a theme fails to load, the row you changed shows the error. Turning the extension off restores the stock look.
 
 ## Auto
 
-Dark Mode's Auto follows sunset and sunrise in the city set under Settings > Date & Time > Time Zone, by the iPod's clock, checked once a minute: dark from the sunset minute to the sunrise minute. Without a time zone, Auto is light and says "Set a Time Zone".
-
-A theme with one appearance turns Dark Mode's Auto into the value it shows, as it does On and Off.
+Auto turns dark at sunset and light at sunrise in the city set under Settings > Date & Time > Time Zone. Without a time zone, Auto stays light and says "Set a Time Zone". With a theme that has one appearance, Auto shows that appearance.
 
 ## Colour roles
 
@@ -49,12 +49,12 @@ A theme with one appearance turns Dark Mode's Auto into the value it shows, as i
 | separator | `#d1d1d1` | `#3e3e3e` | lines between canvas cells |
 | accent_wash | `#dce8f6` | `#123a52` | the selected canvas cell or band |
 
-The theme compiler derives the selection bar roles from `selection` and mixes the last five from the others, for Theme Default and each accent. Classic's colours and the built-in accents come from the `classic` asset, a theme file the compiler builds from the themes directory. Classic with Theme Default or Blue keeps the stock bar.
+The theme compiler derives the selection bar roles from `selection`. It mixes the last five roles from the others, for Theme Default and each accent. Classic with Theme Default or Blue keeps the stock bar.
 
-The accents are Blue, Teal, Green, Yellow, Orange, Red, Pink, Purple, Graphite and Mono. Mono is the look's text colour. Its selected labels take the look's background colour. Theme Default keeps the look's own, and a theme may give each accent but Mono its own palette. A theme can replace extension bitmaps in Settings panes and canvases; the rest keep the extension's art. With `flat_icons`, Settings icons are drawn without their reflection.
+The accents are Blue, Teal, Green, Yellow, Orange, Red, Pink, Purple, Graphite and Mono. Mono uses the text colour, with selected labels in the background colour. Theme Default uses the theme's own accent. A theme may give each accent but Mono its own palette. A theme can replace extension bitmaps in Settings panes and canvases. With `flat_icons`, Settings icons are drawn without their reflection.
 
 | | |
 |---|---|
 | Default | off |
-| Memory | idle: the main module with the bitmap catalog and its state; Dark Mode on Auto: one timer; a look on: an index entry per bitmap the theme holds for extensions and the draw hook blocks; during a switch: the switch module; during a switch: one scratch block; the Theme list open: one entry per theme |
-| Settings | theme id, Accent, Dark Mode, Menu Covers, Now Playing Cover, and `available`, the hidden bool that shows the Appearance row. The first load imports the core's former Dark Mode switch |
+| Memory | the main module; more while a theme is on, while the look changes and while the Theme list is open |
+| Settings | theme, Accent, Dark Mode, Menu Covers, Now Playing Cover |

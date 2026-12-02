@@ -2,11 +2,11 @@
 
 Based on the RepriseOS core's [iAP auth bypass](https://github.com/RepriseOS/repriseos/blob/b9b1c62/payload/iap_auth.c), by RaduTek.
 
-Lets accessories use authentication-gated iPod Accessory Protocol (iAP) lingos and commands without an Apple authentication coprocessor. Both signature verifiers report success, but accessories must still answer the certificate and signature requests of the handshake.
+Lets accessories use authentication-gated iPod Accessory Protocol (iAP) lingos and commands without an Apple authentication coprocessor. Accessories answer the certificate and signature requests of the handshake as usual. The iPod accepts any answer.
 
-Disabling it restores signature verification for later handshakes; accessories already authenticated stay connected.
+Turning the extension off applies to the next handshake. Accessories already connected stay connected.
 
-The handshake, the verification gate and the hook calling conventions are in the [iAP reversing notes](https://github.com/RepriseOS/repriseos/blob/b9b1c62/docs/iap-auth.md).
+The handshake is described in the [iAP reversing notes](https://github.com/RepriseOS/repriseos/blob/b9b1c62/docs/iap-auth.md).
 
 | | |
 |---|---|

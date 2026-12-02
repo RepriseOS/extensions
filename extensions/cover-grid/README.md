@@ -1,21 +1,19 @@
 # Cover Grid
 
-Shows albums as a grid of covers, from a row in Music after Cover Flow and on the main menu. It uses Cover Flow's library query: the same music-only albums sorted by artist, and it does not open without music. Like Cover Flow, it reopens where it was left.
+Shows albums as a grid of covers, from a row in Music after Cover Flow and on the main menu. It shows the same albums in the same order as Cover Flow, and like Cover Flow it reopens where you left it.
 
-The grid shows four columns, two full rows and part of a third. The selected cover is lifted, with an edge in the selection colour and a shadow. Its album and artist scroll in the bar at the bottom. A scrollbar shows while the grid scrolls.
+The grid shows four columns, two full rows and part of a third. The selected cover is lifted, and its album and artist scroll in the bar at the bottom.
 
 | Action | Result |
 |---|---|
-| Wheel | moves the selection, scrolling by whole rows once it leaves the two full rows |
-| Select | opens the album's songs, at the top of the list |
+| Wheel | moves the selection |
+| Select | opens the album's songs |
 | Menu | leaves the grid |
 
-Covers load in the background through Cover Flow's loader, with its placeholder until they arrive. Each is scaled once and kept while the grid is on screen. Colours follow the stock roles, so themes apply.
-
-Leaving the grid frees the covers. Opening an album keeps them for one second, then frees them.
+Colours follow the theme.
 
 | | |
 |---|---|
 | Default | off |
-| Memory | the extension image while closed; about 160 KB of scaled covers and the artwork session while the grid is on screen |
+| Memory | image only, plus about 160 KB while the grid is on screen |
 | Settings | the two menu visibility flags |

@@ -4,7 +4,7 @@ This repository hosts the source for these RepriseOS extensions and accepts prop
 
 - [Appearance](extensions/appearance/) adds Dark Mode with Auto, accent colours and themes from `/Reprise/Themes` that recolour the screens and replace the artwork.
 - [Balance](extensions/balance/) adjusts the volume of the left and right channels independently of the main volume.
-- [Night Shift](extensions/night-shift/) warms the display manually or automatically from sunset to sunrise; its row joins the Appearance menu when that extension runs.
+- [Night Shift](extensions/night-shift/) warms the display, by hand or from sunset to sunrise. Its row sits in the Appearance menu when that extension runs.
 - [Playback Log](extensions/playback-log/) records listening history for scrobbling and optional detailed reports.
 - [Album Artists](extensions/album-artists/) lists the library by Album Artist, with the Artist as the fallback, and makes one row of an album and its Album Artist in every album list.
 - [File Info](extensions/file-info/) shows an item's tags and file properties from its context menu.
@@ -19,16 +19,16 @@ This repository hosts the source for these RepriseOS extensions and accepts prop
 - [Sound Menu](extensions/sound-menu/) adds Settings > Sound with Apple's Volume Limit, EQ and Sound Check rows and the audio extensions' rows after them.
 - [Clicker Modes](extensions/clicker-modes/) lets Settings > Clicker choose the speaker, the headphones, both or off.
 - [iAP Auth Bypass](extensions/iap-auth-bypass/) lets accessories use authentication-gated iAP commands without an Apple authentication chip.
-- [EU Volume Limit](extensions/eu-volume-limit/) gives an EU iPod the volume behaviour of a non-EU one when its limit switch is off.
+- [EU Volume Limit](extensions/eu-volume-limit/) gives an EU iPod the full volume of other iPods when its limit switch is off.
 - [Homebrew](extensions/homebrew/) lists apps and games from `/Reprise/Apps` and `/Reprise/Games` under Extras and starts them without an Apple signature.
 - [Sleep Timer](extensions/sleep-timer/) sets Apple's sleep timer from the Now Playing context menu and shows the minutes left in Now Playing.
-- [Fast Seek](extensions/fast-seek/) makes seeks in long AAC and Apple Lossless files jump to the target instead of stepping through every frame.
+- [Fast Seek](extensions/fast-seek/) makes seeks in long AAC and Apple Lossless files jump straight to the target.
 - [Long Audio Fix](extensions/long-audio-fix/) plays AAC and Apple Lossless files longer than 13.5 hours to the end.
 - [Chapter Menu](extensions/chapter-menu/) lists the chapters of a podcast or iTunes U episode, or of the playing track, in its context menu and jumps to one.
 - [Chapter Marks](extensions/chapter-marks/) leaves the chapter marks off the Now Playing bar when there are too many to tell apart.
 - [Progress Indicator](extensions/progress-indicator/) shows a half-filled status circle for partially played podcasts and iTunes U items.
 - [Cover Grid](extensions/cover-grid/) shows albums as a grid of covers, from a row in Music after Cover Flow and on the main menu.
 - [Library Sorting](extensions/library-sorting/) adds Settings > Sorting to order Cover Flow, the album lists, Songs, Audiobooks, Movies and Music Videos by name, artist, album, year or last added.
-- [Extension Info](extensions/extension-info/) lists the installed extensions in Settings > Extensions with their state, memory and the reason when one fails to start, and shows how the iPod's memory is used.
+- [Extension Info](extensions/extension-info/) lists the installed extensions in Settings > Extensions with their state and memory. It also shows how the iPod's memory is used.
 
 To add your extension to the catalog, open a PR following the [submission guide](catalog/README.md). Later releases are picked up automatically.

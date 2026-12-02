@@ -1,21 +1,21 @@
 # Extension Info
 
-Adds Extensions to Settings, after Legal. The list holds Usage, then a row for each category with an installed extension (Effects, Media, System, Other) and Libraries, each counting the extensions running in it.
+Adds Extensions to Settings, after Legal. The list starts with Usage. A row follows for each category with an installed extension (Effects, Media, System, Other) and for Libraries. Each row counts the extensions running in it.
 
-A category lists its extensions by name with their state: "On" and the memory a running one holds, or what keeps it from running.
+A category lists its extensions by name with their state. A running extension shows "On" and its memory. Otherwise the row shows why it is off.
 
 | State | Meaning |
 |---|---|
 | Conflict | another extension, or RepriseOS, holds a content folder or hook site it needs |
 | Needs dsp | a library it requires is missing or failed to start |
-| Needs a newer dsp | a library it requires lacks a function it imports |
+| Needs a newer dsp | a library it requires lacks a function it uses |
 | No memory | there was too little memory to load it |
 | Site mismatch | a hook site differs on this firmware |
 | Failed | any other load failure |
 
-An extension's page shows its version, author, stability, note and description, the reason it fails to start, and rows for the libraries it uses (or, for a library, the extensions using it), its file and its memory now and at peak.
+An extension's page shows its version, author, stability, note and description. It also shows why it fails to start, the libraries it uses, its file, and its current and peak memory. A library's page lists the extensions that use it.
 
-Files RepriseOS refused at boot are listed under Other by file name, with what to do about each:
+Files RepriseOS refused at boot are listed under Other by file name:
 
 | State | Meaning |
 |---|---|
@@ -26,10 +26,8 @@ Files RepriseOS refused at boot are listed under Other by file name, with what t
 
 Usage shows the iPod's memory as library and system, playback cache, core, extensions and free, on the About screen's capacity bar.
 
-On a RepriseOS without the `reprise` library's extension exports, the list reads "Update RepriseOS".
-
 | | |
 |---|---|
 | Default | on |
-| Memory | under 0.3 KB of image while its screens are closed; while they are open, the list module (about 10 KB) and the icons they show |
+| Memory | under 0.3 KB while its screens are closed; about 10 KB plus the icons shown while they are open |
 | Settings | none |
