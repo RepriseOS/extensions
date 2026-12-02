@@ -464,12 +464,10 @@ struct page_row {
     const char *label, *value;
 };
 
-/* `count` rows from `y` down, each under a line in a grey between the
- * background and the dim text. */
+/* `count` rows from `y` down, each under a line in the separator colour. */
 static void draw_rows(int width, int y, const struct page_row *rows, int count)
 {
-    rv_color line =
-        rv_gfx_mix(rv_gfx_color(RV_COLOR_BACKGROUND), rv_gfx_color(RV_COLOR_DIM), 0x60);
+    rv_color line = rv_gfx_color(RV_COLOR_SEPARATOR);
     for (int i = 0; i < count; i++, y += RV_GFX_ROW_HEIGHT) {
         struct rv_rect rule = {0, (int16_t)y, (int16_t)width, 1};
         rv_gfx_fill(&rule, line);
