@@ -494,10 +494,16 @@ static int stability_pill(int width, int y, uint8_t stability, int *left)
     int16_t w = (int16_t)(rv_gfx_measure(RV_FONT_TEXT, name) + 12),
             h = (int16_t)(rv_gfx_line_height(RV_FONT_TEXT) - 1);
     int16_t x = (int16_t)(width - LEFT - w), top = (int16_t)(y - 1);
-    struct rv_rect across = {x, (int16_t)(top + 1), w, (int16_t)(h - 2)},
-                   down = {(int16_t)(x + 1), top, (int16_t)(w - 2), h};
-    rv_gfx_fill(&across, c);
-    rv_gfx_fill(&down, c);
+    /* The corners round off with a 1.5 px radius. The rounded corner covers
+     * 54 % of the corner pixel and nearly all of its neighbours. The box at
+     * alpha 0x8b shows only at the corners, under the two opaque bands. */
+    struct rv_rect r = {x, top, w, h};
+    rv_gfx_fill(&r, (c & 0xffffffu) | 0x8b000000u);
+    r.y = (int16_t)(top + 1);
+    r.height = (int16_t)(h - 2);
+    rv_gfx_fill(&r, c);
+    r = (struct rv_rect){(int16_t)(x + 1), top, (int16_t)(w - 2), h};
+    rv_gfx_fill(&r, c);
     rv_gfx_text(x + 6, y, RV_FONT_TEXT, 0xffffffffu, name);
     *left = x - 6;
     return top + h;
