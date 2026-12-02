@@ -6,7 +6,7 @@ alt = "Settings > Sorting lists Cover Flow, Albums, Artist's Albums, Songs, Audi
 
 [[screenshots]]
 file = "screenshots/albums.png"
-alt = "The Albums choice screen offers Name, Artist, Year, Newest and Last Added; the pane says Newest Albums First for the highlighted choice."
+alt = "The Albums choice screen offers Name, Artist, Oldest, Newest and Last Added; the pane says Newest Albums First for the highlighted choice."
 
 [[screenshots]]
 file = "screenshots/songs.png"

@@ -35,11 +35,11 @@ enum { COVER_FLOW_ARTIST = 0 }; /* the Artist label's index in cover_flow_labels
 
 enum { ALBUMS_ARTIST = 1 }; /* the Artist label's index in albums_labels */
 
-static const char *const cover_flow_labels[] = {"Artist", "Name", "Year", "Newest",
+static const char *const cover_flow_labels[] = {"Artist", "Name", "Oldest", "Newest",
                                                 "Last Added"};
-static const char *const albums_labels[] = {"Name", "Artist", "Year", "Newest",
+static const char *const albums_labels[] = {"Name", "Artist", "Oldest", "Newest",
                                             "Last Added"};
-static const char *const artist_albums_labels[] = {"Name", "Year", "Newest",
+static const char *const artist_albums_labels[] = {"Name", "Oldest", "Newest",
                                                    "Last Added"};
 static const char *const songs_labels[] = {"Name", "Artist", "Album", "Year",
                                            "Last Added"};
