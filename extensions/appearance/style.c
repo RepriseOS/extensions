@@ -6,30 +6,12 @@
 
 #define RGB(r, g, b) {r, g, b, 255}
 
-/* The stock look's roles, light then dark, in rvt_role order. The dark row's
- * background, text, accent and border are the colours of the core's former Dark
- * Mode, payload/dark_mode.c (147a6fb, 7ec554b), by lgreitis and Alex Ball
- * (alexballvideos-netizen); the light row is Apple's. */
-static const uint8_t classic[2][RVT_ROLES][4] = {
-    {RGB(255, 255, 255), RGB(32, 32, 32), RGB(35, 108, 197), RGB(49, 133, 208),
-     RGB(255, 255, 255), RGB(35, 108, 197), RGB(126, 129, 131), RGB(49, 133, 208)},
-    {RGB(24, 24, 24), RGB(232, 232, 232), RGB(0, 161, 255), RGB(0, 161, 255),
-     RGB(255, 255, 255), RGB(0, 161, 255), RGB(56, 56, 56), RGB(0, 161, 255)},
-};
-
-/* The stock look's accents: fill and text, light then dark. Light colours keep
- * 5:1 against white; dark fills keep 4.5:1 under white text and dark text 6:1
- * on the background. Blue is the stock colour itself. */
-static const uint8_t accents[RVT_ACCENTS][2][2][4] = {
-    {{RGB(35, 108, 197), RGB(49, 133, 208)}, {RGB(0, 161, 255), RGB(0, 161, 255)}},
-    {{RGB(137, 68, 171), RGB(137, 68, 171)}, {RGB(150, 78, 188), RGB(218, 143, 255)}},
-    {{RGB(196, 30, 86), RGB(196, 30, 86)}, {RGB(206, 38, 96), RGB(255, 100, 145)}},
-    {{RGB(208, 32, 40), RGB(208, 32, 40)}, {RGB(212, 40, 48), RGB(255, 105, 97)}},
-    {{RGB(184, 72, 0), RGB(184, 72, 0)}, {RGB(190, 76, 0), RGB(255, 159, 10)}},
-    {{RGB(30, 128, 58), RGB(30, 128, 58)}, {RGB(32, 134, 62), RGB(48, 209, 88)}},
-    {{RGB(0, 115, 120), RGB(0, 115, 120)}, {RGB(0, 120, 125), RGB(64, 210, 215)}},
-    {{RGB(130, 101, 0), RGB(130, 101, 0)}, {RGB(132, 103, 0), RGB(255, 214, 10)}},
-    {{RGB(92, 96, 102), RGB(92, 96, 102)}, {RGB(100, 104, 110), RGB(190, 194, 200)}},
+/* Apple's colours for the base roles, background to icon_tint. The stock
+ * screens draw in these colours, so the draw hooks recognise a stock draw by
+ * them. They are the colours while no pack is loaded. */
+static const uint8_t stock[RVT_ROLE_ICON_TINT + 1][4] = {
+    RGB(255, 255, 255), RGB(0, 0, 0),      RGB(35, 108, 197),  RGB(49, 133, 208),
+    RGB(255, 255, 255), RGB(35, 108, 197), RGB(126, 129, 131), RGB(49, 133, 208),
 };
 #undef RGB
 
@@ -52,6 +34,10 @@ static const uint8_t accent_slot[RVT_ROLES] = {
     [RVT_ROLE_SELECTION] = RVT_SLOT_SELECTION + 1,
     [RVT_ROLE_ON_ACCENT] = RVT_SLOT_ON_ACCENT + 1,
     [RVT_ROLE_ICON_TINT] = RVT_SLOT_ICON_TINT + 1,
+    [RVT_ROLE_SELECTION_START] = RVT_SLOT_SELECTION_START + 1,
+    [RVT_ROLE_SELECTION_END] = RVT_SLOT_SELECTION_END + 1,
+    [RVT_ROLE_SELECTION_TOP_LINE] = RVT_SLOT_SELECTION_TOP_LINE + 1,
+    [RVT_ROLE_ACCENT_WASH] = RVT_SLOT_ACCENT_WASH + 1,
 };
 
 /* The pack's style prefix, tint roles packed two per byte. */
@@ -62,8 +48,11 @@ static struct {
     uint8_t tint[RVT_CATALOG_MAX / 2];
 } pack;
 
-static int from_theme, dark; /* a pack's colours are in force; the dark appearance is */
-static unsigned accent;      /* enum accent */
+/* Where the colours come from: Apple's stock row, Classic's pack or a theme's pack. */
+static enum { PACK_NONE, PACK_CLASSIC, PACK_THEME } pack_from;
+
+static int dark;
+static unsigned accent; /* enum accent */
 
 static unsigned palette(void)
 {
@@ -81,26 +70,19 @@ const uint8_t *style_color(enum rvt_role role)
 {
     if ((unsigned)role >= RVT_ROLES)
         role = RVT_ROLE_TEXT;
-    if (from_theme) {
-        unsigned slot = accent_slot[role];
-        return accent && slot ? pack.accents[palette()][slot - 1] : pack.colors[role];
-    }
-    if (accent) {
-        const uint8_t (*preset)[4] = accents[palette()][dark];
-        if (role == RVT_ROLE_ACCENT_FILL || role == RVT_ROLE_SELECTION)
-            return preset[0];
-        if (role == RVT_ROLE_ACCENT_TEXT || role == RVT_ROLE_ICON_TINT)
-            return preset[1];
-    }
-    return classic[dark][role];
+    if (pack_from == PACK_NONE)
+        return style_stock_color(role);
+    unsigned slot = accent_slot[role];
+    return accent && slot ? pack.accents[palette()][slot - 1] : pack.colors[role];
 }
 
+/* The derived roles have no stock colour of their own; they read as text. */
 const uint8_t *style_stock_color(enum rvt_role role)
 {
-    return classic[0][(unsigned)role < RVT_ROLES ? role : RVT_ROLE_TEXT];
+    return stock[(unsigned)role <= RVT_ROLE_ICON_TINT ? role : RVT_ROLE_TEXT];
 }
 
-void style_set(const uint8_t *prefix)
+void style_set(const uint8_t *prefix, int theme)
 {
     const uint8_t *tint = prefix + RVT_STYLE_TINTS;
     memcpy(pack.colors, prefix + RVT_STYLE_COLORS, sizeof pack.colors);
@@ -108,17 +90,24 @@ void style_set(const uint8_t *prefix)
     memcpy(pack.accents, prefix + RVT_STYLE_PALETTES, sizeof pack.accents);
     for (unsigned i = 0; i < RVT_CATALOG_MAX; i += 2)
         pack.tint[i / 2] = (uint8_t)((tint[i] & 15) | (tint[i + 1] << 4));
-    from_theme = 1;
+    pack_from = theme ? PACK_THEME : PACK_CLASSIC;
 }
 
 void style_reset(void)
 {
-    from_theme = 0;
+    pack_from = PACK_NONE;
+    dark = 0;
+    accent = ACCENT_DEFAULT;
+}
+
+int style_loaded(void)
+{
+    return pack_from != PACK_NONE;
 }
 
 int style_from_theme(void)
 {
-    return from_theme;
+    return pack_from == PACK_THEME;
 }
 
 void style_set_dark(int value)
@@ -143,17 +132,17 @@ unsigned style_accent(void)
 
 int style_not_stock(void)
 {
-    return dark || from_theme || style_accent_art_active();
+    return dark || style_from_theme() || style_accent_art_active();
 }
 
 unsigned style_flags(void)
 {
-    return from_theme ? pack.flags : 0;
+    return style_from_theme() ? pack.flags : 0;
 }
 
 static unsigned tint_role(unsigned asset)
 {
-    if (!from_theme || asset >= RVT_CATALOG_MAX)
+    if (!style_from_theme() || asset >= RVT_CATALOG_MAX)
         return RVT_TINT_NONE;
     return (pack.tint[asset / 2] >> (asset % 2 * 4)) & 15;
 }
@@ -170,20 +159,15 @@ const uint8_t *style_tint_color(unsigned asset)
 
 int style_accent_art_active(void)
 {
-    return from_theme || (accent && palette() != RVT_ACCENT_BLUE);
+    return style_from_theme() || (accent && palette() != RVT_ACCENT_BLUE);
 }
-
-/* The stock gradient's stops, lightened toward white by these / 255. */
-static const uint8_t bar_lift[3] = {64, 0, 140};
 
 int style_selection_bar(uint8_t out[3][4])
 {
-    static const uint8_t white[4] = {255, 255, 255, 255};
-    int flat = style_flags() & RVT_FLAG_FLAT_SELECTION;
-    if (!flat && !style_accent_art_active())
+    if (!style_accent_art_active())
         return 0;
-    const uint8_t *base = style_color(RVT_ROLE_SELECTION);
-    for (unsigned stop = 0; stop < 3; stop++)
-        color_mix(out[stop], base, white, flat ? 0 : bar_lift[stop]);
+    memcpy(out[0], style_color(RVT_ROLE_SELECTION_START), 4);
+    memcpy(out[1], style_color(RVT_ROLE_SELECTION_END), 4);
+    memcpy(out[2], style_color(RVT_ROLE_SELECTION_TOP_LINE), 4);
     return 1;
 }

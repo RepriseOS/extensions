@@ -5,8 +5,8 @@ main_SOURCES := main.c look.c style.c render.c catalog.c crc.c tint.c selection_
 switch_SOURCES := switch.c pack.c derive.c stock.c
 OUT ?= build
 # The theme compiler and the Classic theme live in themes/ at the repository
-# root: rvt.h and the bitmap catalog come from there, and the Classic dark
-# artwork is compiled from there into build/classic.rvt, which stays under
+# root: rvt.h and the bitmap catalog come from there, and Classic's colours and
+# dark artwork are compiled from there into build/classic.rvt, which stays under
 # build/ whatever OUT is, where manifest.toml names it.
 THEMES ?= ../../themes
 RVT_DATA := $(THEMES)/rvt/data

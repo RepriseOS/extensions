@@ -199,8 +199,12 @@ class CompileTests(unittest.TestCase):
         data, report = self.compile(toml)
         pack = inspector.inspect(data, self.catalog)["appearances"]["dark"]
         self.assertEqual(pack["colors"]["accent_fill"], "#abcdef")
-        self.assertEqual(pack["rendering"], 7)
+        self.assertEqual(pack["rendering"], 3)
         self.assertEqual(pack["accents"]["teal"]["selection"], "#006666")
+        # flat_selection makes every derived bar its selection colour.
+        for colors in (pack["colors"], pack["accents"]["teal"]):
+            for role in style.BAR_ROLES:
+                self.assertEqual(colors[role], colors["selection"])
         self.assertEqual(pack["accents"]["teal"]["on_accent"], "#ffffff")
         self.assertEqual(pack["colors"]["icon_tint"], "#00a1ff")
         builtin = report["appearances"]["dark"]["accents_builtin"]

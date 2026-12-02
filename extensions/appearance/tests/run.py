@@ -28,6 +28,9 @@ with tempfile.TemporaryDirectory(prefix="appearance-tests-") as name:
     for header in headers:
         (work / header).write_text((sdk / header).read_text())
     executable = work / "contracts"
+    classic = root.parent / "build" / "classic.rvt"
+    if not classic.is_file():
+        sys.exit(f"{classic} is missing: build the extension first")
     subprocess.run(
         [
             "cc",
@@ -50,6 +53,7 @@ with tempfile.TemporaryDirectory(prefix="appearance-tests-") as name:
             str(root.parents[1] / "shared"),
             "-I",
             str(root.parents[2] / "themes" / "rvt" / "data"),
+            f'-DCLASSIC_RVT="{classic}"',
             str(root / "contracts.c"),
             "-o",
             str(executable),

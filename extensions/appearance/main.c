@@ -2,8 +2,8 @@
 
 /* Appearance: a Settings row after Brightness opening a menu of Theme,
  * Accent, Dark Mode, Menu Covers and Now Playing Cover, whose rows other
- * extensions anchor theirs on. A look is a theme file's pack or the Classic
- * dark art from the `classic` asset streamed into the resident bitmaps, plus
+ * extensions anchor theirs on. A look is a pack, a theme file's or Classic's
+ * from the `classic` asset: its art streamed into the resident bitmaps, plus
  * the colour roles the draw hooks map the stock screens to; the core's
  * canvases follow through ui_set_colors. The settings hold the theme id, Dark
  * Mode and the accent; whatever cannot be put on the screen is written back

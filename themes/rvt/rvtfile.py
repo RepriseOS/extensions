@@ -96,7 +96,6 @@ APPEARANCES = {
     "dark": DEFINES["RVT_APPEARANCE_DARK"],
 }
 FLAGS = {
-    "flat_selection": DEFINES["RVT_FLAG_FLAT_SELECTION"],
     "menu_covers_off": DEFINES["RVT_FLAG_MENU_COVERS_OFF"],
     "flat_now_playing": DEFINES["RVT_FLAG_FLAT_NOW_PLAYING"],
     "flat_icons": DEFINES["RVT_FLAG_FLAT_ICONS"],
@@ -131,6 +130,8 @@ EXTENSION_TABLE_MAX_BYTES = EXTENSION_BITMAPS_MAX * (
 # A Settings icon's rows: Mask8, stride 80, 121 rows.
 MENU_ROWS_BYTES = 80 * 121
 ROLES = _names("rvt_role", "RVT_ROLE_")
+# The roles a tint byte can name.
+TINT_ROLES = ROLES[: DEFINES["RVT_TINT_ROLES"]]
 ACCENTS = _names("rvt_accent", "RVT_ACCENT_")
 ACCENT_SLOTS = _names("rvt_accent_slot", "RVT_SLOT_")
 KINDS = _names("rvt_kind", "RVT_KIND_")
@@ -168,7 +169,7 @@ PACK_OFFSETS = (
 # A record: catalog index, kind, payload bytes.
 RECORD = struct.Struct("<III")
 # An extension bitmap: owner hash, asset hash, kind, stored bytes, decoded
-# bytes, tint byte (TINT_NONE or TINT_ROLE plus a role, no coverage bits).
+# bytes, tint byte (TINT_NONE or TINT_ROLE plus a tint role, no coverage bits).
 EXTENSION_BITMAP = struct.Struct("<IIIIII")
 PAIR = struct.Struct("<4s4s")
 RELIGHT = struct.Struct(f"<{len(RELIGHT_FIELDS)}i")
@@ -207,7 +208,7 @@ if (
     or KINDS != ("pixels", "recolor", "alias", "invert", "relight", "pixels_lz")
     or LZ_WINDOW != 4096
     or LZ_MIN_MATCH != 3
-    or TINT_ROLE + len(ROLES) > 16
+    or TINT_ROLE + len(TINT_ROLES) > 16
     or TINT_DARKNESS < 16
     or TINT_SOLID < 16
     or TINT_DARKNESS & TINT_SOLID

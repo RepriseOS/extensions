@@ -34,7 +34,7 @@ enum theme_result {
 enum theme_result theme_open(const char *id, int dark, struct rv_file **file,
                              struct look *look, struct pack_place *pack);
 /* Opens the file a look's pack is in without reading it: a theme's by id,
- * Classic dark's the `classic` asset. 0 for Classic light, which has none. */
+ * Classic's the `classic` asset. */
 int look_file_open(const struct look *look, struct rv_file **file);
 /* Checks the header of `file`, opened for `look` (its id when it has one),
  * sets look->header_crc and places the pack of look->dark; 0 when the file is

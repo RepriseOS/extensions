@@ -64,18 +64,26 @@ Declare `[light]`, `[dark]` or both. For a missing appearance the iPod keeps Cla
 
 ### Colour roles
 
-Roles left out keep their Classic value, except `icon_tint`, which follows `accent_text`.
+Roles left out keep their Classic value, except `icon_tint`, which follows `accent_text`. The derived roles left out are computed from the others; see [Selection bar](#selection-bar) and [Derived colours](#derived-colours). Classic's own colours and built-in accents are in `rvt/data/classic.toml`.
 
 | Role | Light | Dark | What it colours |
 |---|---|---|---|
 | `background` | `#ffffff` | `#181818` | Native surfaces; labels on light art |
-| `text` | `#202020` | `#e8e8e8` | Native text; labels on dark art |
+| `text` | `#000000` | `#e8e8e8` | Native text; labels on dark art |
 | `accent_fill` | `#236cc5` | `#00a1ff` | Native accent fills; stock progress, dot, star and playback art the theme leaves stock |
 | `accent_text` | `#3185d0` | `#00a1ff` | Native accent text, the Search caret |
 | `on_accent` | `#ffffff` | `#ffffff` | Selected-row text and tinted icons on the selection bar, the highlighted Search key, the selected calendar day |
 | `selection` | `#236cc5` | `#00a1ff` | The list selection bar; stock selection and focus art the theme leaves stock |
 | `cover_border` | `#7e8183` | `#383838` | Cover Flow border |
 | `icon_tint` | `#3185d0` | `#00a1ff` | Tinted icons: the Settings icons of extensions and the bitmaps `[tint]` lists under it |
+| `selection_start` | derived | derived | The top row of the selection bar's gradient |
+| `selection_end` | derived | derived | The bottom row of the selection bar's gradient |
+| `selection_top_line` | derived | derived | The line above the selection bar's gradient |
+| `dim` | derived | derived | Secondary text on screens RepriseOS draws: a row's detail, an inactive value or curve |
+| `paragraph` | derived | derived | The text of a text page; titles and scale labels on editor canvases |
+| `fill` | derived | derived | Faint fills and lines on canvases: the plot grid, a bar's groove, an empty Cover Grid tile |
+| `separator` | derived | derived | Lines between cells on canvases |
+| `accent_wash` | derived | derived | The background tinted toward the accent: a selected cell or band |
 
 Keep `on_accent` readable on both `accent_fill` and `selection`. `report.json` lists the contrast of each text and background pair for Theme Default and every accent, and `rvt check` warns about pairs the theme colours that fall below 4.5:1.
 
@@ -105,9 +113,31 @@ The accents are `blue`, `purple`, `pink`, `red`, `orange`, `green`, `teal`, `yel
 |---|---|
 | `blue = "#007aff"` | `accent_fill`, `accent_text`, `selection` and `icon_tint` to that colour |
 | `yellow = { accent = "#ffcc00", on_accent = "#000000" }` | the same four, and `on_accent` |
-| `teal = { accent_fill = "...", accent_text = "...", selection = "...", on_accent = "...", icon_tint = "..." }` | any subset of the five palette slots, each named after the role it replaces |
+| `teal = { accent_fill = "...", selection = "...", selection_end = "..." }` | any subset of the nine palette slots, each named after the role it replaces: `accent_fill`, `accent_text`, `selection`, `on_accent`, `icon_tint`, the three selection bar roles and `accent_wash` |
 
-Accents left out keep the built-in colours. `report.json` lists them under `accents_builtin`.
+Accents left out keep the built-in colours. `report.json` lists them under `accents_builtin`. Each accent's selection bar roles it leaves out are derived from its `selection`, and its `accent_wash` from its `accent_fill`.
+
+### Selection bar
+
+The compiler derives `selection_start`, `selection_end` and `selection_top_line` from `selection`, for Theme Default and for every accent. The gradient keeps the hue of `selection`. It is as light as the stock bar's: its top matches the stock top in brightness, its bottom the stock bottom. The bottom is at most as bright as `selection`. The built-in Yellow keeps a lighter bar of its own while the theme leaves its `selection` unchanged and `flat_selection` is off. The iPod draws the bar in 16-bit colour, one colour per row. The compiler moves each end by at most one 16-bit level so the rows grow darker in even steps. The top line is `selection_start` lightened about 40 % toward white.
+
+A role the theme sets keeps that colour, for example to run the gradient the other way. The compiler derives the other two.
+
+### Derived colours
+
+The compiler mixes these roles from two others, each channel moved from the first toward the second by the share given:
+
+| Role | Mixed from |
+|---|---|
+| `dim` | `text` toward `background`, 109 of 255 |
+| `paragraph` | `text` toward `background`, 71 of 255 |
+| `fill` | `background` toward `text`, 28 of 255 |
+| `separator` | `background` toward `text`, 46 of 255 |
+| `accent_wash` | `background` toward `accent_fill`, 40 of 255, or 64 on a dark background |
+
+From Classic light's black text, `dim` and `paragraph` are the greys of Apple's row details and text pages.
+
+A role the theme sets keeps that colour. The zero line of an editor's plot is halfway between `separator` and `dim`.
 
 ### Menu Covers
 
@@ -117,13 +147,13 @@ Accents left out keep the built-in colours. `report.json` lists them under `acce
 
 | Key | Default | `true` / `false` |
 |---|---|---|
-| `flat_selection` | `false` | `true`: `selection` throughout the bar. `false`: a gradient ending at `selection`, starting at `selection` lightened 25 % toward white, with a top line lightened 55 % |
+| `flat_selection` | `false` | `true`: the derived selection bar roles are `selection`, so the bar is one colour. `false`: they are the gradient [Selection bar](#selection-bar) describes. Roles the theme sets keep their colour either way |
 | `flat_now_playing` | `false` | `true`: the cover face-on, no reflection; Cover Flow is unchanged. `false`: the tilted cover with its reflection. The flag holds until the listener changes Now Playing Cover |
 | `flat_icons` | `false` | `true`: the Settings icons of [extensions](#extension-bitmaps) the theme does not replace are drawn without their reflection. `false`: they keep it |
 
 Stock blue art for selection, focus and progress that the theme leaves stock is recoloured with `selection` or `accent_fill`, keeping its shading. This covers option bar thumbs, the active button, picker and calendar highlights, the Settings checkmark, the progress and Genius sliders, new-item dots, rating stars and playback glyphs. Replaced art is not recoloured.
 
-Screens RepriseOS draws itself mix their greys from `background` toward `text`, draw the highlighted row or the cell being edited on the lists' selection bar with `on_accent` text, tint the selected cell from `background` toward `accent_text`, and use `accent_text` for accent text.
+Screens RepriseOS draws itself use `dim`, `paragraph`, `fill`, `separator` and `accent_wash` for their greys and the selected cell. They draw the highlighted row or the cell being edited on the lists' selection bar with `on_accent` text, and use `accent_text` for accent text.
 
 ## Art
 
@@ -140,7 +170,7 @@ Art must be the bitmap's exact native size. The compiler converts it to the nati
 
 ### Tint
 
-`[light.tint]` draws bitmaps in a colour role, following the picked accent. Each key is a role listing catalog names, hex ids, case-sensitive globs (`*`, `?`, `[...]`) or extension bitmaps as `<id>/<asset>` ([below](#extension-bitmaps)). A glob that matches nothing is a warning; an unknown name is an error. A bitmap may appear under one role only.
+`[light.tint]` draws bitmaps in a colour role, following the picked accent. Each key is a role other than `accent_wash`, listing catalog names, hex ids, case-sensitive globs (`*`, `?`, `[...]`) or extension bitmaps as `<id>/<asset>` ([below](#extension-bitmaps)). A glob that matches nothing is a warning; an unknown name is an error. A bitmap may appear under one role only.
 
 Coverage comes from the PNG if there is one (its alpha, else its gray level; coloured opaque art is rejected), otherwise from the stock bitmap. Tinted art with more coverage levels than the palette holds is reduced on coverage alone.
 

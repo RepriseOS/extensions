@@ -19,14 +19,25 @@ class HeaderTests(unittest.TestCase):
             (defines["RVT_VERSION"], defines["RVT_HEADER_BYTES"], 16),
         )
         self.assertEqual(format.ENUMS["rvt_role"][-1], "RVT_ROLES")
-        self.assertEqual(len(format.ROLES), 8)
+        self.assertEqual(len(format.ROLES), 16)
         self.assertEqual(format.ROLES[0], "background")
-        self.assertEqual(format.ROLES[-1], "icon_tint")
+        self.assertEqual(format.ROLES[-1], "accent_wash")
+        self.assertEqual(format.TINT_ROLES, format.ROLES[:15])
         self.assertEqual(len(format.ACCENTS), 9)
         self.assertEqual(format.ACCENTS[0], "blue")
         self.assertEqual(
             format.ACCENT_SLOTS,
-            ("accent_fill", "accent_text", "selection", "on_accent", "icon_tint"),
+            (
+                "accent_fill",
+                "accent_text",
+                "selection",
+                "on_accent",
+                "icon_tint",
+                "selection_start",
+                "selection_end",
+                "selection_top_line",
+                "accent_wash",
+            ),
         )
         self.assertEqual(
             (
@@ -36,9 +47,11 @@ class HeaderTests(unittest.TestCase):
                 format.STYLE_TINTS,
                 format.STYLE_BYTES,
             ),
-            (0, 32, 36, 216, 856),
+            (0, 64, 68, 392, 1032),
         )
-        self.assertEqual(format.STYLE_BYTES, 8 * 4 + 4 + 9 * 5 * 4 + format.CATALOG_MAX)
+        self.assertEqual(
+            format.STYLE_BYTES, 16 * 4 + 4 + 9 * 9 * 4 + format.CATALOG_MAX
+        )
         self.assertEqual(
             format.HEADER_OFFSETS, (0, 4, 6, 8, 16, 20, 24, 28, 32, 36, 40, 72)
         )
@@ -46,17 +59,16 @@ class HeaderTests(unittest.TestCase):
         self.assertEqual(
             format.FLAGS,
             {
-                "flat_selection": 1,
-                "menu_covers_off": 2,
-                "flat_now_playing": 4,
-                "flat_icons": 8,
+                "menu_covers_off": 1,
+                "flat_now_playing": 2,
+                "flat_icons": 4,
             },
         )
         self.assertEqual((format.TINT_NONE, format.TINT_ROLE), (0, 1))
         # The extension packs tint bytes two per byte.
-        self.assertLessEqual(format.TINT_ROLE + len(format.ROLES), 16)
+        self.assertLessEqual(format.TINT_ROLE + len(format.TINT_ROLES), 16)
         self.assertIn(
-            "_Static_assert(RVT_TINT_ROLE + RVT_ROLES <= 16",
+            "_Static_assert(RVT_TINT_ROLE + RVT_TINT_ROLES <= 16",
             format.HEADER_FILE.read_text(),
         )
         self.assertEqual(
@@ -77,7 +89,7 @@ class HeaderTests(unittest.TestCase):
         )
         self.assertEqual(format.RELIGHT_FIELDS[:2], ("t_zero", "t_full"))
         self.assertEqual(format.SCRATCH_PIXELS, 3840)
-        self.assertEqual(format.VERSION, 3)
+        self.assertEqual(format.VERSION, 4)
         self.assertEqual(format.VALUES["RVT_EXTENSION_KINDS"], 3)
         self.assertEqual(format.VALUES["RVT_KIND_PIXELS_LZ"], 5)
         self.assertEqual(format.fnv1a(b""), 2166136261)

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* The colours in force: the roles of the stock look in light or dark,
- * of a theme pack's style prefix, and of the accent chosen on top of either.
+/* The colours on screen: Apple's light roles, or those of Classic's pack or
+ * a theme's pack, with the accent chosen on top.
  * Every colour is RGBA bytes, alpha 255. */
 
 #ifndef STYLE_H
@@ -17,13 +17,17 @@ extern const char *const accent_labels[ACCENTS];
 
 /* A role's colour under the current appearance and accent. */
 const uint8_t *style_color(enum rvt_role role);
-/* A role's colour in the stock light look, which is what the stock screens
- * draw in and the draw hooks recognise. */
+/* A base role's colour in Apple's light look, which is what the stock
+ * screens draw in and the draw hooks recognise. */
 const uint8_t *style_stock_color(enum rvt_role role);
-/* The style prefix of a theme pack (RVT_STYLE_BYTES) replaces the stock
- * colours; reset returns to them. */
-void style_set(const uint8_t *prefix);
+/* The style prefix of a pack (RVT_STYLE_BYTES) replaces the stock colours:
+ * a theme's, or with `theme` 0 Classic's from the classic asset. Reset
+ * returns to Apple's light colours and the look's own accent. */
+void style_set(const uint8_t *prefix, int theme);
 void style_reset(void);
+/* 1 when a pack gives the colours, Classic's or a theme's. */
+int style_loaded(void);
+/* 1 when that pack is a theme's. */
 int style_from_theme(void);
 void style_set_dark(int dark);
 int style_dark(void);

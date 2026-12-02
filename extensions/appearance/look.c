@@ -23,8 +23,7 @@ static enum look_pane problem_at; /* the pane that shows it */
 static int
     standing_in; /* Classic is on screen for a stored theme whose file is missing */
 
-/* The canvas roles: the look's, with the secondary shades mixed from text
- * toward the background as the stock greys are. */
+/* The canvas roles handed to the core. */
 static rv_color canvas_roles[RV_COLOR_ROLE_COUNT];
 
 const struct look *look_active(void)
@@ -82,32 +81,21 @@ static rv_color argb(const uint8_t *color)
 
 static void apply_roles(void)
 {
-    uint8_t mixed[4], bar[3][4];
-    const uint8_t *text = style_color(RVT_ROLE_TEXT),
-                  *background = style_color(RVT_ROLE_BACKGROUND);
+    uint8_t bar[3][4];
     if (!style_not_stock()) {
         rv_ui_set_colors(self, NULL);
         return;
     }
-    canvas_roles[RV_COLOR_BACKGROUND] = argb(background);
-    canvas_roles[RV_COLOR_TEXT] = argb(text);
+    canvas_roles[RV_COLOR_BACKGROUND] = argb(style_color(RVT_ROLE_BACKGROUND));
+    canvas_roles[RV_COLOR_TEXT] = argb(style_color(RVT_ROLE_TEXT));
     canvas_roles[RV_COLOR_HIGHLIGHT] = argb(style_color(RVT_ROLE_SELECTION));
     canvas_roles[RV_COLOR_HIGHLIGHT_TEXT] = argb(style_color(RVT_ROLE_ON_ACCENT));
-    color_mix(mixed, text, background, 107);
-    canvas_roles[RV_COLOR_DIM] = argb(mixed);
-    color_mix(mixed, text, background, 66);
-    canvas_roles[RV_COLOR_PARAGRAPH] = argb(mixed);
+    canvas_roles[RV_COLOR_DIM] = argb(style_color(RVT_ROLE_DIM));
+    canvas_roles[RV_COLOR_PARAGRAPH] = argb(style_color(RVT_ROLE_PARAGRAPH));
     canvas_roles[RV_COLOR_ACCENT_TEXT] = argb(style_color(RVT_ROLE_ACCENT_TEXT));
-    /* Fills, cell lines and the selected cell as the canvas kit mixed them. */
-    color_mix(mixed, background, text, 28);
-    canvas_roles[RV_COLOR_FILL] = argb(mixed);
-    color_mix(mixed, background, text, 46);
-    canvas_roles[RV_COLOR_SEPARATOR] = argb(mixed);
-    unsigned brightness =
-        54u * background[0] + 183u * background[1] + 19u * background[2];
-    color_mix(mixed, background, style_color(RVT_ROLE_ACCENT_TEXT),
-              brightness < 128 * 256 ? 64 : 40);
-    canvas_roles[RV_COLOR_ACCENT_WASH] = argb(mixed);
+    canvas_roles[RV_COLOR_FILL] = argb(style_color(RVT_ROLE_FILL));
+    canvas_roles[RV_COLOR_SEPARATOR] = argb(style_color(RVT_ROLE_SEPARATOR));
+    canvas_roles[RV_COLOR_ACCENT_WASH] = argb(style_color(RVT_ROLE_ACCENT_WASH));
     /* The bar the lists get: the look's stops, or the stock ones when the
      * stock bar stays. The RAM renderer draws no bottom line. */
     if (style_selection_bar(bar)) {
@@ -242,10 +230,11 @@ void look_switch(const char *id, int dark, unsigned accent, enum look_pane pane)
     }
     look.dark = dark;
     look.accent = accent;
-    if (!id[0] && dark &&
+    if (!id[0] &&
         (!look_file_open(&look, &file) || !look_pack_place(file, &look, &pack))) {
-        problem = "Could not load dark artwork";
-        at = PANE_DARK;
+        problem = dark ? "Could not load dark artwork" : "Could not load Classic";
+        if (dark)
+            at = PANE_DARK;
     } else if (!(switcher = switcher_load())) {
         problem = "Not enough memory";
     } else {
@@ -268,6 +257,12 @@ void look_accent(unsigned accent)
     if (accent == look_state.active.accent)
         return;
     int asked = dark_mode_wanted();
+    /* No pack holds the colours while Classic light shows Apple's. A switch
+     * loads Classic's pack with the accent. */
+    if (!style_loaded()) {
+        look_switch(look_state.active.id, asked, accent, PANE_ACCENT);
+        return;
+    }
     if (!latch_begin()) {
         settings_write_back(asked);
         return;

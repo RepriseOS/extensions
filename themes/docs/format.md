@@ -9,7 +9,7 @@ The offsets are the `RVT_HEADER_*` defines.
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | `"RVT0"` |
-| 4 | u16 | Version, `RVT_VERSION` (3); a reader accepts exactly this value |
+| 4 | u16 | Version, `RVT_VERSION` (4); a reader accepts exactly this value |
 | 6 | u16 | Header bytes, where the packs begin |
 | 8 | 8 | Catalog fingerprint, see [Catalog](catalog.md) |
 | 16 | u32 | Appearances present: `RVT_APPEARANCE_LIGHT`, `RVT_APPEARANCE_DARK` |
@@ -37,14 +37,14 @@ A pack is at least `RVT_PACK_HEADER_BYTES` (16) plus `RVT_STYLE_BYTES` long.
 
 ## Style prefix
 
-`RVT_STYLE_BYTES` (856), at the `RVT_STYLE_*` offsets. Every colour is R, G, B, A with A = 255.
+`RVT_STYLE_BYTES` (1032), at the `RVT_STYLE_*` offsets. Every colour is R, G, B, A with A = 255.
 
 | Offset | Size | Field |
 |---|---|---|
-| 0 | 8 x 4 | Colour roles in `enum rvt_role` order: background, text, accent fill, accent text, on accent, selection, cover border, icon tint |
-| 32 | u32 | Rendering flags: `RVT_FLAG_FLAT_SELECTION`, `RVT_FLAG_MENU_COVERS_OFF`, `RVT_FLAG_FLAT_NOW_PLAYING`, `RVT_FLAG_FLAT_ICONS` |
-| 36 | 9 x 5 x 4 | One palette per accent in `enum rvt_accent` order, each in `enum rvt_accent_slot` order: accent fill, accent text, selection, on accent, icon tint; a slot replaces the role of its name while that accent is picked |
-| 216 | `RVT_CATALOG_MAX` | One tint byte per catalog index: `RVT_TINT_NONE`, or `RVT_TINT_ROLE` plus an `rvt_role`, or-ed with `RVT_TINT_DARKNESS` when the coverage comes from darkness or with `RVT_TINT_SOLID` when every level from `RVT_SOLID_FLOOR` up is full, never both. A reader packs the roles two per byte, so `RVT_TINT_ROLE + RVT_ROLES` stays at most 16 |
+| 0 | 16 x 4 | Colour roles in `enum rvt_role` order: background, text, accent fill, accent text, on accent, selection, cover border, icon tint, selection start, selection end, selection top line, dim, paragraph, fill, separator, accent wash |
+| 64 | u32 | Rendering flags: `RVT_FLAG_MENU_COVERS_OFF`, `RVT_FLAG_FLAT_NOW_PLAYING`, `RVT_FLAG_FLAT_ICONS` |
+| 68 | 9 x 9 x 4 | One palette per accent in `enum rvt_accent` order, each in `enum rvt_accent_slot` order: accent fill, accent text, selection, on accent, icon tint, selection start, selection end, selection top line, accent wash; a slot replaces the role of its name while that accent is picked |
+| 392 | `RVT_CATALOG_MAX` | One tint byte per catalog index: `RVT_TINT_NONE`, or `RVT_TINT_ROLE` plus one of the first `RVT_TINT_ROLES` roles, or-ed with `RVT_TINT_DARKNESS` when the coverage comes from darkness or with `RVT_TINT_SOLID` when every level from `RVT_SOLID_FLOOR` up is full, never both. A reader packs the roles two per byte, so `RVT_TINT_ROLE + RVT_TINT_ROLES` stays at most 16 |
 
 ## Records
 
@@ -99,7 +99,7 @@ The extension bitmaps ([Authoring](authoring.md#extension-bitmaps)) follow the l
 | u32 | Kind, `enum rvt_extension_kind`: `RVT_EXTENSION_BITMAP` (1) the bitmap raw, `RVT_EXTENSION_BITMAP_LZ` (2) the bitmap as one lz stream |
 | u32 | Stored bytes: the payload's length |
 | u32 | Decoded bytes: the bitmap's length |
-| u32 | Tint: `RVT_TINT_NONE` (0), or `RVT_TINT_ROLE` plus an `rvt_role` without coverage bits for a picture the reader paints in that role |
+| u32 | Tint: `RVT_TINT_NONE` (0), or a tint byte without coverage bits for a picture the reader paints in that role |
 | bytes | Payload, zero-padded to 4 |
 
 A bitmap is the whole BMap as the iPod decodes it: the `RVT_BMAP_HEADER_BYTES` (28) header (format, reserved, stride, depth, bounds top, left, bottom, right, payload bytes), then the palette and rows. The payload is the bitmap raw (stored equals decoded) or one lz stream that decodes to exactly the decoded bytes and is at most those plus one flag byte per 8. The lz stream is the same as in `pixels_lz`, and the compiler uses it when it is smaller.

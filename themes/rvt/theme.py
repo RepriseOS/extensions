@@ -23,9 +23,10 @@ APPEARANCE_KEYS = {
     "derive",
 }
 # Rendering keys, each a boolean that is false by default, and the flag true
-# sets.
+# sets. flat_selection makes the derived bar one colour; its value is None.
+FLAT_SELECTION = "flat_selection"
 RENDERING = {
-    "flat_selection": "flat_selection",
+    FLAT_SELECTION: None,
     "flat_now_playing": "flat_now_playing",
     "flat_icons": "flat_icons",
 }
@@ -42,7 +43,8 @@ UNSUPPORTED = {
     "strings": "string overrides",
     "wallpapers": "wallpapers",
 }
-# The built-in theme; classic.rvt carries its dark art and nothing else may.
+# The built-in theme; classic.rvt carries its colours and dark art, and no
+# other theme may take its id.
 RESERVED_IDS = ("classic",)
 COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
 GLOB_CHARS = set("*?[")
@@ -110,23 +112,10 @@ def resolve_style(appearance: str, table: dict) -> tuple[tuple, dict, list[str]]
     """(colors, flags, palettes) of an appearance, its report, and warnings
     about text and background pairs the theme itself colours that fall below
     style.CONTRAST_MINIMUM; a pair no accent changes is warned about once.
-    icon_tint left out follows accent_text."""
+    icon_tint left out follows accent_text. The derived roles left out are
+    computed from the others: the selection bar's from selection, one flat
+    colour under flat_selection."""
     where = appearance
-    colors = table.get("colors", {})
-    check_keys(colors, set(style.ROLES), f"{where}.colors")
-    resolved = dict(style.COLOR_DEFAULTS[appearance])
-    for role, value in colors.items():
-        resolved[role] = color(value, f"{where}.colors.{role}")
-    if "icon_tint" not in colors:
-        resolved["icon_tint"] = resolved["accent_text"]
-
-    overrides = table.get("accents", {})
-    check_keys(overrides, set(style.ACCENTS), f"{where}.accents")
-    palettes = {
-        name: accent_palette(name, appearance, resolved, overrides.get(name), where)
-        for name in style.ACCENTS
-    }
-
     flags = 0
     covers = table.get(MENU_COVERS_DEFAULT, True)
     if not isinstance(covers, bool):
@@ -142,8 +131,27 @@ def resolve_style(appearance: str, table: dict) -> tuple[tuple, dict, list[str]]
             fail(at, "unknown key")
         if not isinstance(rendering[key], bool):
             fail(at, "expected true or false")
-        if rendering[key]:
+        if rendering[key] and RENDERING[key]:
             flags |= rvtfile.FLAGS[RENDERING[key]]
+    flat = rendering.get(FLAT_SELECTION, False)
+
+    colors = table.get("colors", {})
+    check_keys(colors, set(style.ROLES), f"{where}.colors")
+    resolved = dict(style.COLOR_DEFAULTS[appearance])
+    for role, value in colors.items():
+        resolved[role] = color(value, f"{where}.colors.{role}")
+    if "icon_tint" not in colors:
+        resolved["icon_tint"] = resolved["accent_text"]
+    resolved = style.with_derived(resolved, flat, keep=colors)
+
+    overrides = table.get("accents", {})
+    check_keys(overrides, set(style.ACCENTS), f"{where}.accents")
+    palettes = {
+        name: accent_palette(
+            name, appearance, resolved, overrides.get(name), flat, where
+        )
+        for name in style.ACCENTS
+    }
 
     report = {
         "contrast": style.contrast_report(resolved, palettes),
@@ -168,16 +176,19 @@ def resolve_style(appearance: str, table: dict) -> tuple[tuple, dict, list[str]]
     return (resolved, flags, palettes), report, warnings
 
 
-def accent_palette(name, appearance, colors, override, where) -> dict:
+def accent_palette(name, appearance, colors, override, flat, where) -> dict:
     """One accent's palette: the built-in fill and text with the appearance's
     on_accent, then the override: one colour for fill, text, selection and
     icon tint, a table with `accent` and optionally `on_accent`, or a table of
-    the five palette slots."""
-    palette = style.accent_palette(name, appearance, colors)
+    palette slots. The derived slots it leaves out are computed from the
+    others. A built-in derived slot stays while its sources keep their
+    colours and the bar is not flat."""
+    builtin = style.accent_palette(name, appearance, colors)
+    palette = dict(builtin)
     at = f"{where}.accents.{name}"
     if override is None:
-        return palette
-    if isinstance(override, str):
+        override = {}
+    elif isinstance(override, str):
         override = {"accent": override}
     if not isinstance(override, dict):
         fail(at, 'expected "#rrggbb" or a table')
@@ -187,11 +198,14 @@ def accent_palette(name, appearance, colors, override, where) -> dict:
         palette.update(accent_fill=one, accent_text=one, selection=one, icon_tint=one)
         if "on_accent" in override:
             palette["on_accent"] = color(override["on_accent"], f"{at}.on_accent")
-        return palette
-    check_keys(override, set(style.ACCENT_SLOTS), at)
-    for slot, value in override.items():
-        palette[slot] = color(value, f"{at}.{slot}")
-    return palette
+        override = {}
+    else:
+        check_keys(override, set(style.ACCENT_SLOTS), at)
+        for slot, value in override.items():
+            palette[slot] = color(value, f"{at}.{slot}")
+    fixed = style.ACCENT_BUILTIN[appearance][name]
+    keep = set(override) | style.kept(fixed, colors | builtin, colors | palette, flat)
+    return style.palette_with_derived(palette, colors, flat, keep)
 
 
 # Tints and rules
@@ -247,8 +261,11 @@ def resolve_tints(
     warnings: list[str] = []
     for role, patterns in tints.items():
         at = f"{where}.{role}"
-        if role not in COVERAGE_LISTS and role not in style.ROLES:
-            fail(at, f"expected one of {', '.join((*style.ROLES, *COVERAGE_LISTS))}")
+        if role not in COVERAGE_LISTS and role not in style.TINT_ROLES:
+            fail(
+                at,
+                f"expected one of {', '.join((*style.TINT_ROLES, *COVERAGE_LISTS))}",
+            )
         if not isinstance(patterns, list):
             fail(at, "expected a list of catalog names, hex ids or globs")
         for pattern in patterns:
@@ -355,9 +372,17 @@ def template(identifier: str, name: str) -> str:
             "# Roles left out keep the Classic colours shown.",
             f"[{appearance}.colors]",
         ]
+        notes = {"icon_tint": "  # left out, it follows accent_text"}
+        notes |= {
+            role: "  # left out, derived from selection" for role in style.BAR_ROLES
+        }
+        notes |= {
+            role: f"  # left out, mixed from {first} and {second}"
+            for role, (first, second, _) in style.MIXED_ROLES.items()
+        }
+        notes[style.WASH] = "  # left out, mixed from background and accent_fill"
         out += [
-            f'# {role} = "{value}"'
-            + ("  # left out, it follows accent_text" if role == "icon_tint" else "")
+            f'# {role} = "{value}"' + notes.get(role, "")
             for role, value in defaults.items()
         ]
         out += [
@@ -374,7 +399,8 @@ def template(identifier: str, name: str) -> str:
             '# yellow = { accent = "#ffcc00", on_accent = "#000000" }',
             "",
             f"[{appearance}.rendering]",
-            "# flat_selection = false   # true: the selection bar is one flat colour",
+            "# flat_selection = false   # true: derived selection bars are one",
+            "#                          # flat colour",
             "# flat_now_playing = false # true: face-on cover art, no reflection",
             "# flat_icons = false       # true: extension icons this theme does not",
             "#                          # replace lose their reflection",
@@ -382,7 +408,7 @@ def template(identifier: str, name: str) -> str:
             "# Bitmaps the iPod draws in one live colour, by role; globs allowed.",
             f"[{appearance}.tint]",
         ]
-        out += [f"# {role} = []" for role in style.ROLES]
+        out += [f"# {role} = []" for role in style.TINT_ROLES]
         out += [
             f"# {DARKNESS} = []   # coverage from darkness, stock art only",
             f"# {SOLID} = []      # coverage full from the floor up, stock art only",

@@ -306,16 +306,16 @@ KIND_NAMES = {value: name for name, value in rvtfile.EXTENSION_KINDS.items()}
 def tint_byte(role: str) -> int:
     """The tint word of a picture drawn in `role`: no coverage bits, the
     coverage is the art's alpha."""
-    return rvtfile.TINT_ROLE + rvtfile.ROLES.index(role)
+    return rvtfile.TINT_ROLE + rvtfile.TINT_ROLES.index(role)
 
 
 def tint_role(word: int, where: str) -> str | None:
     """The role a tint word names, None for RVT_TINT_NONE."""
     if word == rvtfile.TINT_NONE:
         return None
-    if not rvtfile.TINT_ROLE <= word < rvtfile.TINT_ROLE + len(rvtfile.ROLES):
+    if not rvtfile.TINT_ROLE <= word < rvtfile.TINT_ROLE + len(rvtfile.TINT_ROLES):
         fail(where, f"unknown tint {word:#x}")
-    return rvtfile.ROLES[word - rvtfile.TINT_ROLE]
+    return rvtfile.TINT_ROLES[word - rvtfile.TINT_ROLE]
 
 
 def tintable(bmap: bytes) -> bool:

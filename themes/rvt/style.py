@@ -3,10 +3,13 @@
 palette per named accent and one tint byte per catalog bitmap."""
 
 import struct
+import tomllib
+from importlib.resources import files
 
-from rvt import rvtfile
+from rvt import bar, rvtfile
 
 ROLES = rvtfile.ROLES
+TINT_ROLES = rvtfile.TINT_ROLES
 ACCENTS = rvtfile.ACCENTS
 # The accent palette slots are the TOML keys of the roles they replace.
 ACCENT_SLOTS = rvtfile.ACCENT_SLOTS
@@ -17,36 +20,117 @@ FLAGS_OFFSET = rvtfile.STYLE_FLAGS
 PALETTE_OFFSET = rvtfile.STYLE_PALETTES
 TINT_OFFSET = rvtfile.STYLE_TINTS
 
+# The selection bar's roles, derived from `selection` unless a theme sets them.
+BAR_ROLES = ("selection_start", "selection_end", "selection_top_line")
+# Roles mixed from two others unless a theme sets them: (from, to, weight),
+# each channel moved from `from` toward `to` by weight / 255. From Classic
+# light's black text, dim and paragraph are Apple's row detail #6d6d6d and
+# paragraph #474747. RepriseOS payload/rvx/graphics.c holds the same Classic
+# light values.
+MIXED_ROLES = {
+    "dim": ("text", "background", 109),
+    "paragraph": ("text", "background", 71),
+    "fill": ("background", "text", 28),
+    "separator": ("background", "text", 46),
+}
+# accent_wash is the background moved toward accent_fill by this / 255. A
+# dark background takes the larger weight.
+WASH = "accent_wash"
+WASH_WEIGHT = {"light": 40, "dark": 64}
+DERIVED_ROLES = (*BAR_ROLES, *MIXED_ROLES, WASH)
+# The roles each derived role is computed from.
+SOURCES = {
+    **{role: ("selection",) for role in BAR_ROLES},
+    **{role: (first, second) for role, (first, second, _) in MIXED_ROLES.items()},
+    WASH: ("background", "accent_fill"),
+}
+if any(role not in ROLES for role in DERIVED_ROLES):
+    raise ValueError("the derived roles are not roles of rvt.h")
+if any(role not in ACCENT_SLOTS for role in (*BAR_ROLES, WASH)):
+    raise ValueError("the accent-following derived roles are not accent slots of rvt.h")
+
 ALL_FLAGS = sum(rvtfile.FLAGS.values())
 # The lowest contrast of a text and background pair that passes.
 CONTRAST_MINIMUM = 4.5
 
-# Classic light and dark. The dark palette comes from RepriseOS payload/dark_mode.c
-# (01c89f6) by lgreitis and Alex Ball (alexballvideos-netizen).
-COLOR_DEFAULTS = {
-    key: dict(zip(ROLES, (f"#{value}" for value in values.split())))
-    for key, values in {
-        "light": "ffffff 202020 236cc5 3185d0 ffffff 236cc5 7e8183 3185d0",
-        "dark": "181818 e8e8e8 00a1ff 00a1ff ffffff 00a1ff 383838 00a1ff",
-    }.items()
-}
-# Built-in accents: light fill, light text, dark fill, dark text. Blue is Classic.
-ACCENT_BUILTIN = dict(
-    zip(
-        ACCENTS,
-        (
-            ("236cc5", "3185d0", "00a1ff", "00a1ff"),
-            ("8944ab", "8944ab", "964ebc", "da8fff"),
-            ("c41e56", "c41e56", "ce2660", "ff6491"),
-            ("d02028", "d02028", "d42830", "ff6961"),
-            ("b84800", "b84800", "be4c00", "ff9f0a"),
-            ("1e803a", "1e803a", "20863e", "30d158"),
-            ("007378", "007378", "00787d", "40d2d7"),
-            ("826500", "826500", "846700", "ffd60a"),
-            ("5c6066", "5c6066", "64686e", "bec2c8"),
-        ),
+
+def mixed(first: str, second: str, weight: int) -> str:
+    """first moved toward second by weight / 255, rounded like the iPod."""
+    return bar.hex_color(bar.mix(bar.parse(first), bar.parse(second), weight))
+
+
+def derive_roles(colors: dict, flat: bool = False) -> dict:
+    """Every derived role from the base roles in colors."""
+    out = dict(zip(BAR_ROLES, bar.derive(colors["selection"], flat)))
+    for role, (first, second, weight) in MIXED_ROLES.items():
+        out[role] = mixed(colors[first], colors[second], weight)
+    background = colors["background"]
+    # Dark as the iPod reads it: brightness below 128 of 255.
+    dark = bar.brightness(bar.parse(background)) < 128 * 256
+    out[WASH] = mixed(
+        background, colors["accent_fill"], WASH_WEIGHT["dark" if dark else "light"]
     )
-)
+    return out
+
+
+def with_derived(colors: dict, flat: bool = False, keep=()) -> dict:
+    """colors with every derived role filled in, except the roles in `keep`."""
+    derived = derive_roles(colors, flat)
+    return colors | {role: value for role, value in derived.items() if role not in keep}
+
+
+def palette_with_derived(
+    palette: dict, colors: dict, flat: bool = False, keep=()
+) -> dict:
+    """An accent palette with its derived slots filled in, except the slots in
+    `keep`. The derivation reads the palette laid over the appearance's
+    colours."""
+    resolved = with_derived(colors | palette, flat, keep)
+    return {slot: resolved[slot] for slot in ACCENT_SLOTS}
+
+
+def kept(fixed, before: dict, after: dict, flat: bool = False) -> set:
+    """The roles of `fixed` that keep their value: the base roles, and each
+    derived role whose sources have the same colour in `after` as in `before`.
+    flat_selection derives the bar roles."""
+    return {
+        role
+        for role in fixed
+        if role not in DERIVED_ROLES
+        or not (flat and role in BAR_ROLES)
+        and all(after[source] == before[source] for source in SOURCES[role])
+    }
+
+
+def load_classic() -> tuple[dict, dict]:
+    """The Classic colours and built-in accents of rvt/data/classic.toml, per
+    appearance. The colours include every derived role. Each accent holds the
+    slots the file sets."""
+    document = tomllib.loads((files("rvt") / "data" / "classic.toml").read_text())
+    colors, accents = {}, {}
+    for appearance in rvtfile.APPEARANCES:
+        table = document[appearance]
+        base = table["colors"]
+        if set(base) | set(DERIVED_ROLES) != set(ROLES) or set(base) & set(
+            DERIVED_ROLES
+        ):
+            raise ValueError(
+                f"classic.toml {appearance}.colors must set the base roles"
+            )
+        colors[appearance] = with_derived(
+            {role: base[role] for role in ROLES if role in base}
+        )
+        accents[appearance] = table["accents"]
+        if list(accents[appearance]) != list(ACCENTS):
+            raise ValueError(f"classic.toml {appearance}.accents must list {ACCENTS}")
+        for name, slots in accents[appearance].items():
+            if not {"accent_fill", "accent_text"} <= set(slots) <= set(ACCENT_SLOTS):
+                raise ValueError(f"classic.toml {appearance}.accents.{name}")
+    return colors, accents
+
+
+# Classic light and dark with their derived roles, and the built-in accents.
+COLOR_DEFAULTS, ACCENT_BUILTIN = load_classic()
 
 
 def rgb(color):
@@ -55,17 +139,20 @@ def rgb(color):
 
 def accent_builtin(name: str, appearance: str) -> tuple[str, str]:
     """Built-in fill and text of an accent for one appearance."""
-    builtin = ACCENT_BUILTIN[name]
-    fill, text = builtin[2:] if appearance == "dark" else builtin[:2]
-    return "#" + fill, "#" + text
+    builtin = ACCENT_BUILTIN[appearance][name]
+    return builtin["accent_fill"], builtin["accent_text"]
 
 
 def accent_palette(name: str, appearance: str, colors: dict[str, str]) -> dict:
-    """The palette an accent starts from: the built-in fill for accent_fill and
-    selection, the built-in text for accent_text and icon_tint, and the
-    appearance's own on_accent."""
-    fill, text = accent_builtin(name, appearance)
-    return dict(zip(ACCENT_SLOTS, (fill, text, fill, colors["on_accent"], text)))
+    """The slots an accent sets before derivation. accent_fill and selection
+    take the built-in fill, accent_text and icon_tint the built-in text,
+    on_accent the appearance's own. Slots the accent sets in classic.toml
+    replace these."""
+    builtin = ACCENT_BUILTIN[appearance][name]
+    fill, text = builtin["accent_fill"], builtin["accent_text"]
+    slots = ("accent_fill", "accent_text", "selection", "on_accent", "icon_tint")
+    palette = dict(zip(slots, (fill, text, fill, colors["on_accent"], text)))
+    return palette | builtin
 
 
 def contrast(first: str, second: str) -> float:
@@ -122,7 +209,7 @@ COVERAGE_BITS = {
 
 
 def tint_byte(role: str, coverage: str = "alpha") -> int:
-    return rvtfile.TINT_ROLE + ROLES.index(role) | COVERAGE_BITS[coverage]
+    return rvtfile.TINT_ROLE + TINT_ROLES.index(role) | COVERAGE_BITS[coverage]
 
 
 def encode(colors: dict, flags: int, palettes: dict, tinted: dict) -> bytes:
@@ -175,8 +262,8 @@ def decode(data: bytes) -> dict:
         coverage = next((c for c, b in COVERAGE_BITS.items() if b == bits), None)
         if coverage is None:
             raise ValueError(f"tint byte of bitmap {index} names two coverages")
-        if rvtfile.TINT_ROLE <= value < rvtfile.TINT_ROLE + len(ROLES):
-            tinted[index] = (ROLES[value - rvtfile.TINT_ROLE], coverage)
+        if rvtfile.TINT_ROLE <= value < rvtfile.TINT_ROLE + len(TINT_ROLES):
+            tinted[index] = (TINT_ROLES[value - rvtfile.TINT_ROLE], coverage)
         else:
             raise ValueError(f"unknown tint byte {value} for bitmap {index}")
     return {

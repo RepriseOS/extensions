@@ -343,7 +343,7 @@ class EncodingTests(unittest.TestCase):
                 1,
             ),
             "unknown tint 0x81": (table((1, 1, raw, flat, MENU_BYTES, 9708, 0x81)), 1),
-            "unknown tint 0x9": (table((1, 1, raw, flat, MENU_BYTES, 9708, 9)), 1),
+            "unknown tint 0x10": (table((1, 1, raw, flat, MENU_BYTES, 9708, 16)), 1),
             "tinted, but not an Indexed8 or BGRA8888 picture": (
                 table((1, 1, raw, flat, MENU_BYTES, 9708, 1)),
                 1,

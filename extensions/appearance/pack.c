@@ -27,8 +27,8 @@ static int style_valid(const uint8_t *style, uint32_t catalog_count)
         if (p[i * 4 + 3] != 255)
             return 0;
     if (le32(style + RVT_STYLE_FLAGS) &
-        ~(uint32_t)(RVT_FLAG_FLAT_SELECTION | RVT_FLAG_MENU_COVERS_OFF |
-                    RVT_FLAG_FLAT_NOW_PLAYING | RVT_FLAG_FLAT_ICONS))
+        ~(uint32_t)(RVT_FLAG_MENU_COVERS_OFF | RVT_FLAG_FLAT_NOW_PLAYING |
+                    RVT_FLAG_FLAT_ICONS))
         return 0;
     p = style + RVT_STYLE_PALETTES;
     for (unsigned i = 0; i < RVT_ACCENTS * RVT_ACCENT_SLOTS; i++)
@@ -39,8 +39,8 @@ static int style_valid(const uint8_t *style, uint32_t catalog_count)
         unsigned coverage = p[i] & (RVT_TINT_DARKNESS | RVT_TINT_SOLID);
         unsigned tint = p[i] & ~coverage;
         if (coverage == (RVT_TINT_DARKNESS | RVT_TINT_SOLID) ||
-            tint >= RVT_TINT_ROLE + RVT_ROLES || (coverage && tint == RVT_TINT_NONE) ||
-            (p[i] && i >= catalog_count))
+            tint >= RVT_TINT_ROLE + RVT_TINT_ROLES ||
+            (coverage && tint == RVT_TINT_NONE) || (p[i] && i >= catalog_count))
             return 0;
     }
     return 1;
@@ -160,7 +160,7 @@ static int bitmap_size_valid(uint32_t kind, uint32_t stored, uint32_t decoded)
 static int tint_word_valid(uint32_t tint)
 {
     return tint == RVT_TINT_NONE ||
-           (tint >= RVT_TINT_ROLE && tint < RVT_TINT_ROLE + RVT_ROLES);
+           (tint >= RVT_TINT_ROLE && tint < RVT_TINT_ROLE + RVT_TINT_ROLES);
 }
 
 /* Bytes the switch leaves in the file, read for the checksum only. */

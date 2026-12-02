@@ -33,13 +33,23 @@ A theme with one appearance turns Dark Mode's Auto into the value it shows, as i
 | Role | Classic light | Classic dark | Draws |
 |---|---|---|---|
 | background | `#ffffff` | `#181818` | surfaces, the light greys of the stock screens |
-| text | `#202020` | `#e8e8e8` | labels and the dark greys |
+| text | `#000000` | `#e8e8e8` | labels and the dark greys |
 | accent_fill | `#236cc5` | `#00a1ff` | accent fills and the artwork that follows the accent |
 | accent_text | `#3185d0` | `#00a1ff` | accent-coloured labels |
 | on_accent | `#ffffff` | `#ffffff` | labels on the selection bar and on accent fills |
-| selection | `#236cc5` | `#00a1ff` | the selection bar |
+| selection | `#236cc5` | `#00a1ff` | selection and focus artwork; the colour the selection bar roles derive from |
 | cover_border | `#7e8183` | `#383838` | the Cover Flow border |
 | icon_tint | `#3185d0` | `#00a1ff` | under a theme, extension icons and the artwork the theme tints with it |
+| selection_start | stock bar | stock bar | the top row of the selection bar's gradient |
+| selection_end | stock bar | stock bar | the bottom row of the gradient |
+| selection_top_line | stock bar | stock bar | the line above the gradient |
+| dim | `#6d6d6d` | `#8f8f8f` | secondary text on canvases, inactive values and curves |
+| paragraph | `#474747` | `#aeaeae` | text pages, canvas titles and scale labels |
+| fill | `#e3e3e3` | `#2f2f2f` | canvas grids, grooves, empty Cover Grid tiles |
+| separator | `#d1d1d1` | `#3e3e3e` | lines between canvas cells |
+| accent_wash | `#dce8f6` | `#123a52` | the selected canvas cell or band |
+
+The theme compiler derives the selection bar roles from `selection` and mixes the last five from the others, for Theme Default and each accent. Classic's colours and the built-in accents come from the `classic` asset, a theme file the compiler builds from the themes directory. Classic with Theme Default or Blue keeps the stock bar.
 
 The accents are Blue, Teal, Green, Yellow, Orange, Red, Pink, Purple and Graphite. Theme Default keeps the look's own, and a theme may give each accent its own palette. A theme can replace extension bitmaps in Settings panes and canvases; the rest keep the extension's art. With `flat_icons`, Settings icons are drawn without their reflection.
 

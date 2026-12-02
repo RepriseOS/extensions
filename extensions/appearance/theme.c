@@ -165,7 +165,7 @@ int look_file_open(const struct look *look, struct rv_file **file)
 {
     if (look->id[0])
         return theme_file_open(look->id, file);
-    return look->dark && rv_asset_open(self, RESERVED_ID, file) == RV_OK;
+    return rv_asset_open(self, RESERVED_ID, file) == RV_OK;
 }
 
 int look_pack_place(struct rv_file *file, struct look *look, struct pack_place *pack)

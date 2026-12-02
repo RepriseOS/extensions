@@ -2,6 +2,9 @@ schema = 1
 id = "classic"
 name = "Classic"
 
+# Classic light and dark use the default colours in rvt/data/classic.toml.
+[light]
+
 [dark.derive]
 "Media_NowPlayingIcon_*Black_Image" = { kind = "invert" }
 "No_Content_Albums_Small_Image" = { kind = "alias", source = "Media_AlbumsProxy_Image" }

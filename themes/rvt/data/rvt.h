@@ -29,7 +29,7 @@
 #define RVT_H
 
 #define RVT_MAGIC 0x30545652u /* "RVT0" */
-#define RVT_VERSION 3
+#define RVT_VERSION 4
 #define RVT_HEADER_BYTES 128
 #define RVT_FINGERPRINT_BYTES 8
 #define RVT_ID_BYTES 32
@@ -70,6 +70,14 @@ enum rvt_role {
     RVT_ROLE_SELECTION,
     RVT_ROLE_COVER_BORDER,
     RVT_ROLE_ICON_TINT,
+    RVT_ROLE_SELECTION_START,    /* the selection bar's gradient, top row */
+    RVT_ROLE_SELECTION_END,      /* the gradient's bottom row */
+    RVT_ROLE_SELECTION_TOP_LINE, /* the line above the gradient */
+    RVT_ROLE_DIM,                /* secondary text, such as a row's detail */
+    RVT_ROLE_PARAGRAPH,          /* the text of a text page */
+    RVT_ROLE_FILL,               /* faint fills and grid lines on a canvas */
+    RVT_ROLE_SEPARATOR,          /* lines between cells */
+    RVT_ROLE_ACCENT_WASH,        /* the background tinted toward the accent */
     RVT_ROLES
 };
 
@@ -94,18 +102,23 @@ enum rvt_accent_slot {
     RVT_SLOT_SELECTION,
     RVT_SLOT_ON_ACCENT,
     RVT_SLOT_ICON_TINT,
+    RVT_SLOT_SELECTION_START,
+    RVT_SLOT_SELECTION_END,
+    RVT_SLOT_SELECTION_TOP_LINE,
+    RVT_SLOT_ACCENT_WASH,
     RVT_ACCENT_SLOTS
 };
 
-#define RVT_FLAG_FLAT_SELECTION 1
-#define RVT_FLAG_MENU_COVERS_OFF 2
-#define RVT_FLAG_FLAT_NOW_PLAYING 4
-#define RVT_FLAG_FLAT_ICONS 8 /* extension menu icons without their reflection */
+#define RVT_FLAG_MENU_COVERS_OFF 1
+#define RVT_FLAG_FLAT_NOW_PLAYING 2
+#define RVT_FLAG_FLAT_ICONS 4 /* extension menu icons without their reflection */
 
-/* Tint bytes: RVT_TINT_ROLE plus an rvt_role. A reader packs them two per
- * byte, so they stay below 16. One coverage bit may be or-ed into the byte. */
+/* Tint bytes: RVT_TINT_ROLE plus one of the first RVT_TINT_ROLES roles. A
+ * reader packs them two per byte, so they stay below 16. One coverage bit may
+ * be or-ed into the byte. */
 #define RVT_TINT_NONE 0
 #define RVT_TINT_ROLE 1
+#define RVT_TINT_ROLES (16 - RVT_TINT_ROLE)
 #define RVT_TINT_DARKNESS 0x80 /* coverage from darkness */
 #define RVT_TINT_SOLID 0x40    /* coverage at or above RVT_SOLID_FLOOR becomes full */
 #define RVT_SOLID_FLOOR 150    /* of 255; a 4-bit mask level at or above 150 x 15 / 255 */
@@ -171,7 +184,7 @@ enum rvt_relight {
 /* Extension bitmaps: {u32 owner, u32 asset, u32 kind, u32 stored, u32 decoded,
  * u32 tint} then the payload, 4-byte padded: the whole BMap, header and rows,
  * raw or as one lz stream of `stored` bytes that decodes to `decoded`. The
- * tint word is RVT_TINT_NONE, or RVT_TINT_ROLE plus an rvt_role without
+ * tint word is RVT_TINT_NONE, or a tint byte without
  * coverage bits for a picture drawn in that role. */
 #define RVT_EXTENSION_BITMAP_BYTES 24
 #define RVT_BMAP_HEADER_BYTES 28
@@ -183,6 +196,7 @@ enum rvt_extension_kind {
 #define RVT_EXTENSION_BITMAPS_MAX 64
 #define RVT_EXTENSION_BITMAP_MAX_BYTES 65536 /* header and rows, decoded */
 
-_Static_assert(RVT_TINT_ROLE + RVT_ROLES <= 16, "tint bytes are packed in nibbles");
+_Static_assert(RVT_TINT_ROLE + RVT_TINT_ROLES <= 16, "tint bytes are packed in nibbles");
+_Static_assert(RVT_TINT_ROLES <= RVT_ROLES, "tints name roles");
 
 #endif

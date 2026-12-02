@@ -29,8 +29,6 @@ enum {
     SURFACE_LIGHT_MIN = 0xb0, /* greys from here up are surfaces */
     TEXT_DARK_MAX = 0x80,     /* greys to here are text */
     TEXT_WHITE_MIN = 0xf0,
-    TEXT_LIGHT_REFERENCE =
-        0x20, /* the light look's text role; native black lies below it */
 };
 
 /* Which of a bar view's own label colours a draw passes. */
@@ -107,9 +105,11 @@ static const uint8_t *map_text(const uint8_t *color, uint32_t view, uint8_t *map
         return recolor(color, style_color(RVT_ROLE_ACCENT_FILL), mapped);
     if (same_rgb(color, style_stock_color(RVT_ROLE_ACCENT_TEXT)))
         return recolor(color, style_color(RVT_ROLE_ACCENT_TEXT), mapped);
+    /* Apple's label grey becomes the text role. Under a dark text colour,
+     * lighter stock greys keep their distance from it. */
     if (grey(color) && color[0] <= TEXT_DARK_MAX)
         return shade(color, text,
-                     color_dark(text) ? color[0] - TEXT_LIGHT_REFERENCE
+                     color_dark(text) ? color[0] - style_stock_color(RVT_ROLE_TEXT)[0]
                                       : -(color[0] / 2),
                      mapped);
     if (grey(color) && color[0] >= TEXT_WHITE_MIN && style_from_theme() &&

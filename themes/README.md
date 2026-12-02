@@ -4,7 +4,7 @@ First-party themes for RepriseOS and the compiler that builds a theme folder int
 
 | Directory | Theme | What it looks like | Appearances |
 |---|---|---|---|
-| `themes/classic` | Classic | The stock art relit, recoloured and inverted on the iPod. Ships inside the Appearance extension | dark |
+| `themes/classic` | Classic | The stock art relit, recoloured and inverted on the iPod. Ships inside the Appearance extension | light, dark |
 
 ## Build
 

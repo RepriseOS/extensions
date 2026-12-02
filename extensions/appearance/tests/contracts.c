@@ -360,6 +360,7 @@ static const struct built
     *provided; /* the file rv_content_open returns for PROVIDED_ID */
 #define PROVIDED_ID "test"
 static void build_theme(struct built *b, const char *id, const char *name);
+static void build_classic(struct built *b);
 static void build_file_at(struct built *b, const char *id, const char *name,
                           uint32_t header_bytes, const struct rec *light,
                           uint32_t nlight, const struct rec *dark, uint32_t ndark,
@@ -452,7 +453,8 @@ int rv_setting_write(rv_extension_handle s, uint16_t key, uint8_t type,
     return RV_OK;
 }
 
-/* The switch module loads on request; the classic asset is a plain dark pack. */
+/* The switch module loads on request; the classic asset holds Classic's
+ * colours in both appearances. */
 static int module_loaded, module_load_fails;
 
 int rv_module_load(rv_extension_handle s, uint32_t module)
@@ -476,8 +478,7 @@ int rv_asset_open(rv_extension_handle s, const char *name, struct rv_file **file
 {
     (void)s;
     assert(!strcmp(name, "classic"));
-    build_file_at(&classic_asset, "classic", "Classic", RVT_HEADER_BYTES, NULL, 0, NULL,
-                  0, NULL, NULL);
+    build_classic(&classic_asset);
     classic_file = (struct rv_file){classic_asset.bytes, classic_asset.size, 0};
     *file = &classic_file;
     open_files++;
@@ -773,6 +774,58 @@ static void build_file_at(struct built *b, const char *id, const char *name,
     put32(h + RVT_HEADER_DARK_BYTES, size);
     sign_header(b);
     b->size = at + size;
+}
+
+/* Classic's style prefixes, light then dark, from the compiled classic asset. */
+static uint8_t classic_prefix[2][RVT_STYLE_BYTES];
+
+static void classic_load(void)
+{
+    static uint8_t file[131072];
+    FILE *f = fopen(CLASSIC_RVT, "rb");
+    assert(f);
+    size_t size = fread(file, 1, sizeof file, f);
+    fclose(f);
+    assert(size > RVT_HEADER_BYTES && size < sizeof file);
+    for (int dark = 0; dark < 2; dark++) {
+        uint32_t at =
+            le32(file + (dark ? RVT_HEADER_DARK_OFFSET : RVT_HEADER_LIGHT_OFFSET));
+        assert(at && at + RVT_PACK_HEADER_BYTES + RVT_STYLE_BYTES <= size);
+        memcpy(classic_prefix[dark], file + at + RVT_PACK_HEADER_BYTES,
+               RVT_STYLE_BYTES);
+    }
+}
+
+/* The classic asset: Classic's colours in a light and a dark pack, no art. */
+static void build_classic(struct built *b)
+{
+    uint8_t *h = b->bytes;
+    memset(b, 0, sizeof *b);
+    memcpy(h + RVT_HEADER_MAGIC, "RVT0", 4);
+    put16(h + RVT_HEADER_VERSION, RVT_VERSION);
+    put16(h + RVT_HEADER_HEADER_BYTES, RVT_HEADER_BYTES);
+    memcpy(h + RVT_HEADER_FINGERPRINT, fingerprint, RVT_FINGERPRINT_BYTES);
+    put32(h + RVT_HEADER_APPEARANCES, RVT_APPEARANCE_LIGHT | RVT_APPEARANCE_DARK);
+    strcpy((char *)h + RVT_HEADER_ID, "classic");
+    strcpy((char *)h + RVT_HEADER_NAME, "Classic");
+    uint32_t at = RVT_HEADER_BYTES;
+    for (int dark = 0; dark < 2; dark++) {
+        uint32_t size = write_pack(h + at, NULL, 0, NULL, classic_prefix[dark]);
+        put32(h + (dark ? RVT_HEADER_DARK_OFFSET : RVT_HEADER_LIGHT_OFFSET), at);
+        put32(h + (dark ? RVT_HEADER_DARK_BYTES : RVT_HEADER_LIGHT_BYTES), size);
+        at += size;
+    }
+    sign_header(b);
+    b->size = at;
+}
+
+/* Dark Mode as a switch sets it: without a theme, Classic's pack of that
+ * appearance comes with it. */
+static void set_dark(int dark)
+{
+    if (!style_from_theme())
+        style_set(classic_prefix[!!dark], 0);
+    style_set_dark(dark);
 }
 
 /* A theme file with the light pack only. */
@@ -1446,7 +1499,7 @@ static void reader_contracts(void)
  * bank, in the state and in the style, and how it comes back from damage. */
 static void switch_contracts(void)
 {
-    struct built b;
+    struct built b, classic;
     struct look theme = {
         .id = "test", .name = "Test", .appearances = RVT_APPEARANCE_DARK, .dark = 1};
     struct look stock = {0};
@@ -1456,8 +1509,9 @@ static void switch_contracts(void)
     struct rec two[2] = {pixels(MASK, mask), pixels(PALETTED, paletted)};
     memset(&look_state, 0, sizeof look_state);
     style_reset();
-    style_set_dark(0);
+    set_dark(0);
     style_set_accent(ACCENT_DEFAULT);
+    build_classic(&classic);
 
     /* A theme goes on and comes off; the firmware file is checked once. */
     build(&b, two, 2, NULL);
@@ -1473,7 +1527,7 @@ static void switch_contracts(void)
     assert(
         !memcmp(catalog_data(WIDE) + at_data(WIDE), (uint8_t[]){197, 108, 35, 255}, 4));
     assert(!memcmp(catalog_data(MASK) + HEADER, mask, sizeof mask));
-    assert(switch_apply(NULL, &stock, NULL) == SWITCH_OK && opens == 3);
+    assert(switch_to(&classic, &stock) == SWITCH_OK && opens == 3);
     assert(bank_is_stock() && !look_state.active.id[0] && !style_from_theme() &&
            !style_dark());
     for (unsigned i = 0; i < BITMAP_WORDS; i++)
@@ -1505,13 +1559,13 @@ static void switch_contracts(void)
     build(&b, two, 2, NULL);
     assert(switch_to(&b, &theme) == SWITCH_OK);
     corrupt_asset = MASK;
-    assert(switch_apply(NULL, &stock, NULL) == SWITCH_RESTORE_FAILED);
+    assert(switch_to(&classic, &stock) == SWITCH_RESTORE_FAILED);
     assert(bit_test(look_state.assets, MASK) && bit_test(look_state.assets, PALETTED) &&
            !look_state.stock_checked && !look_state.active.id[0] &&
            !style_from_theme());
     assert(catalog_data(MASK)[HEADER] == 0); /* zeroed by the failed fetch */
     corrupt_asset = -1;
-    assert(switch_apply(NULL, &stock, NULL) == SWITCH_OK && bank_is_stock() &&
+    assert(switch_to(&classic, &stock) == SWITCH_OK && bank_is_stock() &&
            look_state.stock_checked);
 
     /* Theme to theme: the second pack applies, then a bitmap only the first
@@ -1527,7 +1581,7 @@ static void switch_contracts(void)
            !look_state.stock_checked && !look_state.active.id[0] &&
            !style_from_theme());
     corrupt_asset = -1;
-    assert(switch_apply(NULL, &stock, NULL) == SWITCH_OK && bank_is_stock() &&
+    assert(switch_to(&classic, &stock) == SWITCH_OK && bank_is_stock() &&
            look_state.stock_checked);
 
     /* Classic dark: a pack with colours only; one with a tint or a flag is refused. */
@@ -1541,18 +1595,18 @@ static void switch_contracts(void)
     assert(switch_to(&b, &dark) == SWITCH_LOAD_FAILED);
     build(&b, NULL, 0, NULL);
     put32(b.bytes + RVT_HEADER_BYTES + RVT_PACK_HEADER_BYTES + RVT_STYLE_FLAGS,
-          RVT_FLAG_FLAT_SELECTION);
+          RVT_FLAG_MENU_COVERS_OFF);
     resign_dark_pack(&b);
     assert(switch_to(&b, &dark) == SWITCH_LOAD_FAILED);
     assert(!memcmp(catalog_data(MASK) + HEADER, mask,
                    sizeof mask)); /* the dark look stays */
-    assert(switch_apply(NULL, &stock, NULL) == SWITCH_OK && bank_is_stock());
+    assert(switch_to(&classic, &stock) == SWITCH_OK && bank_is_stock());
 
     /* An accent on Classic recolours the stock accent art from stock pixels
      * and restores it exactly; Blue and Theme Default leave it alone. */
     struct look pink = {.accent = ACCENT_FIRST + 6};
     assert(!strcmp(accent_labels[pink.accent], "Pink"));
-    assert(switch_apply(NULL, &pink, NULL) == SWITCH_OK &&
+    assert(switch_to(&classic, &pink) == SWITCH_OK &&
            bit_test(look_state.assets, WIDE) && bit_test(look_state.accented, WIDE));
     const uint8_t *fill = style_color(RVT_ROLE_ACCENT_FILL);
     assert(fill[0] == 196 && fill[1] == 30 && fill[2] == 86);
@@ -1562,7 +1616,7 @@ static void switch_contracts(void)
         !memcmp(catalog_data(WIDE) + at_data(WIDE) + 4, GREY, 4)); /* grey stays grey */
     assert(switch_accent(ACCENT_FIRST + 2) == SWITCH_OK); /* Green, from stock again */
     assert(
-        !memcmp(catalog_data(WIDE) + at_data(WIDE), (uint8_t[]){58, 128, 30, 255}, 4));
+        !memcmp(catalog_data(WIDE) + at_data(WIDE), (uint8_t[]){25, 126, 57, 255}, 4));
     assert(switch_accent(ACCENT_FIRST) == SWITCH_OK && bank_is_stock() &&
            !bit_test(look_state.assets, WIDE));
     assert(switch_accent(ACCENT_DEFAULT) == SWITCH_OK && bank_is_stock());
@@ -1573,7 +1627,7 @@ static void switch_contracts(void)
            !look_state.stock_checked && style_accent() == ACCENT_DEFAULT &&
            bit_test(look_state.assets, WIDE));
     corrupt_asset = -1;
-    assert(switch_apply(NULL, &stock, NULL) == SWITCH_OK && bank_is_stock());
+    assert(switch_to(&classic, &stock) == SWITCH_OK && bank_is_stock());
 
     /* A pack that replaces the accent art keeps its own art under any accent. */
     uint8_t wide_art[4 * 4 + 8] = {1, 1, 1, 255, 2, 2, 2, 255, 3, 3, 3, 255,
@@ -1876,7 +1930,7 @@ static void assets_contracts(void)
     uint8_t prefix[RVT_STYLE_BYTES];
     static const uint8_t roles[RVT_ROLES][3] = {{0}};
     prefix_custom(prefix, roles, RVT_FLAG_FLAT_ICONS, 0, NULL);
-    style_set(prefix);
+    style_set(prefix, 1);
     assert(adjust(OWNER_A, 7, block, MENU_BMAP_BYTES));
     assert(!memcmp(block, menu_a, HEADER + 79 * MENU_STRIDE) &&
            !memcmp(block + HEADER + 79 * MENU_STRIDE, zeros, (121 - 79) * MENU_STRIDE));
@@ -1905,7 +1959,7 @@ static void assets_contracts(void)
     static const uint8_t text_role[RVT_ROLES][3] = {
         [RVT_ROLE_TEXT] = {0x12, 0x34, 0x56}};
     prefix_custom(prefix, text_role, 0, 0, NULL);
-    style_set(prefix);
+    style_set(prefix, 1);
     memcpy(block, small, sizeof small);
     assert(adjust(OWNER_B, 1, block, PALETTED_BYTES));
     static const uint8_t painted_light[4] = {0x56, 0x34, 0x12, 255};
@@ -1963,10 +2017,11 @@ static void assets_contracts(void)
     struct look theme = {
         .id = "test", .name = "Test", .appearances = RVT_APPEARANCE_DARK, .dark = 1};
     struct look stock = {0};
+    struct built classic;
+    build_classic(&classic);
     with_assets(four, 4, &b);
     assert(switch_to(&b, &theme) == SWITCH_OK && live_count == 4 && allocations == 1);
-    assert(switch_apply(NULL, &stock, NULL) == SWITCH_OK && !live_count &&
-           !allocations);
+    assert(switch_to(&classic, &stock) == SWITCH_OK && !live_count && !allocations);
     assert(switch_to(&b, &theme) == SWITCH_OK && live_count == 4);
     struct built failing;
     memcpy(bad, four, sizeof bad);
@@ -2121,7 +2176,7 @@ static void classic_mapping(void)
     for (unsigned a = ACCENT_DEFAULT; a <= ACCENT_FIRST; a++) {
         style_set_accent(a);
         for (int dark = 0; dark < 2; dark++) {
-            style_set_dark(dark);
+            set_dark(dark);
             for (unsigned c = 0; c < 256; c++) {
                 const uint8_t native_gray[] = {(uint8_t)c, (uint8_t)c, (uint8_t)c, 33};
                 uint8_t fill_shade =
@@ -2148,7 +2203,7 @@ static void classic_mapping(void)
             }
         }
     }
-    style_set_dark(0);
+    set_dark(0);
     style_set_accent(ACCENT_DEFAULT);
 }
 
@@ -2166,7 +2221,7 @@ uint32_t rv_ui_stock_view(uint32_t view)
  * mode, as the stock pane's does. */
 static void copied_view_text(void)
 {
-    style_set_dark(1);
+    set_dark(1);
     expect_text(black, RES_Alarms_PickDate_Preivew_NumericDay, 0, 0, 0);
     assert(rv_ui_stock_view(COPIED_DAY) == COPIED_DAY);
     copied_panes = 1;
@@ -2174,7 +2229,7 @@ static void copied_view_text(void)
     assert(rv_ui_stock_view(ORDINARY_VIEW) == ORDINARY_VIEW);
     expect_text(black, rv_ui_stock_view(COPIED_DAY), 0, 0, 0);
     copied_panes = 0;
-    style_set_dark(0);
+    set_dark(0);
 }
 
 static void accent_mapping(void)
@@ -2182,7 +2237,7 @@ static void accent_mapping(void)
     /* Purple recolours accents but leaves Classic light surfaces and text alone. */
     style_set_accent(ACCENT_FIRST + 7);
     assert(!strcmp(accent_labels[ACCENT_FIRST + 7], "Purple"));
-    style_set_dark(0);
+    set_dark(0);
     expect_fill(white, 255, 255, 255);
     expect_fill(light_gray, 0xee, 0xee, 0xee);
     expect_fill(cover_border, 0x7e, 0x81, 0x83);
@@ -2193,7 +2248,7 @@ static void accent_mapping(void)
     expect_text(accent_fill, ORDINARY_VIEW, 137, 68, 171);
     expect_text(accent_text, ORDINARY_VIEW, 137, 68, 171);
     expect_background(0x10000, 0x10000, 0x10000, 0xffff);
-    style_set_dark(1);
+    set_dark(1);
     expect_fill(white, 0x18, 0x18, 0x18);
     expect_fill(accent_fill, 150, 78, 188);
     expect_text(accent_fill, ORDINARY_VIEW, 150, 78, 188);
@@ -2211,7 +2266,7 @@ static void accent_mapping(void)
         {"Pink", {196, 30, 86}, {255, 100, 145}},
         {"Red", {208, 32, 40}, {255, 105, 97}},
         {"Orange", {184, 72, 0}, {255, 159, 10}},
-        {"Green", {30, 128, 58}, {48, 209, 88}},
+        {"Green", {57, 126, 25}, {95, 209, 42}},
     };
 
     for (unsigned i = 0; i < 4; i++) {
@@ -2219,17 +2274,34 @@ static void accent_mapping(void)
         while (strcmp(accent_labels[a], presets[i].label))
             a++;
         style_set_accent(a);
-        style_set_dark(0);
+        set_dark(0);
         expect_text(accent_text, ORDINARY_VIEW, presets[i].light[0],
                     presets[i].light[1], presets[i].light[2]);
-        style_set_dark(1);
+        set_dark(1);
         expect_text(accent_text, ORDINARY_VIEW, presets[i].dark[0], presets[i].dark[1],
                     presets[i].dark[2]);
+    }
+    /* Every accent-following role takes the accent's slot: Red's wash on dark. */
+    {
+        unsigned a = ACCENT_FIRST;
+        while (strcmp(accent_labels[a], "Red"))
+            a++;
+        style_set_accent(a);
+        set_dark(1);
+        const uint8_t *wash = style_color(RVT_ROLE_ACCENT_WASH);
+        assert(wash[0] == 71 && wash[1] == 28 && wash[2] == 30);
+        /* Every palette slot replaces a role. */
+        for (unsigned slot = 0; slot < RVT_ACCENT_SLOTS; slot++) {
+            int found = 0;
+            for (unsigned role = 0; role < RVT_ROLES; role++)
+                found |= accent_slot[role] == slot + 1;
+            assert(found);
+        }
     }
     /* An accent past the list is Theme Default. */
     style_set_accent(ACCENTS);
     assert(style_accent() == ACCENT_DEFAULT);
-    style_set_dark(0);
+    set_dark(0);
 }
 
 static void theme_mapping(void)
@@ -2250,19 +2322,19 @@ static void theme_mapping(void)
         [RVT_SLOT_ICON_TINT] = {255, 159, 10},
     };
     prefix_custom(prefix, sepia, RVT_FLAG_FLAT_NOW_PLAYING, RVT_ACCENT_ORANGE, orange);
-    style_set(prefix);
+    style_set(prefix, 1);
     tint_refresh();
     /* A theme's colours hold in both appearances. */
     for (int dark = 0; dark < 2; dark++) {
-        style_set_dark(dark);
+        set_dark(dark);
         expect_fill(white, 250, 240, 220);
         expect_fill(light_gray, 250 - 17, 240 - 17, 220 - 17);
         expect_fill(pale_gray, 250 - 79, 240 - 79, 220 - 79);
         expect_fill(below_gray, 0xaf, 0xaf, 0xaf);
         expect_fill(cover_border, 120, 100, 80);
         expect_fill(accent_fill, 160, 80, 30);
-        expect_text(black, ORDINARY_VIEW, 60 - 32, 40 - 32, 0);
-        expect_text(dim_text, ORDINARY_VIEW, 60 + 96, 40 + 96, 20 + 96);
+        expect_text(black, ORDINARY_VIEW, 60, 40, 20);
+        expect_text(dim_text, ORDINARY_VIEW, 60 + 128, 40 + 128, 20 + 128);
         expect_text(light_text, ORDINARY_VIEW, 0x81, 0x81, 0x81);
         expect_text(accent_fill, ORDINARY_VIEW, 160, 80, 30);
         expect_text(accent_text, ORDINARY_VIEW, 140, 70, 20);
@@ -2327,9 +2399,9 @@ static void theme_mapping(void)
         [RVT_ROLE_COVER_BORDER] = {120, 100, 80},
     };
     prefix_custom(prefix, night, 0, 0, NULL);
-    style_set(prefix);
+    style_set(prefix, 1);
     tint_refresh();
-    style_set_dark(0);
+    set_dark(0);
     expect_fill(white, 250, 10, 40);
     expect_fill(pale_gray, 255, 10 + 19, 40 + 19);
     expect_text(black, ORDINARY_VIEW, 255, 250, 100);
@@ -2339,7 +2411,7 @@ static void theme_mapping(void)
     expect_background(DARK16(250), DARK16(10), DARK16(40),
                       (31u << 11) | (2u << 5) | 5u);
     style_reset();
-    style_set_dark(0);
+    set_dark(0);
     expect_fill(white, 255, 255, 255);
 }
 
@@ -2353,7 +2425,7 @@ static void bar_mapping(void)
     static const uint8_t blue[] = {10, 120, 210, 255}, gray[] = {60, 60, 60, 255};
     uint8_t prefix[RVT_STYLE_BYTES];
     style_reset();
-    style_set_dark(0);
+    set_dark(0);
     style_set_accent(ACCENT_FIRST +
                      7); /* Purple on Classic: white on_accent, stock wells */
     tint_refresh();
@@ -2364,14 +2436,14 @@ static void bar_mapping(void)
     expect_bar(blue, BAR_SELECTED, WELL_NOW_PLAYING, 10, 120, 210);
     expect_bar(gray, BAR_LABEL, WELL_NOW_PLAYING, 60, 60, 60);
     /* Bitmap 1's centre is light, so the dark background role. */
-    style_set_dark(1);
+    set_dark(1);
     tint_refresh();
     const uint8_t *background = style_color(RVT_ROLE_BACKGROUND);
     expect_bar(gray, BAR_LABEL, WELL_NOW_PLAYING, background[0], background[1],
                background[2]);
     expect_bar(blue, BAR_SELECTED, WELL_NOW_PLAYING, 10, 120, 210);
     assert(!tint_well_letter_color(WELL_WHITE) && !tint_well_letter_color(WELL_BLACK));
-    style_set_dark(0);
+    set_dark(0);
     tint_refresh();
     style_set_accent(ACCENT_DEFAULT);
     /* Under a theme the wells' letters contrast with the well art: bitmap 1's
@@ -2386,7 +2458,7 @@ static void bar_mapping(void)
         [RVT_ROLE_COVER_BORDER] = {120, 100, 80},
     };
     prefix_custom(prefix, sepia, 0, 0, NULL);
-    style_set(prefix);
+    style_set(prefix, 1);
     tint_refresh();
     for (unsigned well = 0; well < WELLS; well++) {
         expect_bar(native, BAR_SELECTED, well, 20, 10, 0);
@@ -2412,7 +2484,7 @@ static void bar_mapping(void)
     assert(!tint_field_text_color() && !tint_well_letter_color(WELL_WHITE) &&
            !tint_contrast_text_color(RES_NowPlaying_StatusBar_Text_View));
     expect_text(status, RES_NowPlaying_StatusBar_Text_View, 0xd3, 0xd3, 0xd3);
-    expect_text(dim_text, RES_Search_Input_Text, 60 + 96, 40 + 96, 20 + 96);
+    expect_text(dim_text, RES_Search_Input_Text, 60 + 128, 40 + 128, 20 + 128);
     *center = 255;
     tint_refresh();
     /* Calendar days: the shown month's on the active cell's contrast colour,
@@ -2455,7 +2527,7 @@ static void tint_contracts(void)
     tint[WIDE] = RVT_TINT_ROLE + RVT_ROLE_TEXT;
     prefix_custom(prefix, roles, 0, 0, NULL);
     memcpy(prefix + RVT_STYLE_TINTS, tint, RVT_CATALOG_MAX);
-    style_set(prefix);
+    style_set(prefix, 1);
     tint_refresh();
     assert(!memcmp(catalog_data(SECOND) + at_data(SECOND), (uint8_t[]){30, 20, 10, 255},
                    4));
@@ -2565,7 +2637,7 @@ static void cover_contracts(void)
     memcpy(cover_image + Bitmap_bounds, bounds, sizeof bounds);
     assert(!copyable(cover_image));
     prefix_custom(prefix, roles, RVT_FLAG_FLAT_NOW_PLAYING, 0, NULL);
-    style_set(prefix);
+    style_set(prefix, 1);
     assert(flat_cover_edge_lines(2, NULL) == 0);
     drawing_view =
         &cover_view; /* inside the view's draw, but the image is not copyable */
@@ -2579,7 +2651,7 @@ static void cover_contracts(void)
      * theme, Flat copies under stock, Theme follows the flag again. */
     flat_cover_set(NP_COVER_FLAT);
     assert(flat_cover_flat() && flat_cover_edge_lines(2, NULL) == 0);
-    style_set(prefix);
+    style_set(prefix, 1);
     flat_cover_set(NP_COVER_TILTED);
     assert(!flat_cover_flat() && flat_cover_edge_lines(2, NULL) == 0x600d);
     flat_cover_set(NP_COVER_THEME);
@@ -2701,7 +2773,7 @@ static void look_contracts(void)
     char id[RVT_ID_BYTES] = "example";
     memset(&look_state, 0, sizeof look_state);
     style_reset();
-    style_set_dark(0);
+    set_dark(0);
     style_set_accent(ACCENT_DEFAULT);
     strcpy(theme_id_setting, "example");
     rv_setting_set_int(NULL, KEY_DARK, DARK_ON);
@@ -2721,6 +2793,12 @@ static void look_contracts(void)
            binds == (int)THEMED_HOOKS + 1); /* the draw hooks and the latch */
     assert(canvas_colors && redraws == 1 && !module_loaded && !open_files &&
            !look_theming_off());
+    /* The canvases take Classic dark's roles, the derived ones included. */
+    assert(canvas_colors[RV_COLOR_DIM] == 0xff8f8f8f &&
+           canvas_colors[RV_COLOR_PARAGRAPH] == 0xffaeaeae &&
+           canvas_colors[RV_COLOR_FILL] == 0xff2f2f2f &&
+           canvas_colors[RV_COLOR_SEPARATOR] == 0xff3e3e3e &&
+           canvas_colors[RV_COLOR_ACCENT_WASH] == 0xff123a52);
     /* A second press while the latch holds changes nothing. */
     look_switch(id, 0, ACCENT_DEFAULT, PANE_DARK);
     assert(look_state.active.dark && setting_ints[KEY_DARK] == DARK_ON && redraws == 1);
@@ -2734,6 +2812,17 @@ static void look_contracts(void)
     latch_unload();
     look_unload();
     assert(bank_is_stock() && binds == 0 && !canvas_colors && !look_state.active.dark);
+    /* Classic light shows without a pack; the first accent loads Classic's,
+     * so the derived roles follow the accent too. */
+    rv_setting_set_int(NULL, KEY_DARK, DARK_OFF);
+    assert(!style_loaded());
+    look_accent(ACCENT_FIRST + 6);
+    assert(style_loaded() && !style_from_theme() &&
+           style_accent() == ACCENT_FIRST + 6 && !look_problem(PANE_ACCENT));
+    assert(canvas_colors && canvas_colors[RV_COLOR_ACCENT_TEXT] == 0xffc41e56 &&
+           canvas_colors[RV_COLOR_ACCENT_WASH] == 0xfff6dce4);
+    latch_unload();
+    look_unload();
 
     /* A theme with one appearance is shown in it whatever Dark Mode asked:
      * the row's value and the stored setting say which, the pane says what
@@ -2912,7 +3001,7 @@ static void dark_mode_contracts(void)
 
     memset(&look_state, 0, sizeof look_state);
     style_reset();
-    style_set_dark(0);
+    set_dark(0);
     theme_id_setting[0] = 0;
     unreadable = NULL;
     redraws = 0;
@@ -3087,6 +3176,7 @@ int main(void)
     rv_module_entry(NULL);
     assert(main_module == &host_service);
     build_bank();
+    classic_load();
 
     reader_contracts();
     puts("PASS: theme file reader");

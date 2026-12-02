@@ -9,7 +9,7 @@ from pathlib import Path
 
 import fixtures
 from fixtures import rgba_png
-from rvt import inspector, rvtfile, theme
+from rvt import bar, inspector, rvtfile, style, theme
 from rvt.compiler import compile_theme
 
 THEME = 'schema = 1\nid = "test"\nname = "Test"\n'
@@ -68,6 +68,10 @@ class ThemeTests(unittest.TestCase):
                 "selection": "#007aff",
                 "on_accent": "#111111",
                 "icon_tint": "#007aff",
+                "selection_start": "#3194fd",
+                "selection_end": "#0263ce",
+                "selection_top_line": "#82befe",
+                "accent_wash": "#d7eaff",
             },
         )
         self.assertEqual(accents["yellow"]["on_accent"], "#000000")
@@ -84,6 +88,65 @@ class ThemeTests(unittest.TestCase):
         self.assertEqual(
             build.report["appearances"]["light"]["accents_builtin"],
             ["purple", "pink", "red", "orange", "green", "graphite"],
+        )
+
+    def test_bar_roles_are_derived_unless_set(self):
+        build = self.compile(
+            '[light.colors]\nselection_end = "#ff0000"\n'
+            '[light.accents]\nred = { selection_start = "#000000" }\n'
+        )
+        pack = self.pack(build)
+        start, _, top_line = bar.derive(pack["colors"]["selection"])
+        self.assertEqual(
+            [pack["colors"][role] for role in style.BAR_ROLES],
+            [start, "#ff0000", top_line],
+        )
+        red = pack["accents"]["red"]
+        _, end, top_line = bar.derive(red["selection"])
+        self.assertEqual(
+            [red[role] for role in style.BAR_ROLES], ["#000000", end, top_line]
+        )
+
+    def test_yellow_keeps_its_bar_while_its_selection_stays(self):
+        def bar_of(toml):
+            yellow = self.pack(self.compile(toml))["accents"]["yellow"]
+            return [yellow[role] for role in style.BAR_ROLES]
+
+        builtin = ["#e89f08", "#a77d03", "#f4d087"]
+        self.assertEqual(
+            bar_of('[light.accents]\nyellow = { accent_fill = "#ffcc00" }\n'), builtin
+        )
+        self.assertEqual(
+            bar_of('[light.accents]\nyellow = "#ff0000"\n'), list(bar.derive("#ff0000"))
+        )
+        self.assertEqual(
+            bar_of("[light.rendering]\nflat_selection = true\n"), ["#ffb800"] * 3
+        )
+
+    def test_mixed_roles_are_derived_unless_set(self):
+        build = self.compile(
+            '[light.colors]\nbackground = "#102030"\ntext = "#f0e0d0"\n'
+            'accent_fill = "#40a0ff"\ndim = "#123456"\n'
+            '[light.accents]\nred = { accent_wash = "#abcdef" }\n'
+        )
+        colors = self.pack(build)["colors"]
+        self.assertEqual(colors["dim"], "#123456")
+        self.assertEqual(colors["paragraph"], style.mixed("#f0e0d0", "#102030", 71))
+        self.assertEqual(colors["fill"], style.mixed("#102030", "#f0e0d0", 28))
+        self.assertEqual(colors["separator"], style.mixed("#102030", "#f0e0d0", 46))
+        # A dark background takes the stronger wash.
+        self.assertEqual(colors["accent_wash"], style.mixed("#102030", "#40a0ff", 64))
+        accents = self.pack(build)["accents"]
+        self.assertEqual(accents["red"]["accent_wash"], "#abcdef")
+        self.assertEqual(
+            accents["teal"]["accent_wash"],
+            style.mixed("#102030", accents["teal"]["accent_fill"], 64),
+        )
+
+    def test_tints_name_only_tint_roles(self):
+        self.rejects(
+            "expected one of",
+            '[light.tint]\naccent_wash = ["Settings_MainMenu_CheckmarkBlack_Image"]\n',
         )
 
     def test_contrast_warns_once_per_pair_the_theme_colours(self):
@@ -119,7 +182,7 @@ class ThemeTests(unittest.TestCase):
             "[light.rendering]\nflat_selection = true\nflat_now_playing = true\n"
             "[dark]\nmenu_covers_default = true\n"
         )
-        self.assertEqual(self.pack(build)["rendering"], 7)
+        self.assertEqual(self.pack(build)["rendering"], 3)
         self.assertEqual(self.pack(build, "dark")["rendering"], 0)
         cases = {
             "light.menu_covers_default: expected true or false": 'menu_covers_default = "off"\n',

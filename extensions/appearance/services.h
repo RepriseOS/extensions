@@ -24,7 +24,7 @@ struct main_service {
     uint32_t (*catalog_crc)(uint32_t index);
     uint32_t (*catalog_file_offset)(uint32_t index);
     int (*catalog_layout)(uint32_t index, struct layout *b);
-    void (*style_set)(const uint8_t *prefix);
+    void (*style_set)(const uint8_t *prefix, int theme);
     void (*style_reset)(void);
     void (*style_set_dark)(int dark);
     void (*style_set_accent)(unsigned accent);
@@ -39,10 +39,9 @@ struct main_service {
 
 struct switch_service {
     /* Streams the pack at `pack` out of `file` (a theme file or the classic
-     * asset, its header checked by main and summed in look->header_crc; NULL
-     * for the stock light look) into the resident bitmaps, restores what the
-     * previous look changed and this one leaves alone, applies the colours
-     * and tints the stock accent art. A failure after the first write
+     * asset, its header checked by main and summed in look->header_crc) into
+     * the resident bitmaps, restores what the previous look changed and this
+     * one leaves alone, applies the colours and tints the stock accent art. A failure after the first write
      * restores everything and returns to the stock light look. */
     enum switch_result (*apply)(struct rv_file *file, const struct look *look,
                                 const struct pack_place *pack);

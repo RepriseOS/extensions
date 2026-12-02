@@ -66,7 +66,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(loaded.resolve("0x20", "x"), 1)
         # The largest payload is a relight's 48 bytes, except Iota (8 palette
         # entries, a 68-byte recolour) and Kappa (12 pixels, 100 bytes).
-        self.assertEqual(loaded.max_body(), 856 + 11 * 12 + 9 * 48 + 68 + 100)
+        self.assertEqual(loaded.max_body(), 1032 + 11 * 12 + 9 * 48 + 68 + 100)
         with self.assertRaisesRegex(ValueError, "not a catalog bitmap name"):
             loaded.resolve("Nope", "x")
         with self.assertRaisesRegex(ValueError, "0x00000099 is not a catalog bitmap"):
