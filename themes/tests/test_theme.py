@@ -123,6 +123,26 @@ class ThemeTests(unittest.TestCase):
             bar_of("[light.rendering]\nflat_selection = true\n"), ["#ffb800"] * 3
         )
 
+    def test_mono_is_text_on_background_with_a_title_bar(self):
+        build = self.compile(
+            '[light.colors]\ntext = "#402010"\n'
+            '[dark.colors]\nbackground = "#000000"\n'
+            "[dark.rendering]\nflat_selection = true\n"
+        )
+        light = self.pack(build)["accents"]["mono"]
+        self.assertEqual(
+            [light[slot] for slot in ("accent_fill", "accent_text", "selection")],
+            ["#402010"] * 3,
+        )
+        self.assertEqual(light["on_accent"], "#ffffff")
+        self.assertEqual(
+            [light[role] for role in style.BAR_ROLES],
+            ["#2f2f2f", "#1d1d1d", "#828282"],
+        )
+        dark = self.pack(build, "dark")["accents"]["mono"]
+        self.assertEqual(dark["on_accent"], "#000000")
+        self.assertEqual([dark[role] for role in style.BAR_ROLES], ["#e8e8e8"] * 3)
+
     def test_mixed_roles_are_derived_unless_set(self):
         build = self.compile(
             '[light.colors]\nbackground = "#102030"\ntext = "#f0e0d0"\n'
@@ -169,6 +189,7 @@ class ThemeTests(unittest.TestCase):
             'light.accents.blue.accent: expected "#rrggbb"': 'blue = { accent = "blue" }\n',
             "light.accents.blue.fill: unknown key": 'blue = { fill = "#000000" }\n',
             "light.accents.cyan: unknown key": 'cyan = "#000000"\n',
+            "light.accents.mono: Mono follows text and background": 'mono = "#000000"\n',
         }
         for pattern, line in cases.items():
             with self.subTest(pattern):

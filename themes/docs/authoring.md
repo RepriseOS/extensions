@@ -107,7 +107,7 @@ Apart from that, Classic keeps the stock colours of all these labels.
 
 ### Accents
 
-The accents are `blue`, `purple`, `pink`, `red`, `orange`, `green`, `teal`, `yellow` and `graphite`. Each has a built-in fill (`accent_fill`, `selection`) and text colour (`accent_text`, `icon_tint`) per appearance, and uses the appearance's `on_accent`. Blue is Classic's. In `[light.accents]` an accent takes one of these forms:
+The accents are `blue`, `purple`, `pink`, `red`, `orange`, `green`, `teal`, `yellow`, `graphite` and `mono`. Each but `mono` has a built-in fill (`accent_fill`, `selection`) and text colour (`accent_text`, `icon_tint`) per appearance, and uses the appearance's `on_accent`. Blue is Classic's. In `[light.accents]` an accent takes one of these forms:
 
 | Form | Sets |
 |---|---|
@@ -115,11 +115,13 @@ The accents are `blue`, `purple`, `pink`, `red`, `orange`, `green`, `teal`, `yel
 | `yellow = { accent = "#ffcc00", on_accent = "#000000" }` | the same four, and `on_accent` |
 | `teal = { accent_fill = "...", selection = "...", selection_end = "..." }` | any subset of the nine palette slots, each named after the role it replaces: `accent_fill`, `accent_text`, `selection`, `on_accent`, `icon_tint`, the three selection bar roles and `accent_wash` |
 
-Accents left out keep the built-in colours. `report.json` lists them under `accents_builtin`. Each accent's selection bar roles it leaves out are derived from its `selection`, and its `accent_wash` from its `accent_fill`.
+Accents left out keep the built-in colours. `report.json` lists them under `accents_builtin`. Each accent but Mono derives the selection bar roles it leaves out from its `selection`, and its `accent_wash` from its `accent_fill`.
+
+`mono` follows the theme. Its fill, text colour, selection and icon tint are `text`, and its `on_accent` is `background`. Its selection bar is a title bar of the other appearance: Classic dark's in light, Classic light's in dark. Under `flat_selection` the bar is `text`. A theme cannot set `mono`.
 
 ### Selection bar
 
-The compiler derives `selection_start`, `selection_end` and `selection_top_line` from `selection`, for Theme Default and for every accent. The gradient keeps the hue of `selection`. It is as light as the stock bar's: its top matches the stock top in brightness, its bottom the stock bottom. The bottom is at most as bright as `selection`. The built-in Yellow keeps a lighter bar of its own while the theme leaves its `selection` unchanged and `flat_selection` is off. The iPod draws the bar in 16-bit colour, one colour per row. The compiler moves each end by at most one 16-bit level so the rows grow darker in even steps. The top line is `selection_start` lightened about 40 % toward white.
+The compiler derives `selection_start`, `selection_end` and `selection_top_line` from `selection`, for Theme Default and for every accent. The gradient keeps the hue of `selection`. It is as light as the stock bar's: its top matches the stock top in brightness, its bottom the stock bottom. The bottom is at most as bright as `selection`. The built-in Yellow keeps a lighter bar of its own while the theme leaves its `selection` unchanged and `flat_selection` is off. Mono keeps its title bar while `flat_selection` is off. The iPod draws the bar in 16-bit colour, one colour per row. The compiler moves each end by at most one 16-bit level so the rows grow darker in even steps. The top line is `selection_start` lightened about 40 % toward white.
 
 A role the theme sets keeps that colour, for example to run the gradient the other way. The compiler derives the other two.
 
@@ -152,6 +154,8 @@ A role the theme sets keeps that colour. The zero line of an editor's plot is ha
 | `flat_icons` | `false` | `true`: the Settings icons of [extensions](#extension-bitmaps) the theme does not replace are drawn without their reflection. `false`: they keep it |
 
 Stock blue art for selection, focus and progress that the theme leaves stock is recoloured with `selection` or `accent_fill`, keeping its shading. This covers option bar thumbs, the active button, picker and calendar highlights, the Settings checkmark, the progress and Genius sliders, new-item dots, rating stars and playback glyphs. Replaced art is not recoloured.
+
+Stock white art of highlighted rows that the theme leaves stock and untinted takes `on_accent` while `on_accent` differs from white. This covers the submenu chevron, the Settings checkmark, the playing and video icons, the Genius icons and the podcast new-item dots.
 
 Screens RepriseOS draws itself use `dim`, `paragraph`, `fill`, `separator` and `accent_wash` for their greys and the selected cell. They draw the highlighted row or the cell being edited on the lists' selection bar with `on_accent` text, and use `accent_text` for accent text.
 

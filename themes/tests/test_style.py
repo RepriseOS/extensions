@@ -27,8 +27,8 @@ class StyleTests(unittest.TestCase):
     def test_prefix_follows_the_header_offsets(self):
         self.assertEqual(style.FLAGS_OFFSET, 64)
         self.assertEqual(style.PALETTE_OFFSET, 68)
-        self.assertEqual(style.TINT_OFFSET, 392)
-        self.assertEqual(style.STYLE_BYTES, 1032)
+        self.assertEqual(style.TINT_OFFSET, 428)
+        self.assertEqual(style.STYLE_BYTES, 1068)
         colors, flags, palettes = classic("light")
         data = style.encode(
             dict(colors, icon_tint="#ff4477"),
@@ -48,7 +48,7 @@ class StyleTests(unittest.TestCase):
             data[68:104].hex(),
             "236cc5ff3185d0ff236cc5ffffffffff3185d0ff3a92f9ff1e5da3ff87bdfbffdce8f6ff",
         )
-        tints = data[392:]
+        tints = data[428:]
         self.assertEqual((tints[0], tints[3], tints[9]), (8, 1, 7))
         self.assertEqual(sum(tints), 16)
 
@@ -149,16 +149,16 @@ class StyleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "opaque"):
             style.decode(bytes(data))
         data[3] = 255
-        data[392] = 16
+        data[428] = 16
         with self.assertRaisesRegex(ValueError, "tint byte 16"):
             style.decode(bytes(data))
-        data[392] = 8 | format.TINT_DARKNESS
-        data[393] = 8 | format.TINT_SOLID
+        data[428] = 8 | format.TINT_DARKNESS
+        data[429] = 8 | format.TINT_SOLID
         self.assertEqual(
             style.decode(bytes(data))["tinted"],
             {0: ("icon_tint", "darkness"), 1: ("icon_tint", "solid")},
         )
-        data[393] |= format.TINT_DARKNESS
+        data[429] |= format.TINT_DARKNESS
         with self.assertRaisesRegex(ValueError, "two coverages"):
             style.decode(bytes(data))
         self.assertAlmostEqual(style.contrast("#000000", "#ffffff"), 21.0)

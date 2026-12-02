@@ -29,7 +29,7 @@
 #define RVT_H
 
 #define RVT_MAGIC 0x30545652u /* "RVT0" */
-#define RVT_VERSION 4
+#define RVT_VERSION 5
 #define RVT_HEADER_BYTES 128
 #define RVT_FINGERPRINT_BYTES 8
 #define RVT_ID_BYTES 32
@@ -92,6 +92,7 @@ enum rvt_accent {
     RVT_ACCENT_TEAL,
     RVT_ACCENT_YELLOW,
     RVT_ACCENT_GRAPHITE,
+    RVT_ACCENT_MONO, /* the text colour, with the background as on_accent */
     RVT_ACCENTS
 };
 

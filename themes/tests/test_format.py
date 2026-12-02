@@ -23,7 +23,7 @@ class HeaderTests(unittest.TestCase):
         self.assertEqual(format.ROLES[0], "background")
         self.assertEqual(format.ROLES[-1], "accent_wash")
         self.assertEqual(format.TINT_ROLES, format.ROLES[:15])
-        self.assertEqual(len(format.ACCENTS), 9)
+        self.assertEqual(len(format.ACCENTS), 10)
         self.assertEqual(format.ACCENTS[0], "blue")
         self.assertEqual(
             format.ACCENT_SLOTS,
@@ -47,10 +47,10 @@ class HeaderTests(unittest.TestCase):
                 format.STYLE_TINTS,
                 format.STYLE_BYTES,
             ),
-            (0, 64, 68, 392, 1032),
+            (0, 64, 68, 428, 1068),
         )
         self.assertEqual(
-            format.STYLE_BYTES, 16 * 4 + 4 + 9 * 9 * 4 + format.CATALOG_MAX
+            format.STYLE_BYTES, 16 * 4 + 4 + 10 * 9 * 4 + format.CATALOG_MAX
         )
         self.assertEqual(
             format.HEADER_OFFSETS, (0, 4, 6, 8, 16, 20, 24, 28, 32, 36, 40, 72)
@@ -89,7 +89,7 @@ class HeaderTests(unittest.TestCase):
         )
         self.assertEqual(format.RELIGHT_FIELDS[:2], ("t_zero", "t_full"))
         self.assertEqual(format.SCRATCH_PIXELS, 3840)
-        self.assertEqual(format.VERSION, 4)
+        self.assertEqual(format.VERSION, 5)
         self.assertEqual(format.VALUES["RVT_EXTENSION_KINDS"], 3)
         self.assertEqual(format.VALUES["RVT_KIND_PIXELS_LZ"], 5)
         self.assertEqual(format.fnv1a(b""), 2166136261)

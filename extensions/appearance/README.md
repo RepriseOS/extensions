@@ -51,7 +51,7 @@ A theme with one appearance turns Dark Mode's Auto into the value it shows, as i
 
 The theme compiler derives the selection bar roles from `selection` and mixes the last five from the others, for Theme Default and each accent. Classic's colours and the built-in accents come from the `classic` asset, a theme file the compiler builds from the themes directory. Classic with Theme Default or Blue keeps the stock bar.
 
-The accents are Blue, Teal, Green, Yellow, Orange, Red, Pink, Purple and Graphite. Theme Default keeps the look's own, and a theme may give each accent its own palette. A theme can replace extension bitmaps in Settings panes and canvases; the rest keep the extension's art. With `flat_icons`, Settings icons are drawn without their reflection.
+The accents are Blue, Teal, Green, Yellow, Orange, Red, Pink, Purple, Graphite and Mono. Mono is the look's text colour. Its selected labels take the look's background colour. Theme Default keeps the look's own, and a theme may give each accent but Mono its own palette. A theme can replace extension bitmaps in Settings panes and canvases; the rest keep the extension's art. With `flat_icons`, Settings icons are drawn without their reflection.
 
 | | |
 |---|---|

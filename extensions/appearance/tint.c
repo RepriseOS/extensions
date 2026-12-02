@@ -261,10 +261,21 @@ void tint_accent_art(const uint32_t *skip, uint32_t *touched)
     uint8_t role;
     if (!style_accent_art_active())
         return;
+    /* White highlight art follows on_accent only where it is not white, as
+     * under Mono. Tinted bitmaps are in `skip`: the pack prepared them. */
+    const uint8_t *on_accent = style_color(RVT_ROLE_ON_ACCENT);
+    int white_on_accent =
+        on_accent[0] == 255 && on_accent[1] == 255 && on_accent[2] == 255;
     for (uint32_t i = 0; catalog_accent_art(i, &index, &role); i++) {
         if (index >= RVT_CATALOG_MAX || bit_test(skip, index))
             continue;
-        each_pixel(index, colorize, style_color((enum rvt_role)role));
+        if (role == RVT_ROLE_ON_ACCENT) {
+            if (white_on_accent)
+                continue;
+            each_pixel(index, paint, on_accent);
+        } else {
+            each_pixel(index, colorize, style_color((enum rvt_role)role));
+        }
         bit_set(touched, index);
     }
 }

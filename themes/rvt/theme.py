@@ -146,6 +146,8 @@ def resolve_style(appearance: str, table: dict) -> tuple[tuple, dict, list[str]]
 
     overrides = table.get("accents", {})
     check_keys(overrides, set(style.ACCENTS), f"{where}.accents")
+    if style.MONO in overrides:
+        fail(f"{where}.accents.{style.MONO}", "Mono follows text and background")
     palettes = {
         name: accent_palette(
             name, appearance, resolved, overrides.get(name), flat, where
@@ -155,7 +157,11 @@ def resolve_style(appearance: str, table: dict) -> tuple[tuple, dict, list[str]]
 
     report = {
         "contrast": style.contrast_report(resolved, palettes),
-        "accents_builtin": [name for name in style.ACCENTS if name not in overrides],
+        "accents_builtin": [
+            name
+            for name in style.ACCENTS
+            if name not in overrides and name != style.MONO
+        ],
     }
     warnings = []
     for pair in report["contrast"]:
@@ -390,9 +396,12 @@ def template(identifier: str, name: str) -> str:
             "# Accents the listener can pick. One colour fills accent_fill,",
             "# accent_text, selection and icon_tint; on_accent comes from the",
             "# colours above. Accents left out use the built-in fill and text.",
+            "# Mono is text on background and cannot be set.",
             f"[{appearance}.accents]",
         ]
         for accent in style.ACCENTS:
+            if accent == style.MONO:
+                continue
             fill, _ = style.accent_builtin(accent, appearance)
             out.append(f'# {accent} = "{fill}"')
         out += [

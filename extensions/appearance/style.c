@@ -16,15 +16,15 @@ static const uint8_t stock[RVT_ROLE_ICON_TINT + 1][4] = {
 #undef RGB
 
 const char *const accent_labels[ACCENTS] = {
-    "Theme",  "Blue", "Teal", "Green",  "Yellow",
-    "Orange", "Red",  "Pink", "Purple", "Graphite",
+    "Theme", "Blue", "Teal",   "Green",    "Yellow", "Orange",
+    "Red",   "Pink", "Purple", "Graphite", "Mono",
 };
 
 /* The palette each listed accent is, in rvt_accent order. */
 static const uint8_t palette_of[ACCENTS - ACCENT_FIRST] = {
-    RVT_ACCENT_BLUE,   RVT_ACCENT_TEAL,   RVT_ACCENT_GREEN,
-    RVT_ACCENT_YELLOW, RVT_ACCENT_ORANGE, RVT_ACCENT_RED,
-    RVT_ACCENT_PINK,   RVT_ACCENT_PURPLE, RVT_ACCENT_GRAPHITE,
+    RVT_ACCENT_BLUE,     RVT_ACCENT_TEAL, RVT_ACCENT_GREEN, RVT_ACCENT_YELLOW,
+    RVT_ACCENT_ORANGE,   RVT_ACCENT_RED,  RVT_ACCENT_PINK,  RVT_ACCENT_PURPLE,
+    RVT_ACCENT_GRAPHITE, RVT_ACCENT_MONO,
 };
 
 /* Which palette slot of an accent replaces a role, plus one; 0 keeps the role. */

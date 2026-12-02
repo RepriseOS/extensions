@@ -1569,6 +1569,33 @@ static void switch_contracts(void)
     assert(switch_to(&classic, &stock) == SWITCH_OK && bank_is_stock() &&
            look_state.stock_checked);
 
+    /* White highlight art takes on_accent while on_accent is not white: Mono
+     * on Classic dark paints it, Classic light's white leaves it, another
+     * accent restores it, and a theme's tint keeps it. */
+    struct look mono = {.accent = ACCENTS - 1};
+    assert(!strcmp(accent_labels[mono.accent], "Mono"));
+    assert(switch_to(&classic, &mono) == SWITCH_OK &&
+           !bit_test(look_state.accented, SECOND));
+    mono.dark = 1;
+    assert(switch_to(&classic, &mono) == SWITCH_OK &&
+           bit_test(look_state.accented, SECOND));
+    assert(!memcmp(catalog_data(SECOND) + at_data(SECOND),
+                   (uint8_t[]){24, 24, 24, 255, 24, 24, 24, 255}, 8));
+    assert(switch_accent(ACCENT_FIRST) == SWITCH_OK &&
+           !bit_test(look_state.accented, SECOND) && bank_is_stock());
+    uint8_t black_labels[RVT_STYLE_BYTES], tinted[RVT_CATALOG_MAX] = {0};
+    prefix_plain(black_labels);
+    memset(black_labels + RVT_STYLE_COLORS + RVT_ROLE_ON_ACCENT * 4, 0, 3);
+    build_file_at(&b, "test", "Test", RVT_HEADER_BYTES, NULL, 0, NULL, 0, NULL,
+                  black_labels);
+    assert(switch_to(&b, &theme) == SWITCH_OK && bit_test(look_state.accented, SECOND));
+    tinted[SECOND] = RVT_TINT_ROLE + RVT_ROLE_ICON_TINT;
+    build_file_at(&b, "test", "Test", RVT_HEADER_BYTES, NULL, 0, NULL, 0, tinted,
+                  black_labels);
+    assert(switch_to(&b, &theme) == SWITCH_OK &&
+           !bit_test(look_state.accented, SECOND));
+    assert(switch_to(&classic, &stock) == SWITCH_OK && bank_is_stock());
+
     /* Theme to theme: the second pack applies, then a bitmap only the first
      * touched cannot be restored; the recovery cannot restore it either, so
      * theming is off with both packs' bitmaps marked. */
@@ -2298,6 +2325,21 @@ static void accent_mapping(void)
                 found |= accent_slot[role] == slot + 1;
             assert(found);
         }
+    }
+    /* Mono is Classic's text on its background, with the other appearance's title bar. */
+    {
+        unsigned a = ACCENT_FIRST;
+        while (strcmp(accent_labels[a], "Mono"))
+            a++;
+        style_set_accent(a);
+        set_dark(0);
+        assert(!memcmp(style_color(RVT_ROLE_SELECTION), "\x00\x00\x00", 3));
+        assert(!memcmp(style_color(RVT_ROLE_ON_ACCENT), "\xff\xff\xff", 3));
+        assert(!memcmp(style_color(RVT_ROLE_SELECTION_START), "\x2f\x2f\x2f", 3));
+        set_dark(1);
+        assert(!memcmp(style_color(RVT_ROLE_ACCENT_TEXT), "\xe8\xe8\xe8", 3));
+        assert(!memcmp(style_color(RVT_ROLE_ON_ACCENT), "\x18\x18\x18", 3));
+        assert(!memcmp(style_color(RVT_ROLE_SELECTION_END), "\xa4\xa4\xa4", 3));
     }
     /* An accent past the list is Theme Default. */
     style_set_accent(ACCENTS);

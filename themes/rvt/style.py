@@ -49,6 +49,12 @@ if any(role not in ROLES for role in DERIVED_ROLES):
 if any(role not in ACCENT_SLOTS for role in (*BAR_ROLES, WASH)):
     raise ValueError("the accent-following derived roles are not accent slots of rvt.h")
 
+# The accent that follows each appearance's text colour. Themes cannot set it;
+# classic.toml gives it the bar roles only.
+MONO = "mono"
+if MONO not in ACCENTS:
+    raise ValueError("rvt.h has no mono accent")
+
 ALL_FLAGS = sum(rvtfile.FLAGS.values())
 # The lowest contrast of a text and background pair that passes.
 CONTRAST_MINIMUM = 4.5
@@ -124,7 +130,10 @@ def load_classic() -> tuple[dict, dict]:
         if list(accents[appearance]) != list(ACCENTS):
             raise ValueError(f"classic.toml {appearance}.accents must list {ACCENTS}")
         for name, slots in accents[appearance].items():
-            if not {"accent_fill", "accent_text"} <= set(slots) <= set(ACCENT_SLOTS):
+            if name == MONO:
+                if set(slots) != set(BAR_ROLES):
+                    raise ValueError(f"classic.toml {appearance}.accents.{name}")
+            elif not {"accent_fill", "accent_text"} <= set(slots) <= set(ACCENT_SLOTS):
                 raise ValueError(f"classic.toml {appearance}.accents.{name}")
     return colors, accents
 
@@ -146,13 +155,18 @@ def accent_builtin(name: str, appearance: str) -> tuple[str, str]:
 def accent_palette(name: str, appearance: str, colors: dict[str, str]) -> dict:
     """The slots an accent sets before derivation. accent_fill and selection
     take the built-in fill, accent_text and icon_tint the built-in text,
-    on_accent the appearance's own. Slots the accent sets in classic.toml
-    replace these."""
+    on_accent the appearance's own. Mono takes text for all four and
+    background for on_accent. Slots the accent sets in classic.toml replace
+    these."""
     builtin = ACCENT_BUILTIN[appearance][name]
-    fill, text = builtin["accent_fill"], builtin["accent_text"]
     slots = ("accent_fill", "accent_text", "selection", "on_accent", "icon_tint")
-    palette = dict(zip(slots, (fill, text, fill, colors["on_accent"], text)))
-    return palette | builtin
+    if name == MONO:
+        text = colors["text"]
+        values = (text, text, text, colors["background"], text)
+    else:
+        fill, text = builtin["accent_fill"], builtin["accent_text"]
+        values = (fill, text, fill, colors["on_accent"], text)
+    return dict(zip(slots, values)) | builtin
 
 
 def contrast(first: str, second: str) -> float:

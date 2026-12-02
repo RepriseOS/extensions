@@ -20,4 +20,5 @@ static const struct contrast_text contrast_text[] = {
     {RES_StatusBar_Title_Text, 1, 1}, {0x0dad0101u, 4, 1}, {0x0dad0201u, 4, 1},
     {0x0dad0301u, 3, 1},              {0x0dad0401u, 2, 1},
 };
-static const struct accent_art accent_art[] = {{5, RVT_ROLE_ACCENT_FILL}};
+static const struct accent_art accent_art[] = {{5, RVT_ROLE_ACCENT_FILL},
+                                               {3, RVT_ROLE_ON_ACCENT}};

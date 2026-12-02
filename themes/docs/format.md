@@ -9,7 +9,7 @@ The offsets are the `RVT_HEADER_*` defines.
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | `"RVT0"` |
-| 4 | u16 | Version, `RVT_VERSION` (4); a reader accepts exactly this value |
+| 4 | u16 | Version, `RVT_VERSION` (5); a reader accepts exactly this value |
 | 6 | u16 | Header bytes, where the packs begin |
 | 8 | 8 | Catalog fingerprint, see [Catalog](catalog.md) |
 | 16 | u32 | Appearances present: `RVT_APPEARANCE_LIGHT`, `RVT_APPEARANCE_DARK` |
@@ -37,14 +37,14 @@ A pack is at least `RVT_PACK_HEADER_BYTES` (16) plus `RVT_STYLE_BYTES` long.
 
 ## Style prefix
 
-`RVT_STYLE_BYTES` (1032), at the `RVT_STYLE_*` offsets. Every colour is R, G, B, A with A = 255.
+`RVT_STYLE_BYTES` (1068), at the `RVT_STYLE_*` offsets. Every colour is R, G, B, A with A = 255.
 
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 16 x 4 | Colour roles in `enum rvt_role` order: background, text, accent fill, accent text, on accent, selection, cover border, icon tint, selection start, selection end, selection top line, dim, paragraph, fill, separator, accent wash |
 | 64 | u32 | Rendering flags: `RVT_FLAG_MENU_COVERS_OFF`, `RVT_FLAG_FLAT_NOW_PLAYING`, `RVT_FLAG_FLAT_ICONS` |
-| 68 | 9 x 9 x 4 | One palette per accent in `enum rvt_accent` order, each in `enum rvt_accent_slot` order: accent fill, accent text, selection, on accent, icon tint, selection start, selection end, selection top line, accent wash; a slot replaces the role of its name while that accent is picked |
-| 392 | `RVT_CATALOG_MAX` | One tint byte per catalog index: `RVT_TINT_NONE`, or `RVT_TINT_ROLE` plus one of the first `RVT_TINT_ROLES` roles, or-ed with `RVT_TINT_DARKNESS` when the coverage comes from darkness or with `RVT_TINT_SOLID` when every level from `RVT_SOLID_FLOOR` up is full, never both. A reader packs the roles two per byte, so `RVT_TINT_ROLE + RVT_TINT_ROLES` stays at most 16 |
+| 68 | 10 x 9 x 4 | One palette per accent in `enum rvt_accent` order, each in `enum rvt_accent_slot` order: accent fill, accent text, selection, on accent, icon tint, selection start, selection end, selection top line, accent wash; a slot replaces the role of its name while that accent is picked |
+| 428 | `RVT_CATALOG_MAX` | One tint byte per catalog index: `RVT_TINT_NONE`, or `RVT_TINT_ROLE` plus one of the first `RVT_TINT_ROLES` roles, or-ed with `RVT_TINT_DARKNESS` when the coverage comes from darkness or with `RVT_TINT_SOLID` when every level from `RVT_SOLID_FLOOR` up is full, never both. A reader packs the roles two per byte, so `RVT_TINT_ROLE + RVT_TINT_ROLES` stays at most 16 |
 
 ## Records
 

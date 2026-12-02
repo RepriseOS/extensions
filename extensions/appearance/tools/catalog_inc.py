@@ -17,7 +17,8 @@ import sys
 from pathlib import Path
 
 # Stock blue artwork and the role it is recoloured with. Blue that marks content
-# (capacity legends, playlist kinds) is not listed.
+# (capacity legends, playlist kinds) is not listed. The on-accent group is the
+# white art of highlighted rows, painted only while on_accent is not white.
 ACCENT_ART = {
     "RVT_ROLE_SELECTION": (
         "OptionBar_White_Thumb_LeftCap_Image",
@@ -53,6 +54,19 @@ ACCENT_ART = {
         "NowPlaying_White_Rew_Image",
         "Radio_Preset_Image",
         "Radio_Signal_Indicator_Light_Image",
+    ),
+    "RVT_ROLE_ON_ACCENT": (
+        "System_Submenu_Image",
+        "Media_NowPlayingIcon_White_Image",
+        "Media_NowPlayingIcon_Playlist_White_Image",
+        "Media_VideoStatusIcon_White_Image",
+        "Media_Genius_Refresh_Hi_Image",
+        "Podcasts_new_item_white_Image",
+        "Podcasts_new_item_video_white_Image",
+        "Podcasts_video_white_solo_Image",
+        "Settings_MainMenu_CheckmarkWhite_Image",
+        "Media_Genius_Selected_Image",
+        "Playlist_Genius_Icon_Hi",
     ),
 }
 RECOLORABLE_FORMATS = (0x64, 0x65, 0x1888)
@@ -103,7 +117,7 @@ def write(catalog, out):
         offsets.append(at - base | padding)
         at += b["bytes"] + padding
     offsets.append(at - base)
-    for name in ACCENT_ART["RVT_ROLE_SELECTION"] + ACCENT_ART["RVT_ROLE_ACCENT_FILL"]:
+    for name in (name for names in ACCENT_ART.values() for name in names):
         if bitmaps[index[name]]["format"] not in RECOLORABLE_FORMATS:
             raise SystemExit(f"{name} is not paletted or ARGB")
     digest = bytes.fromhex(catalog["fingerprint"])
