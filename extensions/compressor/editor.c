@@ -117,23 +117,17 @@ static int column_in(unsigned int i)
            (int)((i * PLOT_RANGE + (PLOT_POINTS - 1) / 2) / (PLOT_POINTS - 1));
 }
 
-/* A curve of `thickness` pixels, a column per point stretched to meet the one
- * before, as rv_plot_curve draws, but from the level of each column as it
- * goes: `compressed` draws the output level, otherwise the input unchanged. */
+/* A curve of `thickness` pixels through the level of each column:
+ * `compressed` draws the output level, otherwise the input unchanged. */
 static void draw_curve(const struct rv_canvas *c, int compressed, int thickness,
                        uint8_t color)
 {
-    int previous = -1;
+    int16_t values[PLOT_POINTS];
     for (unsigned int i = 0; i < PLOT_POINTS; i++) {
         int in = column_in(i);
-        int y = rv_plot_y(&plot, compressed ? output_tenths(in) : in);
-        if (previous < 0)
-            previous = y;
-        int top = y < previous ? y : previous;
-        int bottom = y > previous ? y : previous;
-        rv_canvas_rect(c, plot.left + (int)i, top, 1, bottom - top + thickness, color);
-        previous = y;
+        values[i] = (int16_t)(compressed ? output_tenths(in) : in);
     }
+    rv_plot_curve(c, &plot, values, thickness, color);
 }
 
 static void draw_plot(const struct rv_canvas *c)
