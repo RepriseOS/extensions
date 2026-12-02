@@ -138,18 +138,18 @@ void dsp_attenuate(int32_t coefficients[3], unsigned int precut_tenths_db)
     }
 }
 
-/* A power ratio as tenths of a decibel within +/-48 dB, rounded or rounded up. */
-static __attribute__((noinline)) int power_tenths(double power, int round_up)
+/* A power ratio in `steps` per decibel within +/-48 dB, rounded or rounded up. */
+static __attribute__((noinline)) int power_steps(double power, int steps, int round_up)
 {
     if (!(power > 0.000015848931924611))
-        return -480;
+        return -48 * steps;
     if (!(power < 63095.7344480193))
-        return 480;
-    double tenths = dsp_log(power) * 43.42944819032518;
-    int result = (int)tenths;
+        return 48 * steps;
+    double value = dsp_log(power) * 4.342944819032518 * steps;
+    int result = (int)value;
     if (round_up)
-        return result < tenths ? result + 1 : result;
-    return (int)(tenths + (tenths < 0.0 ? -0.5 : 0.5));
+        return result < value ? result + 1 : result;
+    return (int)(value + (value < 0.0 ? -0.5 : 0.5));
 }
 
 /* |H|^2 of one biquad is a quadratic in cos(w) over another; both per stage. */
@@ -186,11 +186,11 @@ static double stage_power(const struct peak_stage *stages, unsigned int count, d
 }
 
 void dsp_response(const int32_t (*coefficients)[5], unsigned int count,
-                  unsigned int rate, int16_t *tenths, unsigned int points)
+                  unsigned int rate, int16_t *hundredths, unsigned int points)
 {
     struct peak_stage stages[DSP_STAGES];
     if (count > DSP_STAGES) {
-        memset(tenths, 0, points * sizeof *tenths);
+        memset(hundredths, 0, points * sizeof *hundredths);
         return;
     }
     peak_stages(stages, coefficients, count);
@@ -199,7 +199,7 @@ void dsp_response(const int32_t (*coefficients)[5], unsigned int count,
     for (unsigned int i = 0; i < points; i++) {
         double s, c;
         dsp_sin_cos(6.283185307179586477 * hz / rate, &s, &c);
-        tenths[i] = (int16_t)power_tenths(stage_power(stages, count, c), 0);
+        hundredths[i] = (int16_t)power_steps(stage_power(stages, count, c), 100, 0);
         hz *= ratio;
     }
 }
@@ -294,5 +294,5 @@ int dsp_peak(const int32_t (*coefficients)[5], unsigned int count, unsigned int 
         if (value > best)
             best = value;
     }
-    return power_tenths(best, 1);
+    return power_steps(best, 10, 1);
 }

@@ -19,7 +19,7 @@ void eq_engine_stop(void);
  * changes, when a band has no stable filter. UI task. */
 int eq_publish(const uint8_t values[EQ_VALUES]);
 /* struct eq_link's response, of the Custom preset. UI task. */
-unsigned int eq_custom_response(int16_t *tenths, unsigned int points);
+unsigned int eq_custom_response(int16_t *hundredths, unsigned int points);
 
 /* Hook handlers: load and reset on the task that changed the setting or
  * prepared a track, process on the PCM output pump task. */

@@ -74,9 +74,9 @@ struct eq_link {
     void (*set)(const uint8_t *choices);
     void (*save)(void); /* stores the choices */
     /* What plays, at `points` frequencies from 20 Hz to 20 kHz evenly spaced in
-     * octaves, in tenths of a decibel. Returns the precut applied, in tenths
-     * of a decibel. */
-    unsigned int (*response)(int16_t *tenths, unsigned int points);
+     * octaves, in hundredths of a decibel. Returns the precut applied, in
+     * tenths of a decibel. */
+    unsigned int (*response)(int16_t *hundredths, unsigned int points);
 };
 
 #endif

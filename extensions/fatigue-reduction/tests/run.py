@@ -133,12 +133,10 @@ def response_tests(dll):
         curve = (ctypes.c_int16 * points)()
         response(bank, STAGES, 44100, curve, points)
         expected = reference(strength, 44100)
-        for hz, tenths in zip(hertz, curve, strict=True):
-            assert abs(tenths - 100 * math.log10(power(expected, hz, 44100))) <= 1, (
-                hz,
-                tenths,
-            )
-        assert min(curve) >= -120 and max(curve) <= 0
+        for hz, hundredths in zip(hertz, curve, strict=True):
+            model = 1000 * math.log10(power(expected, hz, 44100))
+            assert abs(hundredths - model) <= 10, (hz, hundredths, model)
+        assert min(curve) >= -1200 and max(curve) <= 0
 
 
 sdk = Path(sys.argv[1]).resolve()

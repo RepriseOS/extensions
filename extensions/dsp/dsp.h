@@ -98,11 +98,11 @@ int dsp_biquad(int32_t out[5], unsigned int type, unsigned int hz,
                   unsigned int precut_tenths_db, unsigned int rate);
 /* Scales b0, b1, b2 by a precut of 0..100 tenths of a decibel. */
 void dsp_attenuate(int32_t coefficients[3], unsigned int precut_tenths_db);
-/* The response of a quantized cascade of `count` biquads in tenths of a decibel
- * at `points` (at least 7) frequencies from 20 Hz to 20 kHz, evenly spaced in
- * octaves; all 0 for more than DSP_STAGES. */
+/* The response of a quantized cascade of `count` biquads in hundredths of a
+ * decibel at `points` (at least 7) frequencies from 20 Hz to 20 kHz, evenly
+ * spaced in octaves; all 0 for more than DSP_STAGES. */
 void dsp_response(const int32_t (*coefficients)[5], unsigned int count,
-                     unsigned int rate, int16_t *tenths, unsigned int points);
+                     unsigned int rate, int16_t *hundredths, unsigned int points);
 /* The peak of a quantized cascade of `count` biquads over 20 Hz to 20 kHz in
  * tenths of a decibel, rounded up; 0 for more than DSP_STAGES. */
 int dsp_peak(const int32_t (*coefficients)[5], unsigned int count,

@@ -118,10 +118,10 @@ int eq_publish(const uint8_t values[EQ_VALUES])
     return 1;
 }
 
-unsigned int eq_custom_response(int16_t *tenths, unsigned int points)
+unsigned int eq_custom_response(int16_t *hundredths, unsigned int points)
 {
     unsigned int bank = custom_bank;
-    dsp_response(custom[bank], EQ_BANDS, bank ? 48000 : 44100, tenths, points);
+    dsp_response(custom[bank], EQ_BANDS, bank ? 48000 : 44100, hundredths, points);
     return custom_precut[bank];
 }
 

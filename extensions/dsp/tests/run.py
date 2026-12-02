@@ -272,16 +272,16 @@ def biquad_tests(dll):
                     response(bank, 5, rate, curve, points)
                     for i in range(points):
                         hz = 20 * 1000 ** (i / (points - 1))
-                        expected = 100 * math.log10(power(bank, hz, rate, SCALE))
-                        expected = max(-480, min(480, expected))
+                        expected = 1000 * math.log10(power(bank, hz, rate, SCALE))
+                        expected = max(-4800, min(4800, expected))
                         close(curve[i], expected, 0.52)
                 # The response of the first `count` stages alone.
                 curve = (ctypes.c_int16 * 7)()
                 response(bank, 2, rate, curve, 7)
                 for i in range(7):
                     hz = 20 * 1000 ** (i / 6)
-                    expected = 100 * math.log10(power(list(bank)[:2], hz, rate, SCALE))
-                    close(curve[i], max(-480, min(480, expected)), 0.52)
+                    expected = 1000 * math.log10(power(list(bank)[:2], hz, rate, SCALE))
+                    close(curve[i], max(-4800, min(4800, expected)), 0.52)
 
     def dense(bank, count, rate):
         stages = [list(bank[i]) for i in range(count)]

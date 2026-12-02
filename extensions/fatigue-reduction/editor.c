@@ -29,7 +29,7 @@ enum {
 static struct rv_plot plot_for(int height)
 {
     struct rv_plot plot = {
-        .left = 44, .top = PLOT_TOP, .points = PLOT_POINTS, .bottom_value = -80};
+        .left = 44, .top = PLOT_TOP, .points = PLOT_POINTS, .bottom_value = -800};
     plot.bottom = (int16_t)(height - FIELD_HEIGHT - FIELD_GAP - TICK_HEIGHT - TICK_GAP);
     return plot;
 }

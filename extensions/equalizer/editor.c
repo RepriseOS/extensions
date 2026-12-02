@@ -50,8 +50,8 @@ static struct {
     struct rv_editor input;
     int band, parameter, response, dirty;
     int16_t curve[RESPONSE_POINTS];
-    /* The response from +extent at the top to -extent at the bottom, tenths
-     * of a decibel, doubled until the curve fits. */
+    /* The response from +extent at the top to -extent at the bottom,
+     * hundredths of a decibel, doubled until the curve fits. */
     struct rv_plot plot;
     unsigned int precut;
 } editor;
@@ -104,7 +104,7 @@ static const char *label(int parameter, unsigned int choice, char out[LABEL_BYTE
 
 static void compute_response(const struct rv_context *ctx)
 {
-    int extent = 60;
+    int extent = 600;
     editor.precut = link(ctx)->response(editor.curve, RESPONSE_POINTS);
     for (unsigned int i = 0; i < RESPONSE_POINTS; i++)
         while (editor.curve[i] < -extent || editor.curve[i] > extent)
@@ -138,8 +138,8 @@ static void draw_response(const struct rv_context *ctx, const struct rv_canvas *
                    0, RV_ALIGN_LEFT, RV_CANVAS_PARAGRAPH);
     rv_canvas_text(c, right - value_width, 3, value_width, 24, value, 0, RV_ALIGN_RIGHT,
                    RV_CANVAS_TEXT);
-    rv_format(high, sizeof high, "+%u", (unsigned int)editor.plot.top_value / 10);
-    rv_format(low, sizeof low, "-%u", (unsigned int)editor.plot.top_value / 10);
+    rv_format(high, sizeof high, "+%u", (unsigned int)editor.plot.top_value / 100);
+    rv_format(low, sizeof low, "-%u", (unsigned int)editor.plot.top_value / 100);
     rv_plot_ticks(c, &editor.plot, tick_labels, 4, TICK_TOP, TICK_HEIGHT);
     rv_plot_grid(c, &editor.plot, scale, 3);
     rv_canvas_rect(c, editor.plot.left, RESPONSE_ZERO, RESPONSE_POINTS, 1,
