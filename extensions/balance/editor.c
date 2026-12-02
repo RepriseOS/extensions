@@ -20,7 +20,7 @@ enum {
     FIELD_GAP = 12,    /* the baseline of the half disc to the field row */
     RADIUS = 110,
     TAG_RADIUS = RADIUS + 14, /* the L and R tags sit just outside the arc */
-    TAG_SCALE = 7,            /* a gain in Q15 shifted down to Q8 for the tag's place */
+    TAG_SCALE = 7, /* a gain in Q15 shifted down to Q8 for the place of a tag or edge */
     TAG_SIZE = 18,
 };
 
@@ -60,26 +60,23 @@ static void tag_on_arm(const struct rv_canvas *c, int baseline, int gain, int le
     tag(c, left ? c->width / 2 - x : c->width / 2 + x, baseline - h, text);
 }
 
-/* One side of a curve on one row: a run from where it was on the row below to
- * where it is now, so a flat stretch stays joined. `left` mirrors it. */
-static void side(const struct rv_canvas *c, int y, int from, int to, int thickness,
-                 int left, uint8_t color)
+/* One edge of the lobe, from the listener at (cx, cy) out to the arc. It leans
+ * `w` pixels across for 256 up, negative to the left. Positions are in
+ * 1/16 px. The edge starts a pixel up. Its round end then stays above the
+ * baseline. */
+static void edge(const struct rv_canvas *c, int cx, int cy, int w)
 {
-    int centre = c->width / 2;
-    int near = from < to ? from : to;
-    int far = from > to ? from : to;
-    if (left)
-        rv_canvas_rect(c, centre - far - thickness + 1, y, far - near + thickness, 1,
-                       color);
-    else
-        rv_canvas_rect(c, centre + near, y, far - near + thickness, 1, color);
+    int length = isqrt(w * w + 65536);
+    rv_canvas_line(c, cx, cy - 16, cx + RADIUS * 16 * w / length,
+                   cy - RADIUS * 16 * 256 / length, 2, RV_CANVAS_ACCENT);
 }
 
-/* The half disc row by row: the arc and the 45-degree arms in the grid colour,
- * then the lobe. Each arm of the lobe sits at tan(angle) = that ear's gain
- * from the centre line, so the louder ear keeps the Stereo arm at 45 degrees
- * and the quieter ear's arm closes towards the centre line, down to it when
- * that ear is muted. */
+/* The half disc: the lobe washed row by row, the arc and the 45-degree arms
+ * over it in the grid colour, then the lobe's edges and rim in the accent.
+ * Each edge sits at tan(angle) = that ear's gain from the centre line. The
+ * louder ear keeps its edge on the 45-degree Stereo arm. The quieter ear's
+ * edge closes towards the centre line and reaches it when that ear is
+ * muted. */
 static void draw_image(const struct rv_canvas *c, int baseline, int index)
 {
     int centre = c->width / 2;
@@ -89,28 +86,27 @@ static void draw_image(const struct rv_canvas *c, int baseline, int index)
     else
         left_gain = balance_gain((unsigned int)(index - BALANCE_CENTRE));
     rv_canvas_header(c, "Stereo image", NULL, 0);
-    int d_below = RADIUS, l_below = 0, r_below = 0;
     for (int h = 1; h <= RADIUS; h++) {
-        int y = baseline - h;
         int d = isqrt(RADIUS * RADIUS - h * h);
-        side(c, y, d_below, d, 1, 1, RV_CANVAS_FILL);
-        side(c, y, d_below, d, 1, 0, RV_CANVAS_FILL);
         int l = h * left_gain >> 15, r = h * right_gain >> 15;
         if (l > d)
             l = d;
         if (r > d)
             r = d;
-        rv_canvas_rect(c, centre - l, y, l + r + 1, 1, RV_CANVAS_ACCENT_WASH);
-        if (h <= d) {
-            side(c, y, h, h, 1, 1, RV_CANVAS_FILL);
-            side(c, y, h, h, 1, 0, RV_CANVAS_FILL);
-        }
-        side(c, y, h == 1 ? l : l_below, l, 2, 1, RV_CANVAS_ACCENT);
-        side(c, y, h == 1 ? r : r_below, r, 2, 0, RV_CANVAS_ACCENT);
-        l_below = l;
-        r_below = r;
-        d_below = d;
+        rv_canvas_rect(c, centre - l, baseline - h, l + r + 1, 1,
+                       RV_CANVAS_ACCENT_WASH);
     }
+    /* The listener sits at the centre of its pixel, in 1/16 px. An arm ends on
+     * the arc at 181/256 of the radius across and up. */
+    int cx = centre * 16 + 8, cy = baseline * 16 + 8, arm = RADIUS * 16 * 181 / 256;
+    rv_canvas_arc(c, cx, cy, RADIUS * 16, 1, 0, -1, 0, 1, RV_CANVAS_FILL);
+    rv_canvas_line(c, cx, cy, cx - arm, cy - arm, 1, RV_CANVAS_FILL);
+    rv_canvas_line(c, cx, cy, cx + arm, cy - arm, 1, RV_CANVAS_FILL);
+    int left_w = left_gain >> TAG_SCALE, right_w = right_gain >> TAG_SCALE;
+    edge(c, cx, cy, -left_w);
+    edge(c, cx, cy, right_w);
+    rv_canvas_arc(c, cx, cy, RADIUS * 16, right_w, -256, -left_w, -256, 2,
+                  RV_CANVAS_ACCENT);
     rv_canvas_rect(c, centre - RADIUS, baseline, 2 * RADIUS + 1, 1, RV_CANVAS_FILL);
     tag_on_arm(c, baseline, left_gain, 1, "L");
     tag_on_arm(c, baseline, right_gain, 0, "R");

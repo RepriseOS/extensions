@@ -97,44 +97,50 @@ static void tag(const struct rv_canvas *c, int x, int y, const char *text)
                    RV_ALIGN_CENTER, RV_CANVAS_ACCENT);
 }
 
-/* A curve's two sides on one row, each a run from where it was on the row
- * below to where it is now, so a flat stretch stays joined. */
-static void sides(const struct rv_canvas *c, int y, int from, int to, int thickness,
-                  uint8_t color)
+/* One edge of the lobe, from the listener at (cx, cy) out to the arc. It leans
+ * `w` pixels across for 100 up, negative to the left. Positions are in
+ * 1/16 px. The edge starts a pixel up. Its round end then stays above the
+ * baseline. */
+static void edge(const struct rv_canvas *c, int cx, int cy, int w)
 {
-    int centre = c->width / 2;
-    int near = from < to ? from : to;
-    int far = from > to ? from : to;
-    rv_canvas_rect(c, centre - far - thickness + 1, y, far - near + thickness, 1,
-                   color);
-    rv_canvas_rect(c, centre + near, y, far - near + thickness, 1, color);
+    int length = isqrt(w * w + 10000);
+    rv_canvas_line(c, cx, cy - 16, cx + RADIUS * 16 * w / length,
+                   cy - RADIUS * 16 * 100 / length, 2, RV_CANVAS_ACCENT);
 }
 
-/* The half disc row by row: the arc and the 45-degree arms of the Stereo frame
- * in the grid colour, then the lobe, whose edge a hard-panned source sits on,
- * at tan(angle) = width / 100 from the centre line, held inside the arc. */
+/* The half disc: the lobe washed row by row, the arc and the 45-degree arms of
+ * the Stereo frame over it in the grid colour, then the lobe's edges and rim
+ * in the accent. A hard-panned source sits on an edge. The edge lies at
+ * tan(angle) = width / 100 from the centre line, held inside the arc. */
 static void draw_image(const struct rv_canvas *c, const struct image *image)
 {
     int centre = c->width / 2;
     rv_canvas_header(c, "Stereo image", NULL, 0);
-    int d_below = RADIUS, e_below = 0;
-    for (int h = 1; h <= RADIUS; h++) {
-        int y = CENTRE_Y - h;
-        int d = isqrt(RADIUS * RADIUS - h * h);
-        sides(c, y, d_below, d, 1, RV_CANVAS_FILL);
-        if (image->lobe) {
+    if (image->lobe) {
+        for (int h = 1; h <= RADIUS; h++) {
+            int d = isqrt(RADIUS * RADIUS - h * h);
             int e = h * image->width / 100;
             if (e > d)
                 e = d;
-            rv_canvas_rect(c, centre - e, y, 2 * e + 1, 1, RV_CANVAS_ACCENT_WASH);
-            if (h <= d)
-                sides(c, y, h, h, 1, RV_CANVAS_FILL);
-            sides(c, y, h == 1 ? e : e_below, e, 2, RV_CANVAS_ACCENT);
-            e_below = e;
-        } else if (h <= d) {
-            sides(c, y, h, h, 1, RV_CANVAS_FILL);
+            rv_canvas_rect(c, centre - e, CENTRE_Y - h, 2 * e + 1, 1,
+                           RV_CANVAS_ACCENT_WASH);
         }
-        d_below = d;
+    }
+    /* The listener sits at the centre of its pixel, in 1/16 px. An arm ends on
+     * the arc at 181/256 of the radius across and up. */
+    int cx = centre * 16 + 8, cy = CENTRE_Y * 16 + 8, arm = RADIUS * 16 * 181 / 256;
+    rv_canvas_arc(c, cx, cy, RADIUS * 16, 1, 0, -1, 0, 1, RV_CANVAS_FILL);
+    rv_canvas_line(c, cx, cy, cx - arm, cy - arm, 1, RV_CANVAS_FILL);
+    rv_canvas_line(c, cx, cy, cx + arm, cy - arm, 1, RV_CANVAS_FILL);
+    if (image->lobe) {
+        int w = image->width;
+        edge(c, cx, cy, w);
+        /* At 0 % both edges are the centre line, with no rim between. */
+        if (w) {
+            edge(c, cx, cy, -w);
+            rv_canvas_arc(c, cx, cy, RADIUS * 16, w, -100, -w, -100, 2,
+                          RV_CANVAS_ACCENT);
+        }
     }
     rv_canvas_rect(c, centre - RADIUS, CENTRE_Y, 2 * RADIUS + 1, 1, RV_CANVAS_FILL);
     if (image->baseline)
