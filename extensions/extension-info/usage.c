@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 /* Settings > Extensions > Usage: a page in the style of Settings > About
- * (rv_gfx_card) with the memory used and free on the band, then a bar drawn
- * from the About screen's capacity pieces and a legend with each part's size.
- * The parts are Apple's heap use (mostly the music library), the playback
+ * (rv_gfx_about_top) with the memory used and free on the band, then a bar
+ * drawn from the About screen's capacity pieces and a legend with each part's
+ * size. The parts are Apple's heap use (mostly the music library), the playback
  * cache (the block cache, carved from the heap), the core (the runtime image
  * and the heap of its own screens), the extensions (what each one holds) and
  * the free heap. Figures are read on every draw. Select does nothing and Menu
@@ -17,6 +17,11 @@ static uint32_t heap_word(uint32_t field)
 {
     return *(uint32_t *)((uint8_t *)MainHeap + field);
 }
+
+#define BAND_TOP 33 /* 8 px above the stock band; the bar and legend fit below */
+/* The icon is decoded on its first draw; at this y the band and the 79-row
+ * icon box lie above the canvas. */
+#define DECODE_TOP (-80)
 
 /* The bar: a left cap, a stretched fill and a right cap per colour set, 16 px
  * caps as the About screen draws them. */
@@ -128,6 +133,7 @@ static void draw_bar(int width, const uint32_t *bytes)
 static void draw_legend(int width, const uint32_t *bytes)
 {
     int text_height = rv_gfx_line_height(RV_FONT_TITLE);
+    rv_color ink = rv_gfx_stock_text(WHITE);
     for (int i = 0; i < FREE; i++) {
         int y = LEGEND_TOP + LEGEND_STEP * i;
         const void *swatch = piece(parts[i].swatch);
@@ -136,9 +142,9 @@ static void draw_legend(int width, const uint32_t *bytes)
                              swatch, rows_of(swatch), 0);
         char size[16];
         put_size(size, size + sizeof size, bytes[i]);
-        rv_gfx_text(LEGEND_LEFT + 20, y, RV_FONT_TITLE, WHITE, parts[i].label);
+        rv_gfx_text(LEGEND_LEFT + 20, y, RV_FONT_TITLE, ink, parts[i].label);
         rv_gfx_text(width - LEGEND_LEFT - rv_gfx_measure(RV_FONT_TITLE, size), y,
-                    RV_FONT_TITLE, WHITE, size);
+                    RV_FONT_TITLE, ink, size);
     }
 }
 
@@ -162,14 +168,15 @@ void usage_draw(const struct rv_context *ctx, int width, int height)
     (void)height;
     uint32_t bytes[PARTS];
     char used[24], available[24];
-    /* The icon is decoded into this extension's memory on its first draw:
-     * draw it before measuring, so the first frame counts it as the rest do. */
-    rv_gfx_card(width, NULL, NULL, RV_BITMAP("extensions"));
+    /* The icon is decoded into this extension's memory on its first draw. A
+     * call above the canvas decodes it before measuring and draws nothing.
+     * The first frame counts it as the rest do. */
+    rv_gfx_about_top(DECODE_TOP, width, NULL, NULL, RV_BITMAP("extensions"));
     measure_parts(bytes);
     put_used(used, used + sizeof used, bytes);
     put_text(put_size(available, available + sizeof available, bytes[FREE]),
              available + sizeof available, " Free");
-    rv_gfx_card(width, used, available, NULL);
+    rv_gfx_about_top(BAND_TOP, width, used, available, RV_BITMAP("extensions"));
     draw_bar(width, bytes);
     draw_legend(width, bytes);
 }
