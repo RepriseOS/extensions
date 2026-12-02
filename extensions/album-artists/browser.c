@@ -1109,9 +1109,9 @@ void browser_open(const struct rv_context *ctx)
     void *reference = NULL;
     /* The shared music browser's query, which a child browser starts from:
      * music only, as the stock Artists row sets it. */
-    if (!MusicMenu_ConfigureLibraryBrowser(ctx->controller, MediaKind_Music, 0, 1,
-                                           LibraryGrouping_Artists, LibrarySort_Artist,
-                                           0))
+    if (!MainMediaMenu_ConfigureLibraryBrowser(ctx->controller, MediaKind_Music, 0, 1,
+                                               LibraryGrouping_Artists,
+                                               LibrarySort_Artist, 0))
         return;
     void *model = acquire_model(&reference);
     if (!model)

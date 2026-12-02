@@ -30,7 +30,7 @@ static void open_grid(const struct rv_context *ctx)
     /* Cover Flow's handler raises the artwork preview first; the query returns
      * the album count, 0 for a library without music. */
     RV_FIELD(menu, MainMediaMenu_preview_kind, uint8_t) = 1;
-    if (!MusicMenu_ConfigureLibraryBrowser(
+    if (!MainMediaMenu_ConfigureLibraryBrowser(
             menu, MediaKind_Music, 0, 1, LibraryGrouping_Albums, LibrarySort_Artist, 0))
         return;
     release();

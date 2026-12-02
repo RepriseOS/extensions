@@ -22,8 +22,8 @@ static struct borrower *borrowers;
 
 static void *icon_of(void *model, unsigned selected)
 {
-    return (uint8_t *)model + (selected ? MediaListModel_selected_status_icon
-                                        : MediaListModel_status_icon);
+    return (uint8_t *)model + (selected ? MediaListSelection_selected_status_icon
+                                        : MediaListSelection_status_icon);
 }
 
 /* Player locked. */
@@ -82,13 +82,13 @@ static uint32_t property(uintptr_t model_address, uint32_t type, uint32_t proper
          property != Property_ITunesUStatusSelected))
         return handled;
     void *model = (void *)model_address;
-    if (RV_FIELD(model, MediaListModel_all_row, uint8_t)) {
+    if (RV_FIELD(model, MediaListSelection_all_row, uint8_t)) {
         if (!row)
             return handled;
         row--;
     }
     void *player = MediaPlayer_GetInstance();
-    void *source = LibraryModelRef_Get((uint8_t *)model + MediaListModel_source);
+    void *source = LibraryModelRef_Get((uint8_t *)model + MediaListSelection_model);
     if (!player || !source)
         return handled;
     uint32_t storage[MediaItem_bytes / 4];
@@ -140,9 +140,9 @@ static void unload(void)
 }
 
 static const struct rv_hook hooks[] = {
-    RV_HOOK_FILTER(RV_SITE_MediaListModel_IndexedProperty_slot, property),
-    RV_HOOK_FILTER(RV_SITE_MediaListModel_Destroy_slot, destroy),
-    RV_HOOK_FILTER(RV_SITE_MediaListModel_Destroy_call, destroy),
+    RV_HOOK_FILTER(RV_SITE_MediaListSelection_IndexedProperty_slot, property),
+    RV_HOOK_FILTER(RV_SITE_MediaListSelection_Destroy_slot, destroy),
+    RV_HOOK_FILTER(RV_SITE_MediaListSelection_Destroy_call, destroy),
 };
 static const struct rv_descriptor descriptor = {
     .size = sizeof descriptor,

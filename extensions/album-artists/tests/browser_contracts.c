@@ -348,8 +348,8 @@ int MediaBrowser_CreateChild(void *o, void **out)
     abort();
 }
 
-uint32_t MusicMenu_ConfigureLibraryBrowser(void *c, uint32_t i, uint32_t e, int r,
-                                           uint32_t g, uint32_t s, uint32_t o)
+uint32_t MainMediaMenu_ConfigureLibraryBrowser(void *c, uint32_t i, uint32_t e, int r,
+                                               uint32_t g, uint32_t s, uint32_t o)
 {
     (void)c, (void)i, (void)e, (void)r, (void)g, (void)s, (void)o;
     abort();

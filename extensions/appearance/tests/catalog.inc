@@ -17,7 +17,7 @@ static const uint16_t well_centers[3] = {1, 1, 1};
 static const uint16_t field_center = 1;
 static const uint16_t calendar_cells[3] = {1, 1, 1};
 static const struct contrast_text contrast_text[] = {
-    {RES_NowPlaying_StatusBar_Text_View, 1, 1}, {0x0dad0101u, 4, 1}, {0x0dad0201u, 4, 1},
-    {0x0dad0301u, 3, 1},                        {0x0dad0401u, 2, 1},
+    {RES_StatusBar_Title_Text, 1, 1}, {0x0dad0101u, 4, 1}, {0x0dad0201u, 4, 1},
+    {0x0dad0301u, 3, 1},              {0x0dad0401u, 2, 1},
 };
 static const struct accent_art accent_art[] = {{5, RVT_ROLE_ACCENT_FILL}};

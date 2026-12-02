@@ -71,10 +71,11 @@ int RTC_ReadDateTime(struct DateTime *out)
     return 1;
 }
 
-void RTC_GetZoneOffsets(int16_t *zone_minutes, uint8_t *dst_minutes)
+int RTC_GetZoneOffsets(int16_t *zone_minutes, uint8_t *dst_minutes)
 {
     *zone_minutes = clock_zone;
     *dst_minutes = clock_dst;
+    return 1;
 }
 
 static uint8_t host_zones[TimeZone_Count * TimeZone_bytes];
@@ -2474,16 +2475,16 @@ static void bar_mapping(void)
     /* Labels over listed art take the contrast colour, also over the
      * white-text mapping; other views do not. */
     static const uint8_t status[] = {0xd3, 0xd3, 0xd3, 255};
-    expect_text(status, RES_NowPlaying_StatusBar_Text_View, 60, 40, 20);
-    expect_text(white, RES_NowPlaying_StatusBar_Text_View, 60, 40, 20);
+    expect_text(status, RES_StatusBar_Title_Text, 60, 40, 20);
+    expect_text(white, RES_StatusBar_Title_Text, 60, 40, 20);
     expect_text(status, ORDINARY_VIEW, 0xd3, 0xd3, 0xd3);
     /* Clear art keeps the stock colour. */
     uint8_t *center = catalog_data(PALETTED) + at_data(PALETTED) + 3;
     *center = 0;
     tint_refresh();
     assert(!tint_field_text_color() && !tint_well_letter_color(WELL_WHITE) &&
-           !tint_contrast_text_color(RES_NowPlaying_StatusBar_Text_View));
-    expect_text(status, RES_NowPlaying_StatusBar_Text_View, 0xd3, 0xd3, 0xd3);
+           !tint_contrast_text_color(RES_StatusBar_Title_Text));
+    expect_text(status, RES_StatusBar_Title_Text, 0xd3, 0xd3, 0xd3);
     expect_text(dim_text, RES_Search_Input_Text, 60 + 128, 40 + 128, 20 + 128);
     *center = 255;
     tint_refresh();

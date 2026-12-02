@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory(prefix="progress-indicator-tests-") as name:
     prefixes = (
         "MediaItem_",
         "MediaPlayer_",
-        "MediaListModel_",
+        "MediaListSelection_",
         "SongModel_",
         "Bitmap_",
     )

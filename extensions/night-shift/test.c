@@ -29,10 +29,11 @@ int RTC_ReadDateTime(struct DateTime *out)
     return 1;
 }
 
-void RTC_GetZoneOffsets(int16_t *zone_minutes, uint8_t *dst_minutes)
+int RTC_GetZoneOffsets(int16_t *zone_minutes, uint8_t *dst_minutes)
 {
     *zone_minutes = clock_zone;
     *dst_minutes = clock_dst;
+    return 1;
 }
 
 static uint8_t host_zones[TimeZone_Count * TimeZone_bytes];

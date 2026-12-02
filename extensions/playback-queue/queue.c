@@ -71,7 +71,7 @@ static struct MediaEntry *current_entry(void *player)
         return NULL;
     struct MediaList *list = list_of(player);
     uint32_t count = count_of(player);
-    if (!(RV_FIELD(list, MediaList_flags, uint8_t) & MediaListFlags_PlaybackList))
+    if (!(RV_FIELD(list, MediaList_flags, uint8_t) & MediaListFlags_Unlisted))
         return NULL;
     if (*current_index(player) < 0 || (uint32_t)*current_index(player) >= count)
         return NULL;
@@ -97,7 +97,7 @@ static int editable(void *player)
         return 0;
     struct MediaList *list = list_of(player);
     if (!root_of(list) ||
-        !(RV_FIELD(list, MediaList_flags, uint8_t) & MediaListFlags_PlaybackList))
+        !(RV_FIELD(list, MediaList_flags, uint8_t) & MediaListFlags_Unlisted))
         return 0;
     uint32_t count = count_of(player);
     if (count) {

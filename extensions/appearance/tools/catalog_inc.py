@@ -62,7 +62,7 @@ RECOLORABLE_FORMATS = (0x64, 0x65, 0x1888)
 # them: they take the text or background role, whichever contrasts more with
 # that art.
 CONTRAST_TEXT = (
-    ("RES_NowPlaying_StatusBar_Text_View", 1, "NowPlaying_StatusBar_Image"),
+    ("RES_StatusBar_Title_Text", 1, "NowPlaying_StatusBar_Image"),
     ("RES_LockScreen_TumblerDigit0_View", 4, "LockScreen_TumblerBgnd_Image"),
     ("RES_VolumeLimitLockScreen_TumblerDigit0_View", 4, "LockScreen_TumblerBgnd_Image"),
     ("RES_DateTimePicker_Value1", 3, "DateTimePicker_Well"),

@@ -217,8 +217,7 @@ static const uint8_t *session_cover(int index)
     uint8_t found = 0;
     if (!grid.session || index < 0)
         return NULL;
-    PlaybackArtwork_GetImage(grid.session, image, index, &found,
-                             ArtworkFormat_Cover128);
+    ArtworkSession_GetImage(grid.session, image, index, &found, ArtworkFormat_Cover128);
     return found ? (const uint8_t *)image[0] : NULL;
 }
 
