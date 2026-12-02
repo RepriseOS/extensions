@@ -77,8 +77,8 @@ int dsp_biquad(int32_t out[5], unsigned int type, unsigned int hz,
 
 /* Follows Rockbox lib/rbcodec/dsp/dsp_filter.c filter_shelf_coefs and
  * filter_bishelf_coefs (Copyright (C) 2006-2007 Thom Johansen). Modified by
- * the RevolaOS authors, 2026. Rockbox is GPL-2.0-or-later; this version is
- * GPL-3.0-only.
+ * the RepriseOS and RevolaOS authors, 2026. Rockbox is GPL-2.0-or-later; this
+ * version is GPL-3.0-only.
  *
  * Each shelf is a bilinear first-order section at s = sin and c = cos of
  * pi f / rate with g = 10^(dB / 40): the low shelf (s g + c, s g - c) over

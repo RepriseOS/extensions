@@ -1,7 +1,5 @@
 # EU Volume Limit
 
-By paviro.
-
 Gives an EU iPod the volume behaviour of a non-EU one. With the EU Volume Limit switch in Settings > Volume Limit off, the volume goes 15% higher; with it on, the EU cap stays. Other iPods are unchanged.
 
 | | Stock EU iPod | With the extension |

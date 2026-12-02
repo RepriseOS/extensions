@@ -1,8 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* Based on RepriseOS payload/sleep_timer.c (91d94ce) by kayboll.
- *
- * Sleep Timer in the Now Playing context menu: Apple's sleep timer choices as
+/* Sleep Timer in the Now Playing context menu: Apple's sleep timer choices as
  * a full-width list. Choosing one sets the stock timer, the one Extras >
  * Alarms > Sleep Timer sets, and returns to Now Playing. While the timer runs,
  * Now Playing shows the minutes left and a moon before the shuffle icon. */

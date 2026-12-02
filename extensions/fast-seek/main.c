@@ -1,8 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* The same approach as RepriseOS pull request 63 by kayboll, arrived at
- * independently. */
-
 /* Apple's MP4 parser seeks by stepping through every sample from its current
  * position, or from the first sample when the target lies behind, until the
  * presentation time reaches the target: about 155 instructions per AAC frame and

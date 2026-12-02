@@ -9,7 +9,8 @@
  * before the limiter.
  *
  * Based on Rockbox lib/rbcodec/dsp/pbe.c (Copyright (C) 2014 by Chiwen
- * Chang). */
+ * Chang). Modified by the RepriseOS and RevolaOS authors, 2026. Rockbox is
+ * GPL-2.0-or-later; this version is GPL-3.0-only. */
 
 #include "dsp.h"
 #include "shared.h"

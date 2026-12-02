@@ -1,80 +1,55 @@
 RepriseOS extensions
-
-Balance, Crossfeed, DSP and the Night Shift scheduling and gamma code are from
-RevolaOS extensions, revision 36d197b180e55a304ea0468de4330c0d07fe715f.
-Night Shift derives from kayboll’s RepriseOS work. Playback Log derives from
-the work of brilliant-alien and lgreitis in osos-lab. Its Settings artwork is
-from osos-lab commit 10485fa. Album Artists, File Info and Playback Queue are
-from RevolaOS extensions, revision 900d5c4ea61e31834d85f9b62c353ce48e58419a,
-and derive from the RepriseOS core: Album Artists by lgreitis, File Info by
-lgreitis and paviro, Play Next and Play Last by lgreitis and brilliant-alien,
-and Up Next by Alex Ball. Their Settings icons are Cupertino Icons glyphs
-(MIT), see the LICENSE.cupertino-icons beside each. Equalizer, Clicker Modes,
-iAP Auth Bypass and EU Volume Limit are from RevolaOS extensions, revision
-509cd1630325a53495798541c170e72854bbb17e. Equalizer, Clicker Modes and iAP
-Auth Bypass derive from the RepriseOS core: Custom EQ by lgreitis and paviro,
-clicker modes by Alex Ball and lgreitis, iAP auth bypass by RaduTek; EU Volume
-Limit is by paviro. Equalizer's Settings icon is the core's own settings-eq
-art; the other three are Cupertino Icons glyphs (MIT), see the
-LICENSE.cupertino-icons beside each. Homebrew is from RevolaOS extensions,
-revision 509cd1630325a53495798541c170e72854bbb17e, and derives from the
-RepriseOS core's homebrew patch by lgreitis; its catalog icon is a Cupertino
-Icons glyph (MIT). Appearance is from RevolaOS extensions, revision
-a32d616f5a06, and derives from the RepriseOS core's Dark Mode by lgreitis and
-Alex Ball; its Settings icons are Cupertino Icons glyphs (MIT), see the
-LICENSE.cupertino-icons beside them, and the Classic theme it carries is built
-by the rvt compiler in themes/ (see themes/NOTICE). Night Shift's hosted row and
-choice screen are from RevolaOS extensions, revision d04fa7d. Channels,
-Compressor, Surround, Bass Enhancement, Fatigue Reduction and Sound Menu are
-from RevolaOS extensions, revision a32d616f5a06, as are the Sound Menu rows of
-Crossfeed, Balance and Equalizer. Channels, Compressor and Fatigue Reduction are
-ported from Rockbox and Bass Enhancement and Surround are based on it (see the
-Rockbox entry below). The Fatigue Reduction and Sound Menu icons are Cupertino
-Icons glyphs (MIT), see the LICENSE.cupertino-icons beside each. Sleep Timer,
-Fast Seek and Long Audio Fix are from RevolaOS extensions, revision
-c179e6dc21ea8a32e46bf9af1d0906c8793190e8. Sleep Timer is based on kayboll’s
-RepriseOS Sleep Timer shortcut; Fast Seek and Long Audio Fix are the same fixes
-as kayboll’s RepriseOS pull requests 63 and 62. Their catalog icons and the
-Sleep Timer moon are Cupertino Icons glyphs (MIT), see the
-LICENSE.cupertino-icons beside each. Chapter Menu and Chapter Marks are from
-RevolaOS extensions, revision 72562b52fe7e4074a3479caac86b84ec1d285966; their
-catalog icons are Cupertino Icons glyphs (MIT) as well. Progress Indicator is
-from RevolaOS extensions, revision 72562b52fe7e4074a3479caac86b84ec1d285966. Its
-catalog icon is a Cupertino Icons glyph (MIT), see the LICENSE.cupertino-icons
-beside it. Cover Grid is from RevolaOS extensions, revision
-72562b52fe7e4074a3479caac86b84ec1d285966; its catalog icon is a Cupertino Icons
-glyph (MIT), see the LICENSE.cupertino-icons beside it. Library Sorting is from
-RevolaOS extensions, revision cc45c0213ec53ce15c0a478e971749f601abefa1. Its
-Settings icon is a Cupertino Icons glyph (MIT), see the LICENSE.cupertino-icons
-beside it. The original RevolaOS notice follows.
-
-RevolaOS
-Copyright (C) 2026 The RevolaOS Authors. GPL-3.0-only.
-The authors are the contributors recorded in each repository's git history.
-
-Derived from RepriseOS (https://github.com/lgreitis/osos-lab), forked at
-commit 8fc840d591f48aef8b7a0ff8ff20c35cb0d91475, November 2026. Later
-upstream changes are ported individually; each port names its upstream
-commit in the commit message.
 Copyright (C) lgreitis and RepriseOS contributors. GPL-3.0-only.
-Modified by the RevolaOS authors since 2026-11-08.
-RepriseOS's history at the fork point is archived in the
-revola-repriseos-heritage repository.
+The contributors are recorded in this repository's git history.
 
 Files that carry an "Adapted from" or copyright header keep that header.
 
+Extensions derived from the RepriseOS core and related work:
+
+- Album Artists derives from Album Artists by lgreitis.
+- File Info derives from File Info by lgreitis.
+- Playback Queue derives from Play Next and Play Last by lgreitis and
+  brilliant-alien. Its Up Next screen derives from Up Next by Alex Ball.
+- The DSP library's coefficient and math routines derive from the EQ
+  coefficients by lgreitis.
+- Equalizer derives from Custom EQ by lgreitis. Its Settings icon is the
+  core's settings-eq art.
+- Clicker Modes derives from the clicker modes by Alex Ball and lgreitis.
+- iAP Auth Bypass derives from the iAP auth bypass by RaduTek.
+- Homebrew derives from the homebrew patch by lgreitis.
+- Appearance derives from Dark Mode by lgreitis and Alex Ball. The Classic
+  theme it carries is built by the rvt compiler in themes/ (see themes/NOTICE).
+- Night Shift derives from kayboll's RepriseOS work.
+- Playback Log derives from the work of brilliant-alien and lgreitis in
+  osos-lab. Its Settings artwork is from osos-lab commit 10485fa.
+
 Third-party work included or built upon:
 
-- Rockbox (https://github.com/Rockbox/rockbox): the crossfeed and shelving
-  filters, the channel modes, the compressor and the auditory fatigue
-  reduction filters; Bass Enhancement and Surround are based on its perceptual
-  bass enhancement and Haas surround. GPL-2.0-or-later.
-- Cupertino Icons (https://github.com/flutter/packages): the Appearance
-  Settings glyphs, the Fatigue Reduction ear, the Sleep Timer moon and the
-  Library Sorting arrows. MIT, see appearance/assets/LICENSE.cupertino-icons,
-  fatigue-reduction/assets/LICENSE.cupertino-icons,
-  sleep-timer/assets/LICENSE.cupertino-icons and
-  library-sorting/assets/LICENSE.cupertino-icons.
+- Rockbox (https://github.com/Rockbox/rockbox), GPL-2.0-or-later. Each file
+  taken from it keeps its Rockbox copyright lines and a modification notice.
+  Ported files stay GPL-2.0-or-later. Files based on it are GPL-3.0-only.
+  - lib/rbcodec/dsp/crossfeed.c, Copyright (C) 2006 Thom Johansen, 2010
+    Bertrik Sikken, 2012 Michael Sevakis: ported in Crossfeed's
+    crossfeed.c. It is the basis of Crossfeed's design.c and response.c.
+    Crossfeed's Simple mode models Jan Meier's passive crossfeed circuit.
+  - lib/rbcodec/dsp/dsp_filter.c, Copyright (C) 2006-2007 Thom Johansen: the
+    basis of the shelving filters in the DSP library and Crossfeed.
+  - lib/rbcodec/dsp/channel_mode.c, Copyright (C) 2006 Thom Johansen, 2012
+    Michael Sevakis: ported in Channels.
+  - lib/rbcodec/dsp/compressor.c, Copyright (C) 2009 Jeffrey Goode: ported in
+    Compressor.
+  - lib/rbcodec/dsp/afr.c, Copyright (C) 2014 Chiwen Chang: ported in Fatigue
+    Reduction.
+  - lib/rbcodec/dsp/pbe.c, Copyright (C) 2014 Chiwen Chang: the basis of Bass
+    Enhancement.
+  - lib/rbcodec/dsp/surround.c, Copyright (C) 2014 Chiwen Chang: the basis of
+    Surround.
+- Cupertino Icons (https://github.com/flutter/packages): the icons of Album
+  Artists, Appearance, Chapter Marks, Chapter Menu, Clicker Modes, Cover Grid,
+  EU Volume Limit, Extension Info, Fast Seek, Fatigue Reduction, File Info,
+  Homebrew, iAP Auth Bypass, Library Sorting, Long Audio Fix, Night Shift,
+  Playback Queue, Progress Indicator, Sleep Timer and Sound Menu. MIT, see
+  assets/LICENSE.cupertino-icons in each of these extensions.
 - The Classic theme's dark background, carried by the Appearance extension, is
   RepriseOS's themes/dark/background-dark-image.png by lgreitis (5ec8799).
   GPL-3.0-only.

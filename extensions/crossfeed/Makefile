@@ -5,4 +5,4 @@ main_SOURCES := main.c design.c modes.c
 main_ARM_SOURCES := crossfeed.c
 editor_SOURCES := editor.c response.c labels.c modes.c
 EXTRA_CFLAGS := -I../shared
-include $(or $(SDK),$(error set SDK to an unpacked revola SDK))/rv.mk
+include $(or $(SDK),$(error set SDK to an unpacked RVX SDK))/rv.mk

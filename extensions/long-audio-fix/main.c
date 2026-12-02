@@ -1,7 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* The same fix as RepriseOS pull request 62 by kayboll, arrived at independently. */
-
 /* The MP4 parser compares a track's 64-bit decode time with its edit list after
  * sign-extending the low word, so past 2^31 media ticks (13:31:35 at 44.1 kHz)
  * every sample counts as outside the edit and the track ends. Each site holds
