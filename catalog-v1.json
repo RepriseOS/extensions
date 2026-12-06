@@ -2,6 +2,114 @@
   "schema_version": 1,
   "extensions": [
     {
+      "id": "album-artists",
+      "name": "Album Artists",
+      "description": "Browse the library by Album Artist, falling back to Artist, from Music or the Main Menu.",
+      "version": "0.1.6",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "category": "media",
+      "api": "2.4",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/album-artists",
+      "tag_prefix": "album-artists/v",
+      "details": "Choose Album Artists in Music to browse the library by Album Artist, with the Artist as the fallback. Settings > Music Menu and Settings > Main Menu show or hide the row.",
+      "release": {
+        "tag": "album-artists/v0.1.6",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/album-artists%2Fv0.1.6",
+        "commit": "a94b62857e9267222f2dd7b3eed85ecf23eb1df6",
+        "published_at": "2026-12-06T13:18:44Z"
+      },
+      "package": {
+        "url": "assets/album-artists/35cae936c516233d76066ad35129dd97fb61ad985ed5a63ca725034c36b5f37d/album-artists.rvx",
+        "sha256": "35cae936c516233d76066ad35129dd97fb61ad985ed5a63ca725034c36b5f37d",
+        "size": 9584
+      },
+      "stability": "beta",
+      "icon": {
+        "url": "assets/album-artists/cdfe87cc1ce6eda3fcc0259c5f5944e0973061bbf1fb9f5138a782ede3eff9a9/settings-album-artists.png",
+        "sha256": "cdfe87cc1ce6eda3fcc0259c5f5944e0973061bbf1fb9f5138a782ede3eff9a9",
+        "size": 1261,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [
+        {
+          "url": "assets/album-artists/8b37230cf0ddae157ce2b71ce8f5b30303ee2908a98545b07d0439b21271d06d/list.png",
+          "sha256": "8b37230cf0ddae157ce2b71ce8f5b30303ee2908a98545b07d0439b21271d06d",
+          "size": 7015,
+          "width": 320,
+          "height": 240,
+          "alt": "The Album Artists list: All Albums, then the album artists of the library."
+        },
+        {
+          "url": "assets/album-artists/d5549c8c770588d94c097d42c608f57e699b61f8ed7b8e38f26594651a9eec4f/albums.png",
+          "sha256": "d5549c8c770588d94c097d42c608f57e699b61f8ed7b8e38f26594651a9eec4f",
+          "size": 17553,
+          "width": 320,
+          "height": 240,
+          "alt": "An album artist's albums with their artwork and song counts."
+        }
+      ],
+      "min_repriseos": "0.5.0"
+    },
+    {
+      "id": "appearance",
+      "name": "Appearance",
+      "description": "Dark Mode, Accent and themes that recolour the screens and replace the artwork.",
+      "version": "0.1.6",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "category": "system",
+      "api": "2.4",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/appearance",
+      "tag_prefix": "appearance/v",
+      "details": "Settings > Appearance, after Brightness, holds Theme, Accent, Dark Mode (Auto, On or Off), Menu Covers and Now Playing Cover. Classic's dark look is derived from the stock artwork on the iPod; other themes are .rvt files in /Reprise/Themes, built with the compiler in the extensions repository. The first load imports the core's former Dark Mode switch.",
+      "release": {
+        "tag": "appearance/v0.1.6",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/appearance%2Fv0.1.6",
+        "commit": "a94b62857e9267222f2dd7b3eed85ecf23eb1df6",
+        "published_at": "2026-12-06T13:18:48Z"
+      },
+      "package": {
+        "url": "assets/appearance/369040927a98b7618b75a7f2149572c30e6c3a6e50bd98733aa1df4e6c3cce95/appearance.rvx",
+        "sha256": "369040927a98b7618b75a7f2149572c30e6c3a6e50bd98733aa1df4e6c3cce95",
+        "size": 140820
+      },
+      "stability": "beta",
+      "icon": {
+        "url": "assets/appearance/bc957af2ead22fa7a94e262e3dce30ac58b7d6de99d9a4b8ec6087be7f72d4fe/settings-appearance.png",
+        "sha256": "bc957af2ead22fa7a94e262e3dce30ac58b7d6de99d9a4b8ec6087be7f72d4fe",
+        "size": 1426,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [
+        {
+          "url": "assets/appearance/295e9723e52ac4ff41653b6a558a3a5873d1d2ddedbd68ec6b846a3228e2f61e/appearance.png",
+          "sha256": "295e9723e52ac4ff41653b6a558a3a5873d1d2ddedbd68ec6b846a3228e2f61e",
+          "size": 27400,
+          "width": 320,
+          "height": 240,
+          "alt": "Settings > Appearance with the Theme, Accent, Dark Mode, Menu Covers and Now Playing Cover rows."
+        },
+        {
+          "url": "assets/appearance/2a90f0018ea9a4a910281533c85ab91f75e87c329e963b68b707f0e1293133c0/dark-mode.png",
+          "sha256": "2a90f0018ea9a4a910281533c85ab91f75e87c329e963b68b707f0e1293133c0",
+          "size": 25590,
+          "width": 320,
+          "height": 240,
+          "alt": "The Settings menu in Classic dark: light text on a dark background with the blue accent."
+        }
+      ],
+      "min_repriseos": "0.5.0"
+    },
+    {
       "id": "balance",
       "name": "Balance",
       "description": "Shift the sound towards the left or right ear in decibel steps, or play one ear only.",
@@ -46,6 +154,52 @@
         }
       ],
       "min_repriseos": "0.4.0"
+    },
+    {
+      "id": "clicker-modes",
+      "name": "Clicker Modes",
+      "description": "Choose where the click wheel sound plays: the iPod's speaker, headphones, both or off.",
+      "version": "0.1.5",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "category": "system",
+      "api": "2.4",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/clicker-modes",
+      "tag_prefix": "clicker-modes/v",
+      "details": "Open Settings > Clicker and press Select to cycle Off, Speaker, Headphones and Both.",
+      "release": {
+        "tag": "clicker-modes/v0.1.5",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/clicker-modes%2Fv0.1.5",
+        "commit": "a94b62857e9267222f2dd7b3eed85ecf23eb1df6",
+        "published_at": "2026-12-06T13:18:51Z"
+      },
+      "package": {
+        "url": "assets/clicker-modes/1c22ad1edb81388c81903417587f820a468650e74c80f09ee3c8d55d928f5882/clicker-modes.rvx",
+        "sha256": "1c22ad1edb81388c81903417587f820a468650e74c80f09ee3c8d55d928f5882",
+        "size": 1008
+      },
+      "stability": "beta",
+      "icon": {
+        "url": "assets/clicker-modes/52eaebbc30a6c4d5f4913cb89e61a2f0658556daa6f824a9a66bd4d15ed65df8/settings-clicker-modes.png",
+        "sha256": "52eaebbc30a6c4d5f4913cb89e61a2f0658556daa6f824a9a66bd4d15ed65df8",
+        "size": 1490,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [
+        {
+          "url": "assets/clicker-modes/56cd0513fb116f4e918feab9f14baa5c0cd175b399dc8658cb68cf82da1f65e5/settings.png",
+          "sha256": "56cd0513fb116f4e918feab9f14baa5c0cd175b399dc8658cb68cf82da1f65e5",
+          "size": 33072,
+          "width": 320,
+          "height": 240,
+          "alt": "Settings > Clicker set to Headphones, with the Headphones description in the preview pane."
+        }
+      ],
+      "min_repriseos": "0.5.0"
     },
     {
       "id": "crossfeed",
@@ -100,11 +254,11 @@
       "id": "dsp",
       "name": "DSP",
       "description": "Signal processing the audio effects share: the look-ahead limiter, filter designs, the biquad cascade and the maths behind them.",
-      "version": "0.1.0",
-      "author": "RevolaOS",
+      "version": "0.1.7",
+      "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "category": "library",
-      "api": "1.74",
+      "api": "2.4",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -112,20 +266,258 @@
       "tag_prefix": "dsp/v",
       "details": "Provides the filters and signal processing functions used by Crossfeed and other audio extensions.",
       "release": {
-        "tag": "dsp/v0.1.0",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/dsp%2Fv0.1.0",
-        "commit": "0adfafd4c8d0594a7a350b1bee6cf84f3f86d089",
-        "published_at": "2026-11-24T15:05:38Z"
+        "tag": "dsp/v0.1.7",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/dsp%2Fv0.1.7",
+        "commit": "a94b62857e9267222f2dd7b3eed85ecf23eb1df6",
+        "published_at": "2026-12-06T13:18:54Z"
       },
       "package": {
-        "url": "assets/dsp/fb40f7fd2c2de8aecf056ff82e6d032a36eea075753ab56a2fe7027ed3b28b96/dsp.rvx",
-        "sha256": "fb40f7fd2c2de8aecf056ff82e6d032a36eea075753ab56a2fe7027ed3b28b96",
-        "size": 10352
+        "url": "assets/dsp/75b1f32de4f6bd35f9082c0336d6765226de9ec7188382a569fc226226c7f1f7/dsp.rvx",
+        "sha256": "75b1f32de4f6bd35f9082c0336d6765226de9ec7188382a569fc226226c7f1f7",
+        "size": 10804
       },
       "stability": "beta",
       "note": "Partly adapted from RepriseOS",
       "screenshots": [],
-      "min_repriseos": "0.4.0"
+      "min_repriseos": "0.5.0"
+    },
+    {
+      "id": "equalizer",
+      "name": "Equalizer",
+      "description": "Stop the EQ presets from distorting, and add a Custom preset with five bands you shape yourself.",
+      "version": "0.1.5",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "category": "effects",
+      "api": "2.4",
+      "requires": [
+        "dsp"
+      ],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/equalizer",
+      "tag_prefix": "equalizer/v",
+      "details": "Choose Custom at the end of Settings > EQ, then open Settings > Edit EQ to shape its five bands. Every preset runs through the extension's own filter chain, which keeps loud passages from distorting.",
+      "release": {
+        "tag": "equalizer/v0.1.5",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/equalizer%2Fv0.1.5",
+        "commit": "a94b62857e9267222f2dd7b3eed85ecf23eb1df6",
+        "published_at": "2026-12-06T13:18:58Z"
+      },
+      "package": {
+        "url": "assets/equalizer/febfd92a2d6dd8bb1e7d43520cbe86c874fe3f0b654192fc557f90dfb0065383/equalizer.rvx",
+        "sha256": "febfd92a2d6dd8bb1e7d43520cbe86c874fe3f0b654192fc557f90dfb0065383",
+        "size": 12112
+      },
+      "stability": "beta",
+      "icon": {
+        "url": "assets/equalizer/5d3e95acd03f29f3a54ce71b0afa20816659de609446fdab7597835754eaeaa4/settings-eq.png",
+        "sha256": "5d3e95acd03f29f3a54ce71b0afa20816659de609446fdab7597835754eaeaa4",
+        "size": 1429,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [
+        {
+          "url": "assets/equalizer/3df17f3f83667c0b6766eb0736c441aabd932528340b676b329a48150d291be8/editor.png",
+          "sha256": "3df17f3f83667c0b6766eb0736c441aabd932528340b676b329a48150d291be8",
+          "size": 10908,
+          "width": 320,
+          "height": 240,
+          "alt": "The Custom EQ editor, opened from Settings > Edit EQ: the response curve above the five bands and their parameters."
+        }
+      ],
+      "min_repriseos": "0.5.0"
+    },
+    {
+      "id": "eu-volume-limit",
+      "name": "EU Volume Limit",
+      "description": "Turns off the EU volume cap: 15% more volume with the limit switch off, no high-volume warning and no automatic lowering of the volume.",
+      "version": "0.1.5",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "category": "media",
+      "api": "2.4",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/eu-volume-limit",
+      "tag_prefix": "eu-volume-limit/v",
+      "details": "On an EU iPod, turn the EU Volume Limit switch in Settings > Volume Limit off for the full volume range, no high-volume warning and no automatic lowering. Other iPods are unchanged.",
+      "release": {
+        "tag": "eu-volume-limit/v0.1.5",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/eu-volume-limit%2Fv0.1.5",
+        "commit": "a94b62857e9267222f2dd7b3eed85ecf23eb1df6",
+        "published_at": "2026-12-06T13:19:02Z"
+      },
+      "package": {
+        "url": "assets/eu-volume-limit/317e8494ed5c523db472dec2124c4352c6b23bfccfa64558724c27442eae08a2/eu-volume-limit.rvx",
+        "sha256": "317e8494ed5c523db472dec2124c4352c6b23bfccfa64558724c27442eae08a2",
+        "size": 512
+      },
+      "stability": "beta",
+      "icon": {
+        "url": "assets/eu-volume-limit/4f0c8b6f31eee3a329f6eddbe845b856ab414ef11384949ca309f190fc0faaa2/settings-eu-volume-limit.png",
+        "sha256": "4f0c8b6f31eee3a329f6eddbe845b856ab414ef11384949ca309f190fc0faaa2",
+        "size": 2009,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [],
+      "min_repriseos": "0.5.0"
+    },
+    {
+      "id": "file-info",
+      "name": "File Info",
+      "description": "Show a song, episode, audiobook or video's tags and file properties from its context menu.",
+      "version": "0.1.5",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "category": "media",
+      "api": "2.4",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/file-info",
+      "tag_prefix": "file-info/v",
+      "details": "Hold Select on a song, podcast or iTunes U episode, audiobook, movie, TV episode or video playlist entry, or in Now Playing, then choose File Info to see its tags and file properties.",
+      "release": {
+        "tag": "file-info/v0.1.5",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/file-info%2Fv0.1.5",
+        "commit": "a94b62857e9267222f2dd7b3eed85ecf23eb1df6",
+        "published_at": "2026-12-06T13:19:05Z"
+      },
+      "package": {
+        "url": "assets/file-info/41499cf13ad8644dff03ab1adcc0434ce375c84b64f295829b1adda1236d707c/file-info.rvx",
+        "sha256": "41499cf13ad8644dff03ab1adcc0434ce375c84b64f295829b1adda1236d707c",
+        "size": 4568
+      },
+      "stability": "beta",
+      "icon": {
+        "url": "assets/file-info/0bb6a2557c8e31d8ebd983ef27272c596729e47aea00b609fcc866eef28230f8/settings-file-info.png",
+        "sha256": "0bb6a2557c8e31d8ebd983ef27272c596729e47aea00b609fcc866eef28230f8",
+        "size": 1287,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [
+        {
+          "url": "assets/file-info/c7edbb9a56a56ca6c1f53c16694e1fe6569647d4578c807853c6af4af99dd527/context-menu.png",
+          "sha256": "c7edbb9a56a56ca6c1f53c16694e1fe6569647d4578c807853c6af4af99dd527",
+          "size": 10195,
+          "width": 320,
+          "height": 240,
+          "alt": "A song's context menu with File Info above Play Next and Play Last."
+        },
+        {
+          "url": "assets/file-info/0184cae8c6bfdefba9c60c2ba23d1ea456bd95c89c7596e528c4d7a903b7b918/song.png",
+          "sha256": "0184cae8c6bfdefba9c60c2ba23d1ea456bd95c89c7596e528c4d7a903b7b918",
+          "size": 11807,
+          "width": 320,
+          "height": 240,
+          "alt": "File Info for a compilation track: Title, Artist, Album Artist, Album and Year."
+        }
+      ],
+      "min_repriseos": "0.5.0"
+    },
+    {
+      "id": "homebrew",
+      "name": "Homebrew",
+      "description": "Apps and games from /Reprise/Apps and /Reprise/Games under Extras, started without an Apple signature.",
+      "version": "0.1.5",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "category": "system",
+      "api": "2.4",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/homebrew",
+      "tag_prefix": "homebrew/v",
+      "details": "In disk mode, copy a package folder to /Reprise/Games/<id>/ or /Reprise/Apps/<id>/. Games appear in Extras > Games beside the stock ones; Apps gets its own row under Extras. Manifests in those two folders skip Apple's signature check; games under iPod_Control keep it.",
+      "release": {
+        "tag": "homebrew/v0.1.5",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/homebrew%2Fv0.1.5",
+        "commit": "a94b62857e9267222f2dd7b3eed85ecf23eb1df6",
+        "published_at": "2026-12-06T13:19:09Z"
+      },
+      "package": {
+        "url": "assets/homebrew/58e1dbd832e6b02b001d9ec43bf5e31fdf1c1c1fdb83d97da4f6397098b2f1d9/homebrew.rvx",
+        "sha256": "58e1dbd832e6b02b001d9ec43bf5e31fdf1c1c1fdb83d97da4f6397098b2f1d9",
+        "size": 14656
+      },
+      "stability": "beta",
+      "icon": {
+        "url": "assets/homebrew/87510bbc5ea6753e75a7e32e5cee671a1dba0211c2dab3e9e69e4c0bc5701143/settings-homebrew.png",
+        "sha256": "87510bbc5ea6753e75a7e32e5cee671a1dba0211c2dab3e9e69e4c0bc5701143",
+        "size": 1044,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [
+        {
+          "url": "assets/homebrew/71f9f0c24b0a704468770f385d8fefd06bea1d5b400567f7cd6af5167a83f6f1/apps-row.png",
+          "sha256": "71f9f0c24b0a704468770f385d8fefd06bea1d5b400567f7cd6af5167a83f6f1",
+          "size": 27521,
+          "width": 320,
+          "height": 240,
+          "alt": "Extras with the Apps row selected and its picture in the pane."
+        },
+        {
+          "url": "assets/homebrew/52cc87b223d1cb183bd75b99abf04908017f284b237dc5094a81d33b1cd046dd/apps.png",
+          "sha256": "52cc87b223d1cb183bd75b99abf04908017f284b237dc5094a81d33b1cd046dd",
+          "size": 6539,
+          "width": 320,
+          "height": 240,
+          "alt": "The Apps list with a homebrew app."
+        },
+        {
+          "url": "assets/homebrew/cb9eb10f3ef45c13a94e2357c4b4e87fd88741b3f4cc9d8bc6a9b4f1ecf6edd1/games.png",
+          "sha256": "cb9eb10f3ef45c13a94e2357c4b4e87fd88741b3f4cc9d8bc6a9b4f1ecf6edd1",
+          "size": 24787,
+          "width": 320,
+          "height": 240,
+          "alt": "Extras > Games listing a homebrew game beside the stock games."
+        }
+      ],
+      "min_repriseos": "0.5.0"
+    },
+    {
+      "id": "iap-auth-bypass",
+      "name": "iAP Auth Bypass",
+      "description": "Let accessories use authentication-gated iAP commands without an Apple authentication chip.",
+      "version": "0.1.5",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "category": "system",
+      "api": "2.4",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/iap-auth-bypass",
+      "tag_prefix": "iap-auth-bypass/v",
+      "details": "Enable the extension and connect an accessory without an Apple authentication chip; its authentication-gated iAP commands then work. Nothing is added to the menus.",
+      "release": {
+        "tag": "iap-auth-bypass/v0.1.5",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/iap-auth-bypass%2Fv0.1.5",
+        "commit": "a94b62857e9267222f2dd7b3eed85ecf23eb1df6",
+        "published_at": "2026-12-06T13:19:12Z"
+      },
+      "package": {
+        "url": "assets/iap-auth-bypass/8207dca058191395d2ac7aba652841d14649c45ac695b2babf6151f655ee5105/iap-auth-bypass.rvx",
+        "sha256": "8207dca058191395d2ac7aba652841d14649c45ac695b2babf6151f655ee5105",
+        "size": 424
+      },
+      "stability": "beta",
+      "icon": {
+        "url": "assets/iap-auth-bypass/904f0cb932bb39f4df419dca839d6ad58de005d3add2a324eb42c33beadb0cee/settings-iap-auth-bypass.png",
+        "sha256": "904f0cb932bb39f4df419dca839d6ad58de005d3add2a324eb42c33beadb0cee",
+        "size": 2118,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [],
+      "min_repriseos": "0.5.0"
     },
     {
       "id": "night-shift",
@@ -224,6 +616,68 @@
         }
       ],
       "min_repriseos": "0.4.0"
+    },
+    {
+      "id": "playback-queue",
+      "name": "Playback Queue",
+      "description": "Queue songs, albums, artists or podcast episodes with Play Next or Play Last. View and edit queued items at any time.",
+      "version": "0.1.5",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "category": "media",
+      "api": "2.4",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/playback-queue",
+      "tag_prefix": "playback-queue/v",
+      "details": "Hold Select on a song, album, artist or podcast episode and choose Play Next or Play Last. Choose Up Next in Music, or from the Now Playing context menu, to reorder, remove or clear the upcoming items.",
+      "release": {
+        "tag": "playback-queue/v0.1.5",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/playback-queue%2Fv0.1.5",
+        "commit": "a94b62857e9267222f2dd7b3eed85ecf23eb1df6",
+        "published_at": "2026-12-06T13:19:16Z"
+      },
+      "package": {
+        "url": "assets/playback-queue/a7d2716115ace7f93a04769ce0a3f52abe53694066dd126df9606f2fa596ac1c/playback-queue.rvx",
+        "sha256": "a7d2716115ace7f93a04769ce0a3f52abe53694066dd126df9606f2fa596ac1c",
+        "size": 6956
+      },
+      "stability": "beta",
+      "icon": {
+        "url": "assets/playback-queue/d9344b947718312375f6dcecb0ebe52927d589bc9f7034256b451e9b46774bbc/settings-playback-queue.png",
+        "sha256": "d9344b947718312375f6dcecb0ebe52927d589bc9f7034256b451e9b46774bbc",
+        "size": 1005,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [
+        {
+          "url": "assets/playback-queue/14008f5be968dc5063bcfbf319ba8aed67719e5525819753c546b487cf5fef66/up-next.png",
+          "sha256": "14008f5be968dc5063bcfbf319ba8aed67719e5525819753c546b487cf5fef66",
+          "size": 16119,
+          "width": 320,
+          "height": 240,
+          "alt": "Up Next listing the upcoming songs with their artists."
+        },
+        {
+          "url": "assets/playback-queue/af7df4dc6f0c3cc8eaf14beb052745869d8686d6e24b5c63733ea559e0bb812d/item-menu.png",
+          "sha256": "af7df4dc6f0c3cc8eaf14beb052745869d8686d6e24b5c63733ea559e0bb812d",
+          "size": 9742,
+          "width": 320,
+          "height": 240,
+          "alt": "Holding Select on an Up Next item: Move to Top, Move Up, Remove, Browse Compilation, File Info and Clear Up Next."
+        },
+        {
+          "url": "assets/playback-queue/3c8fb33ae0180321f42ab8e3b25d7ceb5b5edff3c30410a2d5f05738b73cd10e/clear.png",
+          "sha256": "3c8fb33ae0180321f42ab8e3b25d7ceb5b5edff3c30410a2d5f05738b73cd10e",
+          "size": 10170,
+          "width": 320,
+          "height": 240,
+          "alt": "The Clear Up Next question with its Clear and Cancel buttons."
+        }
+      ],
+      "min_repriseos": "0.5.0"
     }
   ]
 }
