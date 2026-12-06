@@ -4,7 +4,7 @@ Partly adapted from the RepriseOS core's [Custom EQ](https://github.com/RepriseO
 
 Plays Apple's EQ presets without distortion on loud passages and adds a Custom preset with five bands. Each preset is lowered by its peak gain to keep loud passages from clipping.
 
-The EQ list gains Custom after Apple's presets. While Custom is selected, an Edit EQ row after EQ shapes it. The wheel picks a band, and Select steps into its parameters and edits one. Holding Select resets the highlighted band or parameter. Changes apply immediately. Moving the Hold switch shows the response curve. Custom keeps playing on tracks with their own EQ setting, as Flat does.
+The EQ list gains Custom after Apple's presets. While Custom is selected, an Edit EQ row after EQ shapes it. The wheel picks a band, and Select steps into its parameters and edits one. Holding Select resets the highlighted band or parameter. On a band that is off, only Type and Precut can be picked. Gain, Frequency and Q are greyed. Changes apply immediately. Moving the Hold switch shows the response curve. Custom keeps playing on tracks with their own EQ setting, as Flat does.
 
 Each of the five bands has:
 

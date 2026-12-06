@@ -2,8 +2,8 @@
 
 /* The Compressor screen: the output level for every input level, as the six
  * values shape it, over two rows of the switch and the values. The wheel picks
- * a value, Select edits it, holding Select puts it back to its default and
- * Menu steps back out. Every change plays at once. */
+ * State or, while on, a value. Select edits it, holding Select puts it back to
+ * its default and Menu steps back out. Every change plays at once. */
 
 #include "labels.h"
 #include "rv_canvas.h"
@@ -152,7 +152,7 @@ static void draw_plot(const struct rv_canvas *c)
     draw_curve(c, 1, 2, RV_CANVAS_ACCENT);
 }
 
-/* The values read inactive while the compressor is off; they still edit. */
+/* The values read inactive while the compressor is off. */
 static void draw_parameters(const struct rv_canvas *c)
 {
     int row_height =
@@ -193,7 +193,9 @@ static void draw(const struct rv_context *ctx, int width, int height)
 static void wheel(int delta)
 {
     if (editor.input.depth == DEPTH_PARAMETER) {
-        editor.parameter = rv_clamp(editor.parameter + delta, 0, PARAM_COUNT - 1);
+        /* While off the wheel stays on State. */
+        int last = editor.on ? PARAM_COUNT - 1 : PARAM_ON;
+        editor.parameter = rv_clamp(editor.parameter + delta, 0, last);
         return;
     }
     int previous = value(editor.parameter);

@@ -12,7 +12,7 @@ Settings > Crossfeed shows what each ear hears, with Mode and the Custom values 
 | Simple | Meier's circuit, with no settings |
 | Custom | each channel reaches the other after about 300 µs, with its highs turned down, and the direct path is lowered; set by the values below |
 
-Precut and the shape values are greyed outside Custom and can be edited ahead of time.
+Outside Custom only Mode can be picked. The other values are greyed and show what Off or Simple plays. For Simple, Direct and Cross are its levels in the bass.
 
 | Value | Range | Default |
 |---|---|---|

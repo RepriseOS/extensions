@@ -4,7 +4,7 @@ Ported from Rockbox's compressor (`lib/rbcodec/dsp/compressor.c`) by Jeffrey Goo
 
 Turns loud passages down so quiet ones stay audible. Runs after Channels on the shared [output stage](https://github.com/RepriseOS/repriseos/blob/main/rvx-sdk/docs/audio.md).
 
-Settings > Compressor shows the curve and the values below it. Select edits a value and holding Select resets it. Changes apply immediately and are saved. Switching off keeps the values.
+Settings > Compressor shows the curve and the values below it. Select edits a value and holding Select resets it. Changes apply immediately and are saved. Switching off keeps the values. While off, the other values are greyed. Only State can be picked.
 
 | Value | Range | Default | What it does |
 |---|---|---|---|

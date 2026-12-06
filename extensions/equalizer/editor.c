@@ -2,8 +2,9 @@
 
 /* The Custom EQ editor: five gain bars over a row of the selected band's
  * parameters. The wheel picks a band; Select moves into the parameters and
- * then into editing one, holding Select puts what is highlighted back to its
- * default, Menu steps back out. Every change plays at once through the link
+ * then into editing one. On a band that is Off only Type and Precut take the
+ * wheel. Holding Select puts what is highlighted back to its default, Menu
+ * steps back out. Every change plays at once through the link
  * main passed as the screen's argument. The hold switch shows the response
  * curve of what plays.
  *
@@ -69,6 +70,14 @@ static unsigned int slot(int band, int parameter)
 static unsigned int choice(const struct rv_context *ctx, int band, int parameter)
 {
     return link(ctx)->values[slot(band, parameter)];
+}
+
+/* The last parameter the wheel reaches on the selected band. An Off band plays
+ * no Gain, Frequency or Q. Precut belongs to the whole preset. */
+static int last_parameter(const struct rv_context *ctx)
+{
+    return choice(ctx, editor.band, PARAM_TYPE) == EQ_OFF ? PARAM_PRECUT
+                                                          : PARAM_COUNT - 1;
 }
 
 static void save(const struct rv_context *ctx)
@@ -190,6 +199,7 @@ static void draw_parameters(const struct rv_context *ctx, const struct rv_canvas
     char text[PARAM_COUNT][LABEL_BYTES];
     const char *values[PARAM_COUNT];
     uint8_t states[PARAM_COUNT];
+    int last = last_parameter(ctx);
     for (int parameter = 0; parameter < PARAM_COUNT; parameter++) {
         int active = editor.input.depth != DEPTH_BAND && parameter == editor.parameter;
         values[parameter] =
@@ -197,6 +207,8 @@ static void draw_parameters(const struct rv_context *ctx, const struct rv_canvas
         states[parameter] = !active                            ? RV_CELL_IDLE
                             : editor.input.depth == DEPTH_EDIT ? RV_CELL_EDITING
                                                                : RV_CELL_SELECTED;
+        if (parameter > last)
+            states[parameter] |= RV_CELL_MUTED;
     }
     rv_canvas_fields(c, INLINE_TOP, INLINE_HEIGHT, titles, values, states,
                      INLINE_COUNT);
@@ -222,7 +234,7 @@ static void wheel(const struct rv_context *ctx, int delta)
     if (editor.input.depth == DEPTH_BAND) {
         editor.band = rv_clamp(editor.band + delta, 0, EQ_BANDS - 1);
     } else if (editor.input.depth == DEPTH_PARAMETER) {
-        editor.parameter = rv_clamp(editor.parameter + delta, 0, PARAM_COUNT - 1);
+        editor.parameter = rv_clamp(editor.parameter + delta, 0, last_parameter(ctx));
     } else {
         unsigned int at = slot(editor.band, editor.parameter);
         int previous = link(ctx)->values[at];
@@ -283,6 +295,11 @@ static int input(const struct rv_context *ctx, const struct rv_input *input)
             save(ctx);
             break;
         }
+        /* Stepping into an Off band, or turning or resetting one to Off, never
+         * leaves the highlight on a value it does not play. Wheeling past an
+         * Off band keeps the parameter for the next one. */
+        if (editor.input.depth != DEPTH_BAND)
+            editor.parameter = rv_clamp(editor.parameter, 0, last_parameter(ctx));
     }
     rv_ui_invalidate(self, NULL);
     return 1;

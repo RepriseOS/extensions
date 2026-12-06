@@ -3,8 +3,9 @@
 /* The Surround screen: what happens to the right channel, as two curves over
  * the switch, the delay and the five values that shape the stage. One curve is
  * the band that stays in place, between Low and High, the other what arrives
- * late. The wheel picks a value, Select edits it, holding Select puts it back
- * to its default and Menu steps back out. Every change plays at once. */
+ * late. The wheel picks State or, while on, a value. Select edits it, holding
+ * Select puts it back to its default and Menu steps back out. Every change
+ * plays at once. */
 
 #include "labels.h"
 #include "rv_canvas.h"
@@ -104,21 +105,21 @@ static void draw_plot(const struct rv_canvas *c)
     }
 }
 
-/* The shape values read inactive while nothing plays through the effect, Off
- * or a Mix of 0; they still edit. */
+/* The values read inactive while nothing plays through the effect: all of
+ * them while Off, the shape values at a Mix of 0. */
 static void draw_parameters(const struct rv_canvas *c)
 {
     char text[PARAM_COUNT][LABEL_BYTES];
     const char *values[PARAM_COUNT];
     uint8_t states[PARAM_COUNT];
-    int on = value(PARAM_ON) && value(PARAM_MIX) != 0;
+    int off = !value(PARAM_ON), on = !off && value(PARAM_MIX) != 0;
     for (int parameter = 0; parameter < PARAM_COUNT; parameter++) {
         values[parameter] =
             surround_label(parameter, value(parameter), text[parameter]);
         states[parameter] = parameter != editor.parameter      ? RV_CELL_IDLE
                             : editor.input.depth == DEPTH_EDIT ? RV_CELL_EDITING
                                                                : RV_CELL_SELECTED;
-        if (!on && parameter != PARAM_ON && parameter != PARAM_MIX)
+        if (!on && parameter != PARAM_ON && (off || parameter != PARAM_MIX))
             states[parameter] |= RV_CELL_MUTED;
     }
     rv_canvas_fields(c, INLINE_TOP, INLINE_HEIGHT, titles, values, states,
@@ -139,7 +140,9 @@ static void draw(const struct rv_context *ctx, int width, int height)
 static void wheel(int delta)
 {
     if (editor.input.depth == DEPTH_PARAMETER) {
-        editor.parameter = rv_clamp(editor.parameter + delta, 0, PARAM_COUNT - 1);
+        /* While Off the wheel stays on State. */
+        int last = value(PARAM_ON) ? PARAM_COUNT - 1 : PARAM_ON;
+        editor.parameter = rv_clamp(editor.parameter + delta, 0, last);
         return;
     }
     int previous = value(editor.parameter);

@@ -4,7 +4,7 @@ Based on Rockbox's Haas surround (`lib/rbcodec/dsp/surround.c`) by Chiwen Chang,
 
 Widens the stage for headphones. The right channel arrives a few milliseconds after the left, which the ear hears as space. A band you choose, where voices sit, stays in place. Runs at its own stage of the shared [output stage](https://github.com/RepriseOS/repriseos/blob/main/rvx-sdk/docs/audio.md), after Fatigue Reduction and before Channels.
 
-Settings > Surround shows the band and the delayed parts, with the values below. Select edits a value and holding Select resets it. Changes apply immediately and are saved. Switching off keeps every value.
+Settings > Surround shows the band and the delayed parts, with the values below. Select edits a value and holding Select resets it. Changes apply immediately and are saved. Switching off keeps every value. While off, the other values are greyed. Only State can be picked.
 
 | Value | Range | Default |
 |---|---|---|

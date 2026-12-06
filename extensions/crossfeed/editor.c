@@ -4,9 +4,9 @@
  * the five values of the Custom cross path. One curve is the ear's own
  * channel, the other the channel fed across; in Custom the first is flat at
  * the direct gain and the second a shelf at the cross gain in the bass and the
- * attenuation above the cutoff, both lower by the precut. The wheel picks a
- * value, Select edits it, holding Select puts it back to its default and Menu
- * steps back out. Every change plays at once. */
+ * attenuation above the cutoff, both lower by the precut. The wheel picks Mode
+ * or, in Custom, a Custom value. Select edits it, holding Select puts it back
+ * to its default and Menu steps back out. Every change plays at once. */
 
 #include "labels.h"
 #include "rv_canvas.h"
@@ -103,21 +103,35 @@ static void draw_plot(const struct rv_canvas *c)
     }
 }
 
-/* The Custom values read inactive while another mode plays; they still edit. */
+/* Simple's cross path, H = c2 z^-2 / (1 - (1 - c1) z^-1 + 2 c2 z^-2) from
+ * response.c, in Custom's terms. At 0 Hz H = c2 / (c1 + 2 c2), -12.3 dB at
+ * every rate. The ear's own channel 1 - H plays at -2.4 dB there. At 44.1 kHz,
+ * the plot's rate, H is 3 dB lower at 727 Hz. It keeps falling about 6 dB per
+ * octave, so Highs has no value. Simple has no precut. */
+static const char *const simple_values[PARAM_COUNT] = {NULL,       "0.0 dB", "-2.4 dB",
+                                                       "-12.3 dB", "-",      "730 Hz"};
+/* Off plays the own channel untouched and nothing across. */
+static const char *const off_values[PARAM_COUNT] = {NULL, "-", "0.0 dB", "-", "-", "-"};
+
+/* Outside Custom the Custom values read inactive and show what the mode plays.
+ * Custom shows the stored values. */
 static void draw_parameters(const struct rv_canvas *c)
 {
     char text[PARAM_COUNT][LABEL_BYTES];
     const char *values[PARAM_COUNT];
     uint8_t states[PARAM_COUNT];
-    int custom = value(PARAM_MODE) == CROSSFEED_CUSTOM;
+    int mode = value(PARAM_MODE);
     for (int parameter = 0; parameter < PARAM_COUNT; parameter++) {
         values[parameter] =
             crossfeed_label(parameter, value(parameter), text[parameter]);
         states[parameter] = parameter != editor.parameter      ? RV_CELL_IDLE
                             : editor.input.depth == DEPTH_EDIT ? RV_CELL_EDITING
                                                                : RV_CELL_SELECTED;
-        if (!custom && parameter != PARAM_MODE)
+        if (mode != CROSSFEED_CUSTOM && parameter != PARAM_MODE) {
+            values[parameter] = mode == CROSSFEED_SIMPLE ? simple_values[parameter]
+                                                         : off_values[parameter];
             states[parameter] |= RV_CELL_MUTED;
+        }
     }
     rv_canvas_fields(c, INLINE_TOP, INLINE_HEIGHT, titles, values, states,
                      INLINE_COUNT);
@@ -137,7 +151,10 @@ static void draw(const struct rv_context *ctx, int width, int height)
 static void wheel(int delta)
 {
     if (editor.input.depth == DEPTH_PARAMETER) {
-        editor.parameter = rv_clamp(editor.parameter + delta, 0, PARAM_COUNT - 1);
+        /* The Custom values play only in Custom. The wheel stops at Mode in the
+         * other modes. */
+        int last = value(PARAM_MODE) == CROSSFEED_CUSTOM ? PARAM_COUNT - 1 : PARAM_MODE;
+        editor.parameter = rv_clamp(editor.parameter + delta, 0, last);
         return;
     }
     int previous = value(editor.parameter);
