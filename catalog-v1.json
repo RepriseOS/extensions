@@ -113,11 +113,11 @@
       "id": "balance",
       "name": "Balance",
       "description": "Shift the sound towards the left or right ear in decibel steps, or play one ear only.",
-      "version": "0.1.0",
-      "author": "RevolaOS",
+      "version": "0.1.6",
+      "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "category": "effects",
-      "api": "1.78",
+      "api": "2.4",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -125,21 +125,21 @@
       "tag_prefix": "balance/v",
       "details": "Adjust the stereo balance from Settings > Balance. Turn the wheel to move the sound left or right, or hold Select to return to center.",
       "release": {
-        "tag": "balance/v0.1.0",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/balance%2Fv0.1.0",
-        "commit": "0adfafd4c8d0594a7a350b1bee6cf84f3f86d089",
-        "published_at": "2026-11-24T14:53:54Z"
+        "tag": "balance/v0.1.6",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/balance%2Fv0.1.6",
+        "commit": "a94b62857e9267222f2dd7b3eed85ecf23eb1df6",
+        "published_at": "2026-12-06T14:21:34Z"
       },
       "package": {
-        "url": "assets/balance/6556e3b715dda41e60e858d9fcc18687994f726c82ebcc95fb21b5f4f6ec9a05/balance.rvx",
-        "sha256": "6556e3b715dda41e60e858d9fcc18687994f726c82ebcc95fb21b5f4f6ec9a05",
-        "size": 6416
+        "url": "assets/balance/65cee056656f4dc9476169e8e3090d1f978f9ae1c35329357673d9632e1f16c1/balance.rvx",
+        "sha256": "65cee056656f4dc9476169e8e3090d1f978f9ae1c35329357673d9632e1f16c1",
+        "size": 7884
       },
       "stability": "beta",
       "icon": {
-        "url": "assets/balance/81ce3f1f131455283ab9ac8a2be9570a994494a6f693800a138422fe5e5eed3e/settings-balance.png",
-        "sha256": "81ce3f1f131455283ab9ac8a2be9570a994494a6f693800a138422fe5e5eed3e",
-        "size": 1283,
+        "url": "assets/balance/c7ff720b2e6d925af4a7afadf28d4471b4c703e9e896b547c12717599459166f/settings-balance.png",
+        "sha256": "c7ff720b2e6d925af4a7afadf28d4471b4c703e9e896b547c12717599459166f",
+        "size": 1012,
         "width": 78,
         "height": 121
       },
@@ -153,7 +153,103 @@
           "alt": "Balance set one decibel to the right with the stereo image above it."
         }
       ],
-      "min_repriseos": "0.4.0"
+      "min_repriseos": "0.5.0"
+    },
+    {
+      "id": "bass-enhancement",
+      "name": "Bass Enhancement",
+      "description": "Fuller bass and clearer mids from five fixed filters, scaled by a strength from 25 to 100 %, with the level held under full scale.",
+      "version": "0.1.5",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "category": "effects",
+      "api": "2.4",
+      "requires": [
+        "dsp"
+      ],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/bass-enhancement",
+      "tag_prefix": "bass-enhancement/v",
+      "details": "Open Settings > Bass Enhancement to fill out the bass and clear the mids with five fixed filters at a strength from 25 to 100 %. The plot shows the response.",
+      "release": {
+        "tag": "bass-enhancement/v0.1.5",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/bass-enhancement%2Fv0.1.5",
+        "commit": "a94b62857e9267222f2dd7b3eed85ecf23eb1df6",
+        "published_at": "2026-12-06T14:21:50Z"
+      },
+      "package": {
+        "url": "assets/bass-enhancement/f513127222f7de99b0740baa3714e4abce9c6f07b1da5b776f5308bf07a47203/bass-enhancement.rvx",
+        "sha256": "f513127222f7de99b0740baa3714e4abce9c6f07b1da5b776f5308bf07a47203",
+        "size": 10152
+      },
+      "stability": "beta",
+      "note": "Based on Rockbox's bass enhancement",
+      "icon": {
+        "url": "assets/bass-enhancement/dab654843dd4c349146de7dd9fa4c89e76ccaad2eb036fd5d7a29216406f9ad6/settings-bass-enhancement.png",
+        "sha256": "dab654843dd4c349146de7dd9fa4c89e76ccaad2eb036fd5d7a29216406f9ad6",
+        "size": 2443,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [
+        {
+          "url": "assets/bass-enhancement/a5113715ec956fd4522e3a3a55104f7a2e9eaeac29a1a770676d2d9d7fbc3044/editor.png",
+          "sha256": "a5113715ec956fd4522e3a3a55104f7a2e9eaeac29a1a770676d2d9d7fbc3044",
+          "size": 10053,
+          "width": 320,
+          "height": 240,
+          "alt": "The Bass Enhancement editor at 75 %, with the response plot above Strength and Precut."
+        }
+      ],
+      "min_repriseos": "0.5.0"
+    },
+    {
+      "id": "channels",
+      "name": "Channels",
+      "description": "Narrow or widen the stereo image, or play mono, one channel in both ears, karaoke or swapped channels.",
+      "version": "0.1.6",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "category": "effects",
+      "api": "2.4",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/channels",
+      "tag_prefix": "channels/v",
+      "details": "Open Settings > Channels to narrow or widen the stereo image, or play Mono, one channel in both ears, Karaoke or swapped channels.",
+      "release": {
+        "tag": "channels/v0.1.6",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/channels%2Fv0.1.6",
+        "commit": "a94b62857e9267222f2dd7b3eed85ecf23eb1df6",
+        "published_at": "2026-12-06T14:21:28Z"
+      },
+      "package": {
+        "url": "assets/channels/00884df70ddd54b80c0102755eb564be3483104112c02b3a5485719ef00ead28/channels.rvx",
+        "sha256": "00884df70ddd54b80c0102755eb564be3483104112c02b3a5485719ef00ead28",
+        "size": 9688
+      },
+      "stability": "beta",
+      "note": "Ported from Rockbox",
+      "icon": {
+        "url": "assets/channels/e37d6d42c82e8ff8b8c10298b569b5aa3d3266a7e4379506d1af03f3f005a15d/settings-channels.png",
+        "sha256": "e37d6d42c82e8ff8b8c10298b569b5aa3d3266a7e4379506d1af03f3f005a15d",
+        "size": 1366,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [
+        {
+          "url": "assets/channels/96d93842cb1dd0ab8813f676234f388e0f32f8de1455dfdc0dc1e3c4f5e854f6/editor.png",
+          "sha256": "96d93842cb1dd0ab8813f676234f388e0f32f8de1455dfdc0dc1e3c4f5e854f6",
+          "size": 8812,
+          "width": 320,
+          "height": 240,
+          "alt": "The Channels editor with the stereo image plot above Mode and Width."
+        }
+      ],
+      "min_repriseos": "0.5.0"
     },
     {
       "id": "clicker-modes",
@@ -202,14 +298,63 @@
       "min_repriseos": "0.5.0"
     },
     {
+      "id": "compressor",
+      "name": "Compressor",
+      "description": "Turn loud passages down so quiet ones can be heard without touching the volume.",
+      "version": "0.1.5",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "category": "effects",
+      "api": "2.4",
+      "requires": [
+        "dsp"
+      ],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/compressor",
+      "tag_prefix": "compressor/v",
+      "details": "Open Settings > Compressor to turn loud passages down so quiet ones stay audible. Threshold, Ratio, Knee, Makeup, Attack and Release sit under the transfer curve.",
+      "release": {
+        "tag": "compressor/v0.1.5",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/compressor%2Fv0.1.5",
+        "commit": "a94b62857e9267222f2dd7b3eed85ecf23eb1df6",
+        "published_at": "2026-12-06T14:21:25Z"
+      },
+      "package": {
+        "url": "assets/compressor/5f79bd70099e5c3c661b703cbfa684812b31e38ae5286145af197b5ecee50030/compressor.rvx",
+        "sha256": "5f79bd70099e5c3c661b703cbfa684812b31e38ae5286145af197b5ecee50030",
+        "size": 11676
+      },
+      "stability": "beta",
+      "note": "Ported from Rockbox",
+      "icon": {
+        "url": "assets/compressor/c5f8710c7b70cc37da1bc421f0ef287f91f4c2bad68015321b920d9f1e3f1dde/settings-compressor.png",
+        "sha256": "c5f8710c7b70cc37da1bc421f0ef287f91f4c2bad68015321b920d9f1e3f1dde",
+        "size": 1542,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [
+        {
+          "url": "assets/compressor/191134f202ca0ab7f1e0f03a2d0140dae4568b8b766bade211d631438089fc9b/editor.png",
+          "sha256": "191134f202ca0ab7f1e0f03a2d0140dae4568b8b766bade211d631438089fc9b",
+          "size": 15663,
+          "width": 320,
+          "height": 240,
+          "alt": "The Compressor editor switched on, with the transfer curve above State, Threshold, Ratio, Knee, Makeup, Attack and Release."
+        }
+      ],
+      "min_repriseos": "0.5.0"
+    },
+    {
       "id": "crossfeed",
       "name": "Crossfeed",
       "description": "Blends a little of each channel into the other so hard-panned stereo is easier on headphones. A simple mode or a custom filter.",
-      "version": "0.1.0",
-      "author": "RevolaOS",
+      "version": "0.1.6",
+      "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "category": "effects",
-      "api": "1.78",
+      "api": "2.4",
       "requires": [
         "dsp"
       ],
@@ -219,22 +364,22 @@
       "tag_prefix": "crossfeed/v",
       "details": "Open Settings > Crossfeed to blend the stereo channels for headphone listening. Choose Simple for a preset or Custom to adjust the filter and see its frequency response.",
       "release": {
-        "tag": "crossfeed/v0.1.0",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/crossfeed%2Fv0.1.0",
-        "commit": "0adfafd4c8d0594a7a350b1bee6cf84f3f86d089",
-        "published_at": "2026-11-24T14:53:57Z"
+        "tag": "crossfeed/v0.1.6",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/crossfeed%2Fv0.1.6",
+        "commit": "a94b62857e9267222f2dd7b3eed85ecf23eb1df6",
+        "published_at": "2026-12-06T14:21:35Z"
       },
       "package": {
-        "url": "assets/crossfeed/52bd2e48c84cdb9469250e312d120512d59df01ddfd571377a524bd30eb23050/crossfeed.rvx",
-        "sha256": "52bd2e48c84cdb9469250e312d120512d59df01ddfd571377a524bd30eb23050",
-        "size": 14864
+        "url": "assets/crossfeed/152401d8aa065cd0cbe1984388d4d10c842662351000668fcdf51c822d084063/crossfeed.rvx",
+        "sha256": "152401d8aa065cd0cbe1984388d4d10c842662351000668fcdf51c822d084063",
+        "size": 16752
       },
       "stability": "beta",
       "note": "Ported from Rockbox",
       "icon": {
-        "url": "assets/crossfeed/73d9f53bb9651aa231acc3bcb5d8929c02d928162ae50d8160236ab464563458/settings-crossfeed.png",
-        "sha256": "73d9f53bb9651aa231acc3bcb5d8929c02d928162ae50d8160236ab464563458",
-        "size": 1101,
+        "url": "assets/crossfeed/8c2402caa03b523b6d1f72fefd8631a8daab2f21cad140d45c1f96134c4f1815/settings-crossfeed.png",
+        "sha256": "8c2402caa03b523b6d1f72fefd8631a8daab2f21cad140d45c1f96134c4f1815",
+        "size": 1601,
         "width": 78,
         "height": 121
       },
@@ -248,7 +393,7 @@
           "alt": "Crossfeed in Simple mode with the response graph for each ear."
         }
       ],
-      "min_repriseos": "0.4.0"
+      "min_repriseos": "0.5.0"
     },
     {
       "id": "dsp",
@@ -360,6 +505,105 @@
         "url": "assets/eu-volume-limit/4f0c8b6f31eee3a329f6eddbe845b856ab414ef11384949ca309f190fc0faaa2/settings-eu-volume-limit.png",
         "sha256": "4f0c8b6f31eee3a329f6eddbe845b856ab414ef11384949ca309f190fc0faaa2",
         "size": 2009,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [],
+      "min_repriseos": "0.5.0"
+    },
+    {
+      "id": "extension-info",
+      "name": "Extension Info",
+      "description": "List the installed extensions with their state and memory, the reason when one fails to start, and how the iPod's memory is used.",
+      "version": "0.1.0",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "category": "system",
+      "api": "2.4",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/extension-info",
+      "tag_prefix": "extension-info/v",
+      "details": "Open Settings > Extensions to see every installed extension by category with its state and memory. An extension's page shows its version, description, the libraries it uses, the reason when it fails to start, its file and its memory. Files the core refused at boot are listed under Other with the reason. Usage shows how the iPod's memory is split between the library, the playback cache, the core and the extensions.",
+      "release": {
+        "tag": "extension-info/v0.1.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/extension-info%2Fv0.1.0",
+        "commit": "a94b62857e9267222f2dd7b3eed85ecf23eb1df6",
+        "published_at": "2026-12-06T14:21:41Z"
+      },
+      "package": {
+        "url": "assets/extension-info/65e073a2cfd1a73a0b42e4440b871683bc19d57d095baf8403b8dec225c56e97/extension-info.rvx",
+        "sha256": "65e073a2cfd1a73a0b42e4440b871683bc19d57d095baf8403b8dec225c56e97",
+        "size": 19576
+      },
+      "stability": "beta",
+      "icon": {
+        "url": "assets/extension-info/e2e7d110b1eb008c359690feb404d23dc5565762b022d828981b7e60a2f88815/extensions.png",
+        "sha256": "e2e7d110b1eb008c359690feb404d23dc5565762b022d828981b7e60a2f88815",
+        "size": 1646,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [
+        {
+          "url": "assets/extension-info/ffc743545829a2d7ecd379d91821dde87ccfc19ec14c272ef4e9dc20db3cf525/extensions.png",
+          "sha256": "ffc743545829a2d7ecd379d91821dde87ccfc19ec14c272ef4e9dc20db3cf525",
+          "size": 29879,
+          "width": 320,
+          "height": 240,
+          "alt": "Settings > Extensions with Usage and the Effects, Media, System and Libraries rows, each counting the extensions running."
+        },
+        {
+          "url": "assets/extension-info/aa82ba6e68db36d25e9dc86b9059d741ae8a212e64d23aff40caca5daa5a75a9/extension.png",
+          "sha256": "aa82ba6e68db36d25e9dc86b9059d741ae8a212e64d23aff40caca5daa5a75a9",
+          "size": 13989,
+          "width": 320,
+          "height": 240,
+          "alt": "The Equalizer page: its version and author, description, and rows for the dsp library it uses, its file and its memory."
+        },
+        {
+          "url": "assets/extension-info/a3815d15bd2a17a646a855cb12fe175b9ba6e4bb2667a3e10fc368fed893090c/usage.png",
+          "sha256": "a3815d15bd2a17a646a855cb12fe175b9ba6e4bb2667a3e10fc368fed893090c",
+          "size": 16095,
+          "width": 320,
+          "height": 240,
+          "alt": "Memory Usage: a bar of the memory used by the library and system, the playback cache, the core and the extensions, and the free memory."
+        }
+      ],
+      "min_repriseos": "0.5.0"
+    },
+    {
+      "id": "fast-seek",
+      "name": "Fast Seek",
+      "description": "Seeking in long AAC and Apple Lossless files (audiobooks, podcasts) jumps straight to the target instead of stepping through every frame on the way.",
+      "version": "0.1.5",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "category": "media",
+      "api": "2.4",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/fast-seek",
+      "tag_prefix": "fast-seek/v",
+      "details": "Seek, pick a chapter or resume in a long AAC or Apple Lossless file (M4A, M4B). Playback continues at the target right away instead of after a long pause. Nothing is added to the menus.",
+      "release": {
+        "tag": "fast-seek/v0.1.5",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/fast-seek%2Fv0.1.5",
+        "commit": "a94b62857e9267222f2dd7b3eed85ecf23eb1df6",
+        "published_at": "2026-12-06T14:21:51Z"
+      },
+      "package": {
+        "url": "assets/fast-seek/f43256009d88f61cc0e7195fb0a9427993cef7f7e90106d4706b0d01b6c26fc8/fast-seek.rvx",
+        "sha256": "f43256009d88f61cc0e7195fb0a9427993cef7f7e90106d4706b0d01b6c26fc8",
+        "size": 1352
+      },
+      "stability": "beta",
+      "icon": {
+        "url": "assets/fast-seek/c207a756712b9aa00fe1e6f3e32ce8aac44c02ecb594a58a6dfefc1d64cf4d07/settings-fast-seek.png",
+        "sha256": "c207a756712b9aa00fe1e6f3e32ce8aac44c02ecb594a58a6dfefc1d64cf4d07",
+        "size": 1284,
         "width": 78,
         "height": 121
       },
@@ -520,67 +764,167 @@
       "min_repriseos": "0.5.0"
     },
     {
-      "id": "night-shift",
-      "name": "Night Shift",
-      "description": "Warm the display manually or follow sunset and sunrise in the iPod's time zone.",
+      "id": "library-sorting",
+      "name": "Library Sorting",
+      "description": "Sort albums, songs, audiobooks, movies and music videos by name, artist, year or date added.",
       "version": "0.1.2",
-      "author": "RepriseOS and RevolaOS contributors",
+      "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
-      "category": "system",
-      "api": "1.81",
+      "category": "media",
+      "api": "2.4",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
-      "source_path": "extensions/night-shift",
-      "tag_prefix": "night-shift/v",
-      "details": "Press Select on Night Shift in Settings to cycle through Auto, On and Off. Auto follows sunset and sunrise in the iPod’s time zone.",
+      "source_path": "extensions/library-sorting",
+      "tag_prefix": "library-sorting/v",
+      "details": "Open Settings > Sorting to choose the order of Cover Flow, the Albums list, an artist's albums, Songs, Audiobooks, Movies and Music Videos: by name, artist, album, year, newest first or last added. Playing from a list follows its order, and the jump labels and the quick scroll overlay follow it too.",
       "release": {
-        "tag": "night-shift/v0.1.2",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/night-shift%2Fv0.1.2",
-        "commit": "70da9c449915980e614674f2d1fe1388ac05cfb6",
-        "published_at": "2026-11-24T18:51:48Z"
+        "tag": "library-sorting/v0.1.2",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/library-sorting%2Fv0.1.2",
+        "commit": "a94b62857e9267222f2dd7b3eed85ecf23eb1df6",
+        "published_at": "2026-12-06T14:21:40Z"
       },
       "package": {
-        "url": "assets/night-shift/1bdb452fc475d5532a9966100cebdc68198de0dd0565f80cb98154ce63fb2f9f/night-shift.rvx",
-        "sha256": "1bdb452fc475d5532a9966100cebdc68198de0dd0565f80cb98154ce63fb2f9f",
-        "size": 5104
+        "url": "assets/library-sorting/ef9b49608b395a0c151ca4ea7f045916d2dadfdc6ebefca02be2fa3adbb6bf87/library-sorting.rvx",
+        "sha256": "ef9b49608b395a0c151ca4ea7f045916d2dadfdc6ebefca02be2fa3adbb6bf87",
+        "size": 11804
       },
+      "stability": "beta",
       "icon": {
-        "url": "assets/night-shift/1d6b73bf783857ca8f7dbee4c925152d6e3b3affb3fd7c9a69077a8adbdaf114/settings-night-shift.png",
-        "sha256": "1d6b73bf783857ca8f7dbee4c925152d6e3b3affb3fd7c9a69077a8adbdaf114",
-        "size": 1508,
+        "url": "assets/library-sorting/af38ad515e12660e870df551c8bd83c55e355ec9b8e70dbca5c782916ace1e43/settings-sorting.png",
+        "sha256": "af38ad515e12660e870df551c8bd83c55e355ec9b8e70dbca5c782916ace1e43",
+        "size": 1852,
         "width": 78,
         "height": 121
       },
       "screenshots": [
         {
-          "url": "assets/night-shift/472843e5443504756c506d018e4312b2f213e03c624ada35d86de7bd7bc30e82/settings.png",
-          "sha256": "472843e5443504756c506d018e4312b2f213e03c624ada35d86de7bd7bc30e82",
-          "size": 25857,
+          "url": "assets/library-sorting/380d130f35e35fc49952d2bd03b2d8a085bbb433a70d35a544276c90a0de1932/sorting.png",
+          "sha256": "380d130f35e35fc49952d2bd03b2d8a085bbb433a70d35a544276c90a0de1932",
+          "size": 29456,
+          "width": 320,
+          "height": 240,
+          "alt": "Settings > Sorting lists Cover Flow, Albums, Artist's Albums, Songs, Audiobooks, Movies and Music Videos with their orders; the pane says Albums A to Z by Artist."
+        },
+        {
+          "url": "assets/library-sorting/cfd68af7b8fe6a46689840d941bd516ccb39da8261b289b2f99554c0f148dffc/albums.png",
+          "sha256": "cfd68af7b8fe6a46689840d941bd516ccb39da8261b289b2f99554c0f148dffc",
+          "size": 24836,
+          "width": 320,
+          "height": 240,
+          "alt": "The Albums choice screen offers Name, Artist, Oldest, Newest and Last Added; the pane says Newest Albums First for the highlighted choice."
+        },
+        {
+          "url": "assets/library-sorting/d97f1b43be1238a35d2aacfdd3f8c1761f238212398cf002d1872e73ad916a37/songs.png",
+          "sha256": "d97f1b43be1238a35d2aacfdd3f8c1761f238212398cf002d1872e73ad916a37",
+          "size": 12241,
+          "width": 320,
+          "height": 240,
+          "alt": "Songs sorted by artist: the four Umbra songs by Azaleh & Kori come before A Album 1 by The Chronos."
+        }
+      ],
+      "min_repriseos": "0.5.0"
+    },
+    {
+      "id": "long-audio-fix",
+      "name": "Long Audio Fix",
+      "description": "AAC and Apple Lossless files longer than 13.5 hours (12.4 hours at 48 kHz) play to the end instead of stopping partway.",
+      "version": "0.1.5",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "category": "media",
+      "api": "2.4",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/long-audio-fix",
+      "tag_prefix": "long-audio-fix/v",
+      "details": "Play an AAC or Apple Lossless file (M4A, M4B) longer than 13.5 hours. It plays to the end instead of stopping at 13:31:35. Nothing is added to the menus.",
+      "release": {
+        "tag": "long-audio-fix/v0.1.5",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/long-audio-fix%2Fv0.1.5",
+        "commit": "a94b62857e9267222f2dd7b3eed85ecf23eb1df6",
+        "published_at": "2026-12-06T14:22:45Z"
+      },
+      "package": {
+        "url": "assets/long-audio-fix/ed85eb4e5239eab4ba472db511b11a46bd4197a208a90d99c85bd472524945b9/long-audio-fix.rvx",
+        "sha256": "ed85eb4e5239eab4ba472db511b11a46bd4197a208a90d99c85bd472524945b9",
+        "size": 448
+      },
+      "stability": "beta",
+      "icon": {
+        "url": "assets/long-audio-fix/f89ebbdafd9af5093404b465859ad912e1b9d04fdc92f9d4a1e961159e7abf01/settings-long-audio-fix.png",
+        "sha256": "f89ebbdafd9af5093404b465859ad912e1b9d04fdc92f9d4a1e961159e7abf01",
+        "size": 1533,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [],
+      "min_repriseos": "0.5.0"
+    },
+    {
+      "id": "night-shift",
+      "name": "Night Shift",
+      "description": "Warm the display manually or follow sunset and sunrise in the iPod's time zone.",
+      "version": "0.1.9",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "category": "system",
+      "api": "2.4",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/night-shift",
+      "tag_prefix": "night-shift/v",
+      "details": "Night Shift in Settings opens a choice of Auto, On and Off; while the Appearance extension runs the row sits in its menu after Dark Mode. Auto follows sunset and sunrise in the iPod’s time zone.",
+      "release": {
+        "tag": "night-shift/v0.1.9",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/night-shift%2Fv0.1.9",
+        "commit": "a94b62857e9267222f2dd7b3eed85ecf23eb1df6",
+        "published_at": "2026-12-06T14:22:01Z"
+      },
+      "package": {
+        "url": "assets/night-shift/38f593bd316bce11d63c7cb015e0764a514cbefdeb7f3b1c68e12ddc2b22de20/night-shift.rvx",
+        "sha256": "38f593bd316bce11d63c7cb015e0764a514cbefdeb7f3b1c68e12ddc2b22de20",
+        "size": 5992
+      },
+      "stability": "beta",
+      "icon": {
+        "url": "assets/night-shift/323179d8806f0e9542a5f723767d53f3f59f9c4f077a264ff887e04842ee8099/settings-night-shift.png",
+        "sha256": "323179d8806f0e9542a5f723767d53f3f59f9c4f077a264ff887e04842ee8099",
+        "size": 1581,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [
+        {
+          "url": "assets/night-shift/7642eb73d0dd0c70ccc658ff68bd64457926cbcc6bc0c67597e755b0ed2809ad/settings.png",
+          "sha256": "7642eb73d0dd0c70ccc658ff68bd64457926cbcc6bc0c67597e755b0ed2809ad",
+          "size": 25864,
           "width": 320,
           "height": 240,
           "alt": "Night Shift On. The Settings screen has a warm amber tint."
         },
         {
-          "url": "assets/night-shift/66e052189e92d2e2161ea99ca6cc5501507acb2aeb0668928b55eef0907c40a4/settings-off.png",
-          "sha256": "66e052189e92d2e2161ea99ca6cc5501507acb2aeb0668928b55eef0907c40a4",
-          "size": 29150,
+          "url": "assets/night-shift/d1c1e9087280a9da907928d71dc9c89b710931d477a1b973bdabf557408da314/settings-off.png",
+          "sha256": "d1c1e9087280a9da907928d71dc9c89b710931d477a1b973bdabf557408da314",
+          "size": 28785,
           "width": 320,
           "height": 240,
-          "alt": "Night Shift Off. The same Settings screen has its standard colors."
+          "alt": "Night Shift Off. The same Settings screen has its neutral colors."
         }
       ],
-      "min_repriseos": "0.4.0"
+      "min_repriseos": "0.5.0"
     },
     {
       "id": "playback-log",
       "name": "Playback Log",
       "description": "Write a scrobbler log and optional detailed listening reports.",
-      "version": "0.1.1",
+      "version": "0.1.6",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "category": "media",
-      "api": "1.82",
+      "api": "2.4",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -588,16 +932,17 @@
       "tag_prefix": "playback-log/v",
       "details": "Enable Settings > Playback Log to record plays and skips in .scrobbler.log at the disk root. Configure optional detailed listening reports in /Reprise/playback-log.cfg.",
       "release": {
-        "tag": "playback-log/v0.1.1",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/playback-log%2Fv0.1.1",
-        "commit": "efd66129fff4d38e9a527eea26f9c838dea31186",
-        "published_at": "2026-11-24T18:37:44Z"
+        "tag": "playback-log/v0.1.6",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/playback-log%2Fv0.1.6",
+        "commit": "a94b62857e9267222f2dd7b3eed85ecf23eb1df6",
+        "published_at": "2026-12-06T14:21:52Z"
       },
       "package": {
-        "url": "assets/playback-log/7d125f7470f2a790ebe8b2c0a840eaf4db2c5b9de3a300924a2bcd85fd2be881/playback-log.rvx",
-        "sha256": "7d125f7470f2a790ebe8b2c0a840eaf4db2c5b9de3a300924a2bcd85fd2be881",
-        "size": 8976
+        "url": "assets/playback-log/0f109d991a5be193aa9e43edb46fba2deb7ff1b7d0ea3ae40a71485da3b60cec/playback-log.rvx",
+        "sha256": "0f109d991a5be193aa9e43edb46fba2deb7ff1b7d0ea3ae40a71485da3b60cec",
+        "size": 9104
       },
+      "stability": "beta",
       "icon": {
         "url": "assets/playback-log/8c08b77a77ca44c3a5dc0b42bbc2c9acdbb25dded451f65edf84aa5357625896/settings-playback-log.png",
         "sha256": "8c08b77a77ca44c3a5dc0b42bbc2c9acdbb25dded451f65edf84aa5357625896",
@@ -615,7 +960,7 @@
           "alt": "Playback Log enabled in Settings with its document icon."
         }
       ],
-      "min_repriseos": "0.4.0"
+      "min_repriseos": "0.5.0"
     },
     {
       "id": "playback-queue",
@@ -675,6 +1020,209 @@
           "width": 320,
           "height": 240,
           "alt": "The Clear Up Next question with its Clear and Cancel buttons."
+        }
+      ],
+      "min_repriseos": "0.5.0"
+    },
+    {
+      "id": "progress-indicator",
+      "name": "Progress Indicator",
+      "description": "Show half-filled status circles for partially played podcasts and iTunes U items.",
+      "version": "0.1.5",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "category": "media",
+      "api": "2.4",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/progress-indicator",
+      "tag_prefix": "progress-indicator/v",
+      "details": "Podcast and iTunes U lists show a half-filled circle next to an item you have started but not finished; unplayed items keep the full dot and finished ones none. The circle follows the saved position, or the live one while the item plays.",
+      "release": {
+        "tag": "progress-indicator/v0.1.5",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/progress-indicator%2Fv0.1.5",
+        "commit": "a94b62857e9267222f2dd7b3eed85ecf23eb1df6",
+        "published_at": "2026-12-06T14:22:16Z"
+      },
+      "package": {
+        "url": "assets/progress-indicator/f8fff52e942b4e17f24019f77323d6f1aed644260bfce1d4f97713d825c2f936/progress-indicator.rvx",
+        "sha256": "f8fff52e942b4e17f24019f77323d6f1aed644260bfce1d4f97713d825c2f936",
+        "size": 2148
+      },
+      "stability": "beta",
+      "icon": {
+        "url": "assets/progress-indicator/754c87e5f084d006b5ee3e0bdbc8c7effabd93250919df07c159c33ab492821d/settings-progress-indicator.png",
+        "sha256": "754c87e5f084d006b5ee3e0bdbc8c7effabd93250919df07c159c33ab492821d",
+        "size": 887,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [
+        {
+          "url": "assets/progress-indicator/2a359fffe93473684c7fdb114ddeef81a7a4851384cffacaa37d09f3db3b0922/podcast-list.png",
+          "sha256": "2a359fffe93473684c7fdb114ddeef81a7a4851384cffacaa37d09f3db3b0922",
+          "size": 13218,
+          "width": 320,
+          "height": 240,
+          "alt": "A podcast's episode list: a full dot before the unplayed episode, a half-filled circle before the partly played one and none before the finished one."
+        }
+      ],
+      "min_repriseos": "0.5.0"
+    },
+    {
+      "id": "sleep-timer",
+      "name": "Sleep Timer",
+      "description": "Set Apple's sleep timer from the Now Playing context menu and see the minutes left in Now Playing.",
+      "version": "0.1.6",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "category": "media",
+      "api": "2.4",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/sleep-timer",
+      "tag_prefix": "sleep-timer/v",
+      "details": "Hold Select in Now Playing and choose Sleep Timer to set Apple's sleep timer without leaving the song. While it runs, Now Playing shows the minutes left before the shuffle icon.",
+      "release": {
+        "tag": "sleep-timer/v0.1.6",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/sleep-timer%2Fv0.1.6",
+        "commit": "a94b62857e9267222f2dd7b3eed85ecf23eb1df6",
+        "published_at": "2026-12-06T14:22:13Z"
+      },
+      "package": {
+        "url": "assets/sleep-timer/79706657f2bfa801801b23162c4981d797be5d13be956b55dc781bed2bd5a0f6/sleep-timer.rvx",
+        "sha256": "79706657f2bfa801801b23162c4981d797be5d13be956b55dc781bed2bd5a0f6",
+        "size": 2248
+      },
+      "stability": "beta",
+      "icon": {
+        "url": "assets/sleep-timer/109ea9b502f5e70df3a3c6f5b78f7b3a4599852444727548abbc55daabf3a368/settings-sleep-timer.png",
+        "sha256": "109ea9b502f5e70df3a3c6f5b78f7b3a4599852444727548abbc55daabf3a368",
+        "size": 2439,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [
+        {
+          "url": "assets/sleep-timer/744079d49b6662643a7b8b6d31d39c01ca27a07a2e3ea94fe1f8ad6b7cc8735e/context-menu.png",
+          "sha256": "744079d49b6662643a7b8b6d31d39c01ca27a07a2e3ea94fe1f8ad6b7cc8735e",
+          "size": 8598,
+          "width": 320,
+          "height": 240,
+          "alt": "The Now Playing context menu of an audiobook with Sleep Timer highlighted, above File Info and Cancel."
+        },
+        {
+          "url": "assets/sleep-timer/78101d77aeeb083466367f19b45f4cbf184f0363d8e0149af25aa7e8eb315c60/list.png",
+          "sha256": "78101d77aeeb083466367f19b45f4cbf184f0363d8e0149af25aa7e8eb315c60",
+          "size": 8442,
+          "width": 320,
+          "height": 240,
+          "alt": "The Sleep Timer list: Off, 15, 30, 60, 90 and 120 Minutes, with 30 Minutes highlighted."
+        },
+        {
+          "url": "assets/sleep-timer/db0c90c3ff42b799bf157738d4241de6d21581dfa05daa9d37cebbf635a707d8/now-playing.png",
+          "sha256": "db0c90c3ff42b799bf157738d4241de6d21581dfa05daa9d37cebbf635a707d8",
+          "size": 17223,
+          "width": 320,
+          "height": 240,
+          "alt": "Now Playing with 30 and a moon in the top right, where the shuffle icon goes."
+        }
+      ],
+      "min_repriseos": "0.5.0"
+    },
+    {
+      "id": "sound-menu",
+      "name": "Sound Menu",
+      "description": "A Sound menu in Settings with Apple's Volume Limit, EQ and Sound Check and the audio extensions' rows.",
+      "version": "0.1.5",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "category": "system",
+      "api": "2.4",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/sound-menu",
+      "tag_prefix": "sound-menu/v",
+      "details": "Adds Settings > Sound with Apple's Volume Limit, EQ and Sound Check rows and the audio extensions' rows after them. Without the extension every row is back in Settings.",
+      "release": {
+        "tag": "sound-menu/v0.1.5",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/sound-menu%2Fv0.1.5",
+        "commit": "a94b62857e9267222f2dd7b3eed85ecf23eb1df6",
+        "published_at": "2026-12-06T14:22:11Z"
+      },
+      "package": {
+        "url": "assets/sound-menu/696e73966c1cd35baee6cdd2837a16af13f4d13590e2d0b0a9666de3e3c899fb/sound-menu.rvx",
+        "sha256": "696e73966c1cd35baee6cdd2837a16af13f4d13590e2d0b0a9666de3e3c899fb",
+        "size": 3408
+      },
+      "stability": "alpha",
+      "icon": {
+        "url": "assets/sound-menu/3c8630362914524fc6f4ad85241055594d625f28302111f428f45476abd9ee7d/settings-sound.png",
+        "sha256": "3c8630362914524fc6f4ad85241055594d625f28302111f428f45476abd9ee7d",
+        "size": 2088,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [
+        {
+          "url": "assets/sound-menu/8f11a4756649be124f73117cc511b8b9caaf53dcaafd29212d77620072df3358/sound.png",
+          "sha256": "8f11a4756649be124f73117cc511b8b9caaf53dcaafd29212d77620072df3358",
+          "size": 31251,
+          "width": 320,
+          "height": 240,
+          "alt": "Settings > Sound with Volume Limit, Balance, EQ, Sound Check and the audio extensions' rows."
+        }
+      ],
+      "min_repriseos": "0.5.0"
+    },
+    {
+      "id": "surround",
+      "name": "Surround",
+      "description": "A wider stage for headphones: the right channel arrives a few milliseconds late outside a band you keep in place, with the image recentred.",
+      "version": "0.1.5",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "category": "effects",
+      "api": "2.4",
+      "requires": [
+        "dsp"
+      ],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/surround",
+      "tag_prefix": "surround/v",
+      "details": "Open Settings > Surround to widen the stage for headphones: the right channel arrives a few milliseconds late outside a band that stays in place. State, Delay and Mix sit under the plot, with Emphasis, Low, High and Side only below them.",
+      "release": {
+        "tag": "surround/v0.1.5",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/surround%2Fv0.1.5",
+        "commit": "a94b62857e9267222f2dd7b3eed85ecf23eb1df6",
+        "published_at": "2026-12-06T14:21:56Z"
+      },
+      "package": {
+        "url": "assets/surround/38fd288a199e83a8403746fcb11fddbe4f9dae1f90c463424d03584c77471345/surround.rvx",
+        "sha256": "38fd288a199e83a8403746fcb11fddbe4f9dae1f90c463424d03584c77471345",
+        "size": 15748
+      },
+      "stability": "beta",
+      "note": "Based on Rockbox's Haas surround",
+      "icon": {
+        "url": "assets/surround/ff51e489b75dcc51ae1233d7f7bb15cc4137f53516c5debb0b5f9870fff45033/settings-surround.png",
+        "sha256": "ff51e489b75dcc51ae1233d7f7bb15cc4137f53516c5debb0b5f9870fff45033",
+        "size": 2385,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [
+        {
+          "url": "assets/surround/e48f841d71f7844da1ccc034a2544479abb43b166fd86adaedd7939924a2d754/editor.png",
+          "sha256": "e48f841d71f7844da1ccc034a2544479abb43b166fd86adaedd7939924a2d754",
+          "size": 15132,
+          "width": 320,
+          "height": 240,
+          "alt": "The Surround editor switched on, with the plot above State, Delay, Mix and the shape values."
         }
       ],
       "min_repriseos": "0.5.0"
