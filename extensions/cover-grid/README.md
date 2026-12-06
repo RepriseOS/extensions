@@ -15,5 +15,5 @@ Colours follow the theme.
 | | |
 |---|---|
 | Default | off |
-| Memory | image only, plus about 160 KB while the grid is on screen |
+| Memory | image, plus about 160 KB while the grid is on screen |
 | Settings | the two menu visibility flags |

@@ -22,7 +22,7 @@ This repository hosts the source for these RepriseOS extensions and accepts prop
 - [EU Volume Limit](extensions/eu-volume-limit/) gives an EU iPod the full volume of other iPods when its limit switch is off.
 - [Homebrew](extensions/homebrew/) lists apps and games from `/Reprise/Apps` and `/Reprise/Games` under Extras and starts them without an Apple signature.
 - [Sleep Timer](extensions/sleep-timer/) sets Apple's sleep timer from the Now Playing context menu and shows the minutes left in Now Playing.
-- [Fast Seek](extensions/fast-seek/) makes seeks in long AAC and Apple Lossless files jump straight to the target.
+- [Fast Seek](extensions/fast-seek/) makes seeks in long AAC and Apple Lossless files jump close to the target.
 - [Long Audio Fix](extensions/long-audio-fix/) plays AAC and Apple Lossless files longer than 13.5 hours to the end.
 - [Chapter Menu](extensions/chapter-menu/) lists the chapters of a podcast or iTunes U episode, or of the playing track, in its context menu and jumps to one.
 - [Chapter Marks](extensions/chapter-marks/) leaves the chapter marks off the Now Playing bar when there are too many to tell apart.

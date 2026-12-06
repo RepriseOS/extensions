@@ -24,5 +24,5 @@ New games show up after the iPod leaves disk mode. Apps reads its folder each ti
 | | |
 |---|---|
 | Default | on |
-| Memory | image only, plus the list of packages while Games or Apps is open |
+| Memory | image, plus the list of packages while Games or Apps is open |
 | Settings | none |

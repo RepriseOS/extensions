@@ -1,6 +1,6 @@
 # Balance
 
-Shifts the sound towards one ear by turning the other down, for headphones and for hearing that differs between the ears. Runs last on the shared [output stage](https://github.com/RepriseOS/repriseos/blob/main/rvx-sdk/docs/audio.md), after the Compressor.
+Shifts the sound towards one ear by turning the other down, for headphones and for hearing that differs between the ears. Runs on the shared [output stage](https://github.com/RepriseOS/repriseos/blob/main/rvx-sdk/docs/audio.md), after the Compressor.
 
 Settings > Balance sets the position with the wheel. Holding Select returns to Center. Each step from the centre turns the quieter ear down by 1 dB, up to 20 dB. The last step on each side plays one ear only. The louder ear keeps its level.
 

@@ -9,10 +9,10 @@ Adds Settings > Appearance, after Brightness, with five rows:
 | Theme | replaces colours and artwork |
 | Accent | replaces the stock blue in the selection bar, the accent artwork and accent labels |
 | Dark Mode | turns the look dark: Auto, On or Off |
-| Menu Covers | shows the highlighted row's cover in the Main and Music menus. Its Theme value uses the theme's choice, on for Classic |
+| Menu Covers | shows the highlighted row's cover in the Main and Music menus. Its Theme value uses the theme's choice, on for Classic. Off also frees the covers these menus keep in memory |
 | Now Playing Cover | shows the Now Playing cover tilted with its reflection, or flat. Its Theme value uses the theme's choice, tilted for Classic |
 
-Menu Covers turned back on show after the music library reloads. The iPod offers to reload right away or later.
+Turning Menu Covers back on offers a library reload. Reload shows the covers right away. Later reloads once the main menu has sat a minute with nothing playing.
 
 Other extensions can add rows after any of these. Their ids are `theme`, `accent`, `dark-mode`, `menu-covers` and `now-playing-cover`. Night Shift's row follows Dark Mode.
 

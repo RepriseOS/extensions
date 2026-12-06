@@ -1,6 +1,6 @@
 # Chapter Menu
 
-Adds Chapters to the context menu (hold Select) of a podcast or iTunes U episode with chapters, and to the Now Playing context menu. The screen lists each chapter's title and start time.
+Adds Chapters to the context menu (hold Select) of a podcast or iTunes U episode, and to the Now Playing context menu, when the item has chapters. The screen lists each chapter's title and start time.
 
 | Opened from | Highlighted | Choosing a chapter |
 |---|---|---|
