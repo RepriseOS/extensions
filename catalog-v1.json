@@ -252,6 +252,114 @@
       "min_repriseos": "0.5.0"
     },
     {
+      "id": "chapter-marks",
+      "name": "Chapter Marks",
+      "description": "Leave the chapter marks off the Now Playing bar when there are too many to tell apart.",
+      "version": "0.1.5",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "category": "media",
+      "api": "2.4",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/chapter-marks",
+      "tag_prefix": "chapter-marks/v",
+      "details": "Hides the chapter marks on the Now Playing progress bar once a track has so many that they blur into a band, about 55 or more. Tracks with fewer chapters keep the stock marks.",
+      "release": {
+        "tag": "chapter-marks/v0.1.5",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/chapter-marks%2Fv0.1.5",
+        "commit": "5f0030aaacdf6d1db964620414ae1330bd572d97",
+        "published_at": "2026-12-06T17:16:39Z"
+      },
+      "package": {
+        "url": "assets/chapter-marks/897b6fd3f21f04c188f6481451c583d1a72496a442270577b85643806235f92c/chapter-marks.rvx",
+        "sha256": "897b6fd3f21f04c188f6481451c583d1a72496a442270577b85643806235f92c",
+        "size": 596
+      },
+      "stability": "beta",
+      "icon": {
+        "url": "assets/chapter-marks/d37eedcb866b2984dc120b8909ec2d427a81f2ebff21b4c23958a794d446ffb9/settings-chapter-marks.png",
+        "sha256": "d37eedcb866b2984dc120b8909ec2d427a81f2ebff21b4c23958a794d446ffb9",
+        "size": 1063,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [
+        {
+          "url": "assets/chapter-marks/98cdf1522c9442007234b0b82fffc595a04456fe4ae6dee9a28bf7dc34e9836c/stock.png",
+          "sha256": "98cdf1522c9442007234b0b82fffc595a04456fe4ae6dee9a28bf7dc34e9836c",
+          "size": 17327,
+          "width": 320,
+          "height": 240,
+          "alt": "Now Playing of an episode with 80 chapters as Apple draws it: the progress bar is a dense comb of chapter marks."
+        },
+        {
+          "url": "assets/chapter-marks/553f9ce344f8f2ec554f198e1691c2f4cfcea1057abe94816dc897ea84476606/hidden.png",
+          "sha256": "553f9ce344f8f2ec554f198e1691c2f4cfcea1057abe94816dc897ea84476606",
+          "size": 16797,
+          "width": 320,
+          "height": 240,
+          "alt": "The same episode with Chapter Marks: a plain progress bar."
+        }
+      ],
+      "min_repriseos": "0.5.0"
+    },
+    {
+      "id": "chapter-menu",
+      "name": "Chapter Menu",
+      "description": "Browse the chapters of a podcast or iTunes U episode, or of the playing track, from its context menu and jump to one.",
+      "version": "0.1.5",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "category": "media",
+      "api": "2.4",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/chapter-menu",
+      "tag_prefix": "chapter-menu/v",
+      "details": "Hold Select on a podcast or iTunes U episode, or in Now Playing, and choose Chapters to see the chapter titles and start times. Choosing one plays from there.",
+      "release": {
+        "tag": "chapter-menu/v0.1.5",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/chapter-menu%2Fv0.1.5",
+        "commit": "5f0030aaacdf6d1db964620414ae1330bd572d97",
+        "published_at": "2026-12-06T17:16:25Z"
+      },
+      "package": {
+        "url": "assets/chapter-menu/1b3dd708ef772f6a10c09ad9c33693904547864e2e5faf7bfe00c6ab54b8c1ac/chapter-menu.rvx",
+        "sha256": "1b3dd708ef772f6a10c09ad9c33693904547864e2e5faf7bfe00c6ab54b8c1ac",
+        "size": 2704
+      },
+      "stability": "beta",
+      "icon": {
+        "url": "assets/chapter-menu/55446fd0b201a48c65cd208ab4193d443039ee34d3f1651915fd73df075995ed/settings-chapter-menu.png",
+        "sha256": "55446fd0b201a48c65cd208ab4193d443039ee34d3f1651915fd73df075995ed",
+        "size": 926,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [
+        {
+          "url": "assets/chapter-menu/ea8bc4321af622bed54f8afebf8fe23d1759d31382c10cce151943e00a5a85d0/context-menu.png",
+          "sha256": "ea8bc4321af622bed54f8afebf8fe23d1759d31382c10cce151943e00a5a85d0",
+          "size": 7816,
+          "width": 320,
+          "height": 240,
+          "alt": "The context menu of a podcast episode with Chapters highlighted, between Add to On-The-Go and File Info."
+        },
+        {
+          "url": "assets/chapter-menu/a241826f9c5d2be815fff316356a1933aab7644d2540c89941044364f8b673b4/list.png",
+          "sha256": "a241826f9c5d2be815fff316356a1933aab7644d2540c89941044364f8b673b4",
+          "size": 9724,
+          "width": 320,
+          "height": 240,
+          "alt": "The Chapters list of an episode: Part 1 to Part 9 with their start times, Part 1 highlighted."
+        }
+      ],
+      "min_repriseos": "0.5.0"
+    },
+    {
       "id": "clicker-modes",
       "name": "Clicker Modes",
       "description": "Choose where the click wheel sound plays: the iPod's speaker, headphones, both or off.",
@@ -342,6 +450,60 @@
           "width": 320,
           "height": 240,
           "alt": "The Compressor editor switched on, with the transfer curve above State, Threshold, Ratio, Knee, Makeup, Attack and Release."
+        }
+      ],
+      "min_repriseos": "0.5.0"
+    },
+    {
+      "id": "cover-grid",
+      "name": "Cover Grid",
+      "description": "Browse albums as a grid of covers next to Cover Flow, in Music and on the main menu.",
+      "version": "0.1.5",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "category": "media",
+      "api": "2.4",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/cover-grid",
+      "tag_prefix": "cover-grid/v",
+      "details": "Browse albums as a grid of covers from a Cover Grid row in Music after Cover Flow, and on the main menu once that row is switched on in Settings > Main Menu. Turn the wheel to move across the covers, press Select to open the album's songs.",
+      "release": {
+        "tag": "cover-grid/v0.1.5",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/cover-grid%2Fv0.1.5",
+        "commit": "5f0030aaacdf6d1db964620414ae1330bd572d97",
+        "published_at": "2026-12-06T17:16:37Z"
+      },
+      "package": {
+        "url": "assets/cover-grid/6d493353d305aba0604ccd140be3349b7e5439c9c2071848c7b54ec13630cf5d/cover-grid.rvx",
+        "sha256": "6d493353d305aba0604ccd140be3349b7e5439c9c2071848c7b54ec13630cf5d",
+        "size": 8048
+      },
+      "stability": "beta",
+      "icon": {
+        "url": "assets/cover-grid/d00b03802cd5aab9755bc18d0b135e6415b6e2aff44c97d59292eb5c52f95753/settings-cover-grid.png",
+        "sha256": "d00b03802cd5aab9755bc18d0b135e6415b6e2aff44c97d59292eb5c52f95753",
+        "size": 1407,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [
+        {
+          "url": "assets/cover-grid/4675a325632a41406d6af475f93bb57a3587c4461f79a10c3c32964985299151/grid.png",
+          "sha256": "4675a325632a41406d6af475f93bb57a3587c4461f79a10c3c32964985299151",
+          "size": 28033,
+          "width": 320,
+          "height": 240,
+          "alt": "The Cover Grid: four columns of album covers, the top-left cover lifted with a blue edge and a shadow, its album and artist in the bar at the bottom."
+        },
+        {
+          "url": "assets/cover-grid/89bd318ae50391940eb270c0dd6395b7d1c27df9252324ae169b11a2a0f2e12f/album.png",
+          "sha256": "89bd318ae50391940eb270c0dd6395b7d1c27df9252324ae169b11a2a0f2e12f",
+          "size": 18654,
+          "width": 320,
+          "height": 240,
+          "alt": "An album's songs opened from the grid, in Apple's Songs list."
         }
       ],
       "min_repriseos": "0.5.0"
@@ -608,6 +770,55 @@
         "height": 121
       },
       "screenshots": [],
+      "min_repriseos": "0.5.0"
+    },
+    {
+      "id": "fatigue-reduction",
+      "name": "Fatigue Reduction",
+      "description": "Take the edge off the upper mids and treble with four fixed filters, in three strengths, for long listening.",
+      "version": "0.1.5",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "category": "effects",
+      "api": "2.4",
+      "requires": [
+        "dsp"
+      ],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/fatigue-reduction",
+      "tag_prefix": "fatigue-reduction/v",
+      "details": "Open Settings > Fatigue Reduction to take the edge off the upper mids and treble in three strengths for long listening. The plot shows the response.",
+      "release": {
+        "tag": "fatigue-reduction/v0.1.5",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/fatigue-reduction%2Fv0.1.5",
+        "commit": "5f0030aaacdf6d1db964620414ae1330bd572d97",
+        "published_at": "2026-12-06T17:16:34Z"
+      },
+      "package": {
+        "url": "assets/fatigue-reduction/a08181ea5d0f4138c01b8d947c5b982eaaee859e9ca2eaebfdca0d0c6bf9465d/fatigue-reduction.rvx",
+        "sha256": "a08181ea5d0f4138c01b8d947c5b982eaaee859e9ca2eaebfdca0d0c6bf9465d",
+        "size": 8632
+      },
+      "stability": "beta",
+      "note": "Ported from Rockbox",
+      "icon": {
+        "url": "assets/fatigue-reduction/41ad4e2e0be240b437f67cb4fdaad0b55909a042d3789b73a2953f5581cc1b6f/settings-fatigue-reduction.png",
+        "sha256": "41ad4e2e0be240b437f67cb4fdaad0b55909a042d3789b73a2953f5581cc1b6f",
+        "size": 2287,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [
+        {
+          "url": "assets/fatigue-reduction/946481ba47be37eaadee103dcfefdea1eda217c8f4707e2264f55155c35daec9/editor.png",
+          "sha256": "946481ba47be37eaadee103dcfefdea1eda217c8f4707e2264f55155c35daec9",
+          "size": 8475,
+          "width": 320,
+          "height": 240,
+          "alt": "The Fatigue Reduction editor at Moderate, with the response plot above Strength."
+        }
+      ],
       "min_repriseos": "0.5.0"
     },
     {
