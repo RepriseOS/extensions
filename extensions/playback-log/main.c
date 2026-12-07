@@ -1,17 +1,28 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "../album-artists/service.h"
 #include "../shared/legacy.h"
+#include "columns.h"
 #include "native.h"
 #include "playback_log_config.h"
+#include "rv_libc.h"
 #include "rv_menus.h"
 #include "rv_sites.h"
 #include "rv_ui.h"
 
 static rv_extension_handle self;
 
-enum { ENABLED = 1 };
+enum {
+    KEY_ENABLED = 1,
+    KEY_FORMAT,
+    KEY_COLUMNS,
+    KEY_ORDER,
+    KEY_PODCASTS,
+    KEY_AUDIOBOOKS,
+};
 
-#define LOG_PATH "playback-v3.tsv"
+/* Format values; the outputs are the value plus one. */
+enum { FORMAT_SCROBBLER, FORMAT_DETAILED, FORMAT_BOTH };
+
 #define LOG_VERSION "3"
 /* Native track session states: 5 = counted at the natural end, 6 = finished. */
 #define SESSION_PLAYED 5
@@ -21,9 +32,30 @@ enum { ENABLED = 1 };
 /* Native file object: size in bytes. */
 #define FILE_SIZE_OFFSET 0x20
 #define MAC_EPOCH_OFFSET 2082844800u
+#define NO_ROW 0xff
 
-static char detailed_header[CFW_LOG_HEADER_MAX];
-static uint32_t detailed_header_size;
+/* What the settings ask for. setting_changed (UI task) writes `staging` between two
+ * increments of `staging_sequence`. A logged row copies it into `current` only from
+ * an even sequence that holds across the copy, so the row sees one whole
+ * configuration. Rows are logged only from the AdvanceFinish, ReleaseFinish and
+ * TrackSession_Complete hooks, which run with MediaPlayer_mutex held, so one reader
+ * at a time uses `scratch`, `current` and `failed_outputs`. */
+struct output {
+    uint8_t outputs, podcasts, audiobooks;
+    struct playback_log_layout layout;
+    uint32_t header_size;
+    char header[PLAYBACK_LOG_HEADER_MAX];
+    char name[PLAYBACK_LOG_NAME_MAX];
+};
+static struct output staging, scratch, current;
+static volatile uint32_t staging_sequence;
+static uint32_t current_sequence;
+static volatile uint8_t enabled;
+static uint8_t order[PLAYBACK_LOG_COLUMN_COUNT];
+/* Outputs a header mismatch or a failed write turned off until the settings change. */
+static unsigned failed_outputs;
+
+#define BARRIER() __asm__ volatile("" ::: "memory")
 
 struct track_session {
     uint8_t state;
@@ -33,12 +65,14 @@ struct track_session {
 
 enum ending { ENDED_END, ENDED_SKIP, ENDED_CHANGE };
 
-static char log_name[32] = LOG_PATH;
 static const char scrobbler_path[] = ".scrobbler.log";
-static const char old_config_path[] = "iPod_Control\\Device\\playback-log.cfg";
 static const char scrobbler_header[] =
     "#AUDIOSCROBBLER/1.1\n#TZ/UTC\n#CLIENT/RepriseOS\n";
-static struct cfw_log_config config;
+/* The config files of earlier versions, imported once. */
+static const char *const config_paths[] = {
+    "/Reprise/playback-log.cfg",
+    "iPod_Control\\Device\\playback-log.cfg",
+};
 
 static struct {
     struct track_session *object;
@@ -47,11 +81,9 @@ static struct {
     unsigned running, started, finalized;
 } listening;
 
-static unsigned int enabled;
 /* Set while MediaPlayer_AdvanceTrack (next/previous) switches tracks. */
 static int advancing;
 static char session[16];
-static unsigned failed_outputs;
 
 static struct {
     char data[2048];
@@ -181,38 +213,10 @@ static void utc_offset(uint32_t local, uint32_t utc)
     raw('\t');
 }
 
-static void configure_output(void)
-{
-    line.size = 0;
-    uint32_t hash = 2166136261u;
-    int custom = config.column_count != CFW_LOG_COLUMN_COUNT;
-    for (unsigned i = 0; i < config.column_count; i++) {
-        unsigned column = config.columns[i];
-        custom |= column != i;
-        field_text(cfw_log_column_names[column]);
-    }
-    line.data[line.size - 1] = '\n';
-    detailed_header_size = line.size;
-    for (unsigned i = 0; i < line.size; i++) {
-        detailed_header[i] = line.data[i];
-        hash = (hash ^ (uint8_t)line.data[i]) * 16777619u;
-    }
-    line.size = 0;
-    append("playback-v3");
-    if (custom) {
-        raw('-');
-        hex(hash);
-    }
-    append(".tsv");
-    for (unsigned i = 0; i < line.size; i++)
-        log_name[i] = line.data[i];
-    log_name[line.size] = 0;
-    line.size = 0;
-}
-
 /* A layout-specific filename keeps old reports; checking the header also
  * protects against collisions or a file replaced while connected over USB. */
-static int detailed_header_matches(const struct osos_path *path)
+static int detailed_header_matches(const struct output *out,
+                                   const struct osos_path *path)
 {
     void *handle;
     if (osos_file_open(path, 1, &handle) != 0)
@@ -221,24 +225,29 @@ static int detailed_header_matches(const struct osos_path *path)
         osos_file_close(handle);
         return 0;
     }
-    char data[CFW_LOG_HEADER_MAX];
+    char data[PLAYBACK_LOG_HEADER_MAX];
     uint32_t bytes = 0;
-    int valid = osos_file_read(handle, data, detailed_header_size, &bytes) == 0 &&
-                bytes == detailed_header_size;
+    int valid = osos_file_read(handle, data, out->header_size, &bytes) == 0 &&
+                bytes == out->header_size;
     osos_file_close(handle);
     for (unsigned i = 0; valid && i < bytes; i++)
-        valid = data[i] == detailed_header[i];
+        valid = data[i] == out->header[i];
     return valid ? 1 : -1;
 }
 
-static void write_line(unsigned output, const char *header, uint32_t bytes)
+static void write_line(const struct output *out, unsigned output)
 {
     if (failed_outputs & output)
         return;
+    const char *header =
+        output == PLAYBACK_LOG_SCROBBLER ? scrobbler_header : out->header;
+    uint32_t bytes = output == PLAYBACK_LOG_SCROBBLER ? sizeof(scrobbler_header) - 1
+                                                      : out->header_size;
     struct osos_path path;
-    osos_path_init(&path, output == CFW_LOG_SCROBBLER ? scrobbler_path : log_name);
+    osos_path_init(&path,
+                   output == PLAYBACK_LOG_SCROBBLER ? scrobbler_path : out->name);
     int header_matches =
-        output == CFW_LOG_DETAILED ? detailed_header_matches(&path) : 1;
+        output == PLAYBACK_LOG_DETAILED ? detailed_header_matches(out, &path) : 1;
     if (header_matches < 0) {
         failed_outputs |= output;
         return;
@@ -317,7 +326,8 @@ static int qualified(uint32_t length, uint32_t listened)
     return length > 30000 && listened >= threshold;
 }
 
-static void scrobble(struct osos_media_item *item, uint32_t length, uint32_t elapsed)
+static void scrobble(const struct output *out, struct osos_media_item *item,
+                     uint32_t length, uint32_t elapsed)
 {
     line.size = 0;
     field_media_text(item, OSOS_MEDIA_ARTIST);
@@ -328,7 +338,7 @@ static void scrobble(struct osos_media_item *item, uint32_t length, uint32_t ela
     field_text(qualified(length, elapsed) ? "L" : "S");
     field_number(listening.start_utc);
     raw('\n');
-    write_line(CFW_LOG_SCROBBLER, scrobbler_header, sizeof(scrobbler_header) - 1);
+    write_line(out, PLAYBACK_LOG_SCROBBLER);
 }
 
 struct log_record {
@@ -344,110 +354,110 @@ static void detailed_column(unsigned column, const struct log_record *record)
     struct osos_media_item *item = record->item;
     struct osos_player *player = record->player;
     switch (column) {
-    case CFW_LOG_COLUMN_VERSION:
+    case PLAYBACK_LOG_COLUMN_VERSION:
         field_text(LOG_VERSION);
         break;
-    case CFW_LOG_COLUMN_SESSION:
+    case PLAYBACK_LOG_COLUMN_SESSION:
         field_text(session);
         break;
-    case CFW_LOG_COLUMN_END_UTC:
+    case PLAYBACK_LOG_COLUMN_END_UTC:
         field_number(record->utc);
         break;
-    case CFW_LOG_COLUMN_UTC_OFFSET:
+    case PLAYBACK_LOG_COLUMN_UTC_OFFSET:
         utc_offset(record->local, record->utc);
         break;
-    case CFW_LOG_COLUMN_START_LOCAL:
+    case PLAYBACK_LOG_COLUMN_START_LOCAL:
         datetime(listening.start_local, '-', ' ');
         raw('\t');
         break;
-    case CFW_LOG_COLUMN_END_LOCAL:
+    case PLAYBACK_LOG_COLUMN_END_LOCAL:
         datetime(record->local, '-', ' ');
         raw('\t');
         break;
-    case CFW_LOG_COLUMN_LISTENED_MS:
+    case PLAYBACK_LOG_COLUMN_LISTENED_MS:
         field_number(listening.listened_ms);
         break;
-    case CFW_LOG_COLUMN_LENGTH_MS:
+    case PLAYBACK_LOG_COLUMN_LENGTH_MS:
         field_number(record->length);
         break;
-    case CFW_LOG_COLUMN_PERCENT:
+    case PLAYBACK_LOG_COLUMN_PERCENT:
         field_number(record->length ? (uint32_t)((uint64_t)listening.listened_ms * 100 /
                                                  record->length)
                                     : 0);
         break;
-    case CFW_LOG_COLUMN_ENDED:
+    case PLAYBACK_LOG_COLUMN_ENDED:
         field_text(record->ending == ENDED_END    ? "end"
                    : record->ending == ENDED_SKIP ? "skip"
                                                   : "change");
         break;
-    case CFW_LOG_COLUMN_APPLE:
+    case PLAYBACK_LOG_COLUMN_APPLE:
         field_text(record->state == SESSION_PLAYED ||
                            record->plays > record->plays_before
                        ? "played"
                    : record->skips > record->skips_before ? "skipped"
                                                           : "none");
         break;
-    case CFW_LOG_COLUMN_ARTIST:
+    case PLAYBACK_LOG_COLUMN_ARTIST:
         field_media_text(item, OSOS_MEDIA_ARTIST);
         break;
-    case CFW_LOG_COLUMN_ALBUM_ARTIST:
+    case PLAYBACK_LOG_COLUMN_ALBUM_ARTIST:
         field_media_text(item, 0);
         break;
-    case CFW_LOG_COLUMN_ALBUM:
+    case PLAYBACK_LOG_COLUMN_ALBUM:
         field_media_text(item, OSOS_MEDIA_ALBUM);
         break;
-    case CFW_LOG_COLUMN_TITLE:
+    case PLAYBACK_LOG_COLUMN_TITLE:
         field_media_text(item, OSOS_MEDIA_TITLE);
         break;
-    case CFW_LOG_COLUMN_TRACK:
+    case PLAYBACK_LOG_COLUMN_TRACK:
         field_number(osos_media_item_track(item));
         break;
-    case CFW_LOG_COLUMN_DISC:
+    case PLAYBACK_LOG_COLUMN_DISC:
         field_number(osos_media_item_disc(item));
         break;
-    case CFW_LOG_COLUMN_YEAR:
+    case PLAYBACK_LOG_COLUMN_YEAR:
         field_number(osos_media_item_year(item));
         break;
-    case CFW_LOG_COLUMN_GENRE:
+    case PLAYBACK_LOG_COLUMN_GENRE:
         field_media_text(item, OSOS_MEDIA_GENRE);
         break;
-    case CFW_LOG_COLUMN_COMPOSER:
+    case PLAYBACK_LOG_COLUMN_COMPOSER:
         field_media_text(item, OSOS_MEDIA_COMPOSER);
         break;
-    case CFW_LOG_COLUMN_BITRATE:
+    case PLAYBACK_LOG_COLUMN_BITRATE:
         field_number(osos_media_item_bitrate(item));
         break;
-    case CFW_LOG_COLUMN_SAMPLE_RATE:
+    case PLAYBACK_LOG_COLUMN_SAMPLE_RATE:
         field_number(osos_media_item_sample_rate(item));
         break;
-    case CFW_LOG_COLUMN_RATING:
+    case PLAYBACK_LOG_COLUMN_RATING:
         field_number((uint32_t)osos_media_item_rating(item) / 20);
         break;
-    case CFW_LOG_COLUMN_PLAY_COUNT:
+    case PLAYBACK_LOG_COLUMN_PLAY_COUNT:
         field_number(record->plays);
         break;
-    case CFW_LOG_COLUMN_SKIP_COUNT:
+    case PLAYBACK_LOG_COLUMN_SKIP_COUNT:
         field_number(record->skips);
         break;
-    case CFW_LOG_COLUMN_SHUFFLE:
+    case PLAYBACK_LOG_COLUMN_SHUFFLE:
         field_text(osos_player_is_shuffled(player) ? "on" : "off");
         break;
-    case CFW_LOG_COLUMN_REPEAT:
+    case PLAYBACK_LOG_COLUMN_REPEAT:
         field_text(osos_player_is_repeat_one(player)   ? "one"
                    : osos_player_is_repeat_all(player) ? "all"
                                                        : "off");
         break;
-    case CFW_LOG_COLUMN_QUEUE_POS:
+    case PLAYBACK_LOG_COLUMN_QUEUE_POS:
         field_number(osos_playback_list_valid(&player->playback)
                          ? (uint32_t)player->current_index + 1
                          : 0);
         break;
-    case CFW_LOG_COLUMN_QUEUE_LEN:
+    case PLAYBACK_LOG_COLUMN_QUEUE_LEN:
         field_number(osos_playback_list_valid(&player->playback)
                          ? osos_list_root(player->playback.list)->tracks
                          : 0);
         break;
-    case CFW_LOG_COLUMN_PERSISTENT_ID:
+    case PLAYBACK_LOG_COLUMN_PERSISTENT_ID:
         if (item->record) {
             const uint32_t *id = (const uint32_t *)((uint8_t *)item->record +
                                                     RECORD_PERSISTENT_ID_OFFSET);
@@ -456,29 +466,48 @@ static void detailed_column(unsigned column, const struct log_record *record)
         }
         raw('\t');
         break;
-    case CFW_LOG_COLUMN_START_UTC:
+    case PLAYBACK_LOG_COLUMN_START_UTC:
         field_number(listening.start_utc);
         break;
-    case CFW_LOG_COLUMN_POSITION_MS:
+    case PLAYBACK_LOG_COLUMN_POSITION_MS:
         field_number(record->position);
         break;
     }
+}
+
+/* The settings for the next row: a newer consistent `staging`, else `current` as it
+ * was. A settings change also turns the failed outputs back on. */
+static const struct output *output_now(void)
+{
+    uint32_t sequence = staging_sequence;
+    if (sequence == current_sequence || sequence & 1)
+        return &current;
+    BARRIER();
+    scratch = staging;
+    BARRIER();
+    if (staging_sequence == sequence) {
+        current = scratch;
+        current_sequence = sequence;
+        failed_outputs = 0;
+    }
+    return &current;
 }
 
 static void log_session(struct osos_media_item *item, uint8_t state, uint32_t position,
                         enum ending ending, uint32_t plays_before,
                         uint32_t skips_before)
 {
+    const struct output *out = output_now();
     uint32_t length = osos_media_item_duration(item);
     uint32_t elapsed = listening.listened_ms;
     if (!elapsed)
         return;
     uint32_t kind = item->record ? *(uint32_t *)((uint8_t *)item->record + 0xbc) : 0;
-    if (!cfw_log_config_includes(&config, kind))
+    if (!playback_log_includes(kind, out->podcasts, out->audiobooks))
         return;
-    if (config.format & CFW_LOG_SCROBBLER)
-        scrobble(item, length, elapsed);
-    if (!(config.format & CFW_LOG_DETAILED))
+    if (out->outputs & PLAYBACK_LOG_SCROBBLER)
+        scrobble(out, item, length, elapsed);
+    if (!(out->outputs & PLAYBACK_LOG_DETAILED))
         return;
     uint32_t plays = osos_media_item_play_count(item);
     uint32_t skips = osos_media_item_skip_count(item);
@@ -507,10 +536,10 @@ static void log_session(struct osos_media_item *item, uint8_t state, uint32_t po
         .ending = ending,
         .state = state,
     };
-    for (unsigned i = 0; i < config.column_count; i++)
-        detailed_column(config.columns[i], &record);
+    for (unsigned i = 0; i < out->layout.count; i++)
+        detailed_column(out->layout.columns[i], &record);
     line.data[line.size - 1] = '\n';
-    write_line(CFW_LOG_DETAILED, detailed_header, detailed_header_size);
+    write_line(out, PLAYBACK_LOG_DETAILED);
 }
 
 static void finish(struct track_session *session_object, uint32_t position,
@@ -518,9 +547,10 @@ static void finish(struct track_session *session_object, uint32_t position,
 {
     struct osos_player *player = osos_player_get();
     struct osos_media_item *item = session_object ? &session_object->item : NULL;
-    if (enabled)
+    unsigned on = enabled;
+    if (on)
         tick(osos_playback_clock());
-    int logged = enabled && session_object && session_object == player->current &&
+    int logged = on && session_object && session_object == player->current &&
                  session_object == listening.object && listening.started &&
                  !listening.finalized && session_object->state != SESSION_FINISHED &&
                  osos_media_item_valid(item);
@@ -578,9 +608,10 @@ static int on_event(struct osos_player *player, void *event, const void *next)
 
 static void on_complete(struct track_session *object, const void *next)
 {
-    if (enabled)
+    unsigned on = enabled;
+    if (on)
         tick(osos_playback_clock());
-    int logged = enabled && object && object == osos_player_get()->current &&
+    int logged = on && object && object == osos_player_get()->current &&
                  object == listening.object && listening.started &&
                  !listening.finalized && object->state == 4 &&
                  osos_media_item_valid(&object->item);
@@ -593,53 +624,333 @@ static void on_complete(struct track_session *object, const void *next)
     }
 }
 
-static void load_config(void)
+/* Settings. */
+
+static uint32_t chosen_mask(void)
 {
-    struct osos_path path;
-    void *file;
-    osos_path_init(&path, "/Reprise/playback-log.cfg");
-    int error = osos_file_open(&path, 1, &file);
-    if (error) {
-        osos_path_init(&path, old_config_path);
-        error = osos_file_open(&path, 1, &file);
-    }
-    char data[CFW_LOG_CONFIG_MAX + 1];
-    uint32_t bytes = 0;
-    if (!error) {
-        if (osos_file_read(file, data, sizeof data, &bytes))
-            bytes = 0;
-        osos_file_close(file);
-    }
-    cfw_log_config_parse(&config, data, bytes);
-    configure_output();
+    return playback_log_mask_from_setting(
+        (uint32_t)rv_setting_get_int(self, KEY_COLUMNS));
 }
 
-static int settings_ready;
+static void load_order(void)
+{
+    if (rv_setting_read(self, KEY_ORDER, order, sizeof order) != sizeof order ||
+        !playback_log_order_valid(order, sizeof order))
+        playback_log_order_default(order);
+}
+
+static void configure(void)
+{
+    staging_sequence++;
+    BARRIER();
+    staging.outputs = (uint8_t)(rv_setting_get_int(self, KEY_FORMAT) + 1);
+    staging.podcasts = (uint8_t)rv_setting_get_int(self, KEY_PODCASTS);
+    staging.audiobooks = (uint8_t)rv_setting_get_int(self, KEY_AUDIOBOOKS);
+    playback_log_layout_build(&staging.layout, chosen_mask(), order);
+    staging.header_size = playback_log_header(&staging.layout, staging.header);
+    playback_log_file_name(&staging.layout, staging.header, staging.header_size,
+                           staging.name);
+    BARRIER();
+    staging_sequence++;
+    enabled = (uint8_t)rv_setting_get_int(self, KEY_ENABLED);
+}
+
+static void store_int(uint16_t key, uint8_t type, int32_t value)
+{
+    rv_setting_write(self, key, type, &value, sizeof value);
+}
+
+/* The first load imports the playback-log.cfg of an earlier version and deletes it.
+ * A stored Format marks the import as done. Format is written last, and a reset
+ * stores the default, so no reboot imports a file the delete left behind. A file
+ * that fails to open or read is tried again on the next load. A file over 1 KiB gives the
+ * defaults and stays, as earlier versions ignored it. */
+static void import_config(int first_load)
+{
+    uint32_t value;
+    if (rv_setting_read(self, KEY_FORMAT, &value, sizeof value) == sizeof value)
+        return;
+    struct osos_path path;
+    void *file;
+    int found = 0, imported = 0;
+    for (unsigned i = 0; first_load && !found && i < 2; i++) {
+        osos_path_init(&path, config_paths[i]);
+        int error = osos_file_open(&path, 1, &file);
+        /* Only FileError_NotFound means the file is absent. */
+        if (error && error != (int)FileError_NotFound)
+            return;
+        found = !error;
+    }
+    struct playback_log_config config;
+    playback_log_config_parse(&config, NULL, 0);
+    if (found) {
+        char data[PLAYBACK_LOG_CONFIG_MAX + 1];
+        uint32_t bytes = 0;
+        int error = osos_file_read(file, data, sizeof data, &bytes);
+        osos_file_close(file);
+        /* An empty file reads as FileError_EndOfFile. */
+        if (error && error != (int)FileError_EndOfFile)
+            return;
+        imported = bytes <= PLAYBACK_LOG_CONFIG_MAX;
+        playback_log_config_parse(&config, data, bytes);
+    }
+    if (imported) {
+        store_int(KEY_PODCASTS, RV_SETTING_TYPE_BOOL, config.podcasts);
+        store_int(KEY_AUDIOBOOKS, RV_SETTING_TYPE_BOOL, config.audiobooks);
+        uint32_t mask = 0;
+        for (unsigned i = 0; i < config.column_count; i++)
+            mask |= 1u << config.columns[i];
+        if (config.column_count != PLAYBACK_LOG_COLUMN_COUNT)
+            store_int(KEY_COLUMNS, RV_SETTING_TYPE_INT,
+                      (int32_t)playback_log_setting_from_mask(mask));
+        uint8_t listed[PLAYBACK_LOG_COLUMN_COUNT];
+        playback_log_order_from_list(listed, config.columns, config.column_count);
+        unsigned custom = 0;
+        for (unsigned i = 0; i < PLAYBACK_LOG_COLUMN_COUNT; i++)
+            custom |= listed[i] != i;
+        if (custom)
+            rv_setting_write(self, KEY_ORDER, RV_SETTING_TYPE_BLOB, listed,
+                             sizeof listed);
+    }
+    store_int(KEY_FORMAT, RV_SETTING_TYPE_INT, config.format - 1);
+    /* Asks the store to save the marker and the imported settings first. */
+    rv_setting_flush();
+    /* The /Reprise file wins over the old path's, which goes with it. */
+    for (unsigned i = 0; imported && i < 2; i++) {
+        osos_path_init(&path, config_paths[i]);
+        osos_file_delete(&path);
+    }
+}
+
+static int settings_ready, loading;
 
 static void changed(uint16_t key)
 {
+    /* The writes of the migration and the import are read by this load. */
+    if (loading)
+        return;
     if (key == RV_SETTING_KEY_ALL) {
-        int import = !settings_ready;
-        settings_ready = 0;
-        migrate_switch(self, import, ENABLED, 0x474f4c50, 1, 1, 0,
+        loading = 1;
+        migrate_switch(self, !settings_ready, KEY_ENABLED, 0x474f4c50, 1, 1, 0,
                        RV_SETTING_TYPE_BOOL);
-        settings_ready = 1;
+        import_config(!settings_ready);
+        loading = 0;
+        load_order();
     }
-    enabled = rv_setting_get_int(self, ENABLED);
-    listening.object = NULL;
-    listening.running = listening.started = listening.finalized = 0;
-    /* The player is constructed after boot preferences. Its first event starts timing. */
-    if (enabled && settings_ready && key == ENABLED)
+    unsigned was_enabled = enabled;
+    configure();
+    if (key == RV_SETTING_KEY_ALL || key == KEY_ENABLED) {
+        listening.object = NULL;
+        listening.running = listening.started = listening.finalized = 0;
+    }
+    /* The player is constructed after boot preferences, so only a switch the user
+     * turns on reads it; at boot the player's first event starts timing. */
+    if (settings_ready && key == KEY_ENABLED && enabled && !was_enabled)
         observe(osos_player_get());
+    settings_ready = 1;
+    /* NULL also asks the panes' caption_text again. */
+    if (key == KEY_FORMAT || key == KEY_COLUMNS || key == KEY_ORDER)
+        rv_ui_refresh(self, NULL);
 }
+
+static const char *const format_labels[] = {"Scrobbler", "Detailed", "Both"};
+static const char *const format_captions[] = {
+    "Scrobbler Log for Last.fm",
+    "Report with Your Columns",
+    "Scrobbler Log and Report",
+};
+
 static const struct rv_setting settings[] = {
-    RV_SETTING_BOOL(ENABLED, "Playback Log", 0)};
+    RV_SETTING_BOOL(KEY_ENABLED, "Enabled", 0),
+    RV_SETTING_CHOICE(KEY_FORMAT, "Format", FORMAT_SCROBBLER, format_labels,
+                      .captions = format_captions),
+    RV_SETTING_MULTI(KEY_COLUMNS, "Columns", -1, playback_log_column_labels),
+    RV_SETTING_BOOL(KEY_PODCASTS, "Podcasts", 0),
+    RV_SETTING_BOOL(KEY_AUDIOBOOKS, "Audiobooks", 0),
+};
+
+/* Column Order: the chosen columns in report order. Select picks a column up and a
+ * second Select puts it on the highlighted row. */
+static uint8_t picked = NO_ROW;
+static struct playback_log_layout shown;
+
+static uint32_t order_count(const struct rv_context *ctx)
+{
+    (void)ctx;
+    playback_log_layout_build(&shown, chosen_mask(), order);
+    return shown.count;
+}
+
+static const char *order_row(const struct rv_context *ctx, uint32_t index,
+                             const char **detail)
+{
+    (void)ctx;
+    *detail = index == picked ? "Moving" : NULL;
+    uint8_t column = shown.columns[index];
+    for (uint32_t i = 0; i < PLAYBACK_LOG_COLUMN_COUNT; i++)
+        if (playback_log_column_at[i] == column)
+            return playback_log_column_labels[i];
+    return "";
+}
+
+static void move_column(uint32_t from, uint32_t to)
+{
+    picked = NO_ROW;
+    playback_log_order_move(order, chosen_mask(), from, to);
+    rv_setting_write(self, KEY_ORDER, RV_SETTING_TYPE_BLOB, order, sizeof order);
+    rv_ui_refresh(self, "order");
+    rv_ui_select(self, "order", to);
+}
+
+static int order_select(const struct rv_context *ctx, uint32_t index)
+{
+    (void)ctx;
+    if (picked == NO_ROW) {
+        picked = (uint8_t)index;
+        rv_ui_refresh(self, "order");
+    } else {
+        move_column(picked, index);
+    }
+    return 0;
+}
+
+static void order_closed(const struct rv_context *ctx)
+{
+    (void)ctx;
+    picked = NO_ROW;
+}
+
+static int can_move_up(const struct rv_context *ctx)
+{
+    return ctx->row > 0;
+}
+
+static int can_move_down(const struct rv_context *ctx)
+{
+    return ctx->row >= 0 && (uint32_t)ctx->row + 1 < shown.count;
+}
+
+static void move_top(const struct rv_context *ctx)
+{
+    move_column((uint32_t)ctx->row, 0);
+}
+
+static void move_up(const struct rv_context *ctx)
+{
+    move_column((uint32_t)ctx->row, (uint32_t)ctx->row - 1);
+}
+
+static void move_down(const struct rv_context *ctx)
+{
+    move_column((uint32_t)ctx->row, (uint32_t)ctx->row + 1);
+}
+
+static void move_bottom(const struct rv_context *ctx)
+{
+    move_column((uint32_t)ctx->row, shown.count - 1);
+}
+
+static void reset_order(const struct rv_context *ctx)
+{
+    (void)ctx;
+    picked = NO_ROW;
+    playback_log_order_default(order);
+    rv_setting_write(self, KEY_ORDER, RV_SETTING_TYPE_BLOB, order, sizeof order);
+    rv_ui_refresh(self, "order");
+}
+
+static const struct rv_context_row order_menu[] = {
+    RV_CONTEXT_ROW(RV_ROW_ACTION("Move to Top", move_top), .available = can_move_up),
+    RV_CONTEXT_ROW(RV_ROW_ACTION("Move Up", move_up), .available = can_move_up),
+    RV_CONTEXT_ROW(RV_ROW_ACTION("Move Down", move_down), .available = can_move_down),
+    RV_CONTEXT_ROW(RV_ROW_ACTION("Move to Bottom", move_bottom),
+                   .available = can_move_down),
+    RV_CONTEXT_ROW(RV_ROW_ACTION("Reset Order", reset_order)),
+};
+
+enum { ROW_ENABLED, ROW_FORMAT, ROW_COLUMNS, ROW_ORDER, ROW_PODCASTS, ROW_AUDIOBOOKS };
+
+/* Columns and Column Order belong to the detailed report; ordering needs two columns. */
+static int row_available(const struct rv_context *ctx, uint32_t row)
+{
+    (void)ctx;
+    int detailed = rv_setting_get_int(self, KEY_FORMAT) != FORMAT_SCROBBLER;
+    if (row == ROW_COLUMNS)
+        return detailed;
+    if (row == ROW_ORDER) {
+        struct playback_log_layout layout;
+        playback_log_layout_build(&layout, chosen_mask(), order);
+        return detailed && layout.count > 1;
+    }
+    return 1;
+}
+
+static char columns_caption[24];
+
+static const char *columns_text(const struct rv_context *ctx)
+{
+    (void)ctx;
+    struct playback_log_layout layout;
+    playback_log_layout_build(&layout, chosen_mask(), order);
+    if (layout.count == PLAYBACK_LOG_COLUMN_COUNT)
+        return "All Columns";
+    if (layout.count == 1)
+        return "1 Column";
+    rv_format(columns_caption, sizeof columns_caption, "%u Columns",
+              (unsigned)layout.count);
+    return columns_caption;
+}
+
+/* Standard when the chosen columns come in table order. */
+static const char *order_text(const struct rv_context *ctx)
+{
+    (void)ctx;
+    struct playback_log_layout layout;
+    playback_log_layout_build(&layout, chosen_mask(), order);
+    for (uint32_t i = 1; i < layout.count; i++)
+        if (layout.columns[i] < layout.columns[i - 1])
+            return "Custom Order";
+    return "Standard Order";
+}
+
+static const struct rv_row rows[] = {
+    [ROW_ENABLED] = RV_ROW_SETTING("Enabled", KEY_ENABLED),
+    [ROW_FORMAT] = RV_ROW_SETTING("Format", KEY_FORMAT),
+    [ROW_COLUMNS] = RV_ROW_SETTING("Columns", KEY_COLUMNS),
+    [ROW_ORDER] = RV_ROW_PUSH("Column Order", "order"),
+    [ROW_PODCASTS] = RV_ROW_SETTING("Podcasts", KEY_PODCASTS),
+    [ROW_AUDIOBOOKS] = RV_ROW_SETTING("Audiobooks", KEY_AUDIOBOOKS),
+};
+static const struct rv_pane panes[] = {
+    [ROW_ENABLED] = {.caption_setting = KEY_ENABLED,
+                     .bitmap = RV_BITMAP("settings-playback-log")},
+    [ROW_FORMAT] = {.caption_setting = KEY_FORMAT,
+                    .bitmap = RV_BITMAP("settings-playback-log")},
+    [ROW_COLUMNS] = {.caption_text = columns_text,
+                     .bitmap = RV_BITMAP("settings-playback-log")},
+    [ROW_ORDER] = {.caption_text = order_text,
+                   .bitmap = RV_BITMAP("settings-playback-log")},
+    [ROW_PODCASTS] = {.caption_setting = KEY_PODCASTS,
+                      .bitmap = RV_BITMAP("settings-playback-log")},
+    [ROW_AUDIOBOOKS] = {.caption_setting = KEY_AUDIOBOOKS,
+                        .bitmap = RV_BITMAP("settings-playback-log")},
+};
+
+static const struct rv_screen screens[] = {
+    RV_SCREEN_LIST_PANES("log", "Playback Log", rows, panes,
+                         .list.available = row_available),
+    RV_SCREEN_DYNAMIC_LIST("order", "Column Order", order_count, order_row,
+                           .dynamic.select = order_select, .layout = RV_LAYOUT_FULL,
+                           RV_SCREEN_CONTEXT(order_menu), .closed = order_closed),
+};
+
 static const struct rv_menu_entry entries[] = {
     RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_SOUND_CHECK,
-                  RV_ROW_SETTING("Playback Log", ENABLED),
-                  .pane = RV_PANE(.caption = "Save Listening History",
+                  RV_ROW_PUSH("Playback Log", "log"),
+                  .pane = RV_PANE(.caption = "Save Your Listening History",
                                   .bitmap = RV_BITMAP("settings-playback-log"))),
 };
+
 static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_MediaPlayer_AdvanceFinish_call, on_skip),
     RV_HOOK_FILTER(RV_SITE_MediaPlayer_ReleaseFinish_call, on_release),
@@ -652,13 +963,14 @@ static const struct rv_descriptor extension = {
     .size = sizeof extension,
     RV_HOOKS(hooks),
     RV_SETTINGS(settings),
-    RV_ENTRIES(entries),
     .setting_changed = changed,
+    RV_SCREENS(screens),
+    RV_ENTRIES(entries),
 };
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     self = handle;
-    load_config();
+    playback_log_order_default(order);
     return &extension;
 }

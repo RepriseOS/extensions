@@ -1,64 +1,59 @@
 # Playback Log
 
-Logs the tracks you play to a file at the disk root, for scrobbling and listening reports. Turn it on in Settings > Playback Log. A track is logged when it ends, is skipped or is replaced. Keep the iPod's clock and time zone correct.
+Logs the tracks you play to files at the disk root, for scrobbling and listening reports. Turn it on in Settings > Playback Log. A track is logged when it ends, is skipped or is replaced. Keep the iPod's clock and time zone correct.
 
-The default `.scrobbler.log` works with Rockbox and Audioscrobbler importers. Submit it with a desktop uploader.
-
-## Reports
-
-For other reports, create `/Reprise/playback-log.cfg` and reboot:
-
-```ini
-format=both
-include_podcasts=0
-include_audiobooks=0
-columns=start_utc,artist,album,title,listened_ms,length_ms,ended
-```
-
-- `format`: `scrobbler` (default), `detailed`, or `both`.
-- `include_podcasts` and `include_audiobooks` take `0` or `1`. Both default to `0`.
-- `columns` selects and orders the detailed fields below. Without it, the report has every field in table order. The scrobbler format stays fixed.
-- Blank lines, surrounding whitespace and lines starting with `#` are allowed.
-- Unknown or invalid settings are ignored. The last valid value for a setting wins.
-- An empty, duplicate or unknown column voids the whole `columns` list.
-- A file over 1 KiB uses the defaults. Lines over 511 bytes are ignored.
-
-The full detailed report is `playback-v3.tsv`. A custom column list writes `playback-v3-XXXXXXXX.tsv`, with a suffix that matches the list. Changing the columns starts a new file. Going back to a list appends to its file. Tags are cut at 255 bytes. Tabs and newlines in tags become spaces.
-
-## What counts
-
-A scrobbler row is `L` after half the track or four minutes of listening, whichever comes first, for tracks over 30 seconds. Other rows are `S`. Pauses and seeks are left out of the time listened. Turning the log on mid-track starts counting from there. Detailed reports keep shorter plays too.
-
-Rows are saved when a track ends or is left. A play in progress is lost on a reset or power loss.
-
-| Column | Meaning |
+| Setting | Values |
 |---|---|
-| `version` | Row format version, currently `3`. |
-| `session` | First logged time after boot, `YYYYMMDD-HHMMSS` (local). Groups rows per boot. |
-| `end_utc` | When the track stopped, Unix seconds UTC. |
-| `utc_offset` | iPod time zone including DST, `+HH:MM`. |
-| `start_local` | Local time when logging first saw this play. |
-| `end_local` | When the track stopped, iPod local time `YYYY-MM-DD HH:MM:SS`. |
-| `listened_ms` | Time played, without pauses and seeks. |
-| `length_ms` | Track duration. |
-| `percent` | `listened_ms` as a percentage of `length_ms`; rewinding can push it over 100. |
-| `ended` | `end` (played to the end), `skip` (next/previous button), `change` (another selection or stop). |
-| `apple` | `played` or `skipped` when the iPod updated that counter, otherwise `none`. |
-| `artist`, `album`, `title` | Tags from the iTunesDB. |
-| `album_artist` | The Album Artist from the Album Artists extension while it runs, when it differs from the artist; otherwise empty. |
-| `track`, `disc`, `year` | Numbers from the iTunesDB, `0` when missing. |
-| `genre`, `composer` | Tags from the iTunesDB. |
-| `bitrate` | Average kbps from the iTunesDB. |
-| `sample_rate` | Hz from the iTunesDB. |
-| `rating` | Stars, 0-5. |
-| `play_count`, `skip_count` | The track's counters after this playback. |
-| `shuffle` | `on` or `off` for the playing queue. |
-| `repeat` | `off`, `one` or `all`. |
-| `queue_pos`, `queue_len` | Position in the playing queue (1-based) and its length. |
-| `persistent_id` | iTunes Persistent ID (16 hex digits), the same ID iTunes shows for the track. |
-| `start_utc` | Unix UTC seconds when logging first saw this play. |
-| `position_ms` | Final playback position. |
+| Enabled | On or Off |
+| Format | Scrobbler writes `.scrobbler.log`. Detailed writes a report with the columns you choose. Both writes the two. |
+| Columns | The report's columns, shown for Detailed and Both. With none ticked, the report has every column. |
+| Column Order | The order of the chosen columns, shown for Detailed and Both with two or more columns |
+| Podcasts, Audiobooks | Log podcast episodes and audiobooks too. Music is always logged. Videos and iTunes U are left out. |
+
+Changes apply to the next logged track. An existing `playback-log.cfg` of up to 1 KiB is imported once and then deleted. A file in `/Reprise` comes before one in `iPod_Control/Device`. Both are deleted. Settings > Playback Log holds its options.
+
+## Scrobbler log
+
+`.scrobbler.log` follows the Audioscrobbler 1.1 format that Rockbox writes. Desktop uploaders send it to Last.fm. A row is `L` after half the track or four minutes of listening, whichever comes first, for tracks over 30 seconds. Other rows are `S`.
+
+## Report
+
+The report with every column in table order is `playback-v3.tsv`. Another column list writes `playback-v3-XXXXXXXX.tsv`, with a suffix that matches the list. Changing the columns starts a new file. Going back to a list appends to its file. A file whose header differs from its list is left alone, and that report stops until the settings change.
+
+In Column Order, Select picks a column up and a second Select puts it on the highlighted row. Holding Select opens Move to Top, Move Up, Move Down, Move to Bottom and Reset Order. A column you untick keeps its place for when you tick it again.
+
+Pauses, scans and seeks are left out of the time listened. Turning the log on mid-track starts counting from there. The report keeps plays of every length. Tags are cut at 255 bytes. Tabs and newlines in tags become spaces. Rows are saved when a track ends or is left. A play in progress is lost on a reset or power loss.
+
+| Column | Columns screen | Meaning |
+|---|---|---|
+| `version` | Row Version | Row format version, `3` |
+| `session` | Session | First logged time after boot, `YYYYMMDD-HHMMSS` (local). Groups rows per boot. |
+| `end_utc` | End Time (UTC) | When the track stopped, Unix seconds UTC |
+| `utc_offset` | Time Zone | iPod time zone including DST, `+HH:MM` |
+| `start_local` | Start Time | Local time when logging first saw this play |
+| `end_local` | End Time | When the track stopped, iPod local time `YYYY-MM-DD HH:MM:SS` |
+| `listened_ms` | Time Listened | Time played, without pauses, scans and seeks |
+| `length_ms` | Length | Track duration |
+| `percent` | Percent Listened | `listened_ms` as a percentage of `length_ms`; rewinding can push it over 100 |
+| `ended` | How It Ended | `end` (played to the end), `skip` (next or previous), `change` (another selection or stop) |
+| `apple` | Counted As | `played` or `skipped` when the iPod updated that counter, otherwise `none` |
+| `artist`, `album`, `title` | Artist, Album, Title | Tags from the iTunesDB |
+| `album_artist` | Album Artist | The Album Artist from the Album Artists extension while it runs, when it differs from the artist; otherwise empty |
+| `track`, `disc`, `year` | Track Number, Disc Number, Year | Numbers from the iTunesDB, `0` when missing |
+| `genre`, `composer` | Genre, Composer | Tags from the iTunesDB |
+| `bitrate` | Bit Rate | Average kbps from the iTunesDB |
+| `sample_rate` | Sample Rate | Hz from the iTunesDB |
+| `rating` | Rating | Stars, 0-5 |
+| `play_count`, `skip_count` | Play Count, Skip Count | The track's counters after this playback |
+| `shuffle` | Shuffle | `on` or `off` for the playing queue |
+| `repeat` | Repeat | `off`, `one` or `all` |
+| `queue_pos`, `queue_len` | Queue Position, Queue Length | Position in the playing queue (1-based) and its length |
+| `persistent_id` | Persistent ID | iTunes Persistent ID (16 hex digits), the ID iTunes shows for the track |
+| `start_utc` | Start Time (UTC) | Unix UTC seconds when logging first saw this play |
+| `position_ms` | Stop Position | Final playback position |
 
 | | |
 |---|---|
 | Default | off |
+| Memory | image only |
+| Settings | on or off, format, columns and their order, podcasts, audiobooks |

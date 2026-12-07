@@ -171,6 +171,12 @@ static inline void osos_file_close(void *handle)
     ((fn)ADDR_File_CloseLegacyHandle)(handle);
 }
 
+static inline int osos_file_delete(const struct osos_path *path)
+{
+    typedef int (*fn)(const struct osos_path *);
+    return ((fn)ADDR_File_DeleteLegacyPath)(path);
+}
+
 static inline uint32_t osos_media_item_sample_rate(const struct osos_media_item *item)
 {
     if (!item->record)

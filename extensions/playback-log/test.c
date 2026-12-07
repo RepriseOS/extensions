@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include <assert.h>
 #include <string.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include "native.h"
 #include "rv_api.h"
+#include "columns.c"
 #include "playback_log_config.c"
 static uint32_t now_us, now_utc = 1700000000;
 
@@ -70,7 +72,7 @@ enum { FILE_COUNT = 8 };
 static char output[FILE_COUNT][8192];
 static char filenames[FILE_COUNT][260] = {".scrobbler.log", "playback-v3.tsv"};
 static uint32_t handles[FILE_COUNT][16], sizes[FILE_COUNT];
-static int short_header, read_failure;
+static int short_header, read_failure, read_error;
 
 static int file_index(const char *path)
 {
@@ -92,13 +94,17 @@ static int handle_index(void *h)
 static int mock_open(const struct osos_path *p, uint32_t mode, void **h)
 {
     int which = file_index(p->text);
-    if (mode == 1 && (which < 0 || read_failure))
+    if (mode == 1 && read_failure)
         return 1;
+    if (mode == 1 && which < 0)
+        return (int)FileError_NotFound;
     if (which < 0) {
         for (which = 0; which < FILE_COUNT && filenames[which][0]; which++) {
         }
         assert(which < FILE_COUNT);
         strcpy(filenames[which], p->text);
+        memset(output[which], 0, sizeof output[which]);
+        sizes[which] = 0;
     }
     *h = handles[which];
     handles[which][8] = sizes[which];
@@ -122,7 +128,9 @@ static int mock_read(void *h, void *p, uint32_t n, uint32_t *r)
     int which = handle_index(h);
     *r = n < sizes[which] ? n : sizes[which];
     memcpy(p, output[which], *r);
-    return 0;
+    if (read_error)
+        return read_error;
+    return *r ? 0 : (int)FileError_EndOfFile;
 }
 
 static int mock_seek(void *h, uint64_t n, int w)
@@ -138,6 +146,29 @@ static int mock_seek(void *h, uint64_t n, int w)
 #define osos_file_read mock_read
 #define osos_file_close(h) ((void)(h))
 #define osos_file_seek mock_seek
+
+/* Event order of the import: settings writes, flushes and deletes. */
+static char events[64];
+static unsigned event_count;
+
+static void event(char c)
+{
+    assert(event_count + 1 < sizeof events);
+    events[event_count++] = c;
+    events[event_count] = 0;
+}
+
+static int mock_delete(const struct osos_path *p)
+{
+    int which = file_index(p->text);
+    if (which < 0)
+        return -43;
+    filenames[which][0] = 0;
+    event('D');
+    return 0;
+}
+
+#define osos_file_delete mock_delete
 /* Weak like the optional.h of the build, so the tests against NULL stay. */
 #pragma weak reprise_legacy_preference
 #include "main.c"
@@ -163,19 +194,108 @@ uint32_t rv_hook_next(const void *next, uint32_t a, uint32_t b, uint32_t c, uint
     return 0;
 }
 
+/* The settings store: ints by key, the order blob, and the declared fallbacks. */
+static int32_t stored[KEY_AUDIOBOOKS + 1];
+static uint8_t has[KEY_AUDIOBOOKS + 1];
+static uint8_t stored_order[PLAYBACK_LOG_COLUMN_COUNT];
+static uint32_t legacy_switch;
+
+static void store_clear(void)
+{
+    memset(stored, 0, sizeof stored);
+    memset(has, 0, sizeof has);
+    event_count = 0;
+    events[0] = 0;
+}
+
+static void put(uint16_t key, int32_t value)
+{
+    stored[key] = value;
+    has[key] = 1;
+}
+
 int32_t rv_setting_get_int(rv_extension_handle ext, uint16_t key)
 {
     (void)ext;
-    assert(key == ENABLED);
+    assert(key && key <= KEY_AUDIOBOOKS && key != KEY_ORDER);
+    if (has[key])
+        return stored[key];
+    return key == KEY_COLUMNS ? -1 : 0;
+}
+
+uint32_t rv_setting_read(rv_extension_handle ext, uint16_t key, void *out,
+                         uint32_t capacity)
+{
+    (void)ext;
+    assert(key && key <= KEY_AUDIOBOOKS);
+    if (!has[key])
+        return 0;
+    if (key == KEY_ORDER) {
+        assert(capacity >= sizeof stored_order);
+        memcpy(out, stored_order, sizeof stored_order);
+        return sizeof stored_order;
+    }
+    assert(capacity >= sizeof(int32_t));
+    memcpy(out, &stored[key], sizeof(int32_t));
+    return sizeof(int32_t);
+}
+
+/* Like the core, a write calls setting_changed. */
+int rv_setting_write(rv_extension_handle ext, uint16_t key, uint8_t type,
+                     const void *data, uint32_t bytes)
+{
+    (void)ext;
+    assert(key && key <= KEY_AUDIOBOOKS);
+    if (key == KEY_ORDER) {
+        assert(type == RV_SETTING_TYPE_BLOB && bytes == sizeof stored_order);
+        memcpy(stored_order, data, bytes);
+        has[key] = 1;
+    } else {
+        assert(type == (key == KEY_FORMAT || key == KEY_COLUMNS
+                            ? RV_SETTING_TYPE_INT
+                            : RV_SETTING_TYPE_BOOL));
+        assert(bytes == sizeof(int32_t));
+        int32_t value;
+        memcpy(&value, data, bytes);
+        put(key, value);
+    }
+    event('0' + key);
+    changed(key);
     return 0;
+}
+
+void rv_setting_flush(void)
+{
+    event('F');
+}
+
+void rv_ui_refresh(rv_extension_handle ext, const char *screen)
+{
+    (void)ext;
+    (void)screen;
+}
+
+void rv_ui_select(rv_extension_handle ext, const char *screen, uint32_t row)
+{
+    (void)ext;
+    (void)screen;
+    (void)row;
+}
+
+uint32_t rv_format(char *out, uint32_t capacity, const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    int size = vsnprintf(out, capacity, format, args);
+    va_end(args);
+    return (uint32_t)size;
 }
 
 uint32_t(reprise_legacy_preference)(uint32_t key, void *data, uint32_t capacity)
 {
-    (void)key;
-    (void)data;
-    (void)capacity;
-    return 0;
+    assert(key == 0x474f4c50 && capacity == sizeof legacy_switch);
+    memcpy(data, &legacy_switch, sizeof legacy_switch);
+    return legacy_switch ? sizeof legacy_switch : 0;
 }
 
 const void *rv_extension_service(const char *id)
@@ -184,32 +304,37 @@ const void *rv_extension_service(const char *id)
     return NULL;
 }
 
-/* The settings store holds nothing: no value was written before. */
-uint32_t rv_setting_read(rv_extension_handle ext, uint16_t key, void *out,
-                         uint32_t capacity)
+/* Settings as an old cfg asked for them, logging on, applied as a change. */
+static void apply(const char *text)
 {
-    (void)ext;
-    (void)key;
-    (void)out;
-    (void)capacity;
-    return 0;
+    struct playback_log_config config;
+    playback_log_config_parse(&config, text, (uint32_t)strlen(text));
+    put(KEY_ENABLED, 1);
+    put(KEY_FORMAT, config.format - 1);
+    put(KEY_PODCASTS, config.podcasts);
+    put(KEY_AUDIOBOOKS, config.audiobooks);
+    uint32_t mask = 0;
+    for (unsigned i = 0; i < config.column_count; i++)
+        mask |= 1u << config.columns[i];
+    put(KEY_COLUMNS, (int32_t)playback_log_setting_from_mask(mask));
+    playback_log_order_from_list(stored_order, config.columns, config.column_count);
+    has[KEY_ORDER] = 1;
+    load_order();
+    configure();
 }
 
-int rv_setting_write(rv_extension_handle ext, uint16_t key, uint8_t type,
-                     const void *data, uint32_t bytes)
+static void cfg_file(int slot, const char *path, const char *text)
 {
-    (void)ext;
-    (void)key;
-    (void)type;
-    (void)data;
-    (void)bytes;
-    return 0;
+    strcpy(filenames[slot], path);
+    strcpy(output[slot], text);
+    sizes[slot] = (uint32_t)strlen(text);
 }
 
-static void configure(const char *text)
+/* The first load of the extension on a store with nothing in it. */
+static void first_load(void)
 {
-    cfw_log_config_parse(&config, text, (uint32_t)strlen(text));
-    configure_output();
+    settings_ready = 0;
+    changed(RV_SETTING_KEY_ALL);
 }
 
 static unsigned count(const char *p, unsigned n, char c)
@@ -220,93 +345,317 @@ static unsigned count(const char *p, unsigned n, char c)
     return v;
 }
 
-int main(void)
+static uint32_t bit(unsigned column)
 {
-    load_config();
-    assert(config.format == CFW_LOG_SCROBBLER);
-    strcpy(filenames[2], old_config_path);
-    strcpy(output[2], "format=detailed");
-    sizes[2] = strlen(output[2]);
-    load_config();
-    assert(config.format == CFW_LOG_DETAILED);
-    strcpy(filenames[3], "/Reprise/playback-log.cfg");
-    strcpy(output[3], "format=both");
-    sizes[3] = strlen(output[3]);
-    load_config();
-    assert(config.format == CFW_LOG_BOTH);
-    filenames[2][0] = filenames[3][0] = 0;
-    sizes[2] = sizes[3] = 0;
-    configure("");
-    assert(config.format == CFW_LOG_SCROBBLER && !config.podcasts &&
-           !config.audiobooks);
-    configure(" # comment\r\n format = both\ninclude_podcasts=1\ninclude_audiobooks=1");
-    assert(config.format == CFW_LOG_BOTH && config.podcasts && config.audiobooks);
-    assert(cfw_log_config_includes(&config, 4) && cfw_log_config_includes(&config, 8));
-    configure(
-        "format=detailed\nformat=bad\ninclude_podcasts=2\nfoo=1\nformat=both=bad");
-    assert(config.format == CFW_LOG_DETAILED && !config.podcasts);
+    return 1u << column;
+}
+
+static const uint8_t readme_columns[] = {
+    PLAYBACK_LOG_COLUMN_START_UTC,   PLAYBACK_LOG_COLUMN_ARTIST,
+    PLAYBACK_LOG_COLUMN_ALBUM,       PLAYBACK_LOG_COLUMN_TITLE,
+    PLAYBACK_LOG_COLUMN_LISTENED_MS, PLAYBACK_LOG_COLUMN_LENGTH_MS,
+    PLAYBACK_LOG_COLUMN_ENDED,
+};
+static const char readme_header[] =
+    "start_utc\tartist\talbum\ttitle\tlistened_ms\tlength_ms\tended\n";
+
+static void test_parser(void)
+{
+    struct playback_log_config config;
+    playback_log_config_parse(&config, "", 0);
+    assert(config.format == PLAYBACK_LOG_SCROBBLER && !config.podcasts &&
+           !config.audiobooks && config.column_count == PLAYBACK_LOG_COLUMN_COUNT);
+    const char *text =
+        " # comment\r\n format = both\ninclude_podcasts=1\ninclude_audiobooks=1";
+    playback_log_config_parse(&config, text, (uint32_t)strlen(text));
+    assert(config.format == 3 && config.podcasts && config.audiobooks);
+    text = "format=detailed\nformat=bad\ninclude_podcasts=2\nfoo=1\nformat=both=bad";
+    playback_log_config_parse(&config, text, (uint32_t)strlen(text));
+    assert(config.format == PLAYBACK_LOG_DETAILED && !config.podcasts);
     char huge[2048];
     memset(huge, 'x', sizeof(huge));
-    cfw_log_config_parse(&config, huge, sizeof(huge));
-    assert(config.format == CFW_LOG_SCROBBLER);
+    playback_log_config_parse(&config, huge, sizeof(huge));
+    assert(config.format == PLAYBACK_LOG_SCROBBLER);
     memcpy(huge, "format=both", 11);
     huge[200] = '\n';
-    cfw_log_config_parse(&config, huge, 201);
-    assert(config.format == CFW_LOG_SCROBBLER);
-    cfw_log_config_parse(&config, "format=both\0x\n", 14);
-    assert(config.format == CFW_LOG_SCROBBLER);
-    assert(cfw_log_config_includes(&config, 1) && cfw_log_config_includes(&config, 0));
-    assert(!cfw_log_config_includes(&config, 4) &&
-           !cfw_log_config_includes(&config, 8));
-    assert(!cfw_log_config_includes(&config, 2) &&
-           !cfw_log_config_includes(&config, 0x20));
-    assert(!qualified(30000, 30000) && qualified(30001, 15001));
-    assert(!qualified(180000, 89999) && qualified(180000, 90000));
-    assert(!qualified(3600000, 239999) && qualified(3600000, 240000));
+    playback_log_config_parse(&config, huge, 201);
+    assert(config.format == PLAYBACK_LOG_SCROBBLER);
+    playback_log_config_parse(&config, "format=both\0x\n", 14);
+    assert(config.format == PLAYBACK_LOG_SCROBBLER);
+    memset(huge, ' ', sizeof(huge));
+    memcpy(huge, "format=both", 11);
+    huge[600] = '\n';
+    playback_log_config_parse(&config, huge, 601);
+    assert(config.format == PLAYBACK_LOG_SCROBBLER);
 
-    assert(config.column_count == CFW_LOG_COLUMN_COUNT);
-    configure("columns = title, artist, start_utc ");
-    assert(config.column_count == 3 && config.columns[0] == CFW_LOG_COLUMN_TITLE &&
-           config.columns[1] == CFW_LOG_COLUMN_ARTIST &&
-           config.columns[2] == CFW_LOG_COLUMN_START_UTC);
-    char ordered_path[260];
-    strcpy(ordered_path, log_name);
-    configure("columns=artist,title,start_utc");
-    assert(strcmp(ordered_path, log_name));
+    text = "columns = title, artist, start_utc ";
+    playback_log_config_parse(&config, text, (uint32_t)strlen(text));
+    assert(config.column_count == 3 && config.columns[0] == PLAYBACK_LOG_COLUMN_TITLE &&
+           config.columns[1] == PLAYBACK_LOG_COLUMN_ARTIST &&
+           config.columns[2] == PLAYBACK_LOG_COLUMN_START_UTC);
     const char *invalid[] = {
         "columns=title,title", "columns=title,unknown", "columns=",
         "columns=title,",      "columns=,title",        "columns=title,,artist"};
     for (unsigned i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
-        configure(invalid[i]);
-        assert(config.column_count == CFW_LOG_COLUMN_COUNT);
-        assert(!strcmp(log_name, "playback-v3.tsv"));
+        playback_log_config_parse(&config, invalid[i], (uint32_t)strlen(invalid[i]));
+        assert(config.column_count == PLAYBACK_LOG_COLUMN_COUNT);
     }
-    configure("columns=title\ncolumns=artist,unknown");
-    assert(config.column_count == 1 && config.columns[0] == CFW_LOG_COLUMN_TITLE);
-    char all[CFW_LOG_CONFIG_MAX] = "columns=";
-    for (unsigned i = 0; i < CFW_LOG_COLUMN_COUNT; i++) {
+    text = "columns=title\ncolumns=artist,unknown";
+    playback_log_config_parse(&config, text, (uint32_t)strlen(text));
+    assert(config.column_count == 1 && config.columns[0] == PLAYBACK_LOG_COLUMN_TITLE);
+    char all[PLAYBACK_LOG_CONFIG_MAX] = "columns=";
+    for (unsigned i = 0; i < PLAYBACK_LOG_COLUMN_COUNT; i++) {
         if (i)
             strcat(all, ",");
-        strcat(all, cfw_log_column_names[i]);
+        strcat(all, playback_log_column_names[i]);
     }
     assert(strlen(all) > 96);
-    configure(all);
-    assert(config.column_count == CFW_LOG_COLUMN_COUNT);
-    assert(!strcmp(log_name, "playback-v3.tsv"));
-    assert(detailed_header_size < CFW_LOG_HEADER_MAX);
-    for (unsigned i = 0; i < CFW_LOG_COLUMN_COUNT; i++)
+    playback_log_config_parse(&config, all, (uint32_t)strlen(all));
+    assert(config.column_count == PLAYBACK_LOG_COLUMN_COUNT);
+    for (unsigned i = 0; i < PLAYBACK_LOG_COLUMN_COUNT; i++)
         assert(config.columns[i] == i);
-    memset(huge, ' ', sizeof(huge));
-    memcpy(huge, "format=both", 11);
-    huge[600] = '\n';
-    cfw_log_config_parse(&config, huge, 601);
-    assert(config.format == CFW_LOG_SCROBBLER);
+}
 
-    struct track_session current = {.state = 4};
+static void test_columns(void)
+{
+    uint8_t order[PLAYBACK_LOG_COLUMN_COUNT];
+    struct playback_log_layout layout;
+    char header[PLAYBACK_LOG_HEADER_MAX + 1], name[PLAYBACK_LOG_NAME_MAX];
+    uint32_t size;
+
+    /* Every column in table order writes playback-v3.tsv, as with none chosen. */
+    playback_log_order_default(order);
+    playback_log_layout_build(&layout, 0, order);
+    size = playback_log_header(&layout, header);
+    playback_log_file_name(&layout, header, size, name);
+    assert(layout.count == PLAYBACK_LOG_COLUMN_COUNT &&
+           !strcmp(name, "playback-v3.tsv"));
+    assert(size < PLAYBACK_LOG_HEADER_MAX);
+
+    /* The old README's list, by moves or straight from the list, keeps its file name. */
+    uint32_t mask = 0;
+    for (unsigned i = 0; i < sizeof readme_columns; i++)
+        mask |= bit(readme_columns[i]);
+    for (unsigned row = 0; row < sizeof readme_columns; row++) {
+        playback_log_layout_build(&layout, mask, order);
+        unsigned from = row;
+        while (layout.columns[from] != readme_columns[row])
+            from++;
+        playback_log_order_move(order, mask, from, row);
+    }
+    assert(playback_log_order_valid(order, sizeof order));
+    playback_log_layout_build(&layout, mask, order);
+    size = playback_log_header(&layout, header);
+    header[size] = 0;
+    playback_log_file_name(&layout, header, size, name);
+    assert(!strcmp(header, readme_header));
+    assert(!strcmp(name, "playback-v3-86549DAA.tsv"));
+    playback_log_order_from_list(order, readme_columns, sizeof readme_columns);
+    assert(playback_log_order_valid(order, sizeof order));
+    playback_log_layout_build(&layout, mask, order);
+    assert(!memcmp(layout.columns, readme_columns, sizeof readme_columns));
+    for (unsigned i = sizeof readme_columns, next = 0; i < PLAYBACK_LOG_COLUMN_COUNT;
+         i++) {
+        while (mask & bit(next))
+            next++;
+        assert(order[i] == next++);
+    }
+
+    /* A move shifts only the chosen columns; an unchosen one keeps its slot. */
+    playback_log_order_default(order);
+    mask = bit(0) | bit(2) | bit(4);
+    playback_log_order_move(order, mask, 2, 0);
+    assert(order[0] == 4 && order[1] == 1 && order[2] == 0 && order[3] == 3 &&
+           order[4] == 2);
+    playback_log_layout_build(&layout, mask | bit(1), order);
+    assert(layout.count == 4 && layout.columns[0] == 4 && layout.columns[1] == 1 &&
+           layout.columns[2] == 0 && layout.columns[3] == 2);
+    playback_log_order_move(order, mask, 0, 2);
+    playback_log_order_move(order, mask, 9, 0);
+    for (unsigned i = 0; i < PLAYBACK_LOG_COLUMN_COUNT; i++)
+        assert(order[i] == i);
+
+    assert(!playback_log_order_valid(order, sizeof order - 1));
+    order[3] = order[4];
+    assert(!playback_log_order_valid(order, sizeof order));
+    order[3] = PLAYBACK_LOG_COLUMN_COUNT;
+    assert(!playback_log_order_valid(order, sizeof order));
+
+    /* The Columns screen's bits map to columns one to one, both ways. */
+    uint32_t seen = 0;
+    for (unsigned i = 0; i < PLAYBACK_LOG_COLUMN_COUNT; i++)
+        seen |= bit(playback_log_column_at[i]);
+    assert(seen == ~0u);
+    assert(playback_log_mask_from_setting(1) == bit(PLAYBACK_LOG_COLUMN_TITLE));
+    for (unsigned i = 0; i < PLAYBACK_LOG_COLUMN_COUNT; i++) {
+        assert(playback_log_mask_from_setting(bit(i)) ==
+               bit(playback_log_column_at[i]));
+        assert(playback_log_setting_from_mask(bit(playback_log_column_at[i])) ==
+               bit(i));
+    }
+    assert(playback_log_setting_from_mask(~0u) == ~0u);
+
+    assert(playback_log_includes(0, 0, 0) &&
+           playback_log_includes(MediaKind_Music, 0, 0));
+    assert(!playback_log_includes(MediaKind_Podcast, 0, 1) &&
+           playback_log_includes(MediaKind_Podcast, 1, 0));
+    assert(!playback_log_includes(MediaKind_Audiobook, 1, 0) &&
+           playback_log_includes(MediaKind_Audiobook, 0, 1));
+    assert(!playback_log_includes(MediaKind_Movie, 1, 1) &&
+           !playback_log_includes(MediaKind_MusicVideo, 1, 1));
+}
+
+static void test_import(void)
+{
+    /* The old README's cfg: every option stored, Format last, then flushed and deleted. */
+    store_clear();
+    cfg_file(3, "/Reprise/playback-log.cfg",
+             "format=both\ninclude_podcasts=1\ninclude_audiobooks=0\n"
+             "columns=start_utc,artist,album,title,listened_ms,length_ms,ended\n");
+    first_load();
+    assert(!strcmp(events, "156342FD") && file_index("/Reprise/playback-log.cfg") < 0);
+    assert(stored[KEY_FORMAT] == FORMAT_BOTH && stored[KEY_PODCASTS] == 1 &&
+           stored[KEY_AUDIOBOOKS] == 0 && stored[KEY_ENABLED] == 0);
+    uint32_t mask = 0;
+    for (unsigned i = 0; i < sizeof readme_columns; i++)
+        mask |= bit(readme_columns[i]);
+    assert((uint32_t)stored[KEY_COLUMNS] == playback_log_setting_from_mask(mask));
+    assert(!memcmp(stored_order, readme_columns, sizeof readme_columns));
+    assert(!strcmp(staging.name, "playback-v3-86549DAA.tsv"));
+    assert(staging.header_size == strlen(readme_header) &&
+           !memcmp(staging.header, readme_header, staging.header_size));
+    assert(staging.outputs == 3 && staging.podcasts && !staging.audiobooks);
+
+    /* With both files, /Reprise wins and both go. */
+    store_clear();
+    cfg_file(2, config_paths[1], "format=detailed");
+    cfg_file(3, "/Reprise/playback-log.cfg", "format=both");
+    first_load();
+    assert(!strcmp(events, "1562FDD") && stored[KEY_FORMAT] == FORMAT_BOTH);
+    assert(file_index(config_paths[0]) < 0 && file_index(config_paths[1]) < 0);
+    store_clear();
+    cfg_file(3, "/Reprise/playback-log.cfg",
+             "format=both\ninclude_podcasts=1\ninclude_audiobooks=0\n"
+             "columns=start_utc,artist,album,title,listened_ms,length_ms,ended\n");
+    first_load();
+
+    /* A later load finds Format stored and imports nothing. */
+    cfg_file(3, "/Reprise/playback-log.cfg", "format=detailed");
+    event_count = 0;
+    events[0] = 0;
+    first_load();
+    assert(!event_count && stored[KEY_FORMAT] == FORMAT_BOTH);
+
+    /* The old path, when /Reprise has none; every column keeps the defaults. */
+    store_clear();
+    filenames[3][0] = 0;
+    cfg_file(2, config_paths[1], "format=detailed");
+    first_load();
+    assert(!strcmp(events, "1562FD") && file_index(config_paths[1]) < 0);
+    assert(stored[KEY_FORMAT] == FORMAT_DETAILED && !has[KEY_COLUMNS] &&
+           !has[KEY_ORDER]);
+    assert(!strcmp(staging.name, "playback-v3.tsv"));
+
+    /* Every column in a new order stores the order only. */
+    store_clear();
+    char all[PLAYBACK_LOG_CONFIG_MAX] = "columns=session,version";
+    for (unsigned i = PLAYBACK_LOG_COLUMN_END_UTC; i < PLAYBACK_LOG_COLUMN_COUNT; i++) {
+        strcat(all, ",");
+        strcat(all, playback_log_column_names[i]);
+    }
+    cfg_file(3, "/Reprise/playback-log.cfg", all);
+    first_load();
+    assert(!strcmp(events, "15642FD") && !has[KEY_COLUMNS] && has[KEY_ORDER]);
+    assert(stored_order[0] == PLAYBACK_LOG_COLUMN_SESSION &&
+           stored_order[1] == PLAYBACK_LOG_COLUMN_VERSION &&
+           stored_order[2] == PLAYBACK_LOG_COLUMN_END_UTC);
+    assert(staging.layout.count == PLAYBACK_LOG_COLUMN_COUNT &&
+           strcmp(staging.name, "playback-v3.tsv"));
+
+    /* No cfg: only the marker. */
+    store_clear();
+    first_load();
+    assert(!strcmp(events, "12F") && stored[KEY_FORMAT] == FORMAT_SCROBBLER);
+
+    /* A cfg that fails to read stays, and the next load tries again. */
+    store_clear();
+    cfg_file(3, "/Reprise/playback-log.cfg", "format=both");
+    read_error = -1;
+    first_load();
+    read_error = 0;
+    assert(!strcmp(events, "1") && !has[KEY_FORMAT]);
+    assert(file_index("/Reprise/playback-log.cfg") == 3);
+    first_load();
+    assert(!strcmp(events, "1562FD") && stored[KEY_FORMAT] == FORMAT_BOTH);
+    assert(file_index("/Reprise/playback-log.cfg") < 0);
+
+    /* An empty cfg imports the defaults and goes. */
+    store_clear();
+    cfg_file(3, "/Reprise/playback-log.cfg", "");
+    first_load();
+    assert(!strcmp(events, "1562FD") && stored[KEY_FORMAT] == FORMAT_SCROBBLER);
+    assert(file_index("/Reprise/playback-log.cfg") < 0);
+
+    /* A cfg over 1 KiB gives the defaults and stays, as before. */
+    store_clear();
+    char big[PLAYBACK_LOG_CONFIG_MAX + 2];
+    memset(big, '#', sizeof big - 1);
+    big[sizeof big - 1] = 0;
+    memcpy(big, "format=both\n", 12);
+    cfg_file(3, "/Reprise/playback-log.cfg", big);
+    first_load();
+    assert(!strcmp(events, "12F") && stored[KEY_FORMAT] == FORMAT_SCROBBLER);
+    assert(file_index("/Reprise/playback-log.cfg") == 3);
+
+    /* A cfg that fails to open stays, and the next load tries again; the old path's
+     * file is not read in its place. */
+    store_clear();
+    cfg_file(2, config_paths[1], "format=detailed");
+    cfg_file(3, "/Reprise/playback-log.cfg", "format=both");
+    read_failure = 1;
+    first_load();
+    read_failure = 0;
+    assert(!strcmp(events, "1") && !has[KEY_FORMAT]);
+    assert(file_index(config_paths[0]) == 3 && file_index(config_paths[1]) == 2);
+    filenames[2][0] = 0;
+
+    /* After Reset All Settings, a cfg left on disk is not imported. */
+    store_clear();
+    settings_ready = 1;
+    changed(RV_SETTING_KEY_ALL);
+    assert(!strcmp(events, "12F") && stored[KEY_FORMAT] == FORMAT_SCROBBLER);
+    assert(file_index("/Reprise/playback-log.cfg") == 3);
+
+    /* The old firmware switch moves to Enabled on the first load only. */
+    store_clear();
+    filenames[3][0] = 0;
+    legacy_switch = 1;
+    first_load();
+    assert(stored[KEY_ENABLED] == 1 && enabled);
+    store_clear();
+    settings_ready = 1;
+    changed(RV_SETTING_KEY_ALL);
+    assert(has[KEY_ENABLED] && stored[KEY_ENABLED] == 0 && !enabled);
+    legacy_switch = 0;
+    store_clear();
+}
+
+int main(void)
+{
+    test_parser();
+    test_columns();
+    test_import();
+
+    assert(!qualified(30000, 30000) && qualified(30001, 15001));
+    assert(!qualified(180000, 89999) && qualified(180000, 90000));
+    assert(!qualified(3600000, 239999) && qualified(3600000, 240000));
+
+    struct track_session track = {.state = 4};
     struct osos_player *player = osos_player_get();
-    player->current = &current;
+    player->current = &track;
     player_data[0x93d] = 1;
-    enabled = 1;
+    apply("format=both");
+    assert(enabled);
     observe(player);
     assert(listening.started && listening.start_utc == now_utc);
     now_us += 10000000;
@@ -330,29 +679,28 @@ int main(void)
     player_data[0x93e] = 0;
     observe(player);
     now_us += 10000000;
-    configure("format=both");
-    finish(&current, 170000, ENDED_SKIP, (void *)FINISH);
+    finish(&track, 170000, ENDED_SKIP, (void *)FINISH);
     assert(listening.listened_ms == 30000 && listening.finalized);
     assert(strstr(output[0], "\t180\tS\t1700000000\t\n"));
     assert(count(output[0], sizes[0], '\t') == 7);
     assert(strstr(output[1], "\t30000\t180000\t16\tskip\t"));
     assert(strstr(output[1], "\t1700000000\t170000\n"));
     uint32_t before = sizes[0];
-    finish(&current, 170000, ENDED_SKIP, (void *)FINISH);
+    finish(&track, 170000, ENDED_SKIP, (void *)FINISH);
     assert(sizes[0] == before);
 
     /* Repeat one reuses the native session and still starts a fresh play. */
-    current.state = 4;
+    track.state = 4;
     now_utc += 300;
     observe(player);
     assert(listening.listened_ms == 0 && listening.start_utc == now_utc);
     now_us += 180000000;
-    on_complete(&current, (void *)COMPLETE);
+    on_complete(&track, (void *)COMPLETE);
     assert(strstr(output[0], "\t180\tL\t1700000300\t\n"));
     before = sizes[0];
-    finish(&current, track_length, ENDED_CHANGE, (void *)FINISH);
+    finish(&track, track_length, ENDED_CHANGE, (void *)FINISH);
     assert(sizes[0] == before);
-    current.state = 4;
+    track.state = 4;
     observe(player);
     assert(listening.listened_ms == 0);
     listening.last_tick = UINT32_MAX - 999;
@@ -367,7 +715,7 @@ int main(void)
     tagbuf[4095] = 0;
     tag = tagbuf;
     listening.listened_ms = 1000;
-    log_session(&current.item, 4, 1000, ENDED_CHANGE, 0, 0);
+    log_session(&track.item, 4, 1000, ENDED_CHANGE, 0, 0);
     assert(count(line.data, line.size, '\t') == 31 && line.data[line.size - 1] == '\n');
     assert(line.size < sizeof(line.data));
     memset(tagbuf, 'x', 254);
@@ -376,56 +724,63 @@ int main(void)
     field_text(tagbuf);
     assert(line.size == 255 && line.data[254] == '\t');
     tag = "A\tB\nC";
-    configure("format=both\ncolumns=start_utc,artist,album,title,listened_ms,length_ms,"
-              "ended");
-    assert(detailed_header_size ==
-           strlen("start_utc\tartist\talbum\ttitle\tlistened_ms\tlength_ms\tended\n"));
-    assert(!memcmp(detailed_header,
-                   "start_utc\tartist\talbum\ttitle\tlistened_ms\tlength_ms\tended\n",
-                   detailed_header_size));
+
+    /* The old README's list appends to the report RepriseOS started for it. */
+    cfg_file(4, "playback-v3-86549DAA.tsv", readme_header);
+    strcat(output[4], "1699999000\tX\tX\tX\t1\t2\tend\n");
+    sizes[4] = (uint32_t)strlen(output[4]);
+    uint32_t started = sizes[4];
+    apply("format=both\ncolumns=start_utc,artist,album,title,listened_ms,length_ms,"
+          "ended");
     before = sizes[0];
     listening.start_utc = 1700000000;
     listening.listened_ms = 30000;
-    log_session(&current.item, 4, 170000, ENDED_SKIP, 0, 0);
-    int custom = file_index(log_name);
-    assert(custom >= 2);
+    log_session(&track.item, 4, 170000, ENDED_SKIP, 0, 0);
+    assert(!strcmp(current.name, "playback-v3-86549DAA.tsv"));
     const char *row = "1700000000\tA B C\tA B C\tA B C\t30000\t180000\tskip\n";
-    assert(sizes[custom] == detailed_header_size + strlen(row));
-    assert(!memcmp(output[custom] + detailed_header_size, row, strlen(row)));
+    assert(sizes[4] == started + strlen(row));
+    assert(!memcmp(output[4] + started, row, strlen(row)));
     assert(count(output[0] + before, sizes[0] - before, '\t') == 7);
     assert(strstr(output[0] + before, "\t180\tS\t1700000000\t\n"));
-    log_session(&current.item, 4, 170000, ENDED_SKIP, 0, 0);
-    assert(count(output[custom], sizes[custom], '\n') == 3);
-    uint32_t preserved = sizes[custom];
-    configure("format=detailed\ncolumns=title,artist");
-    log_session(&current.item, 4, 1, ENDED_CHANGE, 0, 0);
-    int reordered = file_index(log_name);
-    assert(reordered != custom && sizes[custom] == preserved);
+    log_session(&track.item, 4, 170000, ENDED_SKIP, 0, 0);
+    assert(count(output[4], sizes[4], '\n') == 4);
+    uint32_t preserved = sizes[4];
+    apply("format=detailed\ncolumns=title,artist");
+    log_session(&track.item, 4, 1, ENDED_CHANGE, 0, 0);
+    int reordered = file_index(current.name);
+    assert(reordered != 4 && sizes[4] == preserved);
     assert(!strcmp(output[reordered], "title\tartist\nA B C\tA B C\n"));
-    configure("format=detailed\ncolumns=title");
-    log_session(&current.item, 4, 1, ENDED_CHANGE, 0, 0);
-    int single = file_index(log_name);
+    apply("format=detailed\ncolumns=title");
+    log_session(&track.item, 4, 1, ENDED_CHANGE, 0, 0);
+    int single = file_index(current.name);
     assert(!strcmp(output[single], "title\nA B C\n"));
-    /* A conflicting or unreadable header must leave the existing file intact. */
+    /* A conflicting or unreadable header leaves the file intact until the settings
+     * change. */
     output[single][0] = 'X';
     preserved = sizes[single];
-    log_session(&current.item, 4, 1, ENDED_CHANGE, 0, 0);
-    assert(sizes[single] == preserved && (failed_outputs & CFW_LOG_DETAILED));
-    failed_outputs = 0;
+    log_session(&track.item, 4, 1, ENDED_CHANGE, 0, 0);
+    assert(sizes[single] == preserved && (failed_outputs & PLAYBACK_LOG_DETAILED));
     output[single][0] = 't';
+    log_session(&track.item, 4, 1, ENDED_CHANGE, 0, 0);
+    assert(sizes[single] == preserved);
+    configure();
+    log_session(&track.item, 4, 1, ENDED_CHANGE, 0, 0);
+    assert(sizes[single] == preserved + 6 && !failed_outputs);
+    preserved = sizes[single];
     read_failure = 1;
-    log_session(&current.item, 4, 1, ENDED_CHANGE, 0, 0);
-    assert(sizes[single] == preserved && (failed_outputs & CFW_LOG_DETAILED));
+    log_session(&track.item, 4, 1, ENDED_CHANGE, 0, 0);
+    assert(sizes[single] == preserved && (failed_outputs & PLAYBACK_LOG_DETAILED));
     read_failure = 0;
 
     sizes[0] = 0;
     short_header = 1;
-    scrobble(&current.item, track_length, 1000);
+    scrobble(output_now(), &track.item, track_length, 1000);
     assert(sizes[0] == sizeof(scrobbler_header) - 2);
     short_header = 0;
-    scrobble(&current.item, track_length, 1000);
+    scrobble(output_now(), &track.item, track_length, 1000);
     assert(sizes[0] == sizeof(scrobbler_header) - 2);
-    changed(ENABLED);
+    put(KEY_ENABLED, 0);
+    changed(KEY_ENABLED);
     assert(!enabled && !listening.running && !listening.started);
     uint32_t elapsed = listening.listened_ms;
     now_us += 1000000;

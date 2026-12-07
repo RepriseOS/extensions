@@ -1,5 +1,5 @@
-details = "Enable Settings > Playback Log to record plays and skips in .scrobbler.log at the disk root. Configure optional detailed listening reports in /Reprise/playback-log.cfg."
+details = "Turn on Settings > Playback Log to record plays and skips in .scrobbler.log at the disk root. Format, Columns and Column Order in the same screen set up a detailed listening report with the columns you choose."
 
 [[screenshots]]
 file = "screenshots/settings.png"
-alt = "Playback Log enabled in Settings with its document icon."
+alt = "The Playback Log settings: Enabled is On and Format is Both, above Columns, Column Order, Podcasts and Audiobooks."
