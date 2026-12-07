@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* USB Debug. While enabled, a plugged-in iPod stays in the UI and answers vendor
+/* USB Debug. While Debugging is on, a plugged-in iPod stays in the UI and answers vendor
  * control requests on EP0 for `reprise debug` (protocol in PROTOCOL.md).
  *
  * Disk mode: the OS disk client owns the volume from boot, and USB mass storage
@@ -39,6 +39,7 @@
 #define STACK_PATTERN 0x4b415453u /* "STAK" */
 #define FLUSH_KEY 1               /* setting the FLUSH sequence number is stored in */
 #define DISK_MODE_KEY 2           /* 1 lets a computer mount the iPod */
+#define DEBUG_KEY 3 /* 0 leaves USB to Apple: no request answered, disk mode allowed */
 
 #define VENDOR_IN 0xc0
 #define VENDOR_OUT 0x40
@@ -127,9 +128,12 @@ static volatile uint8_t pending_stack, pending_fault, pending_reset, pending_flu
     pending_time, pending_hold, pending_extension, pending_events, pending_disk_mode;
 static uint8_t fault_kind;
 static uint8_t disk_mode_request;
-static uint8_t disk_mode;  /* a computer may mount the iPod: the yield is not refused */
-static uint8_t flush_mode; /* FLUSH_THEN_RESET */
-static uint16_t flush_delay; /* 100 µs units from the flush's start to the reset */
+static uint8_t disk_mode; /* a computer may mount the iPod: the yield is not refused */
+static volatile uint8_t debugging; /* DEBUG_KEY */
+static volatile uint8_t busy;      /* the USB task is inside handle() */
+static uint8_t stop_generation; /* counts switches to off; a stale stop timer skips */
+static uint8_t flush_mode;      /* FLUSH_THEN_RESET */
+static uint16_t flush_delay;    /* 100 µs units from the flush's start to the reset */
 static volatile uint8_t reset_armed;
 static uint32_t reset_at; /* µs */
 
@@ -1099,7 +1103,8 @@ static void do_work(void)
 /* Requests. Returns -1 when the request is not this extension's, 0 to stall,
  * 1 when handled; IN replies go to *data and *length (the host's wLength on
  * entry). `packet` is EP0's maximum packet size, 0 when there is no USB. */
-static int handle(const struct setup *s, void **data, uint32_t *length, uint32_t packet)
+static int handle_request(const struct setup *s, void **data, uint32_t *length,
+                          uint32_t packet)
 {
     if (s->request < INFO || s->request > LAST_REQUEST || stopping)
         return -1;
@@ -1233,6 +1238,18 @@ static int handle(const struct setup *s, void **data, uint32_t *length, uint32_t
     return 1;
 }
 
+/* `busy` is set before `debugging` is read, so once the UI task saw Debugging
+ * off and `busy` clear, no request touches the state debug_stop frees. */
+static int handle(const struct setup *s, void **data, uint32_t *length, uint32_t packet)
+{
+    busy = 1;
+    __asm__ volatile("" ::: "memory");
+    int result = debugging ? handle_request(s, data, length, packet) : -1;
+    __asm__ volatile("" ::: "memory");
+    busy = 0;
+    return result;
+}
+
 static const struct setup *setup_of(uint8_t *usb)
 {
     return (const struct setup *)(usb + USBDevice_setup);
@@ -1285,31 +1302,123 @@ static void disk_mode_apply(int allowed)
     disk_mode = result != RV_OK && result != RV_ALREADY_BOUND;
 }
 
+/* UI task. Ends everything a computer started: queued work, the heap watch,
+ * the profiler, timing, the event log, a capture, a forced hold switch and an
+ * armed reset. */
+static void debug_stop(void)
+{
+    Timer_Stop(timer);
+    pending_stack = pending_fault = pending_reset = pending_flush = pending_time =
+        pending_hold = pending_extension = pending_events = pending_disk_mode = 0;
+    if (extension_state == RESULT_PENDING)
+        extension_state = RESULT_IDLE;
+    heap_period = 0;
+    Timer_Stop(heap_timer);
+    rv_hook_unbind(self, &draw_hook);
+    rv_hook_unbind(self, &marquee_hook);
+    if (rv_hook_unbind(self, &hold_hook) == RV_OK)
+        post_hold_change();
+    time_stop_all();
+    events_stop();
+    reset_armed = 0;
+    profile_stop();
+    irq_unbind_unused();
+    if (screen)
+        rv_free(self, screen);
+    screen = 0;
+    capture = CAPTURE_IDLE;
+}
+
+/* UI task, CAPTURE_MS after Debugging went off, when the controller has sent
+ * the last reply. Waits for a request still running on the USB task. */
+static void stop_after_requests(void *arg)
+{
+    if (debugging || (uint32_t)arg != stop_generation)
+        return;
+    if (busy && rv_timer_start(self, CAPTURE_MS, 0, stop_after_requests, arg))
+        return;
+    debug_stop();
+    if (reply)
+        rv_free(self, reply);
+    reply = 0;
+}
+
+/* With Debugging off, a connected computer mounts the iPod. */
+static void usb_apply(void)
+{
+    int was = debugging;
+    debugging = rv_setting_get_int(self, DEBUG_KEY) != 0;
+    if (was && !debugging &&
+        !rv_timer_start(self, CAPTURE_MS, 0, stop_after_requests,
+                        (void *)(uint32_t)++stop_generation))
+        debug_stop();
+    disk_mode_apply(!debugging || rv_setting_get_int(self, DISK_MODE_KEY));
+    rv_ui_refresh(self, NULL); /* the Disk Mode row and the captions */
+}
+
 static void setting_changed(uint16_t key)
 {
-    if (key == DISK_MODE_KEY || key == RV_SETTING_KEY_ALL)
-        disk_mode_apply(rv_setting_get_int(self, DISK_MODE_KEY));
+    if (key == DEBUG_KEY || key == DISK_MODE_KEY || key == RV_SETTING_KEY_ALL)
+        usb_apply();
 }
 
 static const struct rv_setting settings[] = {
+    RV_SETTING_BOOL(DEBUG_KEY, "Debugging", 0),
     RV_SETTING_BOOL(DISK_MODE_KEY, "Disk Mode", 0),
 };
 
+enum { ROW_DEBUGGING, ROW_DISK_MODE };
+
 static const struct rv_row rows[] = {
-    RV_ROW_SETTING("Disk Mode", DISK_MODE_KEY),
-};
-static const struct rv_pane panes[] = {
-    {.caption_setting = DISK_MODE_KEY, .bitmap = RV_BITMAP("settings-usb-debug")},
+    [ROW_DEBUGGING] = RV_ROW_SETTING("Debugging", DEBUG_KEY),
+    [ROW_DISK_MODE] = RV_ROW_SETTING("Disk Mode", DISK_MODE_KEY),
 };
 
+static const char *debugging_caption(const struct rv_context *ctx)
+{
+    (void)ctx;
+    return debugging ? "Answers Debug Requests" : "Ignores Debug Requests";
+}
+
+static const char *disk_mode_caption(const struct rv_context *ctx)
+{
+    (void)ctx;
+    return rv_setting_get_int(self, DISK_MODE_KEY) ? "Enters Disk Mode on USB"
+                                                   : "Never Enters Disk Mode";
+}
+
+static const char *entry_caption(const struct rv_context *ctx)
+{
+    (void)ctx;
+    if (!debugging)
+        return "Off";
+    return rv_setting_get_int(self, DISK_MODE_KEY) ? "Debugging With Disk Mode"
+                                                   : "Debugging Without Disk Mode";
+}
+
+static const struct rv_pane panes[] = {
+    [ROW_DEBUGGING] = {.caption_text = debugging_caption,
+                       .bitmap = RV_BITMAP("settings-usb-debug")},
+    [ROW_DISK_MODE] = {.caption_text = disk_mode_caption,
+                       .bitmap = RV_BITMAP("settings-usb-debug")},
+};
+
+/* Disk Mode matters only while Debugging keeps the computer out. */
+static int row_available(const struct rv_context *ctx, uint32_t row)
+{
+    (void)ctx;
+    return row != ROW_DISK_MODE || debugging;
+}
+
 static const struct rv_screen screens[] = {
-    RV_SCREEN_LIST_PANES("usb-debug", "USB Debug", rows, panes),
+    RV_SCREEN_LIST_PANES("usb-debug", "USB Debug", rows, panes,
+                         .list.available = row_available),
 };
 
 static const struct rv_menu_entry entries[] = {
     RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_LEGAL,
                   RV_ROW_PUSH("USB Debug", "usb-debug"),
-                  .pane = RV_PANE(.caption = "Debug over USB",
+                  .pane = RV_PANE(.caption_text = entry_caption,
                                   .bitmap = RV_BITMAP("settings-usb-debug"))),
 };
 
@@ -1366,19 +1475,8 @@ static void unload(void)
 #ifdef USB_DEBUG_MAILBOX
     Timer_Stop(mailbox_timer);
 #endif
-    Timer_Stop(timer);
-    heap_period = 0;
-    Timer_Stop(heap_timer);
-    rv_hook_unbind(self, &draw_hook);
-    rv_hook_unbind(self, &marquee_hook);
+    debug_stop();
     rv_hook_unbind(self, &layout_hook);
-    if (rv_hook_unbind(self, &hold_hook) == RV_OK)
-        post_hold_change();
-    time_stop_all();
-    events_stop();
-    profile_stop();
-    if (screen)
-        rv_free(self, screen);
     if (reply)
         rv_free(self, reply);
 }
@@ -1410,9 +1508,11 @@ const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
     rv_hook_bind(self, &layout_hook); /* a core without the site records no main menu */
     rv_setting_read(self, FLUSH_KEY, &boot.flush_at_boot, 4);
     /* The declarations are not known inside the entry: read the stored word. */
-    int32_t allowed = 0;
+    int32_t on = 0, allowed = 0;
+    rv_setting_read(self, DEBUG_KEY, &on, 4);
     rv_setting_read(self, DISK_MODE_KEY, &allowed, 4);
-    disk_mode_apply(allowed != 0);
+    debugging = on != 0;
+    disk_mode_apply(!debugging || allowed);
     boot.flush_written = boot.flush_at_boot;
     rv_timer_start(self, 1, 0, first_idle, 0);
     UI_InitializeEventTimer((void *)&heap_recipient, heap_timer, CAPTURE_MS, 0);

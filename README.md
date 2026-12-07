@@ -30,6 +30,6 @@ This repository hosts the source for these RepriseOS extensions and accepts prop
 - [Cover Grid](extensions/cover-grid/) shows albums as a grid of covers, from a row in Music after Cover Flow and on the main menu.
 - [Library Sorting](extensions/library-sorting/) adds Settings > Sorting to order Cover Flow, the album lists, Songs, Audiobooks, Movies and Music Videos by name, artist, album, year or last added.
 - [Extension Info](extensions/extension-info/) lists the installed extensions in Settings > Extensions with their state and memory. It also shows how the iPod's memory is used.
-- [USB Debug](extensions/usb-debug/) lets a computer inspect and control the iPod over USB with `reprise debug`, for developers. Its Disk Mode row in Settings lets the iPod sync.
+- [USB Debug](extensions/usb-debug/) lets a computer inspect and control the iPod over USB with `reprise debug`, for developers. Its Debugging row in Settings turns it on. Its Disk Mode row lets the iPod sync while Debugging is on.
 
 To add your extension to the catalog, open a PR following the [submission guide](catalog/README.md). Later releases are picked up automatically.

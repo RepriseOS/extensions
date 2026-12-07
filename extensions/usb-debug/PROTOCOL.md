@@ -1,6 +1,6 @@
 # USB Debug protocol
 
-Vendor control requests to the device (IN bmRequestType 0xC0, OUT 0x40), all little-endian. Other requests go to Apple's handlers. Invalid arguments stall, as does an IN request with wLength above 4096. Apple sends no zero-length packet, so a reply shorter than wLength may end with 4 bytes of padding to avoid ending on a packet boundary.
+Vendor control requests to the device (IN bmRequestType 0xC0, OUT 0x40), all little-endian. Other requests go to Apple's handlers. While Debugging is off in Settings > USB Debug, every request goes to Apple's handlers. Invalid arguments stall, as does an IN request with wLength above 4096. Apple sends no zero-length packet, so a reply shorter than wLength may end with 4 bytes of padding to avoid ending on a packet boundary.
 
 ## Requests
 
@@ -46,7 +46,7 @@ FAULT enters a panic handler with interrupts off, so a later RESET is never rece
 
 ## Emulator mailbox
 
-The emulator has no USB controller. `make SDK=… MAILBOX=1` builds a variant that also polls a mailbox in its own memory every 100 ms and passes it to the same request handler. The core's `rvx_last_log` holds the address of the last line logged, which is the mailbox.
+The emulator has no USB controller. `make SDK=… MAILBOX=1` builds a variant that also polls a mailbox in its own memory every 100 ms and passes it to the same request handler. Every request reports status 4 until Debugging is on in Settings > USB Debug. The core's `rvx_last_log` holds the address of the last line logged, which is the mailbox.
 
 | Field | |
 |---|---|
