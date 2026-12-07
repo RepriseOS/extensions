@@ -4,7 +4,8 @@ description = "List the installed extensions with their state and memory, the re
 version = "0.1.0"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
-api = "2.4"
+repository = "https://github.com/RepriseOS/extensions"
+api = "2.5"
 stability = "beta"
 category = "system"
 

@@ -4,7 +4,8 @@ description = "Shift the sound towards the left or right ear in decibel steps, o
 version = "0.1.6"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
-api = "2.4"
+repository = "https://github.com/RepriseOS/extensions"
+api = "2.5"
 stability = "beta"
 category = "effects"
 

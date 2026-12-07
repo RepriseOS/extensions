@@ -4,7 +4,8 @@ description = "AAC and Apple Lossless files longer than 13.5 hours (12.4 hours a
 version = "0.1.5"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
-api = "2.4"
+repository = "https://github.com/RepriseOS/extensions"
+api = "2.5"
 stability = "beta"
 category = "media"
 

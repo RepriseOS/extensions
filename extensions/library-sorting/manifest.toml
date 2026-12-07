@@ -4,7 +4,8 @@ description = "Sort albums, songs, audiobooks, movies and music videos by name, 
 version = "0.1.2"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
-api = "2.4"
+repository = "https://github.com/RepriseOS/extensions"
+api = "2.5"
 stability = "beta"
 category = "media"
 
