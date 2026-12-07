@@ -13,7 +13,7 @@ from rvt.catalog import Catalog
 from rvt.errors import fail
 
 SCHEMA = 1
-THEME_KEYS = {"schema", "id", "name", "author", "version", *rvtfile.APPEARANCES}
+THEME_KEYS = {"schema", "id", "name", *rvtfile.METADATA, *rvtfile.APPEARANCES}
 APPEARANCE_KEYS = {
     "colors",
     "accents",
@@ -51,7 +51,6 @@ GLOB_CHARS = set("*?[")
 DARKNESS = "darkness_coverage"
 SOLID = "solid_coverage"
 COVERAGE_LISTS = {DARKNESS: "darkness", SOLID: "solid"}
-TEXT_LIMIT = 64
 TOML_LIMIT = 256 * 1024
 
 
@@ -87,16 +86,14 @@ def load(folder: Path) -> dict:
     except tomllib.TOMLDecodeError as error:
         fail(path.name, f"invalid TOML: {error}")
     check_keys(theme, THEME_KEYS, "")
-    for key in ("schema", "id", "name"):
+    for key in ("schema", "id", "name", *rvtfile.METADATA):
         if key not in theme:
             fail(key, "required")
     if type(theme["schema"]) is not int or theme["schema"] != SCHEMA:
         fail("schema", f"unsupported schema {theme['schema']!r}; expected {SCHEMA}")
     rvtfile.check_id(theme["id"])
     rvtfile.check_name(theme["name"])
-    for key in ("author", "version"):
-        if key in theme:
-            rvtfile.check_text(theme[key], key, TEXT_LIMIT)
+    rvtfile.check_metadata({key: theme[key] for key in rvtfile.METADATA})
     if not any(key in theme for key in rvtfile.APPEARANCES):
         fail("", "declare [light], [dark] or both")
     for key in rvtfile.APPEARANCES:
@@ -359,8 +356,10 @@ def template(identifier: str, name: str) -> str:
         "schema = 1",
         f'id = "{identifier}"',
         f'name = "{name}"',
-        '# author = ""',
-        '# version = "1.0"',
+        'version = "1.0"',
+        'author = "Your Name"',
+        'license = "CC-BY-4.0"',
+        f'repository = "https://github.com/you/{identifier}"',
         "",
         "# Art goes beside this file: <appearance>/apple/<CatalogName>.png or",
         "# .toml for Apple's bitmaps, <appearance>/extensions/<extension-id>/",

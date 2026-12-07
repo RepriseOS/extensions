@@ -155,7 +155,8 @@ def inspect(
     return {
         "id": header["id"],
         "name": header["name"],
-        "version": header["version"],
+        **{key: header[key] for key in rvtfile.METADATA},
+        "format": header["format"],
         "fingerprint": header["fingerprint"].hex(),
         "appearances": {
             appearance: inspect_pack(
@@ -177,9 +178,11 @@ def counts(records: list[dict]) -> dict[str, int]:
 def describe(result: dict) -> str:
     """A readable summary of an inspect() result."""
     lines = [
-        f"{result['id']}: {result['name']} (version {result['version']}, "
-        f"catalog {result['fingerprint']})"
+        f"{result['id']}: {result['name']} {result['version']} "
+        f"(format {result['format']}, catalog {result['fingerprint']})"
     ]
+    for key in ("author", "license", "repository"):
+        lines.append(f"{key}: {result[key]}")
     names = {value: key for key, value in rvtfile.FLAGS.items()}
     for appearance, pack in result["appearances"].items():
         flags = [names[bit] for bit in names if pack["rendering"] & bit] or ["none"]

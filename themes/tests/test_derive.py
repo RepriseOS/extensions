@@ -15,7 +15,10 @@ from rvt import bitmaps, derive, firmware, inspector
 from rvt import rvtfile as format
 from rvt.compiler import compile_theme
 
-THEME = 'schema = 1\nid = "test"\nname = "Test"\n'
+THEME = (
+    'schema = 1\nid = "test"\nname = "Test"\nversion = "1.0"\nauthor = "Tester"\n'
+    'license = "CC0-1.0"\nrepository = "https://example.com/test"\n'
+)
 
 ETA, THETA, IOTA, KAPPA, LAMBDA = 6, 7, 8, 9, 10
 NARROW = 'kind = "relight"\nbg_lo = 24\nbg_hi = 26\nicon_lo = 30\nicon_hi = 31\n'

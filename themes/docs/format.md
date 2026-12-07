@@ -9,17 +9,20 @@ The offsets are the `RVT_HEADER_*` defines.
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | `"RVT0"` |
-| 4 | u16 | Version, `RVT_VERSION` (5); a reader accepts exactly this value |
+| 4 | u16 | Version, `RVT_VERSION` (6); a reader accepts exactly this value |
 | 6 | u16 | Header bytes, where the packs begin |
 | 8 | 8 | Catalog fingerprint, see [Catalog](catalog.md) |
 | 16 | u32 | Appearances present: `RVT_APPEARANCE_LIGHT`, `RVT_APPEARANCE_DARK` |
 | 20 | u32 x 4 | Light offset and bytes, dark offset and bytes; 0 when absent |
-| 36 | u32 | CRC-32 of the first `RVT_HEADER_BYTES` (128) bytes with this word as zero |
+| 36 | u32 | CRC-32 of the first `RVT_HEADER_BYTES` (416) bytes with this word as zero |
 | 40 | 32 | Id, `[a-z0-9][a-z0-9_-]{0,30}`, NUL-padded; the file's stem |
 | 72 | 48 | Name, UTF-8, NUL-padded |
-| 120 | 8 | Zero, up to `RVT_HEADER_BYTES`; a reader does not check them |
+| 120 | 32 | Theme version, 1 to 31 printable ASCII characters, NUL-padded |
+| 152 | 64 | Author, UTF-8 without control characters, NUL-padded |
+| 216 | 32 | Licence, an SPDX id of `[A-Za-z0-9.+-]`, NUL-padded |
+| 248 | 168 | Repository, `https://` and up to 159 printable ASCII characters, NUL-padded |
 
-The light pack starts at the header bytes, and the dark pack follows it, 4-byte aligned. A pack's bytes include its header. A reader places the packs by the header bytes field, not the constant, and skips fields it does not know in a longer header. The CRC always covers the first 128 bytes only.
+The light pack starts at the header bytes, and the dark pack follows it, 4-byte aligned. A pack's bytes include its header. A reader places the packs by the header bytes field, not the constant, and skips fields it does not know in a longer header. The CRC always covers the first 416 bytes only.
 
 ## Pack
 

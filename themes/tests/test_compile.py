@@ -16,7 +16,10 @@ from fixtures import rgba_png
 from rvt import cli, inspector, lz, rvtfile, style
 from rvt.compiler import compile_theme, write
 
-THEME = 'schema = 1\nid = "test"\nname = "Test"\n'
+THEME = (
+    'schema = 1\nid = "test"\nname = "Test"\nversion = "1.0"\nauthor = "Tester"\n'
+    'license = "CC0-1.0"\nrepository = "https://example.com/test"\n'
+)
 
 
 class CompileTests(unittest.TestCase):
@@ -124,7 +127,10 @@ class CompileTests(unittest.TestCase):
         self.assertEqual(
             (dark["records"], dark["tinted"], dark["rendering"]), ([], {}, 0)
         )
-        self.assertEqual(sorted(report), ["appearances", "id", "name"])
+        self.assertEqual(
+            sorted(report),
+            ["appearances", "author", "id", "license", "name", "repository", "version"],
+        )
         self.assertEqual(
             sorted(report["appearances"]["light"]),
             [
@@ -189,6 +195,32 @@ class CompileTests(unittest.TestCase):
         self.assertEqual(inspector.inspect(first)["id"], "test")
         self.assertEqual(self.build.warnings, [])
 
+    def test_metadata_reaches_the_header_and_the_report(self):
+        metadata = {
+            "version": "2.0",
+            "author": "Somebody",
+            "license": "CC-BY-4.0",
+            "repository": "https://example.com/test",
+        }
+        toml = 'schema = 1\nid = "test"\nname = "Test"\n'
+        toml += "".join(f'{k} = "{v}"\n' for k, v in metadata.items())
+        data, report = self.compile(toml + "[light]\n")
+        self.assertEqual({k: report[k] for k in metadata}, metadata)
+        result = inspector.inspect(data, self.catalog)
+        self.assertEqual({k: result[k] for k in metadata}, metadata)
+        self.assertEqual(result["format"], rvtfile.VERSION)
+        lines = inspector.describe(result).splitlines()
+        self.assertEqual(
+            lines[:4],
+            [
+                f"test: Test 2.0 (format {rvtfile.VERSION}, "
+                f"catalog {self.catalog.fingerprint.hex()})",
+                "author: Somebody",
+                "license: CC-BY-4.0",
+                "repository: https://example.com/test",
+            ],
+        )
+
     def test_style_tables(self):
         toml = THEME + (
             '[dark.colors]\naccent_fill = "#ABCDEF"\n'
@@ -218,6 +250,15 @@ class CompileTests(unittest.TestCase):
             "reserved for the built-in theme": THEME.replace('"test"', '"classic"')
             + "[light]\n",
             "exceeds 47": THEME.replace('"Test"', '"' + "x" * 48 + '"'),
+            "^version: expected": THEME.replace('"1.0"', '"1.0\\t"') + "[light]\n",
+            "^author: expected a non-empty": THEME.replace('"Tester"', '""')
+            + "[light]\n",
+            "^license: expected an SPDX id": THEME.replace('"CC0-1.0"', '"GPL 3"')
+            + "[light]\n",
+            "^repository: expected": THEME.replace("https://", "http://") + "[light]\n",
+            "^license: required": THEME.replace('license = "CC0-1.0"\n', "")
+            + "[light]\n",
+            "homepage: unknown key": THEME + 'homepage = "x"\n[light]\n',
             r"declare \[light\]": THEME,
             "extra: unknown key": THEME + "extra = 1\n[light]\n",
             "fonts: unsupported capability": THEME + "[light.fonts]\n",
@@ -237,7 +278,6 @@ class CompileTests(unittest.TestCase):
             "light.tint.text: Delta is already tinted text": THEME
             + '[light.tint]\ntext = ["Delta", "0x40"]\n',
             "invalid TOML": THEME + "[light]\n[light]\n",
-            "author: expected a non-empty string": THEME + 'author = ""\n[light]\n',
         }
         for pattern, toml in cases.items():
             with self.subTest(pattern):
@@ -330,7 +370,11 @@ class CompileTests(unittest.TestCase):
 
         def rebuilt(body, count=count, fingerprint=header["fingerprint"]):
             return rvtfile.encode_file(
-                fingerprint, "test", "Test", {"light": (bytes(body), count, 0)}
+                fingerprint,
+                "test",
+                "Test",
+                {"light": (bytes(body), count, 0)},
+                {key: header[key] for key in rvtfile.METADATA},
             )
 
         def tinted(index, value=1):

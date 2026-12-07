@@ -21,7 +21,10 @@ from rvt.compiler import compile_theme
 from tools import extension_bitmaps_doc, extensions_catalog
 
 ROOT = Path(__file__).resolve().parents[1]
-THEME = 'schema = 1\nid = "test"\nname = "Test"\n'
+THEME = (
+    'schema = 1\nid = "test"\nname = "Test"\nversion = "1.0"\nauthor = "Tester"\n'
+    'license = "CC0-1.0"\nrepository = "https://example.com/test"\n'
+)
 FLAT = (
     THEME
     + "[light.rendering]\nflat_icons = true\n[dark.rendering]\nflat_icons = true\n"

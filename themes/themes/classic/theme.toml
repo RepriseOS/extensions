@@ -1,6 +1,10 @@
 schema = 1
 id = "classic"
 name = "Classic"
+version = "1.0"
+author = "RepriseOS contributors"
+license = "GPL-3.0-only"
+repository = "https://github.com/RepriseOS/extensions"
 
 # Classic light and dark use the default colours in rvt/data/classic.toml.
 [light]

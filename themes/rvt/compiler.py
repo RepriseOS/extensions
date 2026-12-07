@@ -359,14 +359,11 @@ def compile_theme(
         a: (plan.body(), len(plan.records), plan.bitmap_count)
         for a, plan in plans.items()
     }
-    report = {
-        key: document[key]
-        for key in ("id", "name", "author", "version")
-        if key in document
-    }
+    metadata = {key: document[key] for key in rvtfile.METADATA}
+    report = {"id": document["id"], "name": document["name"], **metadata}
     report["appearances"] = {a: plan.report for a, plan in plans.items()}
     data = rvtfile.encode_file(
-        catalog.fingerprint, document["id"], document["name"], packs
+        catalog.fingerprint, document["id"], document["name"], packs, metadata
     )
     build = Build(
         data,

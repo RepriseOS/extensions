@@ -14,6 +14,10 @@ from importlib.resources import files
 HEADER_FILE = files("rvt") / "data" / "rvt.h"
 
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9_-]{0,30}")
+# A theme version, an SPDX licence id and a repository URL.
+VERSION_PATTERN = re.compile(r"[ -~]{1,31}")
+LICENSE_PATTERN = re.compile(r"[A-Za-z0-9.+-]{1,31}")
+REPOSITORY_PATTERN = re.compile(r"https://[!-~]{1,159}")
 
 
 def _evaluate(node, names):
@@ -90,6 +94,10 @@ HEADER_BYTES = DEFINES["RVT_HEADER_BYTES"]
 FINGERPRINT_BYTES = DEFINES["RVT_FINGERPRINT_BYTES"]
 ID_BYTES = DEFINES["RVT_ID_BYTES"]
 NAME_BYTES = DEFINES["RVT_NAME_BYTES"]
+THEME_VERSION_BYTES = DEFINES["RVT_THEME_VERSION_BYTES"]
+AUTHOR_BYTES = DEFINES["RVT_AUTHOR_BYTES"]
+LICENSE_BYTES = DEFINES["RVT_LICENSE_BYTES"]
+REPOSITORY_BYTES = DEFINES["RVT_REPOSITORY_BYTES"]
 PACK_HEADER_BYTES = DEFINES["RVT_PACK_HEADER_BYTES"]
 APPEARANCES = {
     "light": DEFINES["RVT_APPEARANCE_LIGHT"],
@@ -140,8 +148,11 @@ LZ_WINDOW = DEFINES["RVT_LZ_WINDOW"]
 LZ_MIN_MATCH = DEFINES["RVT_LZ_MIN_MATCH"]
 RELIGHT_FIELDS = _names("rvt_relight", "RVT_RELIGHT_")
 
-# The header fields in RVT_HEADER_* order; the rest up to HEADER_BYTES is zero.
-HEADER = struct.Struct(f"<4sHH{FINGERPRINT_BYTES}sIIIIII{ID_BYTES}s{NAME_BYTES}s")
+# The header fields in RVT_HEADER_* order.
+HEADER = struct.Struct(
+    f"<4sHH{FINGERPRINT_BYTES}sIIIIII{ID_BYTES}s{NAME_BYTES}s"
+    f"{THEME_VERSION_BYTES}s{AUTHOR_BYTES}s{LICENSE_BYTES}s{REPOSITORY_BYTES}s"
+)
 HEADER_OFFSETS = (
     DEFINES["RVT_HEADER_MAGIC"],
     DEFINES["RVT_HEADER_VERSION"],
@@ -155,6 +166,10 @@ HEADER_OFFSETS = (
     DEFINES["RVT_HEADER_CRC"],
     DEFINES["RVT_HEADER_ID"],
     DEFINES["RVT_HEADER_NAME"],
+    DEFINES["RVT_HEADER_THEME_VERSION"],
+    DEFINES["RVT_HEADER_AUTHOR"],
+    DEFINES["RVT_HEADER_LICENSE"],
+    DEFINES["RVT_HEADER_REPOSITORY"],
 )
 CRC_OFFSET = DEFINES["RVT_HEADER_CRC"]
 # A pack header in RVT_PACK_* order: body bytes, record count, body CRC,
@@ -190,7 +205,7 @@ def _field_offsets(layout: struct.Struct) -> tuple[int, ...]:
 
 if (
     MAGIC != b"RVT0"
-    or HEADER.size > HEADER_BYTES
+    or HEADER.size != HEADER_BYTES
     or _field_offsets(HEADER) != HEADER_OFFSETS
     or PACK.size != PACK_HEADER_BYTES
     or _field_offsets(PACK) != PACK_OFFSETS
@@ -245,6 +260,49 @@ def check_name(value: str, where: str = "name") -> str:
     return check_text(value, where, NAME_BYTES - 1)
 
 
+def check_version(value: str, where: str = "version") -> str:
+    if not isinstance(value, str) or not VERSION_PATTERN.fullmatch(value):
+        raise ValueError(f"{where}: expected 1 to 31 printable ASCII characters")
+    return value
+
+
+def check_author(value: str, where: str = "author") -> str:
+    return check_text(value, where, AUTHOR_BYTES - 1)
+
+
+def check_license(value: str, where: str = "license") -> str:
+    if not isinstance(value, str) or not LICENSE_PATTERN.fullmatch(value):
+        raise ValueError(f"{where}: expected an SPDX id of at most 31 characters")
+    return value
+
+
+def check_repository(value: str, where: str = "repository") -> str:
+    if not isinstance(value, str) or not REPOSITORY_PATTERN.fullmatch(value):
+        raise ValueError(f"{where}: expected an https:// URL of at most 167 characters")
+    return value
+
+
+# The metadata keys of theme.toml and the header, each required, with its check.
+METADATA = {
+    "version": check_version,
+    "author": check_author,
+    "license": check_license,
+    "repository": check_repository,
+}
+
+
+def check_metadata(metadata: dict) -> dict:
+    """The four metadata strings, each checked."""
+    unknown = metadata.keys() - METADATA.keys()
+    if unknown:
+        raise ValueError(f"metadata: unknown key {sorted(unknown)[0]!r}")
+    for key, check in METADATA.items():
+        if key not in metadata:
+            raise ValueError(f"{key}: required")
+        check(metadata[key])
+    return {key: metadata[key] for key in METADATA}
+
+
 def fnv1a(data: bytes) -> int:
     """FNV-1a, the hash the core keys extension ids and asset names with."""
     value = 2166136261
@@ -266,13 +324,15 @@ def encode_file(
     identifier: str,
     name: str,
     packs: dict[str, tuple[bytes, int, int]],
+    metadata: dict,
 ) -> bytes:
     """A complete .rvt: packs maps an appearance name to (body, record count,
-    extension bitmap count)."""
+    extension bitmap count), metadata a key of METADATA to its string."""
     if len(fingerprint) != FINGERPRINT_BYTES:
         raise ValueError(f"fingerprint must be {FINGERPRINT_BYTES} bytes")
     check_id(identifier)
     check_name(name)
+    metadata = check_metadata(metadata)
     if not packs:
         raise ValueError("a theme needs a light or dark appearance")
     mask = 0
@@ -301,6 +361,7 @@ def encode_file(
         0,
         identifier.encode("ascii"),
         name.encode(),
+        *(metadata[key].encode() for key in METADATA),
     )
     struct.pack_into("<I", header, CRC_OFFSET, zlib.crc32(header))
     return bytes(header) + bytes(data)
@@ -334,12 +395,13 @@ def decode_header(data: bytes) -> dict:
         crc,
         raw_id,
         raw_name,
+        *raw_metadata,
     ) = HEADER.unpack_from(data)
     if magic != MAGIC:
         raise ValueError(f"header: bad magic {magic!r}")
     if version != VERSION:
         raise ValueError(f"header: version {version} is not {VERSION}")
-    # A larger header is a later layout's; the packs start where it says.
+    # The packs start where the header says.
     if header_bytes < HEADER_BYTES or header_bytes % 4 or header_bytes > len(data):
         raise ValueError(f"header: expected at least {HEADER_BYTES} header bytes")
     sealed = bytearray(data[:HEADER_BYTES])
@@ -366,11 +428,16 @@ def decode_header(data: bytes) -> dict:
         expected = align(offset + size)
     if len(data) != expected:
         raise ValueError(f"file: expected {expected} bytes, got {len(data)}")
+    metadata = {
+        key: check(_cstring(raw, f"header {key}", "utf-8"), f"header {key}")
+        for (key, check), raw in zip(METADATA.items(), raw_metadata)
+    }
     return {
-        "version": version,
+        "format": version,
         "fingerprint": bytes(fingerprint),
         "id": check_id(_cstring(raw_id, "header id", "ascii"), "header id"),
         "name": check_name(_cstring(raw_name, "header name", "utf-8"), "header name"),
+        **metadata,
         "packs": packs,
     }
 

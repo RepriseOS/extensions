@@ -12,7 +12,10 @@ from fixtures import rgba_png
 from rvt import bar, inspector, rvtfile, style, theme
 from rvt.compiler import compile_theme
 
-THEME = 'schema = 1\nid = "test"\nname = "Test"\n'
+THEME = (
+    'schema = 1\nid = "test"\nname = "Test"\nversion = "1.0"\nauthor = "Tester"\n'
+    'license = "CC0-1.0"\nrepository = "https://example.com/test"\n'
+)
 
 ART = rgba_png(4, 2, bytes((10, 10, 10, 255)) * 8)
 

@@ -13,7 +13,10 @@ import fixtures
 from fixtures import rgba_png
 from rvt import cli
 
-THEME = 'schema = 1\nid = "test"\nname = "Test"\n'
+THEME = (
+    'schema = 1\nid = "test"\nname = "Test"\nversion = "1.0"\nauthor = "Tester"\n'
+    'license = "CC0-1.0"\nrepository = "https://example.com/test"\n'
+)
 
 
 class CliTests(unittest.TestCase):

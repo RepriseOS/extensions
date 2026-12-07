@@ -32,7 +32,7 @@ Warnings cover:
 - a Settings icon with nothing below its art box while `flat_icons` is off
 - an extension bitmap not in the catalog (compiled as a Settings icon)
 
-`report.json` has the theme's id, name, author and version and, per appearance:
+`report.json` has the theme's id, name, version, author, licence and repository and, per appearance:
 
 | Key | Contents |
 |---|---|

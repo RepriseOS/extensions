@@ -30,8 +30,10 @@ A file directly under `light/` or `dark/` is an error.
 schema = 1
 id = "mytheme"          # the file's stem; "classic" is the built-in theme
 name = "My Theme"       # shown in Settings
-author = "..."          # optional, report only
-version = "1.0"         # optional, report only
+version = "1.0"         # up to 31 printable ASCII characters
+author = "..."          # up to 63 UTF-8 bytes
+license = "CC-BY-4.0"   # an SPDX id
+repository = "https://github.com/you/themes"  # an https:// URL of up to 167 characters
 
 [light]
 menu_covers_default = true  # the Menu Covers setting until the listener chooses one
@@ -59,6 +61,8 @@ solid_coverage = ["Settings_AppleLogo_Image"]
 
 [dark]                  # the same tables; an empty table is Classic dark colours and no art
 ```
+
+`version`, `author`, `license` and `repository` are required. The compiler writes them into the file's header. One repository can hold several themes.
 
 Declare `[light]`, `[dark]` or both. For a missing appearance the iPod keeps Classic, and turning Dark Mode on with a light-only theme says the theme has no dark appearance. Unknown keys are rejected. `fonts`, `layouts`, `metrics`, `animations`, `sounds`, `strings` and `wallpapers` are rejected as unsupported.
 

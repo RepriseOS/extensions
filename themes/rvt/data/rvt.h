@@ -29,14 +29,19 @@
 #define RVT_H
 
 #define RVT_MAGIC 0x30545652u /* "RVT0" */
-#define RVT_VERSION 5
-#define RVT_HEADER_BYTES 128
+#define RVT_VERSION 6
+#define RVT_HEADER_BYTES 416
 #define RVT_FINGERPRINT_BYTES 8
 #define RVT_ID_BYTES 32
 #define RVT_NAME_BYTES 48
+#define RVT_THEME_VERSION_BYTES 32
+#define RVT_AUTHOR_BYTES 64
+#define RVT_LICENSE_BYTES 32
+#define RVT_REPOSITORY_BYTES 168
 
 /* Header field offsets. The CRC covers the first RVT_HEADER_BYTES with its own
- * word as zero; the bytes after the name up to RVT_HEADER_BYTES are zero. */
+ * word as zero. The text fields are non-empty, end in a NUL and are zero after
+ * it. */
 #define RVT_HEADER_MAGIC 0         /* u32 */
 #define RVT_HEADER_VERSION 4       /* u16 */
 #define RVT_HEADER_HEADER_BYTES 6  /* u16, where the packs begin */
@@ -49,6 +54,10 @@
 #define RVT_HEADER_CRC 36          /* u32 */
 #define RVT_HEADER_ID 40           /* RVT_ID_BYTES, NUL-padded ASCII */
 #define RVT_HEADER_NAME 72         /* RVT_NAME_BYTES, NUL-padded UTF-8 */
+#define RVT_HEADER_THEME_VERSION 120 /* RVT_THEME_VERSION_BYTES, ASCII */
+#define RVT_HEADER_AUTHOR 152        /* RVT_AUTHOR_BYTES, UTF-8 */
+#define RVT_HEADER_LICENSE 216       /* RVT_LICENSE_BYTES, an SPDX id */
+#define RVT_HEADER_REPOSITORY 248    /* RVT_REPOSITORY_BYTES, an https:// URL */
 
 #define RVT_APPEARANCE_LIGHT 1
 #define RVT_APPEARANCE_DARK 2
