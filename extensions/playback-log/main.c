@@ -18,10 +18,13 @@ enum {
     KEY_ORDER,
     KEY_PODCASTS,
     KEY_AUDIOBOOKS,
+    KEY_FILE_TYPE,
 };
 
 /* Format values; the outputs are the value plus one. */
 enum { FORMAT_SCROBBLER, FORMAT_DETAILED, FORMAT_BOTH };
+/* File Type values for the detailed report. */
+enum { FILE_TSV, FILE_CSV };
 
 #define LOG_VERSION "3"
 /* Native track session states: 5 = counted at the natural end, 6 = finished. */
@@ -41,7 +44,7 @@ enum { FORMAT_SCROBBLER, FORMAT_DETAILED, FORMAT_BOTH };
  * TrackSession_Complete hooks, which run with MediaPlayer_mutex held, so one reader
  * at a time uses `scratch`, `current` and `failed_outputs`. */
 struct output {
-    uint8_t outputs, podcasts, audiobooks;
+    uint8_t outputs, podcasts, audiobooks, csv;
     struct playback_log_layout layout;
     uint32_t header_size;
     char header[PLAYBACK_LOG_HEADER_MAX];
@@ -89,27 +92,47 @@ static struct {
     char data[2048];
     unsigned size;
 } line;
-
-static void append(const char *text)
-{
-    /* Six tag fields must leave room for the remaining columns and newline. */
-    unsigned count = 0;
-    while (count < 255 && text[count])
-        count++;
-    if (count == 255)
-        while (count && ((unsigned char)text[count] & 0xc0) == 0x80)
-            count--;
-    for (unsigned i = 0; i < count && line.size + 1 < sizeof(line.data); i++) {
-        char c = text[i];
-        /* Keep each row on one line with tab-separated fields. */
-        line.data[line.size++] = (c == '\t' || c == '\n' || c == '\r') ? ' ' : c;
-    }
-}
+/* Ends each field of the row being built: a tab, or a comma in a CSV report. */
+static char separator;
 
 static void raw(char c)
 {
     if (line.size + 1 < sizeof(line.data))
         line.data[line.size++] = c;
+}
+
+static void append(const char *text)
+{
+    /* A CSV field holding a comma or a quote goes in quotes, with its quotes doubled. */
+    int quoted = 0;
+    for (unsigned i = 0; separator == ',' && text[i] && !quoted; i++)
+        quoted = text[i] == ',' || text[i] == '"';
+    /* Six tag fields must leave room for the remaining columns and newline, so a tag
+     * keeps 255 bytes, doubled quotes included. */
+    unsigned count = 0, bytes = 0;
+    while (text[count]) {
+        unsigned size = quoted && text[count] == '"' ? 2 : 1;
+        if (bytes + size > 255)
+            break;
+        bytes += size;
+        count++;
+    }
+    if (text[count])
+        while (count && ((unsigned char)text[count] & 0xc0) == 0x80)
+            count--;
+    if (quoted)
+        raw('"');
+    for (unsigned i = 0; i < count; i++) {
+        char c = text[i];
+        /* Keep each row on one line and each field between its separators. */
+        if (c == '\n' || c == '\r' || (c == '\t' && separator == '\t'))
+            c = ' ';
+        if (quoted && c == '"')
+            raw('"');
+        raw(c);
+    }
+    if (quoted)
+        raw('"');
 }
 
 static void decimal(uint32_t value, unsigned width)
@@ -134,13 +157,13 @@ static void hex(uint32_t value)
 static void field_number(uint32_t value)
 {
     decimal(value, 1);
-    raw('\t');
+    raw(separator);
 }
 
 static void field_text(const char *text)
 {
     append(text);
-    raw('\t');
+    raw(separator);
 }
 
 static void field_media_text(struct osos_media_item *item, enum osos_media_text field)
@@ -160,7 +183,7 @@ static void field_media_text(struct osos_media_item *item, enum osos_media_text 
     if (text)
         append(text);
     osos_native_string_destroy(&string);
-    raw('\t');
+    raw(separator);
 }
 
 /* "YYYY-MM-DD HH:MM:SS" from seconds since 1970 (Howard Hinnant's civil date). */
@@ -210,7 +233,7 @@ static void utc_offset(uint32_t local, uint32_t utc)
     decimal((uint32_t)minutes / 60, 2);
     raw(':');
     decimal((uint32_t)minutes % 60, 2);
-    raw('\t');
+    raw(separator);
 }
 
 /* A layout-specific filename keeps old reports; checking the header also
@@ -330,6 +353,7 @@ static void scrobble(const struct output *out, struct osos_media_item *item,
                      uint32_t length, uint32_t elapsed)
 {
     line.size = 0;
+    separator = '\t';
     field_media_text(item, OSOS_MEDIA_ARTIST);
     field_media_text(item, OSOS_MEDIA_ALBUM);
     field_media_text(item, OSOS_MEDIA_TITLE);
@@ -368,11 +392,11 @@ static void detailed_column(unsigned column, const struct log_record *record)
         break;
     case PLAYBACK_LOG_COLUMN_START_LOCAL:
         datetime(listening.start_local, '-', ' ');
-        raw('\t');
+        raw(separator);
         break;
     case PLAYBACK_LOG_COLUMN_END_LOCAL:
         datetime(record->local, '-', ' ');
-        raw('\t');
+        raw(separator);
         break;
     case PLAYBACK_LOG_COLUMN_LISTENED_MS:
         field_number(listening.listened_ms);
@@ -464,7 +488,7 @@ static void detailed_column(unsigned column, const struct log_record *record)
             hex(id[1]);
             hex(id[0]);
         }
-        raw('\t');
+        raw(separator);
         break;
     case PLAYBACK_LOG_COLUMN_START_UTC:
         field_number(listening.start_utc);
@@ -515,6 +539,7 @@ static void log_session(struct osos_media_item *item, uint8_t state, uint32_t po
     uint32_t local, utc;
     clock_now(&local, &utc);
     line.size = 0;
+    separator = out->csv ? ',' : '\t';
     if (!session[0]) {
         datetime(local, 0, '-');
         for (unsigned i = 0; i < line.size && i + 1 < sizeof(session); i++)
@@ -646,9 +671,11 @@ static void configure(void)
     staging.outputs = (uint8_t)(rv_setting_get_int(self, KEY_FORMAT) + 1);
     staging.podcasts = (uint8_t)rv_setting_get_int(self, KEY_PODCASTS);
     staging.audiobooks = (uint8_t)rv_setting_get_int(self, KEY_AUDIOBOOKS);
+    staging.csv = rv_setting_get_int(self, KEY_FILE_TYPE) == FILE_CSV;
     playback_log_layout_build(&staging.layout, chosen_mask(), order);
-    staging.header_size = playback_log_header(&staging.layout, staging.header);
-    playback_log_file_name(&staging.layout, staging.header, staging.header_size,
+    staging.header_size =
+        playback_log_header(&staging.layout, staging.csv ? ',' : '\t', staging.header);
+    playback_log_file_name(&staging.layout, staging.header, staging.header_size, staging.csv,
                            staging.name);
     BARRIER();
     staging_sequence++;
@@ -749,7 +776,7 @@ static void changed(uint16_t key)
         observe(osos_player_get());
     settings_ready = 1;
     /* NULL also asks the panes' caption_text again. */
-    if (key == KEY_FORMAT || key == KEY_COLUMNS || key == KEY_ORDER)
+    if (key == KEY_FORMAT || key == KEY_FILE_TYPE || key == KEY_COLUMNS || key == KEY_ORDER)
         rv_ui_refresh(self, NULL);
 }
 
@@ -759,11 +786,18 @@ static const char *const format_captions[] = {
     "Report with Your Columns",
     "Scrobbler Log and Report",
 };
+static const char *const file_type_labels[] = {"TSV", "CSV"};
+static const char *const file_type_captions[] = {
+    "Tab-Separated Report",
+    "Comma-Separated Report",
+};
 
 static const struct rv_setting settings[] = {
     RV_SETTING_BOOL(KEY_ENABLED, "Enabled", 0),
     RV_SETTING_CHOICE(KEY_FORMAT, "Format", FORMAT_SCROBBLER, format_labels,
                       .captions = format_captions),
+    RV_SETTING_CHOICE(KEY_FILE_TYPE, "File Type", FILE_TSV, file_type_labels,
+                      .captions = file_type_captions),
     RV_SETTING_MULTI(KEY_COLUMNS, "Columns", -1, playback_log_column_labels),
     RV_SETTING_BOOL(KEY_PODCASTS, "Podcasts", 0),
     RV_SETTING_BOOL(KEY_AUDIOBOOKS, "Audiobooks", 0),
@@ -868,14 +902,23 @@ static const struct rv_context_row order_menu[] = {
     RV_CONTEXT_ROW(RV_ROW_ACTION("Reset Order", reset_order)),
 };
 
-enum { ROW_ENABLED, ROW_FORMAT, ROW_COLUMNS, ROW_ORDER, ROW_PODCASTS, ROW_AUDIOBOOKS };
+enum {
+    ROW_ENABLED,
+    ROW_FORMAT,
+    ROW_FILE_TYPE,
+    ROW_COLUMNS,
+    ROW_ORDER,
+    ROW_PODCASTS,
+    ROW_AUDIOBOOKS,
+};
 
-/* Columns and Column Order belong to the detailed report; ordering needs two columns. */
+/* File Type, Columns and Column Order belong to the detailed report; ordering needs two
+ * columns. */
 static int row_available(const struct rv_context *ctx, uint32_t row)
 {
     (void)ctx;
     int detailed = rv_setting_get_int(self, KEY_FORMAT) != FORMAT_SCROBBLER;
-    if (row == ROW_COLUMNS)
+    if (row == ROW_FILE_TYPE || row == ROW_COLUMNS)
         return detailed;
     if (row == ROW_ORDER) {
         struct playback_log_layout layout;
@@ -916,6 +959,7 @@ static const char *order_text(const struct rv_context *ctx)
 static const struct rv_row rows[] = {
     [ROW_ENABLED] = RV_ROW_SETTING("Enabled", KEY_ENABLED),
     [ROW_FORMAT] = RV_ROW_SETTING("Format", KEY_FORMAT),
+    [ROW_FILE_TYPE] = RV_ROW_SETTING("File Type", KEY_FILE_TYPE),
     [ROW_COLUMNS] = RV_ROW_SETTING("Columns", KEY_COLUMNS),
     [ROW_ORDER] = RV_ROW_PUSH("Column Order", "order"),
     [ROW_PODCASTS] = RV_ROW_SETTING("Podcasts", KEY_PODCASTS),
@@ -926,6 +970,8 @@ static const struct rv_pane panes[] = {
                      .bitmap = RV_BITMAP("settings-playback-log")},
     [ROW_FORMAT] = {.caption_setting = KEY_FORMAT,
                     .bitmap = RV_BITMAP("settings-playback-log")},
+    [ROW_FILE_TYPE] = {.caption_setting = KEY_FILE_TYPE,
+                       .bitmap = RV_BITMAP("settings-playback-log")},
     [ROW_COLUMNS] = {.caption_text = columns_text,
                      .bitmap = RV_BITMAP("settings-playback-log")},
     [ROW_ORDER] = {.caption_text = order_text,

@@ -177,7 +177,7 @@ void playback_log_order_move(uint8_t order[PLAYBACK_LOG_COLUMN_COUNT], uint32_t 
     order[slots[to]] = column;
 }
 
-uint32_t playback_log_header(const struct playback_log_layout *layout,
+uint32_t playback_log_header(const struct playback_log_layout *layout, char separator,
                              char header[PLAYBACK_LOG_HEADER_MAX])
 {
     uint32_t size = 0;
@@ -185,17 +185,17 @@ uint32_t playback_log_header(const struct playback_log_layout *layout,
         const char *name = playback_log_column_names[layout->columns[i]];
         while (*name && size + 1 < PLAYBACK_LOG_HEADER_MAX)
             header[size++] = *name++;
-        header[size++] = i + 1 < layout->count ? '\t' : '\n';
+        header[size++] = i + 1 < layout->count ? separator : '\n';
     }
     return size;
 }
 
 void playback_log_file_name(const struct playback_log_layout *layout,
-                            const char *header, uint32_t size,
+                            const char *header, uint32_t size, int csv,
                             char name[PLAYBACK_LOG_NAME_MAX])
 {
     static const char prefix[] = "playback-v3";
-    static const char suffix[] = ".tsv";
+    const char *suffix = csv ? ".csv" : ".tsv";
     int custom = layout->count != PLAYBACK_LOG_COLUMN_COUNT;
     for (uint32_t i = 0; i < layout->count; i++)
         custom |= layout->columns[i] != i;

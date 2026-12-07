@@ -81,13 +81,14 @@ void playback_log_layout_build(struct playback_log_layout *layout, uint32_t mask
  * keep their places, so an unchosen column returns to its place when chosen again. */
 void playback_log_order_move(uint8_t order[PLAYBACK_LOG_COLUMN_COUNT], uint32_t mask,
                              uint32_t from, uint32_t to);
-/* The header line with its newline into `header`; returns its length. */
-uint32_t playback_log_header(const struct playback_log_layout *layout,
+/* The header line, its names split by `separator`, with its newline into `header`;
+ * returns its length. */
+uint32_t playback_log_header(const struct playback_log_layout *layout, char separator,
                              char header[PLAYBACK_LOG_HEADER_MAX]);
 /* playback-v3.tsv for every column in table order, else playback-v3-XXXXXXXX.tsv with
- * the FNV-1a hash of the header. */
+ * the FNV-1a hash of the header; .csv instead of .tsv when `csv` is set. */
 void playback_log_file_name(const struct playback_log_layout *layout,
-                            const char *header, uint32_t size,
+                            const char *header, uint32_t size, int csv,
                             char name[PLAYBACK_LOG_NAME_MAX]);
 /* Whether a record of MediaRecord_media_kind `kind` is logged. */
 int playback_log_includes(uint32_t kind, int podcasts, int audiobooks);

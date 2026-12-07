@@ -195,8 +195,8 @@ uint32_t rv_hook_next(const void *next, uint32_t a, uint32_t b, uint32_t c, uint
 }
 
 /* The settings store: ints by key, the order blob, and the declared fallbacks. */
-static int32_t stored[KEY_AUDIOBOOKS + 1];
-static uint8_t has[KEY_AUDIOBOOKS + 1];
+static int32_t stored[KEY_FILE_TYPE + 1];
+static uint8_t has[KEY_FILE_TYPE + 1];
 static uint8_t stored_order[PLAYBACK_LOG_COLUMN_COUNT];
 static uint32_t legacy_switch;
 
@@ -217,7 +217,7 @@ static void put(uint16_t key, int32_t value)
 int32_t rv_setting_get_int(rv_extension_handle ext, uint16_t key)
 {
     (void)ext;
-    assert(key && key <= KEY_AUDIOBOOKS && key != KEY_ORDER);
+    assert(key && key <= KEY_FILE_TYPE && key != KEY_ORDER);
     if (has[key])
         return stored[key];
     return key == KEY_COLUMNS ? -1 : 0;
@@ -227,7 +227,7 @@ uint32_t rv_setting_read(rv_extension_handle ext, uint16_t key, void *out,
                          uint32_t capacity)
 {
     (void)ext;
-    assert(key && key <= KEY_AUDIOBOOKS);
+    assert(key && key <= KEY_FILE_TYPE);
     if (!has[key])
         return 0;
     if (key == KEY_ORDER) {
@@ -245,13 +245,13 @@ int rv_setting_write(rv_extension_handle ext, uint16_t key, uint8_t type,
                      const void *data, uint32_t bytes)
 {
     (void)ext;
-    assert(key && key <= KEY_AUDIOBOOKS);
+    assert(key && key <= KEY_FILE_TYPE);
     if (key == KEY_ORDER) {
         assert(type == RV_SETTING_TYPE_BLOB && bytes == sizeof stored_order);
         memcpy(stored_order, data, bytes);
         has[key] = 1;
     } else {
-        assert(type == (key == KEY_FORMAT || key == KEY_COLUMNS
+        assert(type == (key == KEY_FORMAT || key == KEY_FILE_TYPE || key == KEY_COLUMNS
                             ? RV_SETTING_TYPE_INT
                             : RV_SETTING_TYPE_BOOL));
         assert(bytes == sizeof(int32_t));
@@ -426,11 +426,16 @@ static void test_columns(void)
     /* Every column in table order writes playback-v3.tsv, as with none chosen. */
     playback_log_order_default(order);
     playback_log_layout_build(&layout, 0, order);
-    size = playback_log_header(&layout, header);
-    playback_log_file_name(&layout, header, size, name);
+    size = playback_log_header(&layout, '\t', header);
+    playback_log_file_name(&layout, header, size, 0, name);
     assert(layout.count == PLAYBACK_LOG_COLUMN_COUNT &&
            !strcmp(name, "playback-v3.tsv"));
     assert(size < PLAYBACK_LOG_HEADER_MAX);
+    size = playback_log_header(&layout, ',', header);
+    header[size] = 0;
+    playback_log_file_name(&layout, header, size, 1, name);
+    assert(!strcmp(name, "playback-v3.csv") &&
+           !strncmp(header, "version,session,end_utc,", 24));
 
     /* The old README's list, by moves or straight from the list, keeps its file name. */
     uint32_t mask = 0;
@@ -445,11 +450,17 @@ static void test_columns(void)
     }
     assert(playback_log_order_valid(order, sizeof order));
     playback_log_layout_build(&layout, mask, order);
-    size = playback_log_header(&layout, header);
+    size = playback_log_header(&layout, '\t', header);
     header[size] = 0;
-    playback_log_file_name(&layout, header, size, name);
+    playback_log_file_name(&layout, header, size, 0, name);
     assert(!strcmp(header, readme_header));
     assert(!strcmp(name, "playback-v3-86549DAA.tsv"));
+    /* The CSV header hashes to its own suffix. */
+    size = playback_log_header(&layout, ',', header);
+    header[size] = 0;
+    playback_log_file_name(&layout, header, size, 1, name);
+    assert(!strcmp(header, "start_utc,artist,album,title,listened_ms,length_ms,ended\n"));
+    assert(!strcmp(name, "playback-v3-75BDE5D8.csv"));
     playback_log_order_from_list(order, readme_columns, sizeof readme_columns);
     assert(playback_log_order_valid(order, sizeof order));
     playback_log_layout_build(&layout, mask, order);
@@ -771,6 +782,29 @@ int main(void)
     log_session(&track.item, 4, 1, ENDED_CHANGE, 0, 0);
     assert(sizes[single] == preserved && (failed_outputs & PLAYBACK_LOG_DETAILED));
     read_failure = 0;
+
+    /* A CSV report quotes a tag with a comma or a quote and doubles its quotes. The
+     * scrobbler log keeps tabs. */
+    tag = "A, \"B\"\tC";
+    apply("format=both\ncolumns=title,artist");
+    put(KEY_FILE_TYPE, FILE_CSV);
+    configure();
+    before = sizes[0];
+    log_session(&track.item, 4, 1, ENDED_CHANGE, 0, 0);
+    int csv = file_index(current.name);
+    assert(!strcmp(current.name + strlen(current.name) - 4, ".csv"));
+    assert(!strcmp(output[csv],
+                   "title,artist\n\"A, \"\"B\"\"\tC\",\"A, \"\"B\"\"\tC\"\n"));
+    assert(strstr(output[0] + before, "A, \"B\" C\tA, \"B\" C\tA, \"B\" C\t"));
+    /* The 255-byte cut counts the doubled quotes and never splits one. */
+    memset(tagbuf, '"', 300);
+    tagbuf[300] = 0;
+    line.size = 0;
+    field_text(tagbuf);
+    assert(line.size == 257 && line.data[0] == '"' && line.data[255] == '"' &&
+           line.data[256] == ',');
+    tag = "A\tB\nC";
+    put(KEY_FILE_TYPE, FILE_TSV);
 
     sizes[0] = 0;
     short_header = 1;

@@ -6,6 +6,7 @@ Logs the tracks you play to files at the disk root, for scrobbling and listening
 |---|---|
 | Enabled | On or Off |
 | Format | Scrobbler writes `.scrobbler.log`. Detailed writes a report with the columns you choose. Both writes the two. |
+| File Type | The report's file type, shown for Detailed and Both. TSV separates fields with tabs. CSV separates them with commas. |
 | Columns | The report's columns, shown for Detailed and Both. With none ticked, the report has every column. |
 | Column Order | The order of the chosen columns, shown for Detailed and Both with two or more columns |
 | Podcasts, Audiobooks | Log podcast episodes and audiobooks too. Music is always logged. Videos and iTunes U are left out. |
@@ -18,11 +19,11 @@ Changes apply to the next logged track. An existing `playback-log.cfg` of up to 
 
 ## Report
 
-The report with every column in table order is `playback-v3.tsv`. Another column list writes `playback-v3-XXXXXXXX.tsv`, with a suffix that matches the list. Changing the columns starts a new file. Going back to a list appends to its file. A file whose header differs from its list is left alone, and that report stops until the settings change.
+The report with every column in table order is `playback-v3.tsv`. Another column list writes `playback-v3-XXXXXXXX.tsv`, with a suffix that matches the list. A CSV report ends in `.csv` instead. Changing the columns or the file type starts a new file. Going back to a list or file type appends to its file. A file whose header differs from its list is left alone, and that report stops until the settings change.
 
 In Column Order, Select picks a column up and a second Select puts it on the highlighted row. Holding Select opens Move to Top, Move Up, Move Down, Move to Bottom and Reset Order. A column you untick keeps its place for when you tick it again.
 
-Pauses, scans and seeks are left out of the time listened. Turning the log on mid-track starts counting from there. The report keeps plays of every length. Tags are cut at 255 bytes. Tabs and newlines in tags become spaces. Rows are saved when a track ends or is left. A play in progress is lost on a reset or power loss.
+Pauses, scans and seeks are left out of the time listened. Turning the log on mid-track starts counting from there. The report keeps plays of every length. Tags are cut at 255 bytes. Newlines in tags become spaces. In a TSV report, tabs in tags become spaces too. In a CSV report, a tag with a comma or a quote goes in quotes. Quotes inside it are doubled. Rows are saved when a track ends or is left. A play in progress is lost on a reset or power loss.
 
 | Column | Columns screen | Meaning |
 |---|---|---|
@@ -56,4 +57,4 @@ Pauses, scans and seeks are left out of the time listened. Turning the log on mi
 |---|---|
 | Default | off |
 | Memory | image only |
-| Settings | on or off, format, columns and their order, podcasts, audiobooks |
+| Settings | on or off, format, file type, columns and their order, podcasts, audiobooks |

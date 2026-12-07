@@ -1,5 +1,5 @@
-details = "Turn on Settings > Playback Log to record plays and skips in .scrobbler.log at the disk root. Format, Columns and Column Order in the same screen set up a detailed listening report with the columns you choose."
+details = "Turn on Settings > Playback Log to record plays and skips in .scrobbler.log at the disk root. Format, File Type, Columns and Column Order in the same screen set up a detailed listening report as TSV or CSV with the columns you choose."
 
 [[screenshots]]
 file = "screenshots/settings.png"
-alt = "The Playback Log settings: Enabled is On and Format is Both, above Columns, Column Order, Podcasts and Audiobooks."
+alt = "The Playback Log settings: Enabled is On, Format is Both and File Type is CSV, above Columns, Column Order, Podcasts and Audiobooks."
