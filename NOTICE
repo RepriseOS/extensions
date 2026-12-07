@@ -48,8 +48,8 @@ Third-party work included or built upon:
   Artists, Appearance, Chapter Marks, Chapter Menu, Clicker Modes, Cover Grid,
   EU Volume Limit, Extension Info, Fast Seek, Fatigue Reduction, File Info,
   Homebrew, iAP Auth Bypass, Library Sorting, Long Audio Fix, Night Shift,
-  Playback Queue, Progress Indicator, Sleep Timer and Sound Menu. MIT, see
-  assets/LICENSE.cupertino-icons in each of these extensions.
+  Playback Queue, Progress Indicator, Sleep Timer, Sound Menu and USB Debug.
+  MIT, see assets/LICENSE.cupertino-icons in each of these extensions.
 - The Classic theme's dark background, carried by the Appearance extension, is
   RepriseOS's themes/dark/background-dark-image.png by lgreitis (5ec8799).
   GPL-3.0-only.

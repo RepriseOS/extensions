@@ -143,3 +143,8 @@ tag_prefix = "library-sorting/v"
 repo = "RepriseOS/repriseos-extensions"
 path = "extensions/extension-info"
 tag_prefix = "extension-info/v"
+
+[usb-debug]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/usb-debug"
+tag_prefix = "usb-debug/v"

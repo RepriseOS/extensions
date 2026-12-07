@@ -5,7 +5,7 @@ extensions := album-artists appearance balance bass-enhancement channels chapter
               chapter-menu clicker-modes compressor cover-grid crossfeed dsp equalizer \
               eu-volume-limit extension-info fast-seek fatigue-reduction file-info \
               homebrew iap-auth-bypass library-sorting long-audio-fix night-shift playback-log \
-              playback-queue progress-indicator sleep-timer sound-menu surround
+              playback-queue progress-indicator sleep-timer sound-menu surround usb-debug
 
 .PHONY: all $(extensions)
 all: $(extensions) $(OUT)/assets.json
