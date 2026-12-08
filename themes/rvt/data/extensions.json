@@ -10,6 +10,7 @@
 {"asset": "settings-compressor", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "compressor", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-crossfeed", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "crossfeed", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-eq", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "equalizer", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
+{"asset": "codecs", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "extension-info", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "effects", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "extension-info", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "extensions", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "extension-info", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "libraries", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "extension-info", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}

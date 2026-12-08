@@ -25,6 +25,7 @@ Regenerate this page with `python3 tools/extension_bitmaps_doc.py`.
 | `compressor` | `settings-compressor` | 78x121 | mask8 | - | yes |
 | `crossfeed` | `settings-crossfeed` | 78x121 | mask8 | - | yes |
 | `equalizer` | `settings-eq` | 78x121 | mask8 | - | yes |
+| `extension-info` | `codecs` | 78x121 | mask8 | - | yes |
 | `extension-info` | `effects` | 78x121 | mask8 | - | yes |
 | `extension-info` | `extensions` | 78x121 | mask8 | - | yes |
 | `extension-info` | `libraries` | 78x121 | mask8 | - | yes |
