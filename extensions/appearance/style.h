@@ -33,6 +33,8 @@ void style_set_dark(int dark);
 int style_dark(void);
 void style_set_accent(unsigned accent);
 unsigned style_accent(void);
+/* 1 under the Mono accent. */
+int style_mono(void);
 /* Anything but the stock light look with its own accent. */
 int style_not_stock(void);
 /* RVT_FLAG_* of the pack, 0 for the stock look. */

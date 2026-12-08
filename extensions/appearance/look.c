@@ -258,9 +258,15 @@ void look_accent(unsigned accent)
         return;
     int asked = dark_mode_wanted();
     /* No pack holds the colours while Classic light shows Apple's. A switch
-     * loads Classic's pack with the accent. */
-    if (!style_loaded()) {
-        look_switch(look_state.active.id, asked, accent, PANE_ACCENT);
+     * loads Classic's pack with the accent. Classic dark's pack art takes the
+     * accent's hue. A switch derives that art again before the hue. */
+    if (!style_loaded() || (style_dark() && !style_from_theme())) {
+        /* Classic standing in for a stored theme tries that theme again. */
+        char id[RVT_ID_BYTES];
+        if (standing_in)
+            theme_setting(id);
+        look_switch(standing_in ? id : look_state.active.id, asked, accent,
+                    PANE_ACCENT);
         return;
     }
     if (!latch_begin()) {

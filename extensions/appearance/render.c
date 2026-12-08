@@ -29,6 +29,8 @@ enum {
     SURFACE_LIGHT_MIN = 0xb0, /* greys from here up are surfaces */
     TEXT_DARK_MAX = 0x80,     /* greys to here are text */
     TEXT_WHITE_MIN = 0xf0,
+    NOW_PLAYING_LABEL_SHADE = 77, /* of 255 toward black */
+    NOW_PLAYING_LABEL_MAX = 100,  /* brightness cap of the darkened label */
 };
 
 /* Which of a bar view's own label colours a draw passes. */
@@ -157,16 +159,40 @@ static int background_themed(void)
     return style_dark() || style_from_theme();
 }
 
+/* The highlighted label on the Now Playing thumb. Without a theme the thumb
+ * stays grey. In light, under accent art, the label takes the accent text
+ * colour, as Apple's blue label does. Classic dark's thumb is darker. There
+ * the label takes the accent fill mixed toward black, or the background under
+ * Mono. */
+static const uint8_t *map_now_playing_label(const uint8_t *color, uint8_t *mapped)
+{
+    static const uint8_t black[4] = {0, 0, 0, 255};
+    if (!style_dark())
+        return style_accent_art_active()
+                   ? recolor(color, style_color(RVT_ROLE_ACCENT_TEXT), mapped)
+                   : color;
+    if (style_mono())
+        return recolor(color, style_color(RVT_ROLE_BACKGROUND), mapped);
+    const uint8_t *fill = style_color(RVT_ROLE_ACCENT_FILL);
+    unsigned brightness = (unsigned)color_brightness(fill) >> 8,
+             shade = NOW_PLAYING_LABEL_SHADE;
+    /* A bright fill, such as Yellow's, goes further down to the cap. */
+    if (brightness * (255 - shade) > NOW_PLAYING_LABEL_MAX * 255)
+        shade = 255 - divide(NOW_PLAYING_LABEL_MAX * 255, reciprocal(brightness));
+    color_mix(mapped, fill, black, shade);
+    mapped[3] = color[3];
+    return mapped;
+}
+
 /* A bar's label: the highlighted one sits on the selection-tinted thumb, so
  * it takes the on-accent colour; the others follow whatever contrasts with
- * the well art. The Now Playing thumb follows no accent, so without a theme
- * its label keeps the stock colour. */
+ * the well art. */
 static const uint8_t *map_bar_label(const uint8_t *color, enum bar_slot slot,
                                     unsigned well, uint8_t *mapped)
 {
     const uint8_t *derived;
     if (slot == BAR_SELECTED && well == WELL_NOW_PLAYING && !style_from_theme())
-        return color;
+        return map_now_playing_label(color, mapped);
     if (slot == BAR_SELECTED)
         return recolor(color, style_color(RVT_ROLE_ON_ACCENT), mapped);
     if (slot == BAR_LABEL && (derived = tint_well_letter_color(well)))
@@ -175,17 +201,30 @@ static const uint8_t *map_bar_label(const uint8_t *color, enum bar_slot slot,
 }
 
 /* A calendar day number: the shown month's in black on the active cell, a
- * neighbouring month's in grey, the selected day's in white. */
+ * neighbouring month's in grey, the selected day's in white. The selected
+ * cell takes the selection colour wherever accent art does. */
 static const uint8_t *map_calendar_day(const uint8_t *color, uint8_t *mapped)
 {
     const uint8_t *themed;
     uint8_t mixed[4];
     if (color[0] == 255 && grey(color))
-        themed = style_from_theme() ? style_color(RVT_ROLE_ON_ACCENT) : NULL;
+        themed = style_accent_art_active() ? style_color(RVT_ROLE_ON_ACCENT) : NULL;
     else
         themed = tint_calendar_text_color(
             color[0] ? CALENDAR_INACTIVE : CALENDAR_ACTIVE, mixed);
     return themed ? recolor(color, themed, mapped) : color;
+}
+
+/* Whether view `id` is the screen lock digit with focus, the one over the
+ * focus box. Classic tints that box with the selection colour; a theme's
+ * digits all follow its contrast rule. */
+static int focused_lock_digit(uint32_t id)
+{
+    uint32_t digit = id - RES_LockScreen_TumblerDigit0_View;
+    if (digit >= 4)
+        digit = id - RES_VolumeLimitLockScreen_TumblerDigit0_View;
+    return digit < 4 &&
+           (int)digit == ScreenLockService_GetFocusedDigit(ScreenLockService_Get());
 }
 
 /* (context, rgba, view): every label. */
@@ -193,8 +232,27 @@ static uint32_t text_color(uint32_t context, uint32_t rgba, uint32_t view,
                            const void *next)
 {
     uint8_t mapped[4];
-    const uint8_t *color = map_text((const uint8_t *)rgba, view_id(view), mapped);
+    uint32_t id = view_id(view);
+    const uint8_t *color = map_text((const uint8_t *)rgba, id, mapped);
+    if (!style_from_theme() && style_accent_art_active() && focused_lock_digit(id))
+        color = recolor(color, style_color(RVT_ROLE_ON_ACCENT), mapped);
     return rv_hook_next(next, context, (uint32_t)color, view, 0, 0, 0);
+}
+
+/* (view, text, argument): a label's draw, bound over a dark background. An
+ * engraved label is drawn twice, first in light grey one pixel lower. Over a
+ * dark background that copy fills the gaps in the letters. The hook draws the
+ * label once. */
+static uint32_t label_draw(uint32_t view, uint32_t text, uint32_t argument,
+                           const void *next)
+{
+    uint32_t flags = RV_FIELD(view, TextView_text_flags, uint32_t);
+    if (!(flags & TextFlags_Engraved))
+        return rv_hook_next(next, view, text, argument, 0, 0, 0);
+    RV_FIELD(view, TextView_text_flags, uint32_t) = flags & ~TextFlags_Engraved;
+    uint32_t result = rv_hook_next(next, view, text, argument, 0, 0, 0);
+    RV_FIELD(view, TextView_text_flags, uint32_t) |= TextFlags_Engraved;
+    return result;
 }
 
 /* The colour a fill or clear onto `surface` uses. On a coverage mask the
@@ -342,6 +400,16 @@ static uint32_t option_bar_color(uint32_t context, uint32_t rgba, uint32_t view,
     return rv_hook_next(next, context, (uint32_t)color, view, 0, 0, 0);
 }
 
+/* (context, rgba, view): the Now Playing Genius slider's label, which Apple
+ * draws in black over the slider's well. */
+static uint32_t genius_label_color(uint32_t context, uint32_t rgba, uint32_t view,
+                                   const void *next)
+{
+    uint8_t mapped[4];
+    const uint8_t *color = map_text((const uint8_t *)rgba, view_id(view), mapped);
+    return rv_hook_next(next, context, (uint32_t)color, view, 0, 0, 0);
+}
+
 /* (context, rgba): a calendar day number. */
 static uint32_t calendar_day_color(uint32_t context, uint32_t rgba, const void *next)
 {
@@ -397,6 +465,7 @@ static const struct rv_hook themed_hooks[] = {
     RV_HOOK_FILTER(RV_SITE_BitmapView_DrawColor_call, bitmap_color),
     RV_HOOK_FILTER(RV_SITE_KeyboardView_DrawColor_call, keyboard_color),
     RV_HOOK_FILTER(RV_SITE_OptionBarView_DrawColor_call, option_bar_color),
+    RV_HOOK_FILTER(RV_SITE_GeniusSliderView_DrawColor_call, genius_label_color),
     RV_HOOK_FILTER(RV_SITE_CalendarDayCell_DrawColor_call, calendar_day_color),
     RV_HOOK_FILTER(RV_SITE_CalendarView_DrawColor_call, calendar_header_color),
     RV_HOOK_FILTER(RV_SITE_BitmapView_Blit_call, view_blit),
@@ -410,15 +479,32 @@ static const struct rv_hook themed_hooks[] = {
 
 static unsigned bound; /* how many of themed_hooks are bound, from the first */
 
+static const struct rv_hook engraved_hook =
+    RV_HOOK_FILTER(RV_SITE_TextView_DrawString_entry, label_draw);
+static int engraved_bound; /* engraved_hook is bound */
+
+static int bind_engraved(int dark)
+{
+    if (engraved_bound && !dark) {
+        rv_hook_unbind(self, &engraved_hook);
+        engraved_bound = 0;
+    }
+    if (dark && !engraved_bound)
+        engraved_bound = rv_hook_bind(self, &engraved_hook) == RV_OK;
+    return engraved_bound == dark;
+}
+
 int render_bind(int on)
 {
     if (on) {
         while (bound < THEMED_HOOKS &&
                rv_hook_bind(self, &themed_hooks[bound]) == RV_OK)
             bound++;
-        if (bound == THEMED_HOOKS && bind_reflection(background_themed()))
+        if (bound == THEMED_HOOKS && bind_reflection(background_themed()) &&
+            bind_engraved(color_dark(style_color(RVT_ROLE_BACKGROUND))))
             return 1;
     }
+    bind_engraved(0);
     bind_reflection(0);
     while (bound)
         rv_hook_unbind(self, &themed_hooks[--bound]);

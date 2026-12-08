@@ -105,9 +105,9 @@ Keep `LockScreen_TumblerFocus_Image` and `DateTimePicker_Selection` about as lig
 
 Calendar days of neighbouring months follow the rule against `Calendar_Inactive_Cell`, mixed halfway toward the cell. Weekday names follow it against `background`, as does a cell with a transparent centre. The selected day and its tinted markers use `on_accent` on `Calendar_Hilite_Cell`.
 
-The Search letter strip and option bars (such as the Clock's Add/Edit bar) follow the rule against the well art (`OptionBar_*_Well_Center_Image`). The highlighted letter uses `on_accent` on the thumb, so keep it readable there. The shuffle selector on Now Playing follows the same rule against its own well under a theme and in Classic's dark appearance, whose art repaints that well. Its thumb does not follow the accent, so in Classic the highlighted label keeps its stock colour. Text typed into the Search box follows the rule against `System_Input_Field_Middle_Image`, and its caret uses `accent_text`.
+The Search letter strip and option bars (such as the Clock's Add/Edit bar) follow the rule against the well art (`OptionBar_*_Well_Center_Image`). The highlighted letter uses `on_accent` on the thumb, so keep it readable there. The shuffle selector on Now Playing follows the same rule against its own well under a theme and in Classic's dark appearance, whose art repaints that well. Its thumb does not follow the accent. In Classic the highlighted label takes `accent_text` under accents other than Blue. Classic's dark appearance draws it in `accent_fill` darkened, or in `background` under Mono. Text typed into the Search box follows the rule against `System_Input_Field_Middle_Image`, and its caret uses `accent_text`.
 
-Apart from that, Classic keeps the stock colours of all these labels.
+Classic's dark appearance applies the rule to calendar days too. Under accents other than Blue, Classic draws the selected day and the focused combination digit in `on_accent`. Apart from that, Classic keeps the stock colours of all these labels.
 
 ### Accents
 
@@ -157,9 +157,9 @@ A role the theme sets keeps that colour. The zero line of an editor's plot is ha
 | `flat_now_playing` | `false` | `true`: the cover face-on, no reflection; Cover Flow is unchanged. `false`: the tilted cover with its reflection. The flag holds until the listener changes Now Playing Cover |
 | `flat_icons` | `false` | `true`: the Settings icons of [extensions](#extension-bitmaps) the theme does not replace are drawn without their reflection. `false`: they keep it |
 
-Stock blue art for selection, focus and progress that the theme leaves stock is recoloured with `selection` or `accent_fill`, keeping its shading. This covers option bar thumbs, the active button, picker and calendar highlights, the Settings checkmark, the progress and Genius sliders, new-item dots, rating stars and playback glyphs. Replaced art is not recoloured.
+Stock blue art for selection, focus and progress that the theme leaves stock is recoloured with `selection` or `accent_fill`, keeping its shading. This covers option bar thumbs, the active button, picker and calendar highlights, the Settings checkmark, the progress and Genius sliders, new-item dots, rating stars and playback glyphs. The bluish calendar day cell takes the hue of `accent_fill` and keeps its lightness. Classic's dark appearance gives the day cells of the shown month the same hue under every accent but Mono. Replaced art is not recoloured.
 
-Stock white art of highlighted rows that the theme leaves stock and untinted takes `on_accent` while `on_accent` differs from white. This covers the submenu chevron, the Settings checkmark, the playing and video icons, the Genius icons and the podcast new-item dots.
+Stock white art of highlighted rows that the theme leaves stock and untinted takes `on_accent` while `on_accent` differs from white. This covers the submenu chevron, the Settings checkmark, the playing and video icons, the Genius icons, the Genius slider icon and the podcast new-item dots.
 
 Screens RepriseOS draws itself use `dim`, `paragraph`, `fill`, `separator` and `accent_wash` for their greys and the selected cell. They draw the highlighted row or the cell being edited on the lists' selection bar with `on_accent` text, and use `accent_text` for accent text.
 

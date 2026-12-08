@@ -20,6 +20,8 @@
 #define RGB_BYTES (HEADER + 2 * 3)   /* 1 by 3 RGB565, stride 2: padded in the bank */
 #define ARGB_BYTES (HEADER + 16 * 2) /* 4 by 2 BGRA, stride 16 */
 #define WIDE_BYTES (HEADER + 4 + 4 * 4 + 4 * 2) /* 4 colours, 4 by 2 at 8 bits */
+#define CELL_BYTES (HEADER + 24 * 6)            /* 6 by 6 BGRA, stride 24 */
+#define HUE_BYTES (HEADER + 8)                  /* 2 by 1 BGRA, stride 8 */
 #define ALIGNED(n) (((n) + 3) & ~3u)
 #define PAD(n) (ALIGNED(n) - (n))
 
@@ -30,10 +32,23 @@ enum {
     AT_SECOND = AT_RGB + ALIGNED(RGB_BYTES),
     AT_ARGB = AT_SECOND + ALIGNED(PALETTED_BYTES),
     AT_WIDE = AT_ARGB + ALIGNED(ARGB_BYTES),
-    BANK_END = AT_WIDE + WIDE_BYTES,
+    AT_CELL = AT_WIDE + ALIGNED(WIDE_BYTES),
+    AT_HUE = AT_CELL + ALIGNED(CELL_BYTES),
+    AT_MARK = AT_HUE + ALIGNED(HUE_BYTES),
+    BANK_END = AT_MARK + PALETTED_BYTES,
 };
 
-enum { MASK = 0, PALETTED = 1, RGB = 2, SECOND = 3, ARGB = 4, WIDE = 5 };
+enum {
+    MASK = 0,
+    PALETTED = 1,
+    RGB = 2,
+    SECOND = 3,
+    ARGB = 4,
+    WIDE = 5,
+    CELL = 6,
+    HUE = 7,
+    MARK = 8
+};
 
 static uint8_t host_bank[BANK_END];
 static uint8_t stock_bank[sizeof host_bank];
@@ -181,6 +196,21 @@ static uint32_t idle_ms;
 uint32_t Clock_GetMicroseconds(void)
 {
     return idle_ms * 1000;
+}
+
+/* The screen lock service: the digit with focus. */
+static uint8_t host_screen_lock[4];
+static int focused_digit;
+
+void *ScreenLockService_Get(void)
+{
+    return host_screen_lock;
+}
+
+int ScreenLockService_GetFocusedDigit(void *service)
+{
+    assert(service == host_screen_lock);
+    return focused_digit;
 }
 
 /* The navigator's top controller, on the main menu while `on_main` is set. */
@@ -615,10 +645,19 @@ static void bmap(uint8_t *p, uint32_t format, uint32_t stride, uint32_t depth,
 
 /* Palette entries are BGRA. Bitmap 1 is a light square with a darker icon
  * pixel, as a relight expects; bitmap 3 is black and white; bitmap 5 holds
- * the stock accent blue. */
+ * the stock accent blue. Bitmap 6 is a selected calendar cell made up for the
+ * tests: blue, with white corners and the pixels beside them halfway to white.
+ * Bitmap 7 holds a bluish pixel and a grey one. Bitmap 8 is a black checkmark. */
 static const uint8_t LIGHT[4] = {247, 244, 240, 255}, ICON[4] = {216, 208, 200, 255};
 static const uint8_t BLACK[4] = {0, 0, 0, 255}, WHITE[4] = {255, 255, 255, 255};
 static const uint8_t BLUE[4] = {197, 108, 35, 255}, GREY[4] = {128, 128, 128, 255};
+static const uint8_t HALF_BLUE[4] = {226, 181, 145, 255};
+
+/* Pixel (x, y) of the selected calendar cell. */
+static uint8_t *cell_pixel(unsigned x, unsigned y)
+{
+    return catalog_data(CELL) + HEADER + y * 24 + x * 4;
+}
 
 static void build_bank(void)
 {
@@ -652,6 +691,29 @@ static void build_bank(void)
     memcpy(p + HEADER + 12, BLACK, 4);
     memcpy(p + HEADER + 16, WHITE, 4);
     memcpy(p + HEADER + 20, (uint8_t[]){0, 1, 2, 3, 3, 2, 1, 0}, 8);
+    p = host_bank + AT_CELL;
+    bmap(p, 0x1888, 24, 32, 6, 6, CELL_BYTES);
+    for (unsigned y = 0; y < 6; y++)
+        for (unsigned x = 0; x < 6; x++) {
+            unsigned edge_x = x == 0 || x == 5, edge_y = y == 0 || y == 5;
+            unsigned beside =
+                (edge_x && (y == 1 || y == 4)) || (edge_y && (x == 1 || x == 4));
+            memcpy(p + HEADER + y * 24 + x * 4,
+                   edge_x && edge_y ? WHITE
+                   : beside         ? HALF_BLUE
+                                    : BLUE,
+                   4);
+        }
+    p = host_bank + AT_HUE;
+    bmap(p, 0x1888, 8, 32, 2, 1, HUE_BYTES);
+    memcpy(p + HEADER, BLUE, 4);
+    memcpy(p + HEADER + 4, GREY, 4);
+    p = host_bank + AT_MARK;
+    bmap(p, 0x64, 4, 8, 4, 2, PALETTED_BYTES);
+    put32(p + HEADER, 2);
+    memcpy(p + HEADER + 4, BLACK, 4);
+    memcpy(p + HEADER + 8, (uint8_t[]){0, 0, 0, 128}, 4);
+    memcpy(p + HEADER + 12, (uint8_t[]){0, 1, 0, 1, 1, 0, 1, 0}, 8);
     memcpy(stock_bank, host_bank, sizeof host_bank);
     for (uint32_t i = 0; i < CATALOG_COUNT; i++)
         catalog_crcs[i] =
@@ -1572,6 +1634,89 @@ static void switch_contracts(void)
     assert(switch_to(&classic, &stock) == SWITCH_OK && bank_is_stock() &&
            look_state.stock_checked);
 
+    /* Classic dark opens the selected cell's corners. A white corner turns
+     * clear. The pixel beside it takes the blue at the share it kept. An
+     * accent switch restores the cell and opens it again. Stock restores it. */
+    struct look dark_red = {.dark = 1, .accent = ACCENT_FIRST + 5};
+    assert(!strcmp(accent_labels[dark_red.accent], "Red"));
+    uint8_t mark[2 * 4 + 4 * 2] = {255, 161, 0, 255, 255, 161, 0, 128,
+                                   0,   1,   0, 1,   1,   0,   1, 0};
+    struct rec dark_mark[1] = {pixels(MARK, mark)};
+    build_file_at(&b, "test", "Test", RVT_HEADER_BYTES, NULL, 0, dark_mark, 1, NULL,
+                  classic_prefix[1]);
+    for (unsigned round = 0; round < 2; round++) {
+        if (round) {
+            memcpy(cell_pixel(2, 2), GREY, 4); /* gone once the stock cell is back */
+            assert(switch_accent(ACCENT_DEFAULT) == SWITCH_OK);
+        } else
+            assert(switch_to(&b, &dark_red) == SWITCH_OK && style_dark());
+        assert(bit_test(look_state.accented, CELL));
+        assert(cell_pixel(0, 0)[3] == 0 && cell_pixel(5, 5)[3] == 0);
+        assert(!memcmp(cell_pixel(1, 0), BLUE, 3) && cell_pixel(1, 0)[3] == 127);
+        assert(!memcmp(cell_pixel(0, 4), BLUE, 3) && cell_pixel(0, 4)[3] == 127);
+        assert(cell_pixel(5, 0)[3] == 0 && cell_pixel(4, 0)[3] == 127 &&
+               cell_pixel(5, 1)[3] == 127);
+        assert(!memcmp(cell_pixel(2, 2), BLUE, 4) &&
+               !memcmp(cell_pixel(2, 0), BLUE, 4));
+        /* The pack's checkmark takes the accent text colour and keeps its
+         * coverage. */
+        const uint8_t *mark_text = style_color(RVT_ROLE_ACCENT_TEXT);
+        const uint8_t *entry = catalog_data(MARK) + HEADER + 4;
+        assert(mark_text[0] || mark_text[1] || mark_text[2]);
+        for (unsigned i = 0; i < 2; i++)
+            assert(entry[i * 4] == mark_text[2] && entry[i * 4 + 1] == mark_text[1] &&
+                   entry[i * 4 + 2] == mark_text[0] &&
+                   entry[i * 4 + 3] == mark[i * 4 + 3]);
+        assert(!bit_test(look_state.accented, MARK) &&
+               bit_test(look_state.assets, MARK));
+    }
+    assert(switch_to(&classic, &stock) == SWITCH_OK && bank_is_stock());
+    /* In light the bluish art takes the accent's hue at its own brightness.
+     * Grey stays grey. The stock checkmark stays black. Blue restores the art. */
+    struct look red = {.accent = ACCENT_FIRST + 5};
+    assert(switch_to(&classic, &red) == SWITCH_OK &&
+           bit_test(look_state.accented, HUE));
+    const uint8_t *hue = catalog_data(HUE) + HEADER;
+    assert(hue[2] > hue[0] && hue[2] > hue[1] && hue[3] == 255 &&
+           !memcmp(hue + 4, GREY, 4));
+    int hue_brightness =
+        color_brightness((uint8_t[]){hue[2], hue[1], hue[0], 255}) >> 8;
+    int blue_brightness =
+        color_brightness((uint8_t[]){BLUE[2], BLUE[1], BLUE[0], 255}) >> 8;
+    assert(hue_brightness - blue_brightness <= 3 &&
+           blue_brightness - hue_brightness <= 3);
+    assert(!memcmp(catalog_data(MARK), stock_bank + AT_MARK, PALETTED_BYTES));
+    assert(!memcmp(cell_pixel(0, 0), WHITE, 4));
+    assert(switch_accent(ACCENT_FIRST) == SWITCH_OK && bank_is_stock());
+    assert(switch_to(&classic, &stock) == SWITCH_OK && bank_is_stock());
+
+    /* Classic dark gives the pack's day cell the accent fill's hue at its own
+     * brightness. Theme gives it Classic dark's blue. Mono leaves it grey. Each
+     * look switch starts from the pack's cell. */
+    uint8_t dark_cell[2 * 4] = {48, 48, 48, 255, 60, 60, 60, 255};
+    struct rec dark_hue[1] = {pixels(HUE, dark_cell)};
+    build_file_at(&b, "test", "Test", RVT_HEADER_BYTES, NULL, 0, dark_hue, 1, NULL,
+                  classic_prefix[1]);
+    const uint8_t *cell_art = catalog_data(HUE) + HEADER;
+    uint8_t first_red[8];
+    for (unsigned round = 0; round < 2; round++) {
+        assert(switch_to(&b, &dark_red) == SWITCH_OK);
+        if (round)
+            assert(!memcmp(cell_art, first_red, 8)); /* the hue lands once */
+        memcpy(first_red, cell_art, 8);
+        assert(cell_art[2] > 48 && cell_art[1] < 48 && cell_art[0] < 48 &&
+               cell_art[3] == 255);
+        int cell_brightness =
+            color_brightness((uint8_t[]){cell_art[2], cell_art[1], cell_art[0], 255}) >>
+            8;
+        assert(cell_brightness >= 46 && cell_brightness <= 49);
+    }
+    struct look dark_theme = {.dark = 1},
+                dark_mono = {.dark = 1, .accent = ACCENTS - 1};
+    assert(switch_to(&b, &dark_theme) == SWITCH_OK && cell_art[0] > cell_art[2]);
+    assert(switch_to(&b, &dark_mono) == SWITCH_OK && !memcmp(cell_art, dark_cell, 8));
+    assert(switch_to(&classic, &stock) == SWITCH_OK && bank_is_stock());
+
     /* White highlight art takes on_accent while on_accent is not white: Mono
      * on Classic dark paints it, Classic light's white leaves it, another
      * accent restores it, and a theme's tint keeps it. */
@@ -1584,8 +1729,15 @@ static void switch_contracts(void)
            bit_test(look_state.accented, SECOND));
     assert(!memcmp(catalog_data(SECOND) + at_data(SECOND),
                    (uint8_t[]){24, 24, 24, 255, 24, 24, 24, 255}, 8));
+    /* Every bitmap comes back but the selected cell, whose corners Classic
+     * dark keeps open. */
     assert(switch_accent(ACCENT_FIRST) == SWITCH_OK &&
-           !bit_test(look_state.accented, SECOND) && bank_is_stock());
+           !bit_test(look_state.accented, SECOND));
+    for (uint32_t i = 0; i < CATALOG_COUNT; i++)
+        assert(i == CELL ? cell_pixel(0, 0)[3] == 0
+                         : !memcmp(catalog_data(i),
+                                   stock_bank + (catalog_data(i) - host_bank),
+                                   catalog_size(i)));
     uint8_t black_labels[RVT_STYLE_BYTES], tinted[RVT_CATALOG_MAX] = {0};
     prefix_plain(black_labels);
     memset(black_labels + RVT_STYLE_COLORS + RVT_ROLE_ON_ACCENT * 4, 0, 3);
@@ -2464,15 +2616,20 @@ static void theme_mapping(void)
 
 /* Bar labels: the highlighted one takes on_accent whenever anything is
  * themed; the others take the colour derived from the well art under a
- * theme. Without a theme the Now Playing bar keeps its highlighted label,
- * and its others follow the well under Dark. */
+ * theme. Without a theme the Now Playing bar's highlighted label takes the
+ * accent text colour. Under Dark it takes the accent fill made darker, down to
+ * a brightness cap, or the background under Mono. The stock look keeps it. The
+ * bar's other labels follow the well under Dark. */
 static void bar_mapping(void)
 {
     static const uint8_t native[] = {255, 255, 255, 201};
     static const uint8_t blue[] = {10, 120, 210, 255}, gray[] = {60, 60, 60, 255};
-    uint8_t prefix[RVT_STYLE_BYTES];
+    static const uint8_t black_rgba[4] = {0, 0, 0, 255};
+    uint8_t prefix[RVT_STYLE_BYTES], shaded[4];
     style_reset();
     set_dark(0);
+    tint_refresh();
+    expect_bar(blue, BAR_SELECTED, WELL_NOW_PLAYING, 10, 120, 210);
     style_set_accent(ACCENT_FIRST +
                      7); /* Purple on Classic: white on_accent, stock wells */
     tint_refresh();
@@ -2480,7 +2637,8 @@ static void bar_mapping(void)
     expect_bar(native, BAR_LABEL, WELL_BLACK, 255, 255, 255);
     expect_bar(native, BAR_OTHER, WELL_WHITE, 255, 255, 255);
     assert(!tint_well_letter_color(WELL_BLACK));
-    expect_bar(blue, BAR_SELECTED, WELL_NOW_PLAYING, 10, 120, 210);
+    const uint8_t *label = style_color(RVT_ROLE_ACCENT_TEXT);
+    expect_bar(blue, BAR_SELECTED, WELL_NOW_PLAYING, label[0], label[1], label[2]);
     expect_bar(gray, BAR_LABEL, WELL_NOW_PLAYING, 60, 60, 60);
     /* Bitmap 1's centre is light, so the dark background role. */
     set_dark(1);
@@ -2488,8 +2646,24 @@ static void bar_mapping(void)
     const uint8_t *background = style_color(RVT_ROLE_BACKGROUND);
     expect_bar(gray, BAR_LABEL, WELL_NOW_PLAYING, background[0], background[1],
                background[2]);
-    expect_bar(blue, BAR_SELECTED, WELL_NOW_PLAYING, 10, 120, 210);
+    color_mix(shaded, style_color(RVT_ROLE_ACCENT_FILL), black_rgba,
+              NOW_PLAYING_LABEL_SHADE);
+    expect_bar(blue, BAR_SELECTED, WELL_NOW_PLAYING, shaded[0], shaded[1], shaded[2]);
     assert(!tint_well_letter_color(WELL_WHITE) && !tint_well_letter_color(WELL_BLACK));
+    style_set_accent(ACCENTS - 1); /* Mono */
+    expect_bar(blue, BAR_SELECTED, WELL_NOW_PLAYING, background[0], background[1],
+               background[2]);
+    /* Yellow's fill is too bright for the plain shade: it goes down to the cap. */
+    style_set_accent(ACCENT_FIRST + 3);
+    unsigned yellow =
+        (unsigned)color_brightness(style_color(RVT_ROLE_ACCENT_FILL)) >> 8;
+    assert(yellow * (255 - NOW_PLAYING_LABEL_SHADE) > NOW_PLAYING_LABEL_MAX * 255);
+    uint8_t mapped[4];
+    const uint8_t *capped = map_bar_label(blue, BAR_SELECTED, WELL_NOW_PLAYING, mapped);
+    unsigned capped_brightness = (unsigned)color_brightness(capped) >> 8;
+    assert(capped_brightness <= NOW_PLAYING_LABEL_MAX &&
+           capped_brightness + 2 >= NOW_PLAYING_LABEL_MAX);
+    assert(capped[3] == blue[3]);
     set_dark(0);
     tint_refresh();
     style_set_accent(ACCENT_DEFAULT);
@@ -2554,6 +2728,45 @@ static void bar_mapping(void)
     expect_day(white, 255, 255, 255);
     assert(!tint_calendar_text_color(CALENDAR_HEADER, out) && !tint_field_text_color());
     expect_text(black, RES_Search_Input_Text, 0, 0, 0);
+    /* Under Dark the days contrast with the cells; the weekday names keep
+     * their colour. Accent art puts the selected day in on_accent. */
+    set_dark(1);
+    tint_refresh();
+    const uint8_t *day = tint_calendar_text_color(CALENDAR_ACTIVE, out);
+    assert(day);
+    expect_day(black, day[0], day[1], day[2]);
+    assert(!tint_calendar_text_color(CALENDAR_HEADER, out));
+    expect_day(white, 255, 255, 255);
+    style_set_accent(ACCENT_FIRST + 7);
+    const uint8_t *on_accent = style_color(RVT_ROLE_ON_ACCENT);
+    expect_day(white, on_accent[0], on_accent[1], on_accent[2]);
+    style_set_accent(ACCENT_DEFAULT);
+    set_dark(0);
+    tint_refresh();
+    /* The screen lock digit with focus sits on the focus box, on either lock
+     * screen. */
+    focused_digit = 2;
+    assert(focused_lock_digit(RES_LockScreen_TumblerDigit0_View + 2));
+    assert(!focused_lock_digit(RES_LockScreen_TumblerDigit0_View + 1));
+    assert(focused_lock_digit(RES_VolumeLimitLockScreen_TumblerDigit0_View + 2));
+    assert(!focused_lock_digit(ORDINARY_VIEW));
+    focused_digit = 0;
+}
+
+/* The calendar cell's bluish grey takes another hue: the stock accent fill
+ * becomes the new hue at its own brightness, a neutral grey stays, and a grey
+ * accent leaves a grey. */
+static void retint_contracts(void)
+{
+    static const uint8_t red[4] = {208, 32, 40, 255}, black_rgba[4] = {0, 0, 0, 255};
+    uint8_t stock_blue[4] = {197, 108, 35, 255}, gray[4] = {128, 128, 128, 255},
+            cell[4] = {165, 146, 125, 255};
+    retint(stock_blue, red);
+    assert(stock_blue[2] == 237 && stock_blue[1] == 62 && stock_blue[0] == 70);
+    retint(gray, red);
+    assert(gray[0] == 128 && gray[1] == 128 && gray[2] == 128);
+    retint(cell, black_rgba);
+    assert(cell[0] == cell[1] && cell[1] == cell[2] && cell[3] == 255);
 }
 
 /* Tinted art: a highlighted view draws a tinted paletted bitmap in on_accent
@@ -2641,7 +2854,7 @@ static void tint_contracts(void)
     pixels = catalog_data(SECOND) + HEADER;
     memcpy(bitmap + Bitmap_pixels, &pixels, sizeof pixels);
     memcpy(cell + CalendarDayCell_art, &context_p, sizeof context_p);
-    const uint8_t *hilite = catalog_data(PALETTED) + HEADER;
+    const uint8_t *hilite = catalog_data(CELL) + HEADER;
     static uint8_t hilite_bitmap[0x20];
     memcpy(hilite_bitmap + Bitmap_pixels, &hilite, sizeof hilite);
     uint8_t *hilite_p = hilite_bitmap;
@@ -2799,7 +3012,8 @@ static void picker_contracts(void)
     memset(&look_state.active, 0, sizeof look_state.active);
 }
 
-/* The draw hooks bind while a look is on; a bind that fails leaves none bound. */
+/* The draw hooks bind while a look is on. The engraved label hook binds
+ * only over a dark background. A bind that fails leaves none bound. */
 static void bind_contracts(void)
 {
     assert(render_bind(1) && binds == (int)THEMED_HOOKS);
@@ -2815,6 +3029,17 @@ static void bind_contracts(void)
     bind_failures_at = 5;
     assert(!render_bind(1) && binds == 0);
     bind_failures_at = 0;
+    assert(render_bind(0) && binds == 0);
+    set_dark(1);
+    assert(render_bind(1) && binds == (int)THEMED_HOOKS + 2);
+    assert(render_bind(1) && binds == (int)THEMED_HOOKS + 2);
+    bind_failures_at = THEMED_HOOKS + 2;
+    assert(render_bind(0) && binds == 0);
+    assert(!render_bind(1) && binds == 0);
+    bind_failures_at = 0;
+    assert(render_bind(1) && binds == (int)THEMED_HOOKS + 2);
+    set_dark(0);
+    assert(render_bind(1) && binds == (int)THEMED_HOOKS);
     assert(render_bind(0) && binds == 0);
 }
 
@@ -2843,8 +3068,8 @@ static void look_contracts(void)
            setting_ints[KEY_AVAILABLE] == 1);
     assert(!strcmp(look_problem(PANE_THEME), "Theme unavailable") &&
            !look_problem(PANE_DARK));
-    assert(look_dark_available() &&
-           binds == (int)THEMED_HOOKS + 2); /* the draw hooks, reflection and latch */
+    /* The draw hooks, reflection, the engraved label hook and the latch. */
+    assert(look_dark_available() && binds == (int)THEMED_HOOKS + 3);
     assert(canvas_colors && redraws == 1 && !module_loaded && !open_files &&
            !look_theming_off());
     /* The canvases take Classic dark's roles, the derived ones included. */
@@ -3247,6 +3472,7 @@ int main(void)
     bar_mapping();
     puts("PASS: colour mapping");
     tint_contracts();
+    retint_contracts();
     cover_contracts();
     latch_contracts();
     picker_contracts();
