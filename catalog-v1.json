@@ -1061,28 +1061,28 @@
       "id": "lock-screen",
       "name": "Lock Screen",
       "description": "Show a clock in the style and colour you choose, the date and the playing song while the Hold switch is on.",
-      "version": "1.1.0",
+      "version": "1.1.2",
       "author": "Dr.RetroMod",
       "license": "GPL-3.0-only",
+      "repository": "https://github.com/DrRetroMod/lock-screen",
       "category": "system",
-      "api": "2.4",
+      "api": "2.6",
       "requires": [],
       "firmware_id": "660eb6ff",
-      "repository": "https://github.com/DrRetroMod/lock-screen",
       "repo": "DrRetroMod/lock-screen",
       "source_path": "",
       "tag_prefix": "v",
       "details": "Switch Hold on and the iPod shows a clock, the date and the song that plays, with its cover and a progress bar; switch it off and you are back where you were. Settings > Appearance > Lock Screen picks the clock style (Segment, Thin, Dots or Analog), its colour (Match Theme follows your Appearance theme or accent, or choose Neutral, a preset or mix your own), the background (Plain, Tint, Gradient or Black), what shows, and what unlocking does: light the screen, and while music plays keep the lock screen up until the wheel turns.",
       "release": {
-        "tag": "v1.1.0",
-        "url": "https://github.com/DrRetroMod/lock-screen/releases/tag/v1.1.0",
-        "commit": "caec263db1cc9b735dfbbf4f65f49f29495b18e9",
-        "published_at": "2026-12-08T12:43:46Z"
+        "tag": "v1.1.2",
+        "url": "https://github.com/DrRetroMod/lock-screen/releases/tag/v1.1.2",
+        "commit": "caeac1015d4aac573909795b9835bf1a5f241b41",
+        "published_at": "2026-12-08T23:37:31Z"
       },
       "package": {
-        "url": "assets/lock-screen/ecbc456d1b0c91e0bd574b5f784ae1d8f331eec47cde441efa0f87bd0ec9db99/lock-screen.rvx",
-        "sha256": "ecbc456d1b0c91e0bd574b5f784ae1d8f331eec47cde441efa0f87bd0ec9db99",
-        "size": 29188
+        "url": "assets/lock-screen/18f09c2e8e34864961f2032e12cb7a45b45e5af94d802e44a06dd53b88368983/lock-screen.rvx",
+        "sha256": "18f09c2e8e34864961f2032e12cb7a45b45e5af94d802e44a06dd53b88368983",
+        "size": 29232
       },
       "stability": "beta",
       "author_handle": "DrRetroMod",
@@ -1093,8 +1093,17 @@
         "width": 78,
         "height": 121
       },
-      "screenshots": [],
-      "min_repriseos": "0.5.0"
+      "screenshots": [
+        {
+          "url": "assets/lock-screen/d83547f03abecca8a7952e89ae9f541669c5fcb03fd4670ac974494621904c10/preview.png",
+          "sha256": "d83547f03abecca8a7952e89ae9f541669c5fcb03fd4670ac974494621904c10",
+          "size": 12054,
+          "width": 648,
+          "height": 880,
+          "alt": "Lock Screen clock styles, colours and background combinations."
+        }
+      ],
+      "min_repriseos": "0.5.2"
     },
     {
       "id": "long-audio-fix",
