@@ -231,7 +231,7 @@ def snapshot(identifier, source, version, read_file, package, release):
 
     entry = {field: doc[field] for field in manifest.TEXT_FIELDS}
     entry.update(
-        category=manifest.category(doc),
+        category=catalog_category(doc),
         api=doc["api"],
         requires=required_libraries(doc),
         firmware_id=f"{header['firmware']:08x}",
@@ -346,6 +346,11 @@ def published_entries(sources, index):
     return old
 
 
+def catalog_category(doc):
+    """The catalog's category: "library" for a library, else the manifest's."""
+    return "library" if manifest.is_library(doc) else manifest.category(doc)
+
+
 def unavailable_libraries(entry, entries):
     return [
         d for d in entry["requires"] if entries.get(d, {}).get("category") != "library"
@@ -367,7 +372,7 @@ def generate(sources, out, fetch):
                     old.get(identifier, {}).get("category") == "library"
                     and update[0]["category"] != "library"
                 ):
-                    raise ValueError("a published library must keep its category")
+                    raise ValueError("a published library must stay a library")
                 entries[identifier], pending[identifier] = update
         except HeldBack as exc:
             held.add(identifier)
@@ -459,7 +464,7 @@ def local_manifest(identifier, source):
     doc = tomllib.loads((folder / "manifest.toml").read_text())
     if doc["id"] != identifier or not (folder / "listing.toml").is_file():
         raise ValueError(f"{identifier}: expected matching local manifest and listing")
-    return {"category": manifest.category(doc), "requires": required_libraries(doc)}
+    return {"category": catalog_category(doc), "requires": required_libraries(doc)}
 
 
 def review(sources, previous, body=None, index=None):
@@ -489,9 +494,7 @@ def review(sources, previous, body=None, index=None):
             entries.get(identifier, {}).get("category") == "library"
             and entry["category"] != "library"
         ):
-            raise ValueError(
-                f"{identifier}: a published library must keep its category"
-            )
+            raise ValueError(f"{identifier}: a published library must stay a library")
         proposed[identifier] = entries[identifier] = entry
 
     for identifier, entry in proposed.items():

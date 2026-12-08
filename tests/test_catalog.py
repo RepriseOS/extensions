@@ -19,6 +19,15 @@ BALANCE_API = BALANCE_MAJOR << 16 | BALANCE_MINOR
 
 
 class CatalogTests(unittest.TestCase):
+    def test_a_library_lists_as_library(self):
+        library = {k: v for k, v in BALANCE.items() if k != "category"}
+        library.update(library=True, exports=["balance_f"])
+        self.assertEqual(catalog.catalog_category(library), "library")
+        self.assertEqual(catalog.catalog_category(BALANCE), BALANCE["category"])
+        self.assertEqual(
+            catalog.catalog_category(dict(BALANCE, category="codecs")), "codecs"
+        )
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
