@@ -1037,6 +1037,45 @@
       "min_repriseos": "0.5.0"
     },
     {
+      "id": "lock-screen",
+      "name": "Lock Screen",
+      "description": "Show a clock in the style and colour you choose, the date and the playing song while the Hold switch is on.",
+      "version": "1.0.0",
+      "author": "Lock Screen contributors",
+      "license": "GPL-3.0-only",
+      "category": "system",
+      "api": "2.4",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repository": "https://github.com/DrRetroMod/lock-screen",
+      "repo": "DrRetroMod/lock-screen",
+      "source_path": "",
+      "tag_prefix": "v",
+      "details": "Switch Hold on and the iPod shows a clock, the date and the song that plays, with its cover and a progress bar; switch it off and you are back where you were. Settings > Appearance > Lock Screen picks the clock style (Segment, Thin, Dots or Analog), its colour (Match Theme follows your Appearance theme or accent, or choose Neutral, a preset or mix your own), the background (Plain, Tint, Gradient or Black), what shows, and what unlocking does: light the screen, and while music plays keep the lock screen up until the wheel turns.",
+      "release": {
+        "tag": "v1.0.0",
+        "url": "https://github.com/DrRetroMod/lock-screen/releases/tag/v1.0.0",
+        "commit": "287ad097f24dd112efdda055bcc39b0c85b8c357",
+        "published_at": "2026-12-06T14:55:49Z"
+      },
+      "package": {
+        "url": "assets/lock-screen/12852afe60aa467d1605935f6f610c42988694acb784b7e070d2b154d6d74016/lock-screen.rvx",
+        "sha256": "12852afe60aa467d1605935f6f610c42988694acb784b7e070d2b154d6d74016",
+        "size": 30524
+      },
+      "stability": "beta",
+      "author_handle": "DrRetroMod",
+      "icon": {
+        "url": "assets/lock-screen/615f0d745c453127102a60bb2b45177721c61850ad625b3cb1bd64ef76e933df/settings-lock-screen.png",
+        "sha256": "615f0d745c453127102a60bb2b45177721c61850ad625b3cb1bd64ef76e933df",
+        "size": 1422,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [],
+      "min_repriseos": "0.5.0"
+    },
+    {
       "id": "long-audio-fix",
       "name": "Long Audio Fix",
       "description": "AAC and Apple Lossless files longer than 13.5 hours (12.4 hours at 48 kHz) play to the end instead of stopping partway.",
