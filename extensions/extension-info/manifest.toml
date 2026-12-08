@@ -1,11 +1,11 @@
 id = "extension-info"
 name = "Extension Info"
 description = "List the installed extensions with their state and memory, the reason when one fails to start, and how the iPod's memory is used."
-version = "0.1.0"
+version = "0.1.1"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.5"
+api = "2.6"
 stability = "beta"
 category = "system"
 
@@ -19,7 +19,7 @@ trigger = "always"
 [[module]]
 name = "browse"
 trigger = "screen"
-screens = ["extensions", "effects", "media", "system", "other", "libraries", "extension", "usage"]
+screens = ["extensions", "effects", "media", "codecs", "system", "other", "libraries", "extension", "usage"]
 
 [[asset]]
 name = "extensions"
@@ -34,6 +34,11 @@ kind = "icon"
 [[asset]]
 name = "media"
 file = "assets/media.png"
+kind = "icon"
+
+[[asset]]
+name = "codecs"
+file = "assets/codecs.png"
 kind = "icon"
 
 [[asset]]

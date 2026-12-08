@@ -55,10 +55,15 @@ static int fetch(uint32_t index, struct reprise_extension *out)
     return reprise_extension && (reprise_extension)(index, out);
 }
 
+static int is_library(const struct reprise_extension *e)
+{
+    return e->kind == REPRISE_KIND_LIBRARY;
+}
+
 /* A file the core refused at boot: it has no manifest. */
 static int refused(const struct reprise_extension *e)
 {
-    return e->category == REPRISE_CATEGORY_NONE;
+    return e->category == REPRISE_CATEGORY_NONE && !is_library(e);
 }
 
 static int running(const struct reprise_extension *e)
@@ -83,48 +88,64 @@ static const char *label(const struct reprise_extension *e)
     return !refused(e) && *e->name ? e->name : file_name(e);
 }
 
-static uint32_t category_of(const struct reprise_extension *e)
-{
-    return refused(e) || e->category < REPRISE_CATEGORY_EFFECTS ||
-                   e->category > REPRISE_CATEGORY_LIBRARY
-               ? REPRISE_CATEGORY_OTHER
-               : e->category;
-}
+static uint32_t row_of(const struct reprise_extension *e);
 
-/* Whether `a` sorts before `b`: by category, then by label. */
+/* Whether `a` sorts before `b`: by row, then by label. */
 static int before(const struct reprise_extension *a, const struct reprise_extension *b)
 {
-    if (category_of(a) != category_of(b))
-        return category_of(a) < category_of(b);
+    if (row_of(a) != row_of(b))
+        return row_of(a) < row_of(b);
     const char *x = label(a), *y = label(b);
     while (*x && *x == *y)
         x++, y++;
     return (uint8_t)*x < (uint8_t)*y;
 }
 
-/* The category rows, indexed by reprise_extension_category. Each holds a run
- * of `listed` once sorted, and its row's detail: the entries running
- * ("3 Active"). Each line gives a category's callback prefix, label, screen
- * and icon id, and its list's text when empty; only Libraries is listed
- * empty. */
+/* The category rows, in list order. Libraries hold the entries of the kind
+ * LIBRARY. Other also holds a refused file and a category this extension
+ * does not know. Each row holds a run of `listed` once sorted, and its row's
+ * detail: the entries running ("3 Active"). Each line gives a row's callback
+ * prefix, manifest category, label, screen and icon id, and its list's text
+ * when empty; only Libraries is listed empty. */
 #define CATEGORY_ROWS(X)                                                               \
     X(effects, REPRISE_CATEGORY_EFFECTS, "Effects", "effects", NULL)                   \
     X(media, REPRISE_CATEGORY_MEDIA, "Media", "media", NULL)                           \
+    X(codecs, REPRISE_CATEGORY_CODECS, "Codecs", "codecs", NULL)                       \
     X(system, REPRISE_CATEGORY_SYSTEM, "System", "system", NULL)                       \
     X(other, REPRISE_CATEGORY_OTHER, "Other", "other", NULL)                           \
-    X(libraries, REPRISE_CATEGORY_LIBRARY, "Libraries", "libraries", "No Libraries")
+    X(libraries, REPRISE_CATEGORY_NONE, "Libraries", "libraries", "No Libraries")
+
+enum {
+
+#define CATEGORY_INDEX(name, category_, label_, screen_, empty_) ROW_##name,
+    CATEGORY_ROWS(CATEGORY_INDEX) CATEGORIES
+};
 
 static struct category {
+    uint8_t category;
     const char *label;
     const char *screen;
     char meter[20];
     uint32_t first, count;
-} categories[] = {
+} categories[CATEGORIES] = {
 
-#define CATEGORY_ENTRY(name, which, label_, screen_, empty_)                           \
-    [which] = {.label = label_, .screen = screen_},
+#define CATEGORY_ENTRY(name, category_, label_, screen_, empty_)                       \
+    [ROW_##name] = {.category = category_, .label = label_, .screen = screen_},
     CATEGORY_ROWS(CATEGORY_ENTRY)};
-#define CATEGORIES (sizeof categories / sizeof categories[0])
+
+/* The row listing an entry. */
+static uint32_t row_of(const struct reprise_extension *e)
+{
+    if (refused(e))
+        return ROW_other;
+    if (is_library(e))
+        return ROW_libraries;
+    for (uint32_t c = 0; c < ROW_libraries; c++)
+        if (categories[c].category == e->category)
+            return c;
+    return ROW_other;
+}
+
 static char line[48];  /* a row's second line, formatted when asked */
 static char meter[24]; /* the list's pane: "4 Installed" */
 
@@ -149,7 +170,7 @@ static void read_list(void)
     for (uint32_t c = 0; c < CATEGORIES; c++)
         categories[c].first = categories[c].count = 0;
     for (uint32_t i = 0; i < listed_count; i++) {
-        struct category *c = &categories[category_of(&listed[i])];
+        struct category *c = &categories[row_of(&listed[i])];
         if (!c->count)
             c->first = i;
         c->count++;
@@ -246,7 +267,7 @@ static void open_page(uint32_t index)
 }
 
 /* The list's rows: Usage, then the categories with an entry, with Libraries
- * always last; `list_rows` holds each row's category, 0 for the fixed row. */
+ * always last; `list_rows` holds each category row after the fixed row. */
 #define FIXED_ROWS 1
 static uint8_t list_rows[FIXED_ROWS + CATEGORIES];
 static uint32_t list_row_count;
@@ -258,8 +279,8 @@ static uint32_t list_count(const struct rv_context *ctx)
         return 0; /* the screen's empty text names what is missing */
     read_list();
     list_row_count = FIXED_ROWS;
-    for (uint32_t c = REPRISE_CATEGORY_EFFECTS; c < CATEGORIES; c++)
-        if (categories[c].count || c == REPRISE_CATEGORY_LIBRARY)
+    for (uint32_t c = 0; c < CATEGORIES; c++)
+        if (categories[c].count || c == ROW_libraries)
             list_rows[list_row_count++] = (uint8_t)c;
     return list_row_count;
 }
@@ -317,22 +338,22 @@ static int category_select(uint32_t which, uint32_t index)
 }
 
 /* The dynamic list callbacks of one category's screen. */
-#define CATEGORY_LIST(name, which, label_, screen_, empty_)                            \
+#define CATEGORY_LIST(name, category_, label_, screen_, empty_)                        \
     static uint32_t name##_count(const struct rv_context *ctx)                         \
     {                                                                                  \
         (void)ctx;                                                                     \
-        return category_count(which);                                                  \
+        return category_count(ROW_##name);                                             \
     }                                                                                  \
     static const char *name##_row(const struct rv_context *ctx, uint32_t index,        \
                                   const char **detail)                                 \
     {                                                                                  \
         (void)ctx;                                                                     \
-        return category_row(which, index, detail);                                     \
+        return category_row(ROW_##name, index, detail);                                \
     }                                                                                  \
     static int name##_select(const struct rv_context *ctx, uint32_t index)             \
     {                                                                                  \
         (void)ctx;                                                                     \
-        return category_select(which, index);                                          \
+        return category_select(ROW_##name, index);                                     \
     }
 CATEGORY_ROWS(CATEGORY_LIST)
 
@@ -525,7 +546,7 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
 
     if (!refused(&e)) {
         uint32_t n;
-        int library = e.category == REPRISE_CATEGORY_LIBRARY;
+        int library = is_library(&e);
         if (library)
             users_text(&e, names, names + sizeof names, &n);
         else
@@ -604,11 +625,11 @@ static void page_closed(const struct rv_context *ctx)
 }
 
 /* A category's screen, over its callbacks and meter. */
-#define CATEGORY_SCREEN(name, which, label_, screen_, empty_)                          \
+#define CATEGORY_SCREEN(name, category_, label_, screen_, empty_)                      \
     RV_SCREEN_DYNAMIC_LIST(                                                            \
         screen_, label_, name##_count, name##_row, .dynamic.select = name##_select,    \
         .dynamic.detail = RV_DETAIL_BELOW_SUBMENU, .dynamic.empty = empty_,            \
-        .caption = categories[which].meter, .bitmap = RV_BITMAP(screen_)),
+        .caption = categories[ROW_##name].meter, .bitmap = RV_BITMAP(screen_)),
 
 static const struct rv_screen screens[] = {
     RV_SCREEN_DYNAMIC_LIST(

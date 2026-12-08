@@ -1,6 +1,6 @@
 # Extension Info
 
-Adds Extensions to Settings, after Legal. The list starts with Usage. A row follows for each category with an installed extension (Effects, Media, System, Other) and for Libraries. Each row counts the extensions running in it.
+Adds Extensions to Settings, after Legal. The list starts with Usage. A row follows for each category with an installed extension (Effects, Media, Codecs, System, Other) and for Libraries. A category this version does not know is listed under Other. Each row counts the extensions running in it.
 
 A category lists its extensions by name with their state. A running extension shows "On" and its memory. Otherwise the row shows why it is off.
 
