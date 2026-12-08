@@ -1,7 +1,7 @@
 id = "appearance"
 name = "Appearance"
 description = "Dark Mode, Accent and themes that recolour the screens and replace the artwork."
-version = "0.1.6"
+version = "0.1.7"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"

@@ -1,7 +1,7 @@
 id = "surround"
 name = "Surround"
 description = "A wider stage for headphones: the right channel arrives a few milliseconds late outside a band you keep in place, with the image recentred."
-version = "0.1.5"
+version = "0.1.6"
 author = "RepriseOS contributors"
 note = "Based on Rockbox's Haas surround"
 license = "GPL-3.0-only"

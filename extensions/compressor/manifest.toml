@@ -1,7 +1,7 @@
 id = "compressor"
 name = "Compressor"
 description = "Turn loud passages down so quiet ones can be heard without touching the volume."
-version = "0.1.5"
+version = "0.1.6"
 author = "RepriseOS contributors"
 note = "Ported from Rockbox"
 license = "GPL-3.0-only"
