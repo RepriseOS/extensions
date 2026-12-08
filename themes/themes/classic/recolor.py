@@ -25,17 +25,22 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT))
 
-from rvt import catalog, derive, firmware  # noqa: E402
+from rvt import bitmaps, catalog, derive, firmware  # noqa: E402
 
 # A curve: (stock luma, output grey) at two points; the line through them,
 # clamped to the output range. A falling curve inverts a glyph.
 SURFACE = ((0x5B, 0x10), (0xFC, 0x2F))  # the recoloured status bar's range
 CELL = ((0x90, 0x26), (0xFF, 0x3C))  # a step above the #181818 background
 CELL_DIM = ((0x90, 0x20), (0xFF, 0x30))
+# Apple draws the day cells for a white page. Their corners hold its white and
+# the pixels beside them blend toward it. Classic dark clears the corners and
+# keeps the blend as alpha, so the cells round off on the dark grid.
+CORNER_CELLS = ("Calendar_Active_Cell", "Calendar_Inactive_Cell")
 WELL = ((0x80, 0x3C), (0xFF, 0x6E))  # the Disk Mode empty bar's grey
 GLYPH = ((0x00, 0xE8), (0xA0, 0xA0))  # a dark glyph on transparent, inverted
 PAGE = ((0x00, 0xD8), (0xFF, 0x2E))  # a dark glyph on an opaque white page
 THUMB = ((0x80, 0x80), (0xFF, 0xC8))  # a white thumb that must stay a thumb
+KNOB = ((0x25, 0x25), (0xFF, 0xC8))  # the Genius knob in THUMB's silver
 TRACK = ((0xAC, 0x33), (0xFC, 0x4A))  # the playing progress track
 # The track's translucent rows are its reflection on the floor below; at the
 # stock alphas they need a brighter grey than the track to show on dark.
@@ -77,7 +82,7 @@ RULES = {
     "Calendar_Active_Cell": (CELL, ALL),
     "Calendar_Inactive_Cell": (CELL_DIM, ALL),
     "Settings_DateTime_Calendar_Image": (DIM, 96),
-    "Genius_Slider_Image": (CELL, CHROMA),
+    "Genius_Slider_Image": (KNOB, CHROMA),
     "NowPlaying_ProgressBar_Active_Background_Image": (TRACK, CHROMA),
     "CapacityView_Detailed_EmptyCenter_Image": (WELL, CHROMA),
     "CapacityView_Detailed_EmptyLeft_Image": (WELL, CHROMA),
@@ -137,15 +142,57 @@ def target(color: bytes, curve, chroma: int, rgb565: bool) -> bytes | None:
     return None if out == color else out
 
 
+def corner_colors(info, bitmap: bytes, curve) -> dict[bytes, bytes]:
+    """The day cell's corner colours. The corner turns clear. The pixel beside
+    it takes the grey of the pixel further in. Its alpha is the share of colour
+    its blend toward the white page kept."""
+    pixels = bitmaps.decode_pixels(info, bitmap[info["data_offset"] :])
+    width, height = info["width"], info["height"]
+
+    def at(x: int, y: int) -> bytes:
+        offset = (y * width + x) * 4
+        return bytes(pixels[offset : offset + 4])
+
+    out: dict[bytes, bytes] = {}
+    places = set()
+    for x, y, dx, dy in (
+        (0, 0, 1, 1),
+        (width - 1, 0, -1, 1),
+        (0, height - 1, 1, -1),
+        (width - 1, height - 1, -1, -1),
+    ):
+        out[at(x, y)] = bytes(4)
+        places.add((x, y))
+        for sx, sy in ((dx, 0), (0, dy)):
+            edge, inner = at(x + sx, y + sy), at(x + 2 * sx, y + 2 * sy)
+            if not inner[0] < edge[0] < 255:
+                raise ValueError(
+                    f"corner pixel {edge.hex()} is no blend of {inner.hex()}"
+                )
+            share = (255 - edge[0]) / (255 - inner[0])
+            level = gray(curve, derive.luma(*inner[:3]))
+            mapped = bytes((level, level, level, round(edge[3] * share)))
+            if out.setdefault(edge, mapped) != mapped:
+                raise ValueError(f"corner colour {edge.hex()} blends two ways")
+            places.add((x + sx, y + sy))
+    for y in range(height):
+        for x in range(width):
+            if (x, y) not in places and at(x, y) in out:
+                raise ValueError(f"corner colour {at(x, y).hex()} also at ({x}, {y})")
+    return out
+
+
 def pairs(entries, stock, name: str):
     """The sorted colour pairs of one rule file."""
     index = entries.resolve(name, name)
     info = entries.assets[index]
     curve, chroma = RULES[name]
     rgb565 = derive.is_565(info)
+    bitmap = stock.bitmap(index)
+    corners = corner_colors(info, bitmap, curve) if name in CORNER_CELLS else {}
     result = []
-    for color in firmware.stock_colors(info, stock.bitmap(index)):
-        out = target(color, curve, chroma, rgb565)
+    for color in firmware.stock_colors(info, bitmap):
+        out = corners.get(color) or target(color, curve, chroma, rgb565)
         if out is not None:
             result.append((color, out))
     result.sort(key=lambda pair: derive.key(pair[0]))

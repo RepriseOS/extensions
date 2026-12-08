@@ -18,7 +18,10 @@ from pathlib import Path
 
 # Stock blue artwork and the role it is recoloured with. Blue that marks content
 # (capacity legends, playlist kinds) is not listed. The on-accent group is the
-# white art of highlighted rows, painted only while on_accent is not white.
+# white art of highlighted rows, painted only while on_accent is not white. The
+# accent-text group is art Classic dark paints in its accent text colour. There
+# it takes the picked accent's. The ACCENT_HUE group is art tinted toward the
+# stock blue. It takes the hue of accent_fill and keeps its lightness.
 ACCENT_ART = {
     "RVT_ROLE_SELECTION": (
         "OptionBar_White_Thumb_LeftCap_Image",
@@ -67,7 +70,10 @@ ACCENT_ART = {
         "Settings_MainMenu_CheckmarkWhite_Image",
         "Media_Genius_Selected_Image",
         "Playlist_Genius_Icon_Hi",
+        "Genius_Slider_Icon_Image",
     ),
+    "RVT_ROLE_ACCENT_TEXT": ("Settings_MainMenu_CheckmarkBlack_Image",),
+    "ACCENT_HUE": ("Calendar_Active_Cell",),
 }
 RECOLORABLE_FORMATS = (0x64, 0x65, 0x1888)
 

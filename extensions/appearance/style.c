@@ -130,6 +130,11 @@ unsigned style_accent(void)
     return accent;
 }
 
+int style_mono(void)
+{
+    return accent && palette() == RVT_ACCENT_MONO;
+}
+
 int style_not_stock(void)
 {
     return dark || style_from_theme() || style_accent_art_active();
