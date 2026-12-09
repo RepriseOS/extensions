@@ -1,11 +1,11 @@
 id = "extension-info"
 name = "Extension Info"
 description = "List the installed extensions with their state and memory, the reason when one fails to start, and how the iPod's memory is used."
-version = "0.1.1"
+version = "0.2.0"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.6"
+api = "2.12"
 stability = "beta"
 category = "system"
 
