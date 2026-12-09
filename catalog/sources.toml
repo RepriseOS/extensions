@@ -154,5 +154,10 @@ repo = "RepriseOS/repriseos-extensions"
 path = "extensions/codec"
 tag_prefix = "codec/v"
 
+[hires-wav]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/hires-wav"
+tag_prefix = "hires-wav/v"
+
 [lock-screen]
 repo = "DrRetroMod/lock-screen"
