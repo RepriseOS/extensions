@@ -37,17 +37,18 @@ static uint32_t heap_word(uint32_t field)
 enum { APPLE, PLAYBACK, CORE, EXTENSIONS, FREE, PARTS };
 
 static const struct {
-    const char *label;
+    rv_text_id label;
     uint32_t pieces, swatch;
 } parts[PARTS] = {
-    [APPLE] = {"Library and system", RES_Capacity_Audio_Segment,
+    [APPLE] = {RV_TEXT(library_and_system), RES_Capacity_Audio_Segment,
                RES_Capacity_Audio_Swatch_Bitmap},
-    [PLAYBACK] = {"Playback cache", RES_Capacity_Other_Segment,
+    [PLAYBACK] = {RV_TEXT(playback_cache), RES_Capacity_Other_Segment,
                   RES_Capacity_Other_Swatch_Bitmap},
-    [CORE] = {"Core", RES_Capacity_Video_Segment, RES_Capacity_Video_Swatch_Bitmap},
-    [EXTENSIONS] = {"Extensions", RES_Capacity_Photos_Segment,
+    [CORE] = {RV_TEXT(core), RES_Capacity_Video_Segment,
+              RES_Capacity_Video_Swatch_Bitmap},
+    [EXTENSIONS] = {RV_TEXT(extensions), RES_Capacity_Photos_Segment,
                     RES_Capacity_Photos_Swatch_Bitmap},
-    [FREE] = {NULL, RES_Capacity_Free_Segment, 0},
+    [FREE] = {0, RES_Capacity_Free_Segment, 0},
 };
 
 static const void *piece(uint32_t id)
@@ -142,24 +143,31 @@ static void draw_legend(int width, const uint32_t *bytes)
                              swatch, rows_of(swatch), 0);
         char size[16];
         put_size(size, size + sizeof size, bytes[i]);
-        rv_gfx_text(LEGEND_LEFT + 20, y, RV_FONT_TITLE, ink, parts[i].label);
+        rv_gfx_text(LEGEND_LEFT + 20, y, RV_FONT_TITLE, ink,
+                    rv_text(self, parts[i].label));
         rv_gfx_text(width - LEGEND_LEFT - rv_gfx_measure(RV_FONT_TITLE, size), y,
                     RV_FONT_TITLE, ink, size);
     }
 }
 
+/* `bytes` as "6.0 KB" in template `id`; returns the new end. */
+static char *put_sized(char *out, const char *end, rv_text_id id, uint32_t bytes)
+{
+    char size[16];
+    put_size(size, size + sizeof size, bytes);
+    return put_template(out, end, id, size, NULL);
+}
+
 static char *put_used(char *out, const char *end, const uint32_t *bytes)
 {
-    return put_text(
-        put_size(out, end,
-                 bytes[APPLE] + bytes[CORE] + bytes[EXTENSIONS] + bytes[PLAYBACK]),
-        end, " Used");
+    return put_sized(out, end, RV_TEXT(used),
+                     bytes[APPLE] + bytes[CORE] + bytes[EXTENSIONS] + bytes[PLAYBACK]);
 }
 
 char *usage_used(char *out, const char *end)
 {
-    return put_text(put_size(out, end, reprise_extension ? extension_bytes() : 0), end,
-                    " Used");
+    return put_sized(out, end, RV_TEXT(used),
+                     reprise_extension ? extension_bytes() : 0);
 }
 
 void usage_draw(const struct rv_context *ctx, int width, int height)
@@ -174,8 +182,7 @@ void usage_draw(const struct rv_context *ctx, int width, int height)
     rv_gfx_about_top(DECODE_TOP, width, NULL, NULL, RV_BITMAP("extensions"));
     measure_parts(bytes);
     put_used(used, used + sizeof used, bytes);
-    put_text(put_size(available, available + sizeof available, bytes[FREE]),
-             available + sizeof available, " Free");
+    put_sized(available, available + sizeof available, RV_TEXT(free), bytes[FREE]);
     rv_gfx_about_top(BAND_TOP, width, used, available, RV_BITMAP("extensions"));
     draw_bar(width, bytes);
     draw_legend(width, bytes);
