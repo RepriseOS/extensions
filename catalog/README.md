@@ -9,7 +9,7 @@ repo = "your-name/my-extension"
 
 In the PR, briefly describe the extension and link the source and release. The submission check validates the registry format, the tagged manifests, the package, its dependencies and its images.
 
-Publish a stable GitHub Release tagged `v1.0.0` with a `my-extension.rvx` asset. The tagged source must contain the matching SDK `manifest.toml` and a `listing.toml` alongside it. For monorepos, set `path` and `tag_prefix` as in the first-party entries. Publish a higher version for subsequent updates, including artwork or copy changes.
+Publish a stable GitHub Release tagged `v1.0.0` with a `my-extension.rvx` asset. The tagged source must contain the matching SDK `manifest.toml` and a `listing.toml` alongside it. The SDK packs the Notice and Licence pages of `credits.toml` beside the manifest. Settings > RepriseOS Info shows them. The submission check warns about a package without a Notice page. For monorepos, set `path` and `tag_prefix` as in the first-party entries. Publish a higher version for subsequent updates, including artwork or copy changes.
 
 ```toml
 details = "Explain what the extension does and where to find it on the iPod."
