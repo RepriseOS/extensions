@@ -1,13 +1,16 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 #include "dark_mode.h"
+#include "ext.h"
 #include "look.h"
 #include "schedule.h"
 #include "style.h"
 
-const char *const dark_mode_labels[3] = {"Auto", "On", "Off"};
-const char *const dark_mode_captions[3] = {"Sunset to Sunrise", "Always Dark",
-                                           "Always Light"};
+const rv_text_id dark_mode_labels[3] = {RV_TEXT_STOCK(auto), RV_TEXT_STOCK(on),
+                                        RV_TEXT_STOCK(off)};
+const rv_text_id dark_mode_captions[3] = {RV_TEXT(sunset_to_sunrise),
+                                          RV_TEXT(dark_mode, always_dark),
+                                          RV_TEXT(dark_mode, always_light)};
 static int choice = DARK_OFF;
 
 void dark_mode_set(int value)
@@ -38,5 +41,5 @@ const char *dark_mode_caption(void)
         return note;
     if (choice == DARK_AUTO)
         return schedule_caption();
-    return dark_mode_captions[style_dark() ? DARK_ON : DARK_OFF];
+    return rv_text(self, dark_mode_captions[style_dark() ? DARK_ON : DARK_OFF]);
 }

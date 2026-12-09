@@ -2,17 +2,20 @@
 
 #include "labels.h"
 #include "modes.h"
+#include "rv_api.h"
 #include "rv_libc.h"
+
+extern rv_extension_handle self;
 
 const char *crossfeed_label(int parameter, int index, char out[LABEL_BYTES])
 {
     int tenths;
     switch (parameter) {
     case PARAM_MODE:
-        return mode_labels[index];
+        return rv_text(self, mode_labels[index]);
     case PARAM_PRECUT:
         if (index == 0)
-            return "Auto";
+            return rv_text(self, RV_TEXT_STOCK(auto));
         tenths = precut_tenths(index);
         break;
     case PARAM_DIRECT:

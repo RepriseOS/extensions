@@ -15,13 +15,13 @@
 static rv_extension_handle self;
 
 static const struct rv_setting settings[] = {
-    RV_SETTING_INT(KEY_ON, "Compressor", ON_DEFAULT, 0, ON_LABELS - 1),
-    RV_SETTING_INT(KEY_THRESHOLD, NULL, THRESHOLD_DEFAULT, 0, THRESHOLD_LABELS - 1),
-    RV_SETTING_INT(KEY_MAKEUP, NULL, MAKEUP_DEFAULT, 0, MAKEUP_LABELS - 1),
-    RV_SETTING_INT(KEY_RATIO, NULL, RATIO_DEFAULT, 0, RATIO_LABELS - 1),
-    RV_SETTING_INT(KEY_KNEE, NULL, KNEE_DEFAULT, 0, KNEE_LABELS - 1),
-    RV_SETTING_INT(KEY_ATTACK, NULL, ATTACK_DEFAULT, 0, ATTACK_LABELS - 1),
-    RV_SETTING_INT(KEY_RELEASE, NULL, RELEASE_DEFAULT, 0, RELEASE_LABELS - 1),
+    RV_SETTING_INT(KEY_ON, RV_TEXT(compressor), ON_DEFAULT, 0, ON_LABELS - 1),
+    RV_SETTING_INT(KEY_THRESHOLD, 0, THRESHOLD_DEFAULT, 0, THRESHOLD_LABELS - 1),
+    RV_SETTING_INT(KEY_MAKEUP, 0, MAKEUP_DEFAULT, 0, MAKEUP_LABELS - 1),
+    RV_SETTING_INT(KEY_RATIO, 0, RATIO_DEFAULT, 0, RATIO_LABELS - 1),
+    RV_SETTING_INT(KEY_KNEE, 0, KNEE_DEFAULT, 0, KNEE_LABELS - 1),
+    RV_SETTING_INT(KEY_ATTACK, 0, ATTACK_DEFAULT, 0, ATTACK_LABELS - 1),
+    RV_SETTING_INT(KEY_RELEASE, 0, RELEASE_DEFAULT, 0, RELEASE_LABELS - 1),
 };
 
 /* Leaves what the settings say for the pump task. */
@@ -62,11 +62,12 @@ static const struct rv_hook hooks[] = {
 };
 
 static const struct rv_menu_entry entries[] = {
-    RV_MENU_ENTRY(
-        RV_MENU_SETTINGS, RV_SETTINGS_SOUND_CHECK, RV_ROW_PUSH("Compressor", "editor"),
-        .pane = RV_PANE(.bitmap = RV_BITMAP("settings-compressor"),
-                        .caption_setting = KEY_ON),
-        .host = "sound-menu", .host_screen = "sound", .host_after = "sound-check"),
+    RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_SOUND_CHECK,
+                  RV_ROW_PUSH(RV_TEXT(compressor), "editor"),
+                  .pane = RV_PANE(.bitmap = RV_BITMAP("settings-compressor"),
+                                  .caption_setting = KEY_ON),
+                  .host = "sound-menu", .host_screen = "sound",
+                  .host_after = "sound-check"),
 };
 
 static const struct rv_descriptor extension = {

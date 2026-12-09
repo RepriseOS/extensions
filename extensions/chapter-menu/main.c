@@ -46,8 +46,9 @@ static void closed(const struct rv_context *ctx)
 }
 
 static const struct rv_screen screens[] = {
-    RV_SCREEN_DYNAMIC_LIST("chapters", "Chapters", count, row, .dynamic.select = select,
-                           .layout = RV_LAYOUT_FULL, .dynamic.detail = RV_DETAIL_BESIDE,
+    RV_SCREEN_DYNAMIC_LIST("chapters", RV_TEXT(chapters), count, row,
+                           .dynamic.select = select, .layout = RV_LAYOUT_FULL,
+                           .dynamic.detail = RV_DETAIL_BESIDE,
                            .dynamic.initial = initial, .closed = closed),
 };
 
@@ -58,7 +59,7 @@ static const struct rv_screen screens[] = {
      RV_MENU_BIT(RV_MENU_ITUNES_U_EPISODE_CONTEXT))
 
 static const struct rv_menu_entry entries[] = {
-    RV_MENUS_ENTRY(CHAPTER_MENUS, 0, RV_ROW_PUSH("Chapters", "chapters"),
+    RV_MENUS_ENTRY(CHAPTER_MENUS, 0, RV_ROW_PUSH(RV_TEXT(chapters), "chapters"),
                    .available = has_chapters),
 };
 
@@ -68,8 +69,10 @@ static const struct rv_descriptor extension = {
     RV_ENTRIES(entries),
 };
 
-const struct rv_descriptor *rv_module_entry(rv_extension_handle self)
+rv_extension_handle self;
+
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    (void)self;
+    self = handle;
     return &extension;
 }

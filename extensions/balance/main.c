@@ -13,8 +13,15 @@
 
 static rv_extension_handle self;
 
+static const char *label_text(const struct rv_context *ctx, uint32_t value)
+{
+    (void)ctx;
+    return balance_label(self, value);
+}
+
 static const struct rv_setting settings[] = {
-    RV_SETTING_LABELLED(KEY_BALANCE, "Balance", BALANCE_CENTRE, balance_labels),
+    RV_SETTING_LABELLED(KEY_BALANCE, RV_TEXT(balance), BALANCE_CENTRE, balance_labels,
+                        .label_text = label_text, .caption_text = label_text),
 };
 
 static void setting_changed(uint16_t key)
@@ -40,11 +47,12 @@ static const struct rv_hook hooks[] = {
 };
 
 static const struct rv_menu_entry entries[] = {
-    RV_MENU_ENTRY(
-        RV_MENU_SETTINGS, RV_SETTINGS_VOLUME_LIMIT, RV_ROW_PUSH("Balance", "editor"),
-        .pane = RV_PANE(.bitmap = RV_BITMAP("settings-balance"),
-                        .caption_setting = KEY_BALANCE),
-        .host = "sound-menu", .host_screen = "sound", .host_after = "volume-limit"),
+    RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_VOLUME_LIMIT,
+                  RV_ROW_PUSH(RV_TEXT(balance), "editor"),
+                  .pane = RV_PANE(.bitmap = RV_BITMAP("settings-balance"),
+                                  .caption_setting = KEY_BALANCE),
+                  .host = "sound-menu", .host_screen = "sound",
+                  .host_after = "volume-limit"),
 };
 
 static const struct rv_descriptor extension = {

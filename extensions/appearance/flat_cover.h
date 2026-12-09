@@ -8,8 +8,8 @@
  * says; stock tilts it), Tilted or Flat. */
 enum { NP_COVER_THEME, NP_COVER_TILTED, NP_COVER_FLAT };
 
-extern const char *const now_playing_cover_labels[3];
-extern const char *const now_playing_cover_captions[3];
+extern const rv_text_id now_playing_cover_labels[3];
+extern const rv_text_id now_playing_cover_captions[3];
 void flat_cover_set(int choice);
 int flat_cover_flat(void);
 uint32_t flat_cover_view_draw(uint32_t view, uint32_t argument, uint32_t clip,

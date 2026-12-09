@@ -6,6 +6,6 @@
 #include "shared.h"
 
 /* The modes by name, for the Settings caption and the editor. */
-extern const char *const mode_labels[MODE_LABELS];
+extern const rv_text_id mode_labels[MODE_LABELS];
 
 #endif

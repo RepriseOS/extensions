@@ -1,11 +1,11 @@
 id = "chapter-menu"
 name = "Chapter Menu"
 description = "Browse the chapters of a podcast or iTunes U episode, or of the playing track, from its context menu and jump to one."
-version = "0.1.6"
+version = "0.2.0"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.5"
+api = "2.12"
 stability = "beta"
 category = "media"
 

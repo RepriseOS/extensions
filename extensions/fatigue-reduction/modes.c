@@ -2,5 +2,5 @@
 
 #include "shared.h"
 
-const char *const strength_labels[FATIGUE_STRENGTHS] = {"Off", "Weak", "Moderate",
-                                                        "Strong"};
+const rv_text_id strength_labels[FATIGUE_STRENGTHS] = {
+    RV_TEXT_STOCK(off), RV_TEXT(weak), RV_TEXT(moderate), RV_TEXT(strong)};

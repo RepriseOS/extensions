@@ -70,7 +70,7 @@ static void draw_plot(const struct rv_canvas *c, const struct rv_plot *plot)
 
     rv_plot_ticks(c, plot, ticks, 4, plot->bottom + TICK_GAP, TICK_HEIGHT);
     rv_plot_grid(c, plot, scale, 4);
-    rv_canvas_header(c, "Response", NULL, 0);
+    rv_canvas_header(c, rv_text(self, RV_TEXT(response)), NULL, 0);
     rv_plot_curve(c, plot, editor.curve, 2, RV_CANVAS_ACCENT);
 }
 
@@ -78,10 +78,11 @@ static void draw_plot(const struct rv_canvas *c, const struct rv_plot *plot)
  * the zero line has a name. */
 static void draw_fields(const struct rv_canvas *c, int height)
 {
-    static const char *const titles[] = {"Strength", "Precut"};
+    const char *titles[] = {rv_text(self, RV_TEXT_STOCK(strength)),
+                            rv_text(self, RV_TEXT_STOCK(precut))};
     char precut[PRECUT_BYTES];
     rv_format_tenths(precut, sizeof precut, -(int)editor.precut, 0, " dB");
-    const char *values[] = {strength_labels[strength()], precut};
+    const char *values[] = {strength_label(self, (uint32_t)strength()), precut};
     uint8_t states[] = {RV_CELL_EDITING, RV_CELL_IDLE | RV_CELL_MUTED};
     rv_canvas_fields(c, height - FIELD_HEIGHT, FIELD_HEIGHT, titles, values, states, 2);
 }
@@ -135,7 +136,7 @@ static void opened(const struct rv_context *ctx)
 }
 
 static const struct rv_screen screens[] = {
-    RV_SCREEN_CANVAS("editor", "Bass Enhancement", draw, input,
+    RV_SCREEN_CANVAS("editor", RV_TEXT(bass_enhancement), draw, input,
                      .transition = RV_TRANSITION_FROM_PANE, .opened = opened),
 };
 

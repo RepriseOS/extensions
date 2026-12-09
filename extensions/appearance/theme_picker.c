@@ -13,14 +13,14 @@
 #include <stddef.h>
 
 #define THEMES 64
-#define STRINGIFY_(n) #n
-#define STRINGIFY(n) STRINGIFY_(n)
 
 static struct theme_entry *entries; /* the scanned themes while the screen is open */
 static uint32_t count;              /* themes in the list */
-static int overflow;        /* the folder held more themes than the list shows */
-static int scanned;         /* the folder was read since the screen opened */
-static const char *problem; /* the picker's own trouble: no memory for the list */
+static int overflow;       /* the folder held more themes than the list shows */
+static int scanned;        /* the folder was read since the screen opened */
+static rv_text_id problem; /* no memory for the list; 0 for none */
+/* The overflow row names the count in its text, so the picker links no formatter. */
+_Static_assert(THEMES == 64, "showing_themes names the count");
 
 /* The active theme stays listed when the sorted list is full: in order, in
  * place of the last entry when it sorts after every other. */
@@ -59,7 +59,7 @@ static void scan(void)
         capacity = THEMES;
     entries = rv_alloc(self, capacity * sizeof *entries);
     if (!entries) {
-        problem = "Not enough memory";
+        problem = RV_TEXT(problem, not_enough_memory);
         return;
     }
     count = theme_scan(entries, capacity, &overflow);
@@ -73,13 +73,13 @@ void theme_picker_closed(const struct rv_context *ctx)
     if (entries)
         rv_free(self, entries);
     entries = NULL;
-    problem = NULL;
+    problem = 0;
     count = overflow = scanned = 0;
 }
 
 static const char *trouble(void)
 {
-    return problem ? problem : look_problem(PANE_THEME);
+    return problem ? rv_text(self, problem) : look_problem(PANE_THEME);
 }
 
 uint32_t theme_picker_rows(const struct rv_context *ctx)
@@ -95,10 +95,10 @@ const char *theme_picker_row(const struct rv_context *ctx, uint32_t index,
     (void)ctx;
     *detail = NULL;
     if (index == 0)
-        return "Classic";
+        return rv_text(self, RV_TEXT(classic));
     if (index <= count)
         return entries[index - 1].name;
-    return trouble() ? trouble() : "Showing " STRINGIFY(THEMES) " themes";
+    return trouble() ? trouble() : rv_text(self, RV_TEXT(showing_themes));
 }
 
 int theme_picker_select(const struct rv_context *ctx, uint32_t index)

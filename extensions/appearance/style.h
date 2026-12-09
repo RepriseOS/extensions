@@ -13,7 +13,7 @@
  * accent colours, then the named accents. */
 enum accent { ACCENT_DEFAULT, ACCENT_FIRST, ACCENTS = ACCENT_FIRST + RVT_ACCENTS };
 
-extern const char *const accent_labels[ACCENTS];
+extern const rv_text_id accent_labels[ACCENTS];
 
 /* A role's colour under the current appearance and accent. */
 const uint8_t *style_color(enum rvt_role role);

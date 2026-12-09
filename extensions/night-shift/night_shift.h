@@ -10,8 +10,8 @@ struct schedule;
  * and cooling over the last; On; or Off. */
 enum { NIGHT_SHIFT_AUTO, NIGHT_SHIFT_ON, NIGHT_SHIFT_OFF };
 
-extern const char *const night_shift_labels[3];
-extern const char *const night_shift_captions[3];
+extern const rv_text_id night_shift_labels[3];
+extern const rv_text_id night_shift_captions[3];
 void night_shift_set(int mode);
 /* In Auto, the warmth for `s`; the main module calls it once a minute. */
 void night_shift_follow(const struct schedule *s);

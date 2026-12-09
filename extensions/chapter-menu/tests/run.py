@@ -28,6 +28,10 @@ with tempfile.TemporaryDirectory(prefix="chapter-menu-tests-") as name:
     (work / "rv_api.h").write_text((sdk / "rv_api.h").read_text())
     (work / "rv_libc.h").write_text((sdk / "rv_libc.h").read_text())
     (work / "rv_media.h").write_text((sdk / "rv_media.h").read_text())
+    sys.path.insert(0, str(root.parents[1] / "shared"))
+    import testtext
+
+    text_flags = testtext.flags(sdk, root.parent, work)
     executable = work / "contracts"
     subprocess.run(
         [
@@ -40,6 +44,7 @@ with tempfile.TemporaryDirectory(prefix="chapter-menu-tests-") as name:
             "-fsanitize=address,undefined",
             "-I",
             str(work),
+            *text_flags,
             str(root / "contracts.c"),
             "-o",
             str(executable),

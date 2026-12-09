@@ -6,6 +6,6 @@
 #include "channels.h"
 
 /* The modes by name, for the Settings caption and the editor. */
-extern const char *const mode_labels[CHANNELS_MODES];
+extern const rv_text_id mode_labels[CHANNELS_MODES];
 
 #endif

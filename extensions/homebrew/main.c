@@ -279,11 +279,11 @@ static uint32_t on_played_string(void *resources, uint32_t id, const void *next)
 {
     if (wanted == APPS) {
         if (id == RES_GamesMenu_NeverPlayed_String)
-            return (uint32_t)"Never Opened";
+            return (uint32_t)rv_text(self, RV_TEXT(never_opened));
         if (id == RES_GamesMenu_PlayedOnce_String)
-            return (uint32_t)"Opened Once";
+            return (uint32_t)rv_text(self, RV_TEXT(opened_once));
         if (id == RES_GamesMenu_PlayedTimes_String)
-            return (uint32_t)"Opened %d Times";
+            return (uint32_t)rv_text(self, RV_TEXT(opened_times));
     }
     return rv_hook_next(next, (uint32_t)resources, id, 0, 0, 0, 0);
 }
@@ -412,7 +412,10 @@ static const char *apps_caption(const struct rv_context *ctx)
     (void)ctx;
     if (apps_count < 0)
         count_apps();
-    rv_format_int(caption, sizeof caption, apps_count, apps_count == 1 ? " App" : " Apps");
+    rv_format(
+        caption, sizeof caption,
+        rv_text(self, apps_count == 1 ? RV_TEXT(app_count_one) : RV_TEXT(app_count)),
+        apps_count);
     return caption;
 }
 
@@ -441,12 +444,14 @@ static const struct rv_hook hooks[] = {
 };
 
 static const struct rv_screen screens[] = {
-    RV_SCREEN_STOCK("apps", "Apps", RV_STOCK_SCREEN_GAMES, .closed = apps_closed),
+    RV_SCREEN_STOCK("apps", RV_TEXT(apps), RV_STOCK_SCREEN_GAMES,
+                    .closed = apps_closed),
 };
 
 static const struct rv_menu_entry entries[] = {
-    RV_MENU_ENTRY(RV_MENU_EXTRAS, RV_EXTRAS_GAMES, RV_ROW_ACTION("Apps", open_apps),
-                  .pane = RV_PANE(.caption_text = apps_caption, .bitmap = RV_BITMAP("apps"))),
+    RV_MENU_ENTRY(
+        RV_MENU_EXTRAS, RV_EXTRAS_GAMES, RV_ROW_ACTION(RV_TEXT(apps), open_apps),
+        .pane = RV_PANE(.caption_text = apps_caption, .bitmap = RV_BITMAP("apps"))),
 };
 
 static const struct rv_descriptor extension = {

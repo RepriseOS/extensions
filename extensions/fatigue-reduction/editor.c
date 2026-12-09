@@ -65,14 +65,14 @@ static void draw_plot(const struct rv_canvas *c, const struct rv_plot *plot)
 
     rv_plot_ticks(c, plot, ticks, 4, plot->bottom + TICK_GAP, TICK_HEIGHT);
     rv_plot_grid(c, plot, scale, 3);
-    rv_canvas_header(c, "Response", NULL, 0);
+    rv_canvas_header(c, rv_text(self, RV_TEXT(response)), NULL, 0);
     rv_plot_curve(c, plot, editor.curve, 2, RV_CANVAS_ACCENT);
 }
 
 static void draw_strength(const struct rv_canvas *c, int height)
 {
-    static const char *const title = "Strength";
-    const char *value = strength_labels[strength()];
+    const char *title = rv_text(self, RV_TEXT_STOCK(strength));
+    const char *value = rv_text(self, strength_labels[strength()]);
     uint8_t state = RV_CELL_EDITING;
     rv_canvas_fields(c, height - FIELD_HEIGHT, FIELD_HEIGHT, &title, &value, &state, 1);
 }
@@ -126,7 +126,7 @@ static void opened(const struct rv_context *ctx)
 }
 
 static const struct rv_screen screens[] = {
-    RV_SCREEN_CANVAS("editor", "Fatigue Reduction", draw, input,
+    RV_SCREEN_CANVAS("editor", RV_TEXT(fatigue_reduction), draw, input,
                      .transition = RV_TRANSITION_FROM_PANE, .opened = opened),
 };
 

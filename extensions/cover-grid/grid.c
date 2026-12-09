@@ -875,7 +875,7 @@ static void closed(const struct rv_context *ctx)
 }
 
 static const struct rv_screen screens[] = {
-    RV_SCREEN_CANVAS("grid", "Cover Grid", draw, input,
+    RV_SCREEN_CANVAS("grid", RV_TEXT(cover_grid), draw, input,
                      .transition = RV_TRANSITION_REVEAL, .opened = opened,
                      .settled = settled, .closed = closed),
 };

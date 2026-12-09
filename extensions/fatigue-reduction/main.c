@@ -17,7 +17,7 @@ static struct bank bank;
 _Static_assert(BANK_STAGES == FATIGUE_STAGES, "the Makefile's BANK_STAGES");
 
 static const struct rv_setting settings[] = {
-    RV_SETTING_LABELLED(KEY_STRENGTH, "Fatigue Reduction", STRENGTH_DEFAULT,
+    RV_SETTING_LABELLED(KEY_STRENGTH, RV_TEXT(fatigue_reduction), STRENGTH_DEFAULT,
                         strength_labels),
 };
 
@@ -57,7 +57,7 @@ static const struct rv_hook hooks[] = {
 
 static const struct rv_menu_entry entries[] = {
     RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_SOUND_CHECK,
-                  RV_ROW_PUSH("Fatigue Reduction", "editor"),
+                  RV_ROW_PUSH(RV_TEXT(fatigue_reduction), "editor"),
                   .pane = RV_PANE(.bitmap = RV_BITMAP("settings-fatigue-reduction"),
                                   .caption_setting = KEY_STRENGTH),
                   .host = "sound-menu", .host_screen = "sound",

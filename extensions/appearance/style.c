@@ -15,9 +15,13 @@ static const uint8_t stock[RVT_ROLE_ICON_TINT + 1][4] = {
 };
 #undef RGB
 
-const char *const accent_labels[ACCENTS] = {
-    "Theme", "Blue", "Teal",   "Green",    "Yellow", "Orange",
-    "Red",   "Pink", "Purple", "Graphite", "Mono",
+const rv_text_id accent_labels[ACCENTS] = {
+    RV_TEXT(theme),          RV_TEXT(accent, blue),
+    RV_TEXT(accent, teal),   RV_TEXT(accent, green),
+    RV_TEXT(accent, yellow), RV_TEXT(accent, orange),
+    RV_TEXT(accent, red),    RV_TEXT(accent, pink),
+    RV_TEXT(accent, purple), RV_TEXT(accent, graphite),
+    RV_TEXT_STOCK(mono),
 };
 
 /* The palette each listed accent is, in rvt_accent order. */

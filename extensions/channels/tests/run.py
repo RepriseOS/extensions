@@ -17,7 +17,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parent
 dsp = root.parents[1] / "dsp"
 sys.path.insert(0, str(dsp / "tests"))
-from harness import build, labeller, strings  # noqa: E402
+from harness import build, labeller, texts  # noqa: E402
 from harness import noise as stereo_noise  # noqa: E402
 
 Q15 = 1 << 15
@@ -77,7 +77,7 @@ def coefficient_tests(dll):
 
 def label_tests(dll):
     labels = labeller(dll.channels_label)
-    assert strings(dll, "mode_labels", 7) == MODES
+    assert texts(dll, "mode_labels", 7) == MODES
     assert labels(0, 7) == MODES
     widths = labels(1, 51)
     assert widths == [f"{5 * i} %" for i in range(51)]

@@ -27,7 +27,7 @@ static const char *auto_caption(const struct rv_context *ctx, uint32_t value)
 }
 
 static const struct rv_setting settings[] = {
-    RV_SETTING_CHOICE(MODE, "Night Shift", NIGHT_SHIFT_OFF, night_shift_labels,
+    RV_SETTING_CHOICE(MODE, RV_TEXT(night_shift), NIGHT_SHIFT_OFF, night_shift_labels,
                       .captions = night_shift_captions, .caption_text = auto_caption),
 };
 
@@ -92,11 +92,12 @@ static const struct rv_hook hooks[] = {
 };
 
 static const struct rv_menu_entry entries[] = {
-    RV_MENU_ENTRY(
-        RV_MENU_SETTINGS, RV_SETTINGS_BRIGHTNESS, RV_ROW_SETTING("Night Shift", MODE),
-        .pane = RV_PANE(.caption_text = pane_caption,
-                        .bitmap = RV_BITMAP("settings-night-shift")),
-        .host = "appearance", .host_screen = "appearance", .host_after = "dark-mode"),
+    RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_BRIGHTNESS,
+                  RV_ROW_SETTING(RV_TEXT(night_shift), MODE),
+                  .pane = RV_PANE(.caption_text = pane_caption,
+                                  .bitmap = RV_BITMAP("settings-night-shift")),
+                  .host = "appearance", .host_screen = "appearance",
+                  .host_after = "dark-mode"),
 };
 
 /* The core stops the timer itself as the module unloads. */

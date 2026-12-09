@@ -12,16 +12,16 @@
 #include "rv_ui.h"
 #include "shared.h"
 
-static rv_extension_handle self;
+rv_extension_handle self;
 
 static const struct rv_setting settings[] = {
-    RV_SETTING_INT(KEY_ON, "Surround", ON_DEFAULT, 0, ON_LABELS - 1),
-    RV_SETTING_INT(KEY_DELAY, NULL, DELAY_DEFAULT, 0, DELAY_LABELS - 1),
-    RV_SETTING_INT(KEY_EMPHASIS, NULL, EMPHASIS_DEFAULT, 0, EMPHASIS_LABELS - 1),
-    RV_SETTING_INT(KEY_LOW, NULL, LOW_DEFAULT, 0, LOW_LABELS - 1),
-    RV_SETTING_INT(KEY_HIGH, NULL, HIGH_DEFAULT, 0, HIGH_LABELS - 1),
-    RV_SETTING_INT(KEY_SIDE_ONLY, NULL, SIDE_ONLY_DEFAULT, 0, SIDE_ONLY_LABELS - 1),
-    RV_SETTING_INT(KEY_MIX, NULL, MIX_DEFAULT, 0, MIX_LABELS - 1),
+    RV_SETTING_INT(KEY_ON, RV_TEXT(surround), ON_DEFAULT, 0, ON_LABELS - 1),
+    RV_SETTING_INT(KEY_DELAY, 0, DELAY_DEFAULT, 0, DELAY_LABELS - 1),
+    RV_SETTING_INT(KEY_EMPHASIS, 0, EMPHASIS_DEFAULT, 0, EMPHASIS_LABELS - 1),
+    RV_SETTING_INT(KEY_LOW, 0, LOW_DEFAULT, 0, LOW_LABELS - 1),
+    RV_SETTING_INT(KEY_HIGH, 0, HIGH_DEFAULT, 0, HIGH_LABELS - 1),
+    RV_SETTING_INT(KEY_SIDE_ONLY, 0, SIDE_ONLY_DEFAULT, 0, SIDE_ONLY_LABELS - 1),
+    RV_SETTING_INT(KEY_MIX, 0, MIX_DEFAULT, 0, MIX_LABELS - 1),
 };
 
 /* Leaves what the settings say for the pump task. */
@@ -63,11 +63,12 @@ static const struct rv_hook hooks[] = {
 };
 
 static const struct rv_menu_entry entries[] = {
-    RV_MENU_ENTRY(
-        RV_MENU_SETTINGS, RV_SETTINGS_SOUND_CHECK, RV_ROW_PUSH("Surround", "editor"),
-        .pane = RV_PANE(.bitmap = RV_BITMAP("settings-surround"),
-                        .caption_setting = KEY_ON),
-        .host = "sound-menu", .host_screen = "sound", .host_after = "sound-check"),
+    RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_SOUND_CHECK,
+                  RV_ROW_PUSH(RV_TEXT(surround), "editor"),
+                  .pane = RV_PANE(.bitmap = RV_BITMAP("settings-surround"),
+                                  .caption_setting = KEY_ON),
+                  .host = "sound-menu", .host_screen = "sound",
+                  .host_after = "sound-check"),
 };
 
 static const struct rv_descriptor extension = {

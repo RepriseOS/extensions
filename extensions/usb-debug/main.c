@@ -1363,37 +1363,40 @@ static void setting_changed(uint16_t key)
 }
 
 static const struct rv_setting settings[] = {
-    RV_SETTING_BOOL(DEBUG_KEY, "Debugging", 0),
-    RV_SETTING_BOOL(DISK_MODE_KEY, "Disk Mode", 0),
+    RV_SETTING_BOOL(DEBUG_KEY, RV_TEXT(debugging), 0),
+    RV_SETTING_BOOL(DISK_MODE_KEY, RV_TEXT(disk_mode), 0),
 };
 
 enum { ROW_DEBUGGING, ROW_DISK_MODE };
 
 static const struct rv_row rows[] = {
-    [ROW_DEBUGGING] = RV_ROW_SETTING("Debugging", DEBUG_KEY),
-    [ROW_DISK_MODE] = RV_ROW_SETTING("Disk Mode", DISK_MODE_KEY),
+    [ROW_DEBUGGING] = RV_ROW_SETTING(RV_TEXT(debugging), DEBUG_KEY),
+    [ROW_DISK_MODE] = RV_ROW_SETTING(RV_TEXT(disk_mode), DISK_MODE_KEY),
 };
 
 static const char *debugging_caption(const struct rv_context *ctx)
 {
     (void)ctx;
-    return debugging ? "Answers Debug Requests" : "Ignores Debug Requests";
+    return rv_text(self, debugging ? RV_TEXT(caption, answers_debug_requests)
+                                   : RV_TEXT(caption, ignores_debug_requests));
 }
 
 static const char *disk_mode_caption(const struct rv_context *ctx)
 {
     (void)ctx;
-    return rv_setting_get_int(self, DISK_MODE_KEY) ? "Enters Disk Mode on USB"
-                                                   : "Never Enters Disk Mode";
+    return rv_text(self, rv_setting_get_int(self, DISK_MODE_KEY)
+                             ? RV_TEXT(caption, enters_disk_mode_on_usb)
+                             : RV_TEXT(caption, never_enters_disk_mode));
 }
 
 static const char *entry_caption(const struct rv_context *ctx)
 {
     (void)ctx;
     if (!debugging)
-        return "Off";
-    return rv_setting_get_int(self, DISK_MODE_KEY) ? "Debugging With Disk Mode"
-                                                   : "Debugging Without Disk Mode";
+        return rv_text(self, RV_TEXT_STOCK(off));
+    return rv_text(self, rv_setting_get_int(self, DISK_MODE_KEY)
+                             ? RV_TEXT(caption, debugging_with_disk_mode)
+                             : RV_TEXT(caption, debugging_without_disk_mode));
 }
 
 static const struct rv_pane panes[] = {
@@ -1411,13 +1414,13 @@ static int row_available(const struct rv_context *ctx, uint32_t row)
 }
 
 static const struct rv_screen screens[] = {
-    RV_SCREEN_LIST_PANES("usb-debug", "USB Debug", rows, panes,
+    RV_SCREEN_LIST_PANES("usb-debug", RV_TEXT(usb_debug), rows, panes,
                          .list.available = row_available),
 };
 
 static const struct rv_menu_entry entries[] = {
     RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_LEGAL,
-                  RV_ROW_PUSH("USB Debug", "usb-debug"),
+                  RV_ROW_PUSH(RV_TEXT(usb_debug), "usb-debug"),
                   .pane = RV_PANE(.caption_text = entry_caption,
                                   .bitmap = RV_BITMAP("settings-usb-debug"))),
 };

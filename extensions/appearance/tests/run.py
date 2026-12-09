@@ -27,6 +27,10 @@ with tempfile.TemporaryDirectory(prefix="appearance-tests-") as name:
     )
     for header in headers:
         (work / header).write_text((sdk / header).read_text())
+    sys.path.insert(0, str(root.parents[1] / "shared"))
+    import testtext
+
+    text_flags = testtext.flags(sdk, root.parent, work)
     executable = work / "contracts"
     classic = root.parent / "build" / "classic.rvt"
     if not classic.is_file():
@@ -54,6 +58,7 @@ with tempfile.TemporaryDirectory(prefix="appearance-tests-") as name:
             "-I",
             str(root.parents[2] / "themes" / "rvt" / "data"),
             f'-DCLASSIC_RVT="{classic}"',
+            *text_flags,
             str(root / "contracts.c"),
             "-o",
             str(executable),

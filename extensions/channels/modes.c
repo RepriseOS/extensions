@@ -2,6 +2,8 @@
 
 #include "modes.h"
 
-const char *const mode_labels[CHANNELS_MODES] = {
-    "Stereo", "Mono", "Left Only", "Right Only", "Karaoke", "Swap", "Custom",
+const rv_text_id mode_labels[CHANNELS_MODES] = {
+    RV_TEXT_STOCK(stereo), RV_TEXT_STOCK(mono), RV_TEXT(left_only),
+    RV_TEXT(right_only),   RV_TEXT(karaoke),    RV_TEXT(swap),
+    RV_TEXT_STOCK(custom),
 };

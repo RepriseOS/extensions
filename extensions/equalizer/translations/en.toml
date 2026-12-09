@@ -1,0 +1,14 @@
+custom_eq = "Custom EQ"
+edit_eq = "Edit EQ"
+adjust_your_sound = "Adjust Your Sound"
+gain = "Gain"
+frequency = "Frequency"
+q = "Q"
+auto_precut = "Auto precut"
+eq_response = "EQ response"
+
+[type]
+label = "Type"
+peaking = "Peaking"
+low_shelf = "Low shelf"
+high_shelf = "High shelf"

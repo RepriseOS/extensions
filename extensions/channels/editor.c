@@ -11,11 +11,11 @@
 #include "rv_ui.h"
 #include "shared.h"
 
-static rv_extension_handle self;
+rv_extension_handle self;
 
 enum { DEPTH_PARAMETER, DEPTH_EDIT, DEPTHS };
 
-static const char *const titles[PARAM_COUNT] = {"Mode", "Width"};
+static const rv_text_id title_ids[PARAM_COUNT] = {RV_TEXT_STOCK(mode), RV_TEXT(width)};
 static const uint8_t keys[PARAM_COUNT] = {KEY_MODE, KEY_WIDTH};
 static const uint8_t counts[PARAM_COUNT] = {CHANNELS_MODES, WIDTH_LABELS};
 static const uint8_t defaults[PARAM_COUNT] = {MODE_DEFAULT, WIDTH_DEFAULT};
@@ -115,7 +115,7 @@ static void edge(const struct rv_canvas *c, int cx, int cy, int w)
 static void draw_image(const struct rv_canvas *c, const struct image *image)
 {
     int centre = c->width / 2;
-    rv_canvas_header(c, "Stereo image", NULL, 0);
+    rv_canvas_header(c, rv_text(self, RV_TEXT(stereo_image)), NULL, 0);
     if (image->lobe) {
         for (int h = 1; h <= RADIUS; h++) {
             int d = isqrt(RADIUS * RADIUS - h * h);
@@ -188,6 +188,9 @@ static void draw_parameters(const struct rv_canvas *c, int mode,
         }
         states[PARAM_WIDTH] |= RV_CELL_MUTED;
     }
+    const char *titles[PARAM_COUNT];
+    for (int i = 0; i < PARAM_COUNT; i++)
+        titles[i] = rv_text(self, title_ids[i]);
     rv_canvas_cells(c, CELL_TOP, c->height - CELL_TOP, titles, values, states,
                     PARAM_COUNT);
 }
@@ -257,7 +260,7 @@ static void opened(const struct rv_context *ctx)
 }
 
 static const struct rv_screen screens[] = {
-    RV_SCREEN_CANVAS("editor", "Channels", draw, input,
+    RV_SCREEN_CANVAS("editor", RV_TEXT(channels), draw, input,
                      .transition = RV_TRANSITION_FROM_PANE, .opened = opened),
 };
 

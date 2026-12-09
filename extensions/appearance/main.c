@@ -51,14 +51,15 @@ static const char *auto_caption(const struct rv_context *ctx, uint32_t value)
 }
 
 static const struct rv_setting settings[] = {
-    RV_SETTING_CHOICE(KEY_DARK, "Dark Mode", DARK_OFF, dark_mode_labels,
+    RV_SETTING_CHOICE(KEY_DARK, RV_TEXT(dark_mode, label), DARK_OFF, dark_mode_labels,
                       .captions = dark_mode_captions, .caption_text = auto_caption),
-    RV_SETTING_CHOICE(KEY_ACCENT, "Accent", ACCENT_DEFAULT, accent_labels),
-    RV_SETTING_CHOICE(KEY_MENU_COVERS, "Menu Covers", COVERS_THEME, menu_covers_labels,
-                      .captions = menu_covers_captions),
-    RV_SETTING_CHOICE(KEY_NOW_PLAYING_COVER, "Now Playing Cover", NP_COVER_THEME,
+    RV_SETTING_CHOICE(KEY_ACCENT, RV_TEXT(accent, label), ACCENT_DEFAULT,
+                      accent_labels),
+    RV_SETTING_CHOICE(KEY_MENU_COVERS, RV_TEXT(menu_covers), COVERS_THEME,
+                      menu_covers_labels, .captions = menu_covers_captions),
+    RV_SETTING_CHOICE(KEY_NOW_PLAYING_COVER, RV_TEXT(now_playing_cover), NP_COVER_THEME,
                       now_playing_cover_labels, .captions = now_playing_cover_captions),
-    RV_SETTING_BOOL(KEY_AVAILABLE, "Appearance", 1),
+    RV_SETTING_BOOL(KEY_AVAILABLE, RV_TEXT(appearance), 1),
 };
 
 static struct rv_timer *timer; /* the minute tick while Dark Mode is on Auto */
@@ -182,7 +183,9 @@ static const char *theme_caption(const struct rv_context *ctx)
     (void)ctx;
     const struct look *active = look_active();
     const char *problem = look_problem(PANE_THEME);
-    return problem ? problem : active->id[0] ? active->name : "Classic";
+    return problem         ? problem
+           : active->id[0] ? active->name
+                           : rv_text(self, RV_TEXT(classic));
 }
 
 static const char *dark_pane(const struct rv_context *ctx)
@@ -198,18 +201,19 @@ static const char *accent_caption(const struct rv_context *ctx)
     const char *problem = look_problem(PANE_ACCENT);
     if (problem)
         return problem;
-    return style_accent() == ACCENT_DEFAULT ? "Theme Default"
-                                            : accent_labels[style_accent()];
+    return rv_text(self, style_accent() == ACCENT_DEFAULT
+                             ? RV_TEXT(theme_default)
+                             : accent_labels[style_accent()]);
 }
 
 /* The Appearance menu: each row with its own pane caption and icon, and an id
  * other extensions anchor their rows on. */
 static const struct rv_row rows[] = {
-    RV_ROW_PUSH("Theme", "theme", .id = "theme"),
-    RV_ROW_SETTING("Accent", KEY_ACCENT, .id = "accent"),
-    RV_ROW_SETTING("Dark Mode", KEY_DARK, .id = "dark-mode"),
-    RV_ROW_SETTING("Menu Covers", KEY_MENU_COVERS, .id = "menu-covers"),
-    RV_ROW_SETTING("Now Playing Cover", KEY_NOW_PLAYING_COVER,
+    RV_ROW_PUSH(RV_TEXT(theme), "theme", .id = "theme"),
+    RV_ROW_SETTING(RV_TEXT(accent, label), KEY_ACCENT, .id = "accent"),
+    RV_ROW_SETTING(RV_TEXT(dark_mode, label), KEY_DARK, .id = "dark-mode"),
+    RV_ROW_SETTING(RV_TEXT(menu_covers), KEY_MENU_COVERS, .id = "menu-covers"),
+    RV_ROW_SETTING(RV_TEXT(now_playing_cover), KEY_NOW_PLAYING_COVER,
                    .id = "now-playing-cover"),
 };
 static const struct rv_pane panes[] = {
@@ -220,14 +224,14 @@ static const struct rv_pane panes[] = {
     {.caption_setting = KEY_NOW_PLAYING_COVER, .bitmap = RV_BITMAP("settings-cover")},
 };
 static const struct rv_screen screens[] = {
-    RV_SCREEN_LIST_PANES("appearance", "Appearance", rows, panes),
+    RV_SCREEN_LIST_PANES("appearance", RV_TEXT(appearance), rows, panes),
     THEME_PICKER_SCREEN,
 };
 
 static const struct rv_menu_entry entries[] = {
     RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_BRIGHTNESS,
-                  RV_ROW_PUSH("Appearance", "appearance"),
-                  .pane = RV_PANE(.caption = "Customize Your iPod",
+                  RV_ROW_PUSH(RV_TEXT(appearance), "appearance"),
+                  .pane = RV_PANE(.caption = RV_TEXT(customize_your_ipod),
                                   .bitmap = RV_BITMAP("settings-appearance")),
                   .shown_by = KEY_AVAILABLE),
 };

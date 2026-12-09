@@ -16,9 +16,16 @@ static rv_extension_handle self;
 static struct bank bank;
 _Static_assert(BANK_STAGES == BASS_STAGES, "the Makefile's BANK_STAGES");
 
+static const char *label_text(const struct rv_context *ctx, uint32_t value)
+{
+    (void)ctx;
+    return strength_label(self, value);
+}
+
 static const struct rv_setting settings[] = {
-    RV_SETTING_LABELLED(KEY_STRENGTH, "Bass Enhancement", STRENGTH_DEFAULT,
-                        strength_labels),
+    RV_SETTING_LABELLED(KEY_STRENGTH, RV_TEXT(bass_enhancement), STRENGTH_DEFAULT,
+                        strength_labels, .label_text = label_text,
+                        .caption_text = label_text),
 };
 
 /* Designs the filters of the chosen strength for both banks and leaves them for
@@ -59,7 +66,7 @@ static const struct rv_hook hooks[] = {
 
 static const struct rv_menu_entry entries[] = {
     RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_SOUND_CHECK,
-                  RV_ROW_PUSH("Bass Enhancement", "editor"),
+                  RV_ROW_PUSH(RV_TEXT(bass_enhancement), "editor"),
                   .pane = RV_PANE(.bitmap = RV_BITMAP("settings-bass-enhancement"),
                                   .caption_setting = KEY_STRENGTH),
                   .host = "sound-menu", .host_screen = "sound",

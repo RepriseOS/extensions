@@ -13,7 +13,7 @@
 #include "rv_ui.h"
 #include <stddef.h>
 
-static rv_extension_handle self;
+rv_extension_handle self;
 
 /* The item File Info shows when another extension opened it, held until the
  * screen closes. */
@@ -84,9 +84,9 @@ static int open(void *record)
 static const struct file_info_service service = {open};
 
 static const struct rv_screen screens[] = {
-    RV_SCREEN_DYNAMIC_LIST("info", "File Info", count, row, .layout = RV_LAYOUT_FULL,
-                           .dynamic.detail = RV_DETAIL_BELOW, .dynamic.initial = first,
-                           .closed = closed),
+    RV_SCREEN_DYNAMIC_LIST("info", RV_TEXT(file_info), count, row,
+                           .layout = RV_LAYOUT_FULL, .dynamic.detail = RV_DETAIL_BELOW,
+                           .dynamic.initial = first, .closed = closed),
 };
 
 /* Every context menu that hands over an item. */
@@ -99,7 +99,7 @@ static const struct rv_screen screens[] = {
      RV_MENU_BIT(RV_MENU_VIDEO_PLAYLIST_CONTEXT))
 
 static const struct rv_menu_entry entries[] = {
-    RV_MENUS_ENTRY(ITEM_MENUS, 0, RV_ROW_PUSH("File Info", "info"),
+    RV_MENUS_ENTRY(ITEM_MENUS, 0, RV_ROW_PUSH(RV_TEXT(file_info), "info"),
                    .available = has_item),
 };
 

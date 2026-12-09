@@ -1,0 +1,9 @@
+night_shift = "Night Shift"
+sunset_to_sunrise = "Sonnenuntergang bis Sonnenaufgang"
+warm_colors = "Warme Farben"
+neutral_colors = "Neutrale Farben"
+set_a_time_zone = "Zeitzone festlegen"
+
+["@manifest"]
+name = "Night Shift"
+description = "Wärmt den Bildschirm von Hand oder folgt Sonnenuntergang und Sonnenaufgang in der Zeitzone des iPod."

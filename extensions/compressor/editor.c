@@ -11,12 +11,13 @@
 #include "rv_ui.h"
 #include "shared.h"
 
-static rv_extension_handle self;
+rv_extension_handle self;
 
 enum { DEPTH_PARAMETER, DEPTH_EDIT, DEPTHS };
 
-static const char *const titles[PARAM_COUNT] = {"State",  "Threshold", "Ratio",  "Knee",
-                                                "Makeup", "Attack",    "Release"};
+static const rv_text_id title_ids[PARAM_COUNT] = {
+    RV_TEXT_STOCK(state), RV_TEXT(threshold), RV_TEXT(ratio),  RV_TEXT(knee),
+    RV_TEXT(makeup),      RV_TEXT(attack),    RV_TEXT(release)};
 static const uint8_t keys[PARAM_COUNT] = {
     KEY_ON, KEY_THRESHOLD, KEY_RATIO, KEY_KNEE, KEY_MAKEUP, KEY_ATTACK, KEY_RELEASE};
 static const uint8_t counts[PARAM_COUNT] = {
@@ -136,12 +137,14 @@ static void draw_plot(const struct rv_canvas *c)
     static const char *const ticks[] = {"-36", "-24", "-12", "0 dB"};
     /* Off plays the input unchanged, so that line takes the accent. */
     const struct rv_canvas_legend legend[] = {
-        {"Unchanged", editor.on ? RV_CANVAS_DIM : RV_CANVAS_ACCENT},
-        {"Compressed", editor.on ? RV_CANVAS_ACCENT : RV_CANVAS_DIM},
+        {rv_text(self, RV_TEXT(unchanged)),
+         editor.on ? RV_CANVAS_DIM : RV_CANVAS_ACCENT},
+        {rv_text(self, RV_TEXT(compressed)),
+         editor.on ? RV_CANVAS_ACCENT : RV_CANVAS_DIM},
     };
     rv_plot_ticks(c, &plot, ticks, 4, TICK_TOP, TICK_HEIGHT);
     rv_plot_grid(c, &plot, scale, 4);
-    rv_canvas_header(c, "Output level", legend, 2);
+    rv_canvas_header(c, rv_text(self, RV_TEXT(output_level)), legend, 2);
     if (!editor.on) {
         draw_curve(c, 0, 2, RV_CANVAS_ACCENT);
         return;
@@ -158,6 +161,10 @@ static void draw_parameters(const struct rv_canvas *c)
     int row_height =
         (c->height - CELL_TOP - (ROWS - 1)) / ROWS; /* a border between rows */
     int first = 0;
+    const char *titles[PARAM_COUNT];
+    for (int i = 0; i < PARAM_COUNT; i++)
+        titles[i] = rv_text(self, title_ids[i]);
+
     for (int row = 0; row < ROWS; row++) {
         int top = CELL_TOP + row * (row_height + 1);
         int height = row == ROWS - 1 ? c->height - top : row_height;
@@ -247,7 +254,7 @@ static void opened(const struct rv_context *ctx)
 }
 
 static const struct rv_screen screens[] = {
-    RV_SCREEN_CANVAS("editor", "Compressor", draw, input,
+    RV_SCREEN_CANVAS("editor", RV_TEXT(compressor), draw, input,
                      .transition = RV_TRANSITION_FROM_PANE, .opened = opened),
 };
 
