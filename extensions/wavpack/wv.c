@@ -405,14 +405,9 @@ int wv_decode(struct wv_decoder *d, const uint8_t *chunk, uint32_t bytes, int32_
         planes[0] = planes[1] = d->interleaved;
         return (int)got;
     }
-    const int32_t *from = d->interleaved;
-    int32_t *left = d->planes[0], *right = d->planes[1];
-    for (uint32_t i = 0; i < got; i++) {
-        *left++ = *from++;
-        *right++ = *from++;
-    }
-    planes[0] = d->planes[0];
-    planes[1] = d->planes[1];
+    wv_split_stereo(d->interleaved, d->right, got);
+    planes[0] = d->interleaved;
+    planes[1] = d->right;
     return (int)got;
 }
 

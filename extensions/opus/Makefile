@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
-main_SOURCES := main.c oggopus.c ../shared/ogg/ogg.c
+main_SOURCES := main.c ../shared/ogg/ogg.c
 # libopus's fixed-point maths uses ARMv5E multiplies in inline assembly, which
 # Thumb cannot encode, and its kernels under celt/arm and silk/arm are ARM
 # assembly.
 main_ARM_SOURCES := \
-    libopus/celt/bands.c \
+    oggopus.c libopus/celt/bands.c \
     libopus/celt/celt.c \
     libopus/celt/celt_decoder.c \
     libopus/celt/celt_lpc.c \
@@ -89,3 +89,9 @@ EXTRA_CFLAGS := -DRV_LIBC_ARM -I../shared/ogg -Iinclude -Ilibopus -Ilibopus/celt
 include $(or $(SDK),$(error set SDK to an unpacked RVX SDK))/rv.mk
 # libopus as Rockbox ships it, warnings included.
 $(OUT)/main-arm/libopus/%.o: ARM_CFLAGS += -w
+
+opus_o2 := $(OUT)/main-arm/oggopus.c.o $(OUT)/main-arm/libopus/celt/celt_decoder.c.o
+opus_o3 := $(addprefix $(OUT)/main-arm/libopus/celt/,bands.c.o vq.c.o entdec.c.o)
+$(opus_o2): ARM_CFLAGS += -O2
+$(opus_o3): ARM_CFLAGS += -O3
+$(opus_o2) $(opus_o3): Makefile

@@ -274,11 +274,15 @@ static int32_t from_float32(uint32_t bits)
 #define CONVERTER(name, width, expr)                                                          \
     static void name(const uint8_t *at, int32_t *left, int32_t *right, uint32_t frames)       \
     {                                                                                          \
-        for (uint32_t stride = right ? 2 * (width) : (width); frames--; at += stride) {        \
-            *left++ = expr(at);                                                                \
-            if (right)                                                                         \
-                *right++ = expr(at + (width));                                                 \
-        }                                                                                      \
+        if (right) {                                                                          \
+            for (; frames--; at += 2 * (width)) {                                             \
+                *left++ = expr(at);                                                           \
+                *right++ = expr(at + (width));                                                \
+            }                                                                                 \
+        } else {                                                                              \
+            for (; frames--; at += (width))                                                   \
+                *left++ = expr(at);                                                           \
+        }                                                                                     \
     }
 
 /* The sample at `at` in each layout, from byte loads in straight-line code. */

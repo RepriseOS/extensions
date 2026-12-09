@@ -20,10 +20,24 @@ static const int32_t taps[HALVE_PAIRS] = {
 
 void halve_block(const int32_t *in, int32_t *out, uint32_t count)
 {
-    for (const int32_t *centre = in + HALVE_REACH; count--; centre += 2) {
-        int64_t sum = (int64_t)*centre << 29;
+    const int32_t *centre = in + HALVE_REACH;
+    while (count >= 2) {
+        int64_t first = ((int64_t)centre[0] + 1) * (1 << 29);
+        int64_t second = ((int64_t)centre[2] + 1) * (1 << 29);
+        for (int i = 0; i < HALVE_PAIRS; i++) {
+            int offset = 1 + 2 * i;
+            first += (int64_t)taps[i] * (centre[-offset] + centre[offset]);
+            second += (int64_t)taps[i] * (centre[2 - offset] + centre[2 + offset]);
+        }
+        *out++ = (int32_t)(first >> 30);
+        *out++ = (int32_t)(second >> 30);
+        centre += 4;
+        count -= 2;
+    }
+    if (count) {
+        int64_t sum = ((int64_t)*centre + 1) * (1 << 29);
         for (int i = 0; i < HALVE_PAIRS; i++)
             sum += (int64_t)taps[i] * (centre[-1 - 2 * i] + centre[1 + 2 * i]);
-        *out++ = (int32_t)((sum + (1 << 29)) >> 30);
+        *out = (int32_t)(sum >> 30);
     }
 }

@@ -16,3 +16,9 @@ EXTRA_CFLAGS := -DRV_LIBC_ARM -DCODEC_SIZE=0x80000 -I../shared/ogg -Iinclude -Il
 include $(or $(SDK),$(error set SDK to an unpacked RVX SDK))/rv.mk
 # Tremor and the MDCT as Rockbox ships them, warnings included.
 $(OUT)/main-arm/%.o: ARM_CFLAGS += -w -std=gnu11
+
+tremor_o2 := $(addprefix $(OUT)/main-arm/libtremor/,codebook.c.o res012.c.o floor1.c.o) \
+             $(OUT)/main-arm/lib/mdct.c.o
+$(tremor_o2): ARM_CFLAGS += -O2
+$(OUT)/main-arm/lib/fft-ffmpeg.c.o: ARM_CFLAGS += -O3
+$(tremor_o2) $(OUT)/main-arm/lib/fft-ffmpeg.c.o: Makefile

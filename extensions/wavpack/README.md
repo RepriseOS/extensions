@@ -25,5 +25,5 @@ While it is on, the iPod reports WavPack up to 96 kHz and 32 bits in the codec l
 | | |
 |---|---|
 | Default | off |
-| Memory | a few hundred bytes per open WavPack file, none without one. While one plays, about 18 KB plus a copy of the track's largest block, which holds up to a second of audio: around 100 KB for 16-bit 44.1 kHz, 200 KB for 24-bit 48 kHz, 125 KB for 24-bit 96 kHz and 155 KB for 32-bit float 96 kHz from the wavpack encoder |
+| Memory | a few hundred bytes per open WavPack file, none without one. While one plays, about 14 KB plus a copy of the track's largest block, which holds up to a second of audio: around 100 KB for 16-bit 44.1 kHz, 200 KB for 24-bit 48 kHz, 125 KB for 24-bit 96 kHz and 155 KB for 32-bit float 96 kHz from the wavpack encoder |
 | Settings | none |

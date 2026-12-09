@@ -180,14 +180,20 @@ int oggopus_seek(struct oggopus *opus, uint64_t frame, uint64_t *offset, uint64_
 
 enum { PACKET_ROOM_STEP = 1024 };
 
+static int32_t *allocate_pcm(const struct oggopus_decoder *d, uint32_t frames)
+{
+    uint32_t bytes = d->packed ? d->channels * sizeof(int16_t) : 2 * sizeof(int32_t);
+    return _ogg_malloc(frames * bytes);
+}
+
 int oggopus_decoder_init(struct oggopus_decoder *d, const struct oggopus *opus)
 {
     d->channels = opus->channels;
     d->preskip = opus->preskip;
     d->skip = opus->preskip; /* dropped at the start */
     d->count = d->next = 0;
-    d->plane_frames = OGGOPUS_FRAME_FRAMES;
-    d->pcm = _ogg_malloc(2 * OGGOPUS_FRAME_FRAMES * sizeof *d->pcm);
+    d->pcm_frames = OGGOPUS_FRAME_FRAMES;
+    d->pcm = allocate_pcm(d, OGGOPUS_FRAME_FRAMES);
     if (!d->pcm || opus_decoder_init(d->decoder, OGGOPUS_RATE, d->channels) != OPUS_OK)
         return -1;
     if (opus->gain)
@@ -206,16 +212,16 @@ void oggopus_decoder_clear(struct oggopus_decoder *d)
     d->capacity = 0;
 }
 
-/* Planes of a whole packet, for a stream whose frames are longer than
+/* Room for a whole packet, for a stream whose frames are longer than
  * OGGOPUS_FRAME_FRAMES. */
-static int widen_planes(struct oggopus_decoder *d)
+static int widen_pcm(struct oggopus_decoder *d)
 {
-    int32_t *pcm = _ogg_malloc(2 * OGGOPUS_PACKET_FRAMES * sizeof *pcm);
+    int32_t *pcm = allocate_pcm(d, OGGOPUS_PACKET_FRAMES);
     if (!pcm)
         return -1;
     _ogg_free(d->pcm);
     d->pcm = pcm;
-    d->plane_frames = OGGOPUS_PACKET_FRAMES;
+    d->pcm_frames = OGGOPUS_PACKET_FRAMES;
     return 0;
 }
 
@@ -234,35 +240,22 @@ static int packet_room(struct oggopus_decoder *d, uint32_t bytes)
     return 0;
 }
 
-/* One packet into the planes: its frames after the pre-skip, or negative. */
+/* Return interleaved frames after pre-skip, or a negative decode error. */
 static int decode_packet(struct oggopus_decoder *d, const uint8_t *packet, uint32_t bytes,
-                         int32_t **planes)
+                         const int16_t **pcm)
 {
-    uint32_t room = d->plane_frames;
-    int16_t *decoded = (int16_t *)(void *)(d->pcm + room);
+    uint32_t room = d->pcm_frames;
+    int16_t *decoded = (int16_t *)(void *)(d->packed ? d->pcm : d->pcm + room);
     int frames = opus_decode(d->decoder, packet, (opus_int32)bytes, decoded, (int)room, 0);
     if (frames <= 0)
         return frames < 0 ? -1 : 0;
     uint32_t first = d->skip < (uint32_t)frames ? d->skip : (uint32_t)frames;
     d->skip -= first;
-    /* The 16-bit samples sit in the second plane's bytes. Each plane fills
-     * from the front and overwrites only samples already read. */
-    int32_t *left = d->pcm, *right = d->pcm + room;
-    if (d->channels == 1) {
-        for (int i = 0; i < frames; i++)
-            left[i] = decoded[i];
-    } else {
-        for (int i = 0; i < frames; i++)
-            left[i] = decoded[2 * i];
-        for (int i = 0; i < frames; i++)
-            right[i] = decoded[2 * i + 1];
-    }
-    planes[0] = left + first;
-    planes[1] = (d->channels == 1 ? left : right) + first;
+    *pcm = decoded + first * d->channels;
     return frames - (int)first;
 }
 
-/* A packet that fits the planes decodes whole. A longer packet is copied:
+/* A packet that fits the PCM buffer decodes whole. A longer packet is copied:
  * the chunk goes back to the cache after this call. Each call then decodes
  * the copy's next frame as a packet of one frame. The byte in front of the
  * frame becomes the TOC byte with frame count code 0. That byte is a header
@@ -271,7 +264,7 @@ static int decode_packet(struct oggopus_decoder *d, const uint8_t *packet, uint3
  * without output, inside the pre-skip or rejected, passes to the next frame:
  * the library ends the chunk at a call without frames. */
 int oggopus_decode(struct oggopus_decoder *d, const uint8_t *chunk, uint32_t bytes,
-                   int32_t **planes, int *more)
+                   const int16_t **pcm, int *more)
 {
     int rejected = 0;
     if (chunk) {
@@ -283,10 +276,10 @@ int oggopus_decode(struct oggopus_decoder *d, const uint8_t *chunk, uint32_t byt
         if (count <= 0)
             return -1;
         uint32_t length = (uint32_t)opus_packet_get_samples_per_frame(chunk, OGGOPUS_RATE);
-        if (length > d->plane_frames && widen_planes(d))
+        if (length > d->pcm_frames && widen_pcm(d))
             return -1;
-        if ((uint32_t)count * length <= d->plane_frames)
-            return decode_packet(d, chunk, bytes, planes);
+        if ((uint32_t)count * length <= d->pcm_frames)
+            return decode_packet(d, chunk, bytes, pcm);
         if (packet_room(d, bytes))
             return -1;
         memcpy(d->packet, chunk, bytes);
@@ -300,7 +293,7 @@ int oggopus_decode(struct oggopus_decoder *d, const uint8_t *chunk, uint32_t byt
     while (d->next < d->count) {
         uint8_t *frame = d->packet + d->offset[d->next];
         frame[-1] = d->toc;
-        int frames = decode_packet(d, frame - 1, (uint32_t)d->size[d->next] + 1, planes);
+        int frames = decode_packet(d, frame - 1, (uint32_t)d->size[d->next] + 1, pcm);
         d->next++;
         if (frames > 0) {
             *more = d->next < d->count;

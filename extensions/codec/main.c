@@ -26,6 +26,7 @@ enum {
 };
 
 static const struct codec *volatile bound[CODEC_BOUND_MAX];
+static codec_pcm16_decoder packed_decoders[CODEC_BOUND_MAX];
 /* Hook calls running codec code, which codec_unbind waits out. */
 static volatile uint32_t users;
 /* The parser the OpenStream filter opened for `path`, until the factory
@@ -50,12 +51,13 @@ static void done(void)
     rv_irq_restore(state);
 }
 
-void codec_bind(const struct codec *codec)
+static void bind_pcm16(const struct codec *codec, codec_pcm16_decoder pcm16)
 {
     int placed = 0;
     uint32_t state = rv_irq_save();
     for (int i = 0; i < CODEC_BOUND_MAX && !placed; i++) {
         if (!bound[i]) {
+            packed_decoders[i] = pcm16;
             bound[i] = codec;
             placed = 1;
         }
@@ -65,12 +67,33 @@ void codec_bind(const struct codec *codec)
         rv_log("codec: no room to bind a codec");
 }
 
+void codec_bind(const struct codec *codec)
+{
+    bind_pcm16(codec, 0);
+}
+
+codec_pcm16_decoder decoder_pcm16_for(const struct codec *codec)
+{
+    codec_pcm16_decoder decode = 0;
+    uint32_t state = rv_irq_save();
+    for (int i = 0; i < CODEC_BOUND_MAX; i++) {
+        if (bound[i] == codec) {
+            decode = packed_decoders[i];
+            break;
+        }
+    }
+    rv_irq_restore(state);
+    return decode;
+}
+
 void codec_unbind(const struct codec *codec)
 {
     uint32_t state = rv_irq_save();
     for (int i = 0; i < CODEC_BOUND_MAX; i++)
-        if (bound[i] == codec)
+        if (bound[i] == codec) {
             bound[i] = 0;
+            packed_decoders[i] = 0;
+        }
     rv_irq_restore(state);
     while (users)
         Scheduler_YieldOrDelay(WAIT_STEP_MS);
@@ -266,8 +289,11 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_AudioDecoder_SelectForCodec_entry, decoder_on_select),
 };
 
+static const struct codec_service service = {.bind_pcm16 = bind_pcm16};
+
 static const struct rv_descriptor library = {
     .size = sizeof library,
+    .service = &service,
     RV_HOOKS(hooks),
     .unload = unload,
 };

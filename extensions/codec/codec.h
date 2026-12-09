@@ -136,6 +136,17 @@ struct codec {
     struct codec_decoder decoder;
 };
 
+/* Optional service of the codec library, obtained through rv_extension_service.
+ * pcm16 borrows interleaved output until the next decode, with the same chunk,
+ * frame count and more contract as codec_decoder.decode. Used only for native
+ * 16-bit streams at output rates. Other streams use the planar decoder. */
+typedef int (*codec_pcm16_decoder)(void *state, const uint8_t *chunk, uint32_t bytes,
+                                   const int16_t **pcm, int *more);
+
+struct codec_service {
+    void (*bind_pcm16)(const struct codec *codec, codec_pcm16_decoder pcm16);
+};
+
 /* Puts a codec in play, from the extension's entry. The library reads the
  * codec until codec_unbind. */
 void (codec_bind)(const struct codec *codec);

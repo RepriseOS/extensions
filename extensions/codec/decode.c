@@ -51,6 +51,8 @@ struct decoder {
      * from them, as far as taken. */
     int32_t *decoded[CODEC_PLANES];
     int32_t *planes[CODEC_PLANES];
+    codec_pcm16_decoder decode_pcm16;
+    const int16_t *pcm16;
     uint32_t pending, used;
     uint8_t more;          /* the codec has more output from the last chunk */
     /* The decode task and whether its priority is the library's. */
@@ -63,57 +65,6 @@ struct decoder {
 extern rv_extension_handle codec_self;
 static struct decoder live;
 static const void *const vtable[AudioDecoder_unhalt_method / sizeof(void *) + 1];
-
-static int16_t clip(int32_t sample)
-{
-    return (int16_t)(sample > 32767 ? 32767 : sample < -32768 ? -32768 : sample);
-}
-
-/* A sample with a triangular dither of one output step: the difference of
- * two uniform values, each the top bits of a step of a linear congruential
- * generator, then rounded to the nearest step. */
-static inline int16_t dithered(int32_t sample, uint32_t *state, uint32_t drop, uint32_t shift,
-                               int32_t half)
-{
-    *state = *state * 1664525u + 1013904223u;
-    sample += (int32_t)(*state >> drop);
-    *state = *state * 1664525u + 1013904223u;
-    sample -= (int32_t)(*state >> drop);
-    return clip((sample + half) >> shift);
-}
-
-/* Interleaves `frames` frames from index `first` of the planes as 16-bit
- * samples at the source's channel count, as PCMDecoder commits them,
- * rounded to the nearest step; with `noise`, dithered first. */
-static void convert(int16_t *out, int32_t *const *planes, uint32_t first, uint32_t frames,
-                    uint32_t channels, uint32_t shift, uint32_t *noise)
-{
-    int32_t half = shift ? 1 << (shift - 1) : 0;
-    const int32_t *left = planes[0] + first, *right = planes[channels - 1] + first;
-    if (!noise || !shift) {
-        if (channels == 2) {
-            while (frames--) {
-                *out++ = clip((*left++ + half) >> shift);
-                *out++ = clip((*right++ + half) >> shift);
-            }
-        } else {
-            while (frames--)
-                *out++ = clip((*left++ + half) >> shift);
-        }
-        return;
-    }
-    uint32_t state = *noise, drop = 32 - shift;
-    if (channels == 2) {
-        while (frames--) {
-            *out++ = dithered(*left++, &state, drop, shift, half);
-            *out++ = dithered(*right++, &state, drop, shift, half);
-        }
-    } else {
-        while (frames--)
-            *out++ = dithered(*left++, &state, drop, shift, half);
-    }
-    *noise = state;
-}
 
 /* ---- Apple's stream cache and output ---- */
 
@@ -270,6 +221,7 @@ static int decoder_configure(struct decoder *d, const uint8_t *format)
         rate_free(&d->rate);
         return -1;
     }
+    d->decode_pcm16 = !stages && f.depth == 16 && f.bits <= 16 ? decoder_pcm16_for(codec) : 0;
     int started = codec->decoder.start(&d->state, &f, framer);
     stream_unhold(d->stream_id);
     if (started) {
@@ -325,13 +277,20 @@ static int feed_next(struct decoder *d)
             if (flags & StreamFrameFlags_AfterSeek)
                 apply_seek(d);
         }
-        int frames = d->codec->decoder.decode(d->state, chunk, bytes, d->decoded, &more);
+        int frames;
+        if (d->decode_pcm16)
+            frames = d->decode_pcm16(d->state, chunk, bytes, &d->pcm16, &more);
+        else
+            frames = d->codec->decoder.decode(d->state, chunk, bytes, d->decoded, &more);
         if (fetched)
             release(d);
         d->more = (uint8_t)(more && frames > 0);
         if (frames <= 0)
             continue; /* a chunk without output, or a damaged one */
-        rate_feed(&d->rate, d->decoded, (uint32_t)frames);
+        if (d->decode_pcm16)
+            d->pending = (uint32_t)frames;
+        else
+            rate_feed(&d->rate, d->decoded, (uint32_t)frames);
         return 1;
     }
 }
@@ -404,8 +363,13 @@ static int decoder_decode(struct decoder *d)
         }
         if (take > end - at)
             take = (uint32_t)(end - at);
-        convert(out + d->format.channels * frames, d->planes, d->used, take, d->format.channels,
-                d->shift, d->dither ? &d->noise : 0);
+        uint32_t channels = d->format.channels;
+        int16_t *dest = out + channels * frames;
+        if (d->decode_pcm16)
+            memcpy(dest, d->pcm16 + channels * d->used, channels * take * sizeof *dest);
+        else
+            decoder_convert(dest, d->planes, d->used, take, channels, d->shift,
+                            d->dither ? &d->noise : 0);
         d->used += take;
         frames += take;
     }

@@ -10,6 +10,7 @@
 #include "rv_libc.h"
 
 static rv_extension_handle self;
+static int packed;
 
 static int ends_with(const char *path, const char *suffix)
 {
@@ -106,6 +107,7 @@ static int start(void **state, const struct codec_format *format, const void *fr
     struct oggopus_decoder *d = rv_alloc(self, sizeof *d);
     if (!d)
         return -1;
+    d->packed = (uint8_t)packed;
     d->decoder = rv_alloc(self, (uint32_t)opus_decoder_get_size(format->channels));
     if (!d->decoder || oggopus_decoder_init(d, framer)) {
         stop(d);
@@ -118,7 +120,35 @@ static int start(void **state, const struct codec_format *format, const void *fr
 static int decode(void *state, const uint8_t *chunk, uint32_t bytes, int32_t **planes,
                   int *more)
 {
-    return oggopus_decode(state, chunk, bytes, planes, more);
+    struct oggopus_decoder *d = state;
+    if (d->packed)
+        return -1;
+    const int16_t *pcm;
+    int frames = oggopus_decode(d, chunk, bytes, &pcm, more);
+    if (frames <= 0)
+        return frames;
+    int32_t *left = d->pcm, *right = d->pcm + d->pcm_frames;
+    /* Read each packed pair before expanding the right sample over it. */
+    if (d->channels == 1) {
+        for (int i = 0; i < frames; i++)
+            left[i] = pcm[i];
+    } else {
+        for (int i = 0; i < frames; i++) {
+            int16_t pair[2];
+            __builtin_memcpy(pair, pcm + 2 * i, sizeof pair);
+            left[i] = pair[0];
+            right[i] = pair[1];
+        }
+    }
+    planes[0] = left;
+    planes[1] = d->channels == 2 ? right : left;
+    return frames;
+}
+
+static int decode_pcm16(void *state, const uint8_t *chunk, uint32_t bytes, const int16_t **pcm,
+                        int *more)
+{
+    return oggopus_decode(state, chunk, bytes, pcm, more);
 }
 
 static void reset(void *state, uint64_t start)
@@ -147,6 +177,11 @@ static const struct rv_descriptor extension = {
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     self = handle;
-    codec_bind(&codec);
+    const struct codec_service *service = rv_extension_service("codec");
+    packed = service != 0;
+    if (packed)
+        service->bind_pcm16(&codec, decode_pcm16);
+    else
+        codec_bind(&codec);
     return &extension;
 }

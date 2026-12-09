@@ -495,12 +495,18 @@ int32_t get_words (int32_t *buffer, int nsamples, uint32_t flags,
 
 static uint32_t read_code (Bitstream *bs, uint32_t maxcode)
 {
-    int bitcount = count_bits (maxcode);
-    uint32_t extras = (1L << bitcount) - maxcode - 1, code;
-
-    if (!bitcount)
+    if (!maxcode)
         return 0;
+    int bitcount = maxcode < 256 ? nbits_table [maxcode] : 32 - __builtin_clz (maxcode);
+    uint32_t extras = (2u << (bitcount - 1)) - maxcode - 1, code;
 
+    /* Refill within this buffer. At the end, getbits retains its wrap/error path. */
+    if (bs->bc < 8 && bs->end - bs->ptr > 3) {
+        uint32_t next = bs->ptr[1] | (uint32_t)bs->ptr[2] << 8 | (uint32_t)bs->ptr[3] << 16;
+        bs->sr |= next << bs->bc;
+        bs->bc += 24;
+        bs->ptr += 3;
+    }
     getbits (&code, bitcount - 1, bs);
     code &= (1L << (bitcount - 1)) - 1;
 

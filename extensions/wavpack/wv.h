@@ -60,8 +60,10 @@ struct wv_decoder {
     uint32_t left;     /* frames of the block still to decode, 0 between blocks */
     uint8_t channels;
     int32_t interleaved[2 * WV_SLICE];
-    int32_t planes[2][WV_SLICE];
+    int32_t right[WV_SLICE];
 };
+
+void wv_split_stereo(int32_t *interleaved, int32_t *right, uint32_t frames);
 
 /* Sets the decoder up and copies the first block's room; 0 on success. */
 int wv_decoder_init(struct wv_decoder *d, const struct wv *wv,

@@ -115,6 +115,22 @@ uint32_t rate_take(struct rate *rate, int32_t **planes)
         return frames;
     }
     struct halver *h = rate->stage[0];
+    /* Once the history and the next window both lie in the same decoder
+     * plane, filter it there. Keep its tail for a subsequent split window. */
+    uint32_t step = 2 * RATE_CHUNK;
+    if (h->length == HALVE_SPAN && rate->in_at >= HALVE_SPAN && rate->in_left >= step) {
+        for (uint32_t c = 0; c < channels; c++) {
+            const int32_t *window = rate->in[c] + rate->in_at - HALVE_SPAN;
+            halve_block(window, h->out[c], RATE_CHUNK);
+            memcpy(h->buffer[c], window + step, HALVE_SPAN * sizeof *window);
+            planes[c] = h->out[c];
+        }
+        rate->in_at += step;
+        rate->in_left -= step;
+        h->taken += step;
+        h->made += RATE_CHUNK;
+        return RATE_CHUNK;
+    }
     /* Fill the buffer from the fed block, or with silence at the end. */
     while (h->length < BUFFER) {
         uint32_t take = BUFFER - h->length;

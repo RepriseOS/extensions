@@ -36,19 +36,18 @@ int oggopus_next(struct oggopus *opus, uint8_t *data, uint32_t bytes, uint64_t o
                  struct codec_chunk *out);
 int oggopus_seek(struct oggopus *opus, uint64_t frame, uint64_t *offset, uint64_t *start);
 
-/* The decoder: libopus and two planes of OGGOPUS_FRAME_FRAMES. A packet
- * longer than the planes is copied and decoded one frame per call. A stream
- * whose frames are longer than the planes gets planes of a whole packet from
- * its first such packet on. */
+/* Longer packets are decoded one Opus frame per call. If an individual
+ * frame exceeds this capacity, the PCM buffer grows to a whole packet. */
 enum { OGGOPUS_FRAME_FRAMES = 960 /* 20 ms */ };
 
 struct oggopus_decoder {
     struct OpusDecoder *decoder;
-    int32_t *pcm;          /* two planes; the 16-bit output shares the second */
-    uint32_t plane_frames; /* OGGOPUS_FRAME_FRAMES or OGGOPUS_PACKET_FRAMES */
+    int32_t *pcm;          /* packed output, or two planes for the legacy library */
+    uint8_t packed;
+    uint32_t pcm_frames; /* OGGOPUS_FRAME_FRAMES or OGGOPUS_PACKET_FRAMES */
     uint32_t skip;         /* output frames to drop: the pre-skip at the stream's start */
     uint16_t preskip;
-    uint8_t *packet;       /* the copy of a packet longer than the planes */
+    uint8_t *packet;       /* a copy retained across frame decodes */
     uint32_t capacity;
     uint32_t offset[48];   /* each frame's start in the copy */
     int16_t size[48];
@@ -58,15 +57,14 @@ struct oggopus_decoder {
 };
 
 /* Sets up the decoder from what the framer read of OpusHead; `decoder`
- * comes from the caller, the planes from _ogg_malloc. 0 on success. */
+ * comes from the caller, the PCM buffer from _ogg_malloc. 0 on success. */
 int oggopus_decoder_init(struct oggopus_decoder *d, const struct oggopus *opus);
-/* Frees the planes and the packet copy. */
+/* Frees the PCM buffer and the packet copy. */
 void oggopus_decoder_clear(struct oggopus_decoder *d);
-/* One packet, or the next frame of the last one, into planes, as
- * codec_decoder's decode defines it: its frames, 0 for a packet within the
- * pre-skip, negative for one libopus rejects. */
+/* Decode a packet or its next frame as interleaved PCM. Return the frame
+ * count, zero when pre-skip covers the output, or a negative decode error. */
 int oggopus_decode(struct oggopus_decoder *d, const uint8_t *chunk, uint32_t bytes,
-                   int32_t **planes, int *more);
+                   const int16_t **pcm, int *more);
 /* After a seek: the decoder state resets and the frames of the last packet
  * not delivered yet are dropped. With `start` 0 the seek landed on the
  * first audio page, whose output starts with the encoder's priming samples:
