@@ -1,7 +1,7 @@
 id = "languages"
 name = "Languages"
 description = "Adds languages Apple lacks to Settings > Language."
-version = "0.1.0"
+version = "0.1.1"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
