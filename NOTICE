@@ -51,8 +51,9 @@ Third-party work included or built upon:
 - Cupertino Icons (https://github.com/flutter/packages): the icons of Album
   Artists, Appearance, Chapter Marks, Chapter Menu, Clicker Modes, Cover Grid,
   EU Volume Limit, Extension Info, Fast Seek, Fatigue Reduction, File Info,
-  Homebrew, iAP Auth Bypass, Library Sorting, Long Audio Fix, Night Shift,
-  Playback Queue, Progress Indicator, Sleep Timer, Sound Menu and USB Debug.
+  Homebrew, iAP Auth Bypass, Languages, Library Sorting, Long Audio Fix,
+  Night Shift, Playback Queue, Progress Indicator, Sleep Timer, Sound Menu and
+  USB Debug.
   MIT, see assets/LICENSE.cupertino-icons in each of these extensions.
 - The Classic theme's dark background, carried by the Appearance extension, is
   RepriseOS's themes/dark/background-dark-image.png by lgreitis (5ec8799).

@@ -1,1 +1,2 @@
 details = "Adds rows to Settings > Language for languages Apple lacks, and for regional variants of Apple's languages. Apple's menus, the core and every extension show the chosen language where they have its texts. A text without a translation shows in the base language, then in English."
+icon = "assets/settings-languages.png"
