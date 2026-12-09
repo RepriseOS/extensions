@@ -10,6 +10,8 @@
 #include "rv_libc.h"
 #include "rv_media.h"
 
+extern rv_extension_handle self;
+
 /* The native string the last title lives in, and the texts of a row without
  * one: "Chapter 4294967295" and a start of at most "1193:02:47". */
 static struct {
@@ -57,7 +59,7 @@ const char *chapters_row(const void *item, uint32_t index, const char **start)
                            : NULL;
     if (text && *text)
         return text;
-    rv_format(chapters.label, sizeof chapters.label, "Chapter %lu",
+    rv_format(chapters.label, sizeof chapters.label, rv_text(self, RV_TEXT(chapter_n)),
               (unsigned long)index + 1);
     return chapters.label;
 }

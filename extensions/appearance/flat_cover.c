@@ -21,9 +21,11 @@ enum {
     FLAT_Y = 38
 };
 
-const char *const now_playing_cover_labels[3] = {"Theme", "Tilted", "Flat"};
-const char *const now_playing_cover_captions[3] = {
-    "Use the Theme Default", "Tilted With Reflection", "Flat Cover"};
+const rv_text_id now_playing_cover_labels[3] = {
+    RV_TEXT(theme), RV_TEXT(np_cover, tilted), RV_TEXT(np_cover, flat)};
+const rv_text_id now_playing_cover_captions[3] = {
+    RV_TEXT(covers, use_theme_default), RV_TEXT(np_cover, tilted_with_reflection),
+    RV_TEXT(np_cover, flat_cover)};
 static int cover_choice; /* the setting */
 static void *
     drawing_view; /* the album art view inside its draw, where the renderer is called */

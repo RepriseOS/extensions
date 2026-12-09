@@ -28,6 +28,10 @@ with tempfile.TemporaryDirectory(prefix="album-artists-tests-") as name:
     )
     for header in ("rv_api.h", "rv_libc.h", "rv_media.h"):
         (work / header).write_text((sdk / header).read_text())
+    sys.path.insert(0, str(root.parents[1] / "shared"))
+    import testtext
+
+    text_flags = testtext.flags(sdk, root.parent, work)
     for source in ("contracts.c", "browser_contracts.c"):
         executable = work / source[:-2]
         subprocess.run(
@@ -41,6 +45,7 @@ with tempfile.TemporaryDirectory(prefix="album-artists-tests-") as name:
                 "-fsanitize=address,undefined",
                 "-I",
                 str(work),
+                *text_flags,
                 str(root / source),
                 "-o",
                 str(executable),

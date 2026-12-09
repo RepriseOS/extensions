@@ -18,7 +18,7 @@ root = Path(__file__).resolve().parent
 dsp = root.parents[1] / "dsp"
 shared = root.parents[1] / "shared"
 sys.path.insert(0, str(dsp / "tests"))
-from harness import build, strings  # noqa: E402
+from harness import build, texts  # noqa: E402
 from model import SCALE, bishelf, peaking, power  # noqa: E402
 
 RATES = (44100, 48000)
@@ -87,7 +87,7 @@ def design_tests(dll):
 
 
 def label_tests(dll):
-    labels = strings(dll, "strength_labels", STRENGTHS)
+    labels = texts(dll, "strength_labels", STRENGTHS)
     assert labels == ["Off", "Weak", "Moderate", "Strong"]
 
 

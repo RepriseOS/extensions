@@ -2,6 +2,7 @@
 
 #include "schedule.h"
 #include "osos-2.0.5.h"
+#include "rv_api.h"
 #include "sun.h"
 #include <stddef.h>
 
@@ -70,9 +71,13 @@ int schedule_night(const struct schedule *s)
     }
 }
 
+/* The extension's translations/en.toml names set_a_time_zone and sunset_to_sunrise. */
+extern rv_extension_handle self;
+
 const char *schedule_caption(void)
 {
     struct schedule s;
     schedule_read(&s);
-    return s.state == SCHEDULE_NO_ZONE ? "Set a Time Zone" : "Sunset to Sunrise";
+    return rv_text(self, s.state == SCHEDULE_NO_ZONE ? RV_TEXT(set_a_time_zone)
+                                                     : RV_TEXT(sunset_to_sunrise));
 }

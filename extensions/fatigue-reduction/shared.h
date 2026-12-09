@@ -20,6 +20,6 @@ int fatigue_design(int32_t out[FATIGUE_STAGES][5], unsigned int strength,
                    unsigned int rate);
 
 /* modes.c: the strengths by name, for the Settings caption and the editor. */
-extern const char *const strength_labels[FATIGUE_STRENGTHS];
+extern const rv_text_id strength_labels[FATIGUE_STRENGTHS];
 
 #endif

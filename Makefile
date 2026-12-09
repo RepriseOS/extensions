@@ -44,11 +44,16 @@ check:
 	$(PYTHON) extensions/surround/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/progress-indicator/tests/run.py "$(abspath $(SDK))"
 	@mkdir -p "$(OUT)"
-	$(CC) $(TEST_FLAGS) -Iextensions/shared extensions/night-shift/test.c -o "$(OUT)/test-night-shift"
+	$(CC) $(TEST_FLAGS) $(call text_flags,night-shift) -Iextensions/shared \
+	    extensions/night-shift/test.c -o "$(OUT)/test-night-shift"
 	"$(OUT)/test-night-shift"
-	$(CC) $(TEST_FLAGS) extensions/playback-log/test.c -o "$(OUT)/test-playback-log"
+	$(CC) $(TEST_FLAGS) $(call text_flags,playback-log) extensions/playback-log/test.c \
+	    -o "$(OUT)/test-playback-log"
 	"$(OUT)/test-playback-log"
 
 PYTHON ?= python3
+# The text ids and an English rv_text for a host test (extensions/shared/testtext.py).
+text_flags = $$($(PYTHON) extensions/shared/testtext.py "$(abspath $(SDK))" \
+    extensions/$(1) "$(abspath $(OUT))/.text/$(1)")
 TEST_FLAGS := -std=c11 -I"$(abspath $(SDK))" -fsanitize=address,undefined \
               -fno-sanitize=alignment -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast

@@ -1,0 +1,7 @@
+balance = "Balance"
+stereo_image = "Stereo image"
+l_only = "L only"
+left = "L %u dB"
+center = "Center"
+right = "R %u dB"
+r_only = "R only"

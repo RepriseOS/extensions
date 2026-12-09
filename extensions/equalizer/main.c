@@ -195,13 +195,13 @@ static const struct rv_hook hooks[] = {
 };
 
 static const struct rv_setting settings[] = {
-    RV_SETTING_BOOL(KEY_CUSTOM_SHOWN, NULL, 0),
+    RV_SETTING_BOOL(KEY_CUSTOM_SHOWN, 0, 0),
 };
 
 static const struct rv_menu_entry entries[] = {
     RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_EQ,
-                  RV_ROW_ACTION("Edit EQ", open_editor),
-                  .pane = RV_PANE(.caption = "Adjust Your Sound",
+                  RV_ROW_ACTION(RV_TEXT(edit_eq), open_editor),
+                  .pane = RV_PANE(.caption = RV_TEXT(adjust_your_sound),
                                   .bitmap = RV_BITMAP("settings-eq")),
                   .shown_by = KEY_CUSTOM_SHOWN, .host = "sound-menu",
                   .host_screen = "sound", .host_after = "eq"),
@@ -219,7 +219,8 @@ static const struct rv_descriptor extension = {
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     self = handle;
-    eq_presets_start(rv_resource_string(self, "Custom"));
+    /* The preset name is copied once: a language switch changes it at the next load. */
+    eq_presets_start(rv_resource_string(self, rv_text(self, RV_TEXT_STOCK(custom))));
     import_legacy();
     load();
     return &extension;

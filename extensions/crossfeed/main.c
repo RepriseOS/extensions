@@ -17,12 +17,12 @@
 static rv_extension_handle self;
 
 static const struct rv_setting settings[] = {
-    RV_SETTING_LABELLED(KEY_MODE, "Crossfeed", MODE_DEFAULT, mode_labels),
-    RV_SETTING_INT(KEY_DIRECT, NULL, DIRECT_DEFAULT, 0, DIRECT_LABELS - 1),
-    RV_SETTING_INT(KEY_CROSS, NULL, CROSS_DEFAULT, 0, CROSS_LABELS - 1),
-    RV_SETTING_INT(KEY_HF, NULL, HF_DEFAULT, 0, HF_LABELS - 1),
-    RV_SETTING_INT(KEY_CUTOFF, NULL, CUTOFF_DEFAULT, 0, CUTOFF_LABELS - 1),
-    RV_SETTING_INT(KEY_PRECUT, NULL, PRECUT_DEFAULT, 0, PRECUT_LABELS - 1),
+    RV_SETTING_LABELLED(KEY_MODE, RV_TEXT(crossfeed), MODE_DEFAULT, mode_labels),
+    RV_SETTING_INT(KEY_DIRECT, 0, DIRECT_DEFAULT, 0, DIRECT_LABELS - 1),
+    RV_SETTING_INT(KEY_CROSS, 0, CROSS_DEFAULT, 0, CROSS_LABELS - 1),
+    RV_SETTING_INT(KEY_HF, 0, HF_DEFAULT, 0, HF_LABELS - 1),
+    RV_SETTING_INT(KEY_CUTOFF, 0, CUTOFF_DEFAULT, 0, CUTOFF_LABELS - 1),
+    RV_SETTING_INT(KEY_PRECUT, 0, PRECUT_DEFAULT, 0, PRECUT_LABELS - 1),
 };
 
 /* Leaves what the settings say for the pump task. */
@@ -69,11 +69,12 @@ static const struct rv_hook hooks[] = {
 };
 
 static const struct rv_menu_entry entries[] = {
-    RV_MENU_ENTRY(
-        RV_MENU_SETTINGS, RV_SETTINGS_SOUND_CHECK, RV_ROW_PUSH("Crossfeed", "editor"),
-        .pane = RV_PANE(.bitmap = RV_BITMAP("settings-crossfeed"),
-                        .caption_setting = KEY_MODE),
-        .host = "sound-menu", .host_screen = "sound", .host_after = "sound-check"),
+    RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_SOUND_CHECK,
+                  RV_ROW_PUSH(RV_TEXT(crossfeed), "editor"),
+                  .pane = RV_PANE(.bitmap = RV_BITMAP("settings-crossfeed"),
+                                  .caption_setting = KEY_MODE),
+                  .host = "sound-menu", .host_screen = "sound",
+                  .host_after = "sound-check"),
 };
 
 static const struct rv_descriptor extension = {

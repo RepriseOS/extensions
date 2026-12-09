@@ -18,7 +18,7 @@ struct look_state look_state;
 static int switcher_loaded; /* the switch module is held until finish releases it */
 static int busy;            /* a switch is writing settings */
 static int theming_off;     /* a restore failed: no theming until the next boot */
-static const char *problem; /* what the last switch could not do */
+static rv_text_id problem;  /* what the last switch could not do; 0 for nothing */
 static enum look_pane problem_at; /* the pane that shows it */
 static int
     standing_in; /* Classic is on screen for a stored theme whose file is missing */
@@ -42,14 +42,14 @@ const char *look_appearance_note(void)
 {
     if (look_dark_available())
         return NULL;
-    return look_state.active.appearances == RVT_APPEARANCE_DARK
-               ? "Theme only supports dark mode"
-               : "Theme only supports light mode";
+    return rv_text(self, look_state.active.appearances == RVT_APPEARANCE_DARK
+                             ? RV_TEXT(dark_mode, theme_only_dark)
+                             : RV_TEXT(dark_mode, theme_only_light));
 }
 
 const char *look_problem(enum look_pane pane)
 {
-    return problem && problem_at == pane ? problem : NULL;
+    return problem && problem_at == pane ? rv_text(self, problem) : NULL;
 }
 
 int look_busy(void)
@@ -159,10 +159,10 @@ static void finish(enum switch_result result, int asked, int accent,
                    enum look_pane pane)
 {
     if (result != SWITCH_OK && !problem)
-        problem = result == SWITCH_RESTORE_FAILED ? "Could not restore artwork"
-                  : accent                        ? "Could not change accent"
-                  : result == SWITCH_RECOVERED    ? "Could not apply theme"
-                                                  : "Could not load theme";
+        problem = result == SWITCH_RESTORE_FAILED ? RV_TEXT(problem, restore_artwork)
+                  : accent                        ? RV_TEXT(problem, change_accent)
+                  : result == SWITCH_RECOVERED    ? RV_TEXT(problem, apply_theme)
+                                                  : RV_TEXT(problem, load_theme);
     if (problem)
         problem_at = pane;
     if (result == SWITCH_RESTORE_FAILED) {
@@ -177,11 +177,11 @@ static void finish(enum switch_result result, int asked, int accent,
     /* Binding again after an accent change makes the core decode the
      * pictures on screen anew, so tinted extension bitmaps take the colour. */
     if (!assets_bind() && !accent && !problem) {
-        problem = "Artwork held by another extension";
+        problem = RV_TEXT(problem, artwork_held);
         problem_at = PANE_THEME;
     }
     if (!render_bind(style_not_stock()) && !problem) {
-        problem = "Not enough memory";
+        problem = RV_TEXT(problem, not_enough_memory);
         problem_at = pane;
     }
     selection_bar_apply();
@@ -205,13 +205,13 @@ void look_switch(const char *id, int dark, unsigned accent, enum look_pane pane)
         settings_write_back(dark_mode_wanted());
         return;
     }
-    problem = NULL;
+    problem = 0;
     standing_in = 0;
     if (id[0]) {
         enum theme_result opened = theme_open(id, dark, &file, &look, &pack);
         if (opened == THEME_UNAVAILABLE) {
             /* Classic in the same appearance and accent, the stored theme kept. */
-            problem = "Theme unavailable";
+            problem = RV_TEXT(problem, theme_unavailable);
             standing_in = 1;
             id = "";
         } else {
@@ -232,11 +232,12 @@ void look_switch(const char *id, int dark, unsigned accent, enum look_pane pane)
     look.accent = accent;
     if (!id[0] &&
         (!look_file_open(&look, &file) || !look_pack_place(file, &look, &pack))) {
-        problem = dark ? "Could not load dark artwork" : "Could not load Classic";
+        problem =
+            dark ? RV_TEXT(problem, load_dark_artwork) : RV_TEXT(problem, load_classic);
         if (dark)
             at = PANE_DARK;
     } else if (!(switcher = switcher_load())) {
-        problem = "Not enough memory";
+        problem = RV_TEXT(problem, not_enough_memory);
     } else {
         result = switcher->apply(file, &look, &pack);
     }
@@ -273,9 +274,9 @@ void look_accent(unsigned accent)
         settings_write_back(asked);
         return;
     }
-    problem = NULL;
+    problem = 0;
     if (!(switcher = switcher_load())) {
-        problem = "Not enough memory";
+        problem = RV_TEXT(problem, not_enough_memory);
         finish(SWITCH_LOAD_FAILED, asked, 1, PANE_ACCENT);
         return;
     }

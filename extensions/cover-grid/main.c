@@ -46,15 +46,16 @@ static void open_grid(const struct rv_context *ctx)
 
 static const struct rv_menu_entry entries[] = {
     RV_MENU_ENTRY(RV_MENU_MUSIC, RV_MUSIC_COVER_FLOW,
-                  RV_ROW_ACTION("Cover Grid", open_grid), .shown_by = KEY_IN_MUSIC),
+                  RV_ROW_ACTION(RV_TEXT(cover_grid), open_grid),
+                  .shown_by = KEY_IN_MUSIC),
     RV_MENU_ENTRY(RV_MENU_MAIN, RV_MAIN_COVER_FLOW,
-                  RV_ROW_ACTION("Cover Grid", open_grid), .shown_by = KEY_IN_MAIN,
-                  .preview = RV_PREVIEW_MUSIC),
+                  RV_ROW_ACTION(RV_TEXT(cover_grid), open_grid),
+                  .shown_by = KEY_IN_MAIN, .preview = RV_PREVIEW_MUSIC),
 };
 
 static const struct rv_setting settings[] = {
-    RV_SETTING_BOOL(KEY_IN_MUSIC, "Cover Grid in Music", 1),
-    RV_SETTING_BOOL(KEY_IN_MAIN, "Cover Grid in Main Menu", 0),
+    RV_SETTING_BOOL(KEY_IN_MUSIC, RV_TEXT(cover_grid_in_music), 1),
+    RV_SETTING_BOOL(KEY_IN_MAIN, RV_TEXT(cover_grid_in_main_menu), 0),
 };
 
 static const struct rv_descriptor extension = {

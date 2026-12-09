@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory(prefix="library-sorting-tests-") as name:
     (work / "osos-2.0.5.h").write_text(
         re.sub(r"#define (\w+) (0x[0-9a-f]+)", widen, header)
     )
-    for header in ("rv_api.h", "rv_libc.h", "rv_media.h"):
+    for header in ("rv_api.h", "rv_text.h", "rv_libc.h", "rv_media.h"):
         (work / header).write_text((sdk / header).read_text())
     for test in ("sort_contracts", "songs_contracts"):
         executable = work / test

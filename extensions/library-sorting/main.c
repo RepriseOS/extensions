@@ -35,39 +35,52 @@ enum { COVER_FLOW_ARTIST = 0 }; /* the Artist label's index in cover_flow_labels
 
 enum { ALBUMS_ARTIST = 1 }; /* the Artist label's index in albums_labels */
 
-static const char *const cover_flow_labels[] = {"Artist", "Name", "Oldest", "Newest",
-                                                "Last Added"};
-static const char *const albums_labels[] = {"Name", "Artist", "Oldest", "Newest",
-                                            "Last Added"};
-static const char *const artist_albums_labels[] = {"Name", "Oldest", "Newest",
-                                                   "Last Added"};
-static const char *const songs_labels[] = {"Name", "Artist", "Album", "Year",
-                                           "Last Added"};
-static const char *const audiobooks_labels[] = {"Name", "Author", "Last Added"};
-static const char *const movies_labels[] = {"Name", "Year", "Last Added"};
-static const char *const music_videos_labels[] = {"Album", "Name", "Year",
-                                                  "Last Added"};
+static const rv_text_id cover_flow_labels[] = {
+    RV_TEXT_STOCK(artist), RV_TEXT(label, name), RV_TEXT(label, oldest),
+    RV_TEXT(label, newest), RV_TEXT(label, last_added)};
+static const rv_text_id albums_labels[] = {
+    RV_TEXT(label, name), RV_TEXT_STOCK(artist), RV_TEXT(label, oldest),
+    RV_TEXT(label, newest), RV_TEXT(label, last_added)};
+static const rv_text_id artist_albums_labels[] = {
+    RV_TEXT(label, name), RV_TEXT(label, oldest), RV_TEXT(label, newest),
+    RV_TEXT(label, last_added)};
+static const rv_text_id songs_labels[] = {RV_TEXT(label, name), RV_TEXT_STOCK(artist),
+                                          RV_TEXT_STOCK(album), RV_TEXT_STOCK(year),
+                                          RV_TEXT(label, last_added)};
+static const rv_text_id audiobooks_labels[] = {
+    RV_TEXT(label, name), RV_TEXT(label, author), RV_TEXT(label, last_added)};
+static const rv_text_id movies_labels[] = {RV_TEXT(label, name), RV_TEXT_STOCK(year),
+                                           RV_TEXT(label, last_added)};
+static const rv_text_id music_videos_labels[] = {
+    RV_TEXT_STOCK(album), RV_TEXT(label, name), RV_TEXT_STOCK(year),
+    RV_TEXT(label, last_added)};
 
 /* The panes' description of each order, one per label. */
-static const char *const cover_flow_captions[] = {
-    "Albums A to Z by Artist", "Albums A to Z", "Oldest Albums First",
-    "Newest Albums First", "Last Added Albums First"};
-static const char *const albums_captions[] = {
-    "Albums A to Z", "Albums A to Z by Artist", "Oldest Albums First",
-    "Newest Albums First", "Last Added Albums First"};
-static const char *const artist_albums_captions[] = {
-    "Albums A to Z", "Oldest Albums First", "Newest Albums First",
-    "Last Added Albums First"};
-static const char *const songs_captions[] = {"Songs A to Z", "Songs A to Z by Artist",
-                                             "Songs by Album", "Oldest Songs First",
-                                             "Last Added Songs First"};
-static const char *const audiobooks_captions[] = {
-    "Audiobooks A to Z", "Audiobooks A to Z by Author", "Last Added Audiobooks First"};
-static const char *const movies_captions[] = {"Movies A to Z", "Oldest Movies First",
-                                              "Last Added Movies First"};
-static const char *const music_videos_captions[] = {
-    "Music Videos by Album", "Music Videos A to Z", "Oldest Music Videos First",
-    "Last Added Music Videos First"};
+static const rv_text_id cover_flow_captions[] = {
+    RV_TEXT(caption, albums_a_to_z_by_artist), RV_TEXT(caption, albums_a_to_z),
+    RV_TEXT(caption, oldest_albums_first), RV_TEXT(caption, newest_albums_first),
+    RV_TEXT(caption, last_added_albums_first)};
+static const rv_text_id albums_captions[] = {
+    RV_TEXT(caption, albums_a_to_z), RV_TEXT(caption, albums_a_to_z_by_artist),
+    RV_TEXT(caption, oldest_albums_first), RV_TEXT(caption, newest_albums_first),
+    RV_TEXT(caption, last_added_albums_first)};
+static const rv_text_id artist_albums_captions[] = {
+    RV_TEXT(caption, albums_a_to_z), RV_TEXT(caption, oldest_albums_first),
+    RV_TEXT(caption, newest_albums_first), RV_TEXT(caption, last_added_albums_first)};
+static const rv_text_id songs_captions[] = {
+    RV_TEXT(caption, songs_a_to_z), RV_TEXT(caption, songs_a_to_z_by_artist),
+    RV_TEXT(caption, songs_by_album), RV_TEXT(caption, oldest_songs_first),
+    RV_TEXT(caption, last_added_songs_first)};
+static const rv_text_id audiobooks_captions[] = {
+    RV_TEXT(caption, audiobooks_a_to_z), RV_TEXT(caption, audiobooks_a_to_z_by_author),
+    RV_TEXT(caption, last_added_audiobooks_first)};
+static const rv_text_id movies_captions[] = {RV_TEXT(caption, movies_a_to_z),
+                                             RV_TEXT(caption, oldest_movies_first),
+                                             RV_TEXT(caption, last_added_movies_first)};
+static const rv_text_id music_videos_captions[] = {
+    RV_TEXT(caption, music_videos_by_album), RV_TEXT(caption, music_videos_a_to_z),
+    RV_TEXT(caption, oldest_music_videos_first),
+    RV_TEXT(caption, last_added_music_videos_first)};
 _Static_assert(RV_COUNT(cover_flow_captions) == RV_COUNT(cover_flow_labels),
                "captions");
 _Static_assert(RV_COUNT(albums_captions) == RV_COUNT(albums_labels), "captions");
@@ -151,7 +164,8 @@ static const char *artist_text(uint32_t value, uint32_t artist_value, int captio
 {
     if (value != artist_value || !album_artists_running())
         return NULL;
-    return caption ? "Albums A to Z by Album Artist" : "Album Artist";
+    return rv_text(self, caption ? RV_TEXT(caption, albums_a_to_z_by_album_artist)
+                                 : RV_TEXT_STOCK(album_artist));
 }
 
 static const char *cover_flow_label(const struct rv_context *ctx, uint32_t value)
@@ -179,20 +193,21 @@ static const char *albums_caption(const struct rv_context *ctx, uint32_t value)
 }
 
 static const struct rv_setting settings[] = {
-    RV_SETTING_CHOICE(KEY_COVER_FLOW, "Cover Flow", 0, cover_flow_labels,
+    RV_SETTING_CHOICE(KEY_COVER_FLOW, RV_TEXT(cover_flow), 0, cover_flow_labels,
                       .captions = cover_flow_captions, .label_text = cover_flow_label,
                       .caption_text = cover_flow_caption),
-    RV_SETTING_CHOICE(KEY_ALBUMS, "Albums", 0, albums_labels,
+    RV_SETTING_CHOICE(KEY_ALBUMS, RV_TEXT(albums), 0, albums_labels,
                       .captions = albums_captions, .label_text = albums_label,
                       .caption_text = albums_caption),
-    RV_SETTING_CHOICE(KEY_ARTIST_ALBUMS, "Artist's Albums", 0, artist_albums_labels,
-                      .captions = artist_albums_captions),
-    RV_SETTING_CHOICE(KEY_SONGS, "Songs", 0, songs_labels, .captions = songs_captions),
-    RV_SETTING_CHOICE(KEY_AUDIOBOOKS, "Audiobooks", 0, audiobooks_labels,
+    RV_SETTING_CHOICE(KEY_ARTIST_ALBUMS, RV_TEXT(artists_albums), 0,
+                      artist_albums_labels, .captions = artist_albums_captions),
+    RV_SETTING_CHOICE(KEY_SONGS, RV_TEXT(songs), 0, songs_labels,
+                      .captions = songs_captions),
+    RV_SETTING_CHOICE(KEY_AUDIOBOOKS, RV_TEXT_STOCK(audiobooks), 0, audiobooks_labels,
                       .captions = audiobooks_captions),
-    RV_SETTING_CHOICE(KEY_MOVIES, "Movies", 0, movies_labels,
+    RV_SETTING_CHOICE(KEY_MOVIES, RV_TEXT(movies), 0, movies_labels,
                       .captions = movies_captions),
-    RV_SETTING_CHOICE(KEY_MUSIC_VIDEOS, "Music Videos", 0, music_videos_labels,
+    RV_SETTING_CHOICE(KEY_MUSIC_VIDEOS, RV_TEXT(music_videos), 0, music_videos_labels,
                       .captions = music_videos_captions),
 };
 
@@ -387,13 +402,13 @@ static const struct rv_hook hooks[] = {
 
 /* The Sorting menu: each row's pane describes its order. */
 static const struct rv_row rows[] = {
-    RV_ROW_SETTING("Cover Flow", KEY_COVER_FLOW, .id = "cover-flow"),
-    RV_ROW_SETTING("Albums", KEY_ALBUMS, .id = "albums"),
-    RV_ROW_SETTING("Artist's Albums", KEY_ARTIST_ALBUMS, .id = "artist-albums"),
-    RV_ROW_SETTING("Songs", KEY_SONGS, .id = "songs"),
-    RV_ROW_SETTING("Audiobooks", KEY_AUDIOBOOKS, .id = "audiobooks"),
-    RV_ROW_SETTING("Movies", KEY_MOVIES, .id = "movies"),
-    RV_ROW_SETTING("Music Videos", KEY_MUSIC_VIDEOS, .id = "music-videos"),
+    RV_ROW_SETTING(RV_TEXT(cover_flow), KEY_COVER_FLOW, .id = "cover-flow"),
+    RV_ROW_SETTING(RV_TEXT(albums), KEY_ALBUMS, .id = "albums"),
+    RV_ROW_SETTING(RV_TEXT(artists_albums), KEY_ARTIST_ALBUMS, .id = "artist-albums"),
+    RV_ROW_SETTING(RV_TEXT(songs), KEY_SONGS, .id = "songs"),
+    RV_ROW_SETTING(RV_TEXT_STOCK(audiobooks), KEY_AUDIOBOOKS, .id = "audiobooks"),
+    RV_ROW_SETTING(RV_TEXT(movies), KEY_MOVIES, .id = "movies"),
+    RV_ROW_SETTING(RV_TEXT(music_videos), KEY_MUSIC_VIDEOS, .id = "music-videos"),
 };
 static const struct rv_pane panes[] = {
     {.caption_setting = KEY_COVER_FLOW, .bitmap = RV_BITMAP("settings-sorting")},
@@ -407,13 +422,13 @@ static const struct rv_pane panes[] = {
 
 /* The Sorting list; each row opens the screen the core makes from its setting. */
 static const struct rv_screen screens[] = {
-    RV_SCREEN_LIST_PANES("sorting", "Sorting", rows, panes),
+    RV_SCREEN_LIST_PANES("sorting", RV_TEXT(sorting), rows, panes),
 };
 
 static const struct rv_menu_entry entries[] = {
     RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_MUSIC_MENU,
-                  RV_ROW_PUSH("Sorting", "sorting"),
-                  .pane = RV_PANE(.caption = "Set the Order of Your Library",
+                  RV_ROW_PUSH(RV_TEXT(sorting), "sorting"),
+                  .pane = RV_PANE(.caption = RV_TEXT(set_the_order_of_your_library),
                                   .bitmap = RV_BITMAP("settings-sorting"))),
 };
 

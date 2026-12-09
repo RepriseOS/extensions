@@ -83,8 +83,8 @@ static const char *row(const struct rv_context *ctx, uint32_t index,
     uint32_t minutes = RV_FIELD(choices + index * SleepTimerChoice_bytes,
                                 SleepTimerChoice_minutes, uint32_t);
     if (!minutes)
-        return "Off";
-    rv_format(label, sizeof label, "%lu Minutes", minutes);
+        return rv_text(self, RV_TEXT_STOCK(off));
+    rv_format(label, sizeof label, rv_text(self, RV_TEXT(minutes)), minutes);
     return label;
 }
 
@@ -103,12 +103,14 @@ static uint32_t active(const struct rv_context *ctx)
 }
 
 static const struct rv_screen screens[] = {
-    RV_SCREEN_DYNAMIC_LIST("timer", "Sleep Timer", count, row, .dynamic.select = choose,
-                           .layout = RV_LAYOUT_FULL, .dynamic.initial = active),
+    RV_SCREEN_DYNAMIC_LIST("timer", RV_TEXT(sleep_timer), count, row,
+                           .dynamic.select = choose, .layout = RV_LAYOUT_FULL,
+                           .dynamic.initial = active),
 };
 
 static const struct rv_menu_entry entries[] = {
-    RV_MENU_ENTRY(RV_MENU_NOW_PLAYING_CONTEXT, 0, RV_ROW_PUSH("Sleep Timer", "timer")),
+    RV_MENU_ENTRY(RV_MENU_NOW_PLAYING_CONTEXT, 0,
+                  RV_ROW_PUSH(RV_TEXT(sleep_timer), "timer")),
 };
 
 static const struct rv_indicator indicators[] = {

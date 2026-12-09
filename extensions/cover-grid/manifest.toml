@@ -1,11 +1,11 @@
 id = "cover-grid"
 name = "Cover Grid"
 description = "Browse albums as a grid of covers next to Cover Flow, in Music and on the main menu."
-version = "0.1.6"
+version = "0.2.0"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.5"
+api = "2.12"
 stability = "beta"
 category = "media"
 

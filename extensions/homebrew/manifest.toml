@@ -1,11 +1,11 @@
 id = "homebrew"
 name = "Homebrew"
 description = "Apps and games from /Reprise/Apps and /Reprise/Games under Extras, started without an Apple signature."
-version = "0.1.6"
+version = "0.2.0"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.5"
+api = "2.12"
 stability = "beta"
 category = "system"
 content = ["Games", "Apps"]

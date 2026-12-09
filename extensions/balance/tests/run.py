@@ -11,7 +11,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parent
 dsp = root.parents[1] / "dsp"
 sys.path.insert(0, str(dsp / "tests"))
-from harness import build, strings  # noqa: E402
+from harness import build  # noqa: E402
 from harness import noise as stereo_noise  # noqa: E402
 
 Q15 = 1 << 15
@@ -37,7 +37,10 @@ def gain_tests(dll):
 
 
 def label_tests(dll):
-    labels = strings(dll, "balance_labels", STEPS)
+    label = dll.balance_label
+    label.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    label.restype = ctypes.c_char_p
+    labels = [label(None, i).decode() for i in range(STEPS)]
     expected = (
         ["L only"]
         + [f"L {k} dB" for k in range(DECIBELS, 0, -1)]

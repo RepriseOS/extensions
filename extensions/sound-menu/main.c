@@ -17,13 +17,13 @@ static const struct rv_row rows[] = {
 static const struct rv_pane panes[RV_COUNT(rows)];
 
 static const struct rv_screen screens[] = {
-    RV_SCREEN_LIST_PANES("sound", "Sound", rows, panes),
+    RV_SCREEN_LIST_PANES("sound", RV_TEXT(sound), rows, panes),
 };
 
 static const struct rv_menu_entry entries[] = {
     RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_MUSIC_MENU,
-                  RV_ROW_PUSH("Sound", "sound"),
-                  .pane = RV_PANE(.caption = "Shape Your Sound",
+                  RV_ROW_PUSH(RV_TEXT(sound), "sound"),
+                  .pane = RV_PANE(.caption = RV_TEXT(shape_your_sound),
                                   .bitmap = RV_BITMAP("settings-sound"))),
 };
 

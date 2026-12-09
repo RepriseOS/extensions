@@ -1638,7 +1638,7 @@ static void switch_contracts(void)
      * clear. The pixel beside it takes the blue at the share it kept. An
      * accent switch restores the cell and opens it again. Stock restores it. */
     struct look dark_red = {.dark = 1, .accent = ACCENT_FIRST + 5};
-    assert(!strcmp(accent_labels[dark_red.accent], "Red"));
+    assert(!strcmp(rv_text(NULL, accent_labels[dark_red.accent]), "Red"));
     uint8_t mark[2 * 4 + 4 * 2] = {255, 161, 0, 255, 255, 161, 0, 128,
                                    0,   1,   0, 1,   1,   0,   1, 0};
     struct rec dark_mark[1] = {pixels(MARK, mark)};
@@ -1721,7 +1721,7 @@ static void switch_contracts(void)
      * on Classic dark paints it, Classic light's white leaves it, another
      * accent restores it, and a theme's tint keeps it. */
     struct look mono = {.accent = ACCENTS - 1};
-    assert(!strcmp(accent_labels[mono.accent], "Mono"));
+    assert(!strcmp(rv_text(NULL, accent_labels[mono.accent]), "Mono"));
     assert(switch_to(&classic, &mono) == SWITCH_OK &&
            !bit_test(look_state.accented, SECOND));
     mono.dark = 1;
@@ -1788,7 +1788,7 @@ static void switch_contracts(void)
     /* An accent on Classic recolours the stock accent art from stock pixels
      * and restores it exactly; Blue and Theme Default leave it alone. */
     struct look pink = {.accent = ACCENT_FIRST + 6};
-    assert(!strcmp(accent_labels[pink.accent], "Pink"));
+    assert(!strcmp(rv_text(NULL, accent_labels[pink.accent]), "Pink"));
     assert(switch_to(&classic, &pink) == SWITCH_OK &&
            bit_test(look_state.assets, WIDE) && bit_test(look_state.accented, WIDE));
     const uint8_t *fill = style_color(RVT_ROLE_ACCENT_FILL);
@@ -2420,7 +2420,7 @@ static void accent_mapping(void)
 {
     /* Purple recolours accents but leaves Classic light surfaces and text alone. */
     style_set_accent(ACCENT_FIRST + 7);
-    assert(!strcmp(accent_labels[ACCENT_FIRST + 7], "Purple"));
+    assert(!strcmp(rv_text(NULL, accent_labels[ACCENT_FIRST + 7]), "Purple"));
     set_dark(0);
     expect_fill(white, 255, 255, 255);
     expect_fill(light_gray, 0xee, 0xee, 0xee);
@@ -2455,7 +2455,7 @@ static void accent_mapping(void)
 
     for (unsigned i = 0; i < 4; i++) {
         unsigned a = ACCENT_FIRST;
-        while (strcmp(accent_labels[a], presets[i].label))
+        while (strcmp(rv_text(NULL, accent_labels[a]), presets[i].label))
             a++;
         style_set_accent(a);
         set_dark(0);
@@ -2468,7 +2468,7 @@ static void accent_mapping(void)
     /* Every accent-following role takes the accent's slot: Red's wash on dark. */
     {
         unsigned a = ACCENT_FIRST;
-        while (strcmp(accent_labels[a], "Red"))
+        while (strcmp(rv_text(NULL, accent_labels[a]), "Red"))
             a++;
         style_set_accent(a);
         set_dark(1);
@@ -2485,7 +2485,7 @@ static void accent_mapping(void)
     /* Mono is Classic's text on its background, with the other appearance's title bar. */
     {
         unsigned a = ACCENT_FIRST;
-        while (strcmp(accent_labels[a], "Mono"))
+        while (strcmp(rv_text(NULL, accent_labels[a]), "Mono"))
             a++;
         style_set_accent(a);
         set_dark(0);
@@ -2575,7 +2575,7 @@ static void theme_mapping(void)
     }
     /* Accents on a theme use its authored palette, icon tint included. */
     unsigned a = ACCENT_FIRST;
-    while (strcmp(accent_labels[a], "Orange"))
+    while (strcmp(rv_text(NULL, accent_labels[a]), "Orange"))
         a++;
     style_set_accent(a);
     expect_fill(accent_fill, 190, 76, 0);
@@ -2973,7 +2973,7 @@ static void picker_contracts(void)
            !strcmp(entries[0].id, "t00"));
     assert(!strcmp(entries[62].id, "t62") && !strcmp(entries[63].id, "t99"));
     assert(!strcmp(theme_picker_row(NULL, 64, &detail), "Last"));
-    assert(!strcmp(theme_picker_row(NULL, 65, &detail), "Showing 64 themes"));
+    assert(!strcmp(theme_picker_row(NULL, 65, &detail), "64 shown, more on the iPod"));
     assert(theme_picker_initial(NULL) == 64 && !theme_picker_select(NULL, 65) &&
            !module_loaded);
     theme_picker_closed(NULL);

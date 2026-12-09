@@ -23,9 +23,11 @@
 #define IDLE_RELOAD_MS (60 * 1000)
 #define IDLE_CHECK_MS (15 * 1000)
 
-const char *const menu_covers_labels[3] = {"Theme", "On", "Off"};
-const char *const menu_covers_captions[3] = {
-    "Use the Theme Default", "Covers in Main and Music", "Icons in Main and Music"};
+const rv_text_id menu_covers_labels[3] = {RV_TEXT(theme), RV_TEXT_STOCK(on),
+                                          RV_TEXT_STOCK(off)};
+const rv_text_id menu_covers_captions[3] = {RV_TEXT(covers, use_theme_default),
+                                            RV_TEXT(covers, in_main_and_music),
+                                            RV_TEXT(covers, icons_in_main_and_music)};
 static int choice; /* the setting */
 static int8_t shown =
     -1; /* menu_covers_enabled() at the last follow, -1 before the first */
@@ -165,14 +167,8 @@ static void idle_check(void *arg)
         rv_timer_cancel(self, &idle_timer);
 }
 
-static const char *const offers[] = {
-    "Menu covers come back when the music library loads. Reloading now stops playback "
-    "and returns to the main menu. Later reloads once the iPod rests on the main menu "
-    "for a minute with nothing playing.",
-    "This theme shows menu covers. They come back when the music library loads. "
-    "Reloading now stops playback and returns to the main menu. Later reloads once the "
-    "iPod rests on the main menu for a minute with nothing playing.",
-};
+static const rv_text_id offers[] = {RV_TEXT(covers, offer),
+                                    RV_TEXT(covers, offer_theme)};
 
 void menu_covers_follow(enum follow_cause cause)
 {
@@ -193,8 +189,9 @@ void menu_covers_follow(enum follow_cause cause)
     /* The offer's Later leaves the covers to the idle reload. Reload loads
      * them. The load ends the wait. */
     if (cause != FOLLOW_LOAD && cause != FOLLOW_SCHEDULE)
-        rv_media_library_reload_offer(self, "Menu Covers", offers[cause == FOLLOW_LOOK],
-                                      NULL, NULL);
+        rv_media_library_reload_offer(self, rv_text(self, RV_TEXT(menu_covers)),
+                                      rv_text(self, offers[cause == FOLLOW_LOOK]), NULL,
+                                      NULL);
     if (!idle_timer)
         idle_timer = rv_timer_start(self, IDLE_CHECK_MS, 1, idle_check, NULL);
 }

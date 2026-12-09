@@ -13,12 +13,13 @@
 #include "rv_ui.h"
 #include "shared.h"
 
-static rv_extension_handle self;
+rv_extension_handle self;
 
 enum { DEPTH_PARAMETER, DEPTH_EDIT, DEPTHS };
 
-static const char *const titles[PARAM_COUNT] = {
-    "State", "Delay", "Mix", "Emphasis", "Low", "High", "Side only"};
+static const rv_text_id title_ids[PARAM_COUNT] = {
+    RV_TEXT_STOCK(state), RV_TEXT(delay),      RV_TEXT(mix),      RV_TEXT(emphasis),
+    RV_TEXT_STOCK(low),   RV_TEXT_STOCK(high), RV_TEXT(side_only)};
 static const uint8_t keys[PARAM_COUNT] = {
     KEY_ON, KEY_DELAY, KEY_MIX, KEY_EMPHASIS, KEY_LOW, KEY_HIGH, KEY_SIDE_ONLY};
 static const uint8_t counts[PARAM_COUNT] = {ON_LABELS,       DELAY_LABELS, MIX_LABELS,
@@ -89,12 +90,13 @@ static void draw_plot(const struct rv_canvas *c)
         off || editor.parameter == PARAM_LOW || editor.parameter == PARAM_HIGH;
     uint8_t kept_color = kept_side ? RV_CANVAS_ACCENT : RV_CANVAS_DIM;
     uint8_t late_color = kept_side ? RV_CANVAS_DIM : RV_CANVAS_ACCENT;
-    const struct rv_canvas_legend legend[] = {{"In place", kept_color},
-                                              {"Arrives late", late_color}};
+    const struct rv_canvas_legend legend[] = {
+        {rv_text(self, RV_TEXT(in_place)), kept_color},
+        {rv_text(self, RV_TEXT(arrives_late)), late_color}};
 
     rv_plot_ticks(c, &plot, ticks, 4, TICK_TOP, TICK_HEIGHT);
     rv_plot_grid(c, &plot, scale, 3);
-    rv_canvas_header(c, "The right ear hears", legend, 2);
+    rv_canvas_header(c, rv_text(self, RV_TEXT(the_right_ear_hears)), legend, 2);
     if (kept_side) {
         if (!off)
             rv_plot_curve(c, &plot, editor.delayed, 2, late_color);
@@ -122,6 +124,9 @@ static void draw_parameters(const struct rv_canvas *c)
         if (!on && parameter != PARAM_ON && (off || parameter != PARAM_MIX))
             states[parameter] |= RV_CELL_MUTED;
     }
+    const char *titles[PARAM_COUNT];
+    for (int i = 0; i < PARAM_COUNT; i++)
+        titles[i] = rv_text(self, title_ids[i]);
     rv_canvas_fields(c, INLINE_TOP, INLINE_HEIGHT, titles, values, states,
                      INLINE_COUNT);
     rv_canvas_cells(c, CELL_TOP, c->height - CELL_TOP, titles + INLINE_COUNT,
@@ -194,7 +199,7 @@ static void opened(const struct rv_context *ctx)
 }
 
 static const struct rv_screen screens[] = {
-    RV_SCREEN_CANVAS("editor", "Surround", draw, input,
+    RV_SCREEN_CANVAS("editor", RV_TEXT(surround), draw, input,
                      .transition = RV_TRANSITION_FROM_PANE, .opened = opened),
 };
 

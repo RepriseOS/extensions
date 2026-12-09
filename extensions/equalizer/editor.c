@@ -24,9 +24,11 @@ enum { PARAM_TYPE, PARAM_PRECUT, PARAM_GAIN, PARAM_FREQUENCY, PARAM_Q, PARAM_COU
 
 static const uint8_t parameters[PARAM_COUNT] = {EQ_TYPE, EQ_PRECUT, EQ_GAIN,
                                                 EQ_FREQUENCY, EQ_Q};
-static const char *const titles[PARAM_COUNT] = {"Type", "Precut", "Gain", "Frequency",
-                                                "Q"};
-static const char *const types[] = {"Off", "Peaking", "Low shelf", "High shelf"};
+static const rv_text_id title_ids[PARAM_COUNT] = {RV_TEXT(type, label),
+                                                  RV_TEXT_STOCK(precut), RV_TEXT(gain),
+                                                  RV_TEXT(frequency), RV_TEXT(q)};
+static const rv_text_id types[] = {RV_TEXT_STOCK(off), RV_TEXT(type, peaking),
+                                   RV_TEXT(type, low_shelf), RV_TEXT(type, high_shelf)};
 
 enum {
     BAND_LEFT = 42,
@@ -93,10 +95,10 @@ static const char *label(int parameter, unsigned int choice, char out[LABEL_BYTE
 {
     switch (parameter) {
     case PARAM_TYPE:
-        return types[choice];
+        return rv_text(self, types[choice]);
     case PARAM_PRECUT:
         if (choice == EQ_PRECUT_AUTO)
-            return "Auto";
+            return rv_text(self, RV_TEXT_STOCK(auto));
         rv_format_tenths(out, LABEL_BYTES, eq_precut_tenths(choice), 0, " dB");
         return out;
     case PARAM_GAIN:
@@ -132,11 +134,11 @@ static void draw_response(const struct rv_context *ctx, const struct rv_canvas *
     char value[LABEL_BYTES], high[8], low[8];
     const char *scale[] = {high, "0", low};
     unsigned int precut = choice(ctx, 0, PARAM_PRECUT);
-    const char *title = "Precut";
-    rv_canvas_header(c, "EQ response", NULL, 0);
+    const char *title = rv_text(self, RV_TEXT_STOCK(precut));
+    rv_canvas_header(c, rv_text(self, RV_TEXT(eq_response)), NULL, 0);
     /* With Auto, the attenuation the engine found. */
     if (precut == EQ_PRECUT_AUTO) {
-        title = "Auto precut";
+        title = rv_text(self, RV_TEXT(auto_precut));
         precut = editor.precut + 1;
     }
     label(PARAM_PRECUT, precut, value);
@@ -188,7 +190,7 @@ static void draw_bands(const struct rv_context *ctx, const struct rv_canvas *c)
         rv_canvas_rect(c, x - 12, y - 3, 24, 6, color);
         rv_canvas_text(
             c, x - 25, INLINE_TOP - 25, 50, 22,
-            off ? "Off"
+            off ? rv_text(self, RV_TEXT_STOCK(off))
                 : label(PARAM_FREQUENCY, choice(ctx, band, PARAM_FREQUENCY), frequency),
             0, RV_ALIGN_CENTER, selected ? RV_CANVAS_ACCENT : RV_CANVAS_PARAGRAPH);
     }
@@ -210,6 +212,9 @@ static void draw_parameters(const struct rv_context *ctx, const struct rv_canvas
         if (parameter > last)
             states[parameter] |= RV_CELL_MUTED;
     }
+    const char *titles[PARAM_COUNT];
+    for (int i = 0; i < PARAM_COUNT; i++)
+        titles[i] = rv_text(self, title_ids[i]);
     rv_canvas_fields(c, INLINE_TOP, INLINE_HEIGHT, titles, values, states,
                      INLINE_COUNT);
     rv_canvas_cells(c, CELL_TOP, c->height - CELL_TOP, titles + INLINE_COUNT,
@@ -318,7 +323,7 @@ static void closed(const struct rv_context *ctx)
 }
 
 static const struct rv_screen screens[] = {
-    RV_SCREEN_CANVAS("editor", "Custom EQ", draw, input,
+    RV_SCREEN_CANVAS("editor", RV_TEXT(custom_eq), draw, input,
                      .transition = RV_TRANSITION_FROM_PANE, .opened = opened,
                      .closed = closed),
 };

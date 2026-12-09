@@ -54,7 +54,7 @@ enum {
 /* The header names, in table order. */
 extern const char *const playback_log_column_names[PLAYBACK_LOG_COLUMN_COUNT];
 /* The Columns screen: label n names column playback_log_column_at[n]. */
-extern const char *const playback_log_column_labels[PLAYBACK_LOG_COLUMN_COUNT];
+extern const rv_text_id playback_log_column_labels[PLAYBACK_LOG_COLUMN_COUNT];
 extern const uint8_t playback_log_column_at[PLAYBACK_LOG_COLUMN_COUNT];
 
 /* The columns the report writes, in order. */

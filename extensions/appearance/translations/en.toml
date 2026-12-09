@@ -1,0 +1,57 @@
+# Settings and rows
+appearance = "Appearance"
+customize_your_ipod = "Customize Your iPod"
+theme = "Theme"
+menu_covers = "Menu Covers"
+now_playing_cover = "Now Playing Cover"
+theme_default = "Theme Default"
+sunset_to_sunrise = "Sunset to Sunrise"
+classic = "Classic"
+set_a_time_zone = "Set a Time Zone"
+# 64 is THEMES in theme_picker.c
+showing_themes = "64 shown, more on the iPod"
+
+[dark_mode]
+label = "Dark Mode"
+always_dark = "Always Dark"
+always_light = "Always Light"
+theme_only_dark = "Theme only supports dark mode"
+theme_only_light = "Theme only supports light mode"
+
+[accent]
+label = "Accent"
+blue = "Blue"
+teal = "Teal"
+green = "Green"
+yellow = "Yellow"
+orange = "Orange"
+red = "Red"
+pink = "Pink"
+purple = "Purple"
+graphite = "Graphite"
+
+# Menu Covers and Now Playing Cover
+[covers]
+use_theme_default = "Use the Theme Default"
+in_main_and_music = "Covers in Main and Music"
+icons_in_main_and_music = "Icons in Main and Music"
+offer = "Menu covers come back when the music library loads. Reloading now stops playback and returns to the main menu. Later reloads once the iPod rests on the main menu for a minute with nothing playing."
+offer_theme = "This theme shows menu covers. They come back when the music library loads. Reloading now stops playback and returns to the main menu. Later reloads once the iPod rests on the main menu for a minute with nothing playing."
+
+[np_cover]
+tilted = "Tilted"
+flat = "Flat"
+tilted_with_reflection = "Tilted With Reflection"
+flat_cover = "Flat Cover"
+
+# Problems a pane or the Theme list shows
+[problem]
+not_enough_memory = "Not enough memory"
+restore_artwork = "Could not restore artwork"
+change_accent = "Could not change accent"
+apply_theme = "Could not apply theme"
+load_theme = "Could not load theme"
+artwork_held = "Artwork held by another extension"
+theme_unavailable = "Theme unavailable"
+load_dark_artwork = "Could not load dark artwork"
+load_classic = "Could not load Classic"

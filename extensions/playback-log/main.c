@@ -9,7 +9,7 @@
 #include "rv_sites.h"
 #include "rv_ui.h"
 
-static rv_extension_handle self;
+rv_extension_handle self; /* not static: the host test's generated header declares it */
 
 enum {
     KEY_ENABLED = 1,
@@ -780,27 +780,29 @@ static void changed(uint16_t key)
         rv_ui_refresh(self, NULL);
 }
 
-static const char *const format_labels[] = {"Scrobbler", "Detailed", "Both"};
-static const char *const format_captions[] = {
-    "Scrobbler Log for Last.fm",
-    "Report with Your Columns",
-    "Scrobbler Log and Report",
+static const rv_text_id format_labels[] = {
+    RV_TEXT(format, scrobbler), RV_TEXT(format, detailed), RV_TEXT(format, both)};
+static const rv_text_id format_captions[] = {
+    RV_TEXT(format_caption, scrobbler),
+    RV_TEXT(format_caption, detailed),
+    RV_TEXT(format_caption, both),
 };
-static const char *const file_type_labels[] = {"TSV", "CSV"};
-static const char *const file_type_captions[] = {
-    "Tab-Separated Report",
-    "Comma-Separated Report",
+static const rv_text_id file_type_labels[] = {RV_TEXT(file_type, tsv),
+                                              RV_TEXT(file_type, csv)};
+static const rv_text_id file_type_captions[] = {
+    RV_TEXT(file_type_caption, tsv),
+    RV_TEXT(file_type_caption, csv),
 };
 
 static const struct rv_setting settings[] = {
-    RV_SETTING_BOOL(KEY_ENABLED, "Enabled", 0),
-    RV_SETTING_CHOICE(KEY_FORMAT, "Format", FORMAT_SCROBBLER, format_labels,
-                      .captions = format_captions),
-    RV_SETTING_CHOICE(KEY_FILE_TYPE, "File Type", FILE_TSV, file_type_labels,
-                      .captions = file_type_captions),
-    RV_SETTING_MULTI(KEY_COLUMNS, "Columns", -1, playback_log_column_labels),
-    RV_SETTING_BOOL(KEY_PODCASTS, "Podcasts", 0),
-    RV_SETTING_BOOL(KEY_AUDIOBOOKS, "Audiobooks", 0),
+    RV_SETTING_BOOL(KEY_ENABLED, RV_TEXT(enabled), 0),
+    RV_SETTING_CHOICE(KEY_FORMAT, RV_TEXT(format, label), FORMAT_SCROBBLER,
+                      format_labels, .captions = format_captions),
+    RV_SETTING_CHOICE(KEY_FILE_TYPE, RV_TEXT(file_type, label), FILE_TSV,
+                      file_type_labels, .captions = file_type_captions),
+    RV_SETTING_MULTI(KEY_COLUMNS, RV_TEXT(columns), -1, playback_log_column_labels),
+    RV_SETTING_BOOL(KEY_PODCASTS, RV_TEXT(podcasts), 0),
+    RV_SETTING_BOOL(KEY_AUDIOBOOKS, RV_TEXT_STOCK(audiobooks), 0),
 };
 
 /* Column Order: the chosen columns in report order. Select picks a column up and a
@@ -819,11 +821,11 @@ static const char *order_row(const struct rv_context *ctx, uint32_t index,
                              const char **detail)
 {
     (void)ctx;
-    *detail = index == picked ? "Moving" : NULL;
+    *detail = index == picked ? rv_text(self, RV_TEXT(order, moving)) : NULL;
     uint8_t column = shown.columns[index];
     for (uint32_t i = 0; i < PLAYBACK_LOG_COLUMN_COUNT; i++)
         if (playback_log_column_at[i] == column)
-            return playback_log_column_labels[i];
+            return rv_text(self, playback_log_column_labels[i]);
     return "";
 }
 
@@ -894,12 +896,15 @@ static void reset_order(const struct rv_context *ctx)
 }
 
 static const struct rv_context_row order_menu[] = {
-    RV_CONTEXT_ROW(RV_ROW_ACTION("Move to Top", move_top), .available = can_move_up),
-    RV_CONTEXT_ROW(RV_ROW_ACTION("Move Up", move_up), .available = can_move_up),
-    RV_CONTEXT_ROW(RV_ROW_ACTION("Move Down", move_down), .available = can_move_down),
-    RV_CONTEXT_ROW(RV_ROW_ACTION("Move to Bottom", move_bottom),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_STOCK(move_to_top), move_top),
+                   .available = can_move_up),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_STOCK(move_up), move_up),
+                   .available = can_move_up),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_STOCK(move_down), move_down),
                    .available = can_move_down),
-    RV_CONTEXT_ROW(RV_ROW_ACTION("Reset Order", reset_order)),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_STOCK(move_to_bottom), move_bottom),
+                   .available = can_move_down),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT(order, reset), reset_order)),
 };
 
 enum {
@@ -936,11 +941,11 @@ static const char *columns_text(const struct rv_context *ctx)
     struct playback_log_layout layout;
     playback_log_layout_build(&layout, chosen_mask(), order);
     if (layout.count == PLAYBACK_LOG_COLUMN_COUNT)
-        return "All Columns";
+        return rv_text(self, RV_TEXT(columns_caption, all));
     if (layout.count == 1)
-        return "1 Column";
-    rv_format(columns_caption, sizeof columns_caption, "%u Columns",
-              (unsigned)layout.count);
+        return rv_text(self, RV_TEXT(columns_caption, one));
+    rv_format(columns_caption, sizeof columns_caption,
+              rv_text(self, RV_TEXT(columns_caption, n)), (unsigned)layout.count);
     return columns_caption;
 }
 
@@ -952,18 +957,18 @@ static const char *order_text(const struct rv_context *ctx)
     playback_log_layout_build(&layout, chosen_mask(), order);
     for (uint32_t i = 1; i < layout.count; i++)
         if (layout.columns[i] < layout.columns[i - 1])
-            return "Custom Order";
-    return "Standard Order";
+            return rv_text(self, RV_TEXT(order, custom));
+    return rv_text(self, RV_TEXT(order, standard));
 }
 
 static const struct rv_row rows[] = {
-    [ROW_ENABLED] = RV_ROW_SETTING("Enabled", KEY_ENABLED),
-    [ROW_FORMAT] = RV_ROW_SETTING("Format", KEY_FORMAT),
-    [ROW_FILE_TYPE] = RV_ROW_SETTING("File Type", KEY_FILE_TYPE),
-    [ROW_COLUMNS] = RV_ROW_SETTING("Columns", KEY_COLUMNS),
-    [ROW_ORDER] = RV_ROW_PUSH("Column Order", "order"),
-    [ROW_PODCASTS] = RV_ROW_SETTING("Podcasts", KEY_PODCASTS),
-    [ROW_AUDIOBOOKS] = RV_ROW_SETTING("Audiobooks", KEY_AUDIOBOOKS),
+    [ROW_ENABLED] = RV_ROW_SETTING(RV_TEXT(enabled), KEY_ENABLED),
+    [ROW_FORMAT] = RV_ROW_SETTING(RV_TEXT(format, label), KEY_FORMAT),
+    [ROW_FILE_TYPE] = RV_ROW_SETTING(RV_TEXT(file_type, label), KEY_FILE_TYPE),
+    [ROW_COLUMNS] = RV_ROW_SETTING(RV_TEXT(columns), KEY_COLUMNS),
+    [ROW_ORDER] = RV_ROW_PUSH(RV_TEXT(column_order), "order"),
+    [ROW_PODCASTS] = RV_ROW_SETTING(RV_TEXT(podcasts), KEY_PODCASTS),
+    [ROW_AUDIOBOOKS] = RV_ROW_SETTING(RV_TEXT_STOCK(audiobooks), KEY_AUDIOBOOKS),
 };
 static const struct rv_pane panes[] = {
     [ROW_ENABLED] = {.caption_setting = KEY_ENABLED,
@@ -983,17 +988,17 @@ static const struct rv_pane panes[] = {
 };
 
 static const struct rv_screen screens[] = {
-    RV_SCREEN_LIST_PANES("log", "Playback Log", rows, panes,
+    RV_SCREEN_LIST_PANES("log", RV_TEXT(playback_log), rows, panes,
                          .list.available = row_available),
-    RV_SCREEN_DYNAMIC_LIST("order", "Column Order", order_count, order_row,
+    RV_SCREEN_DYNAMIC_LIST("order", RV_TEXT(column_order), order_count, order_row,
                            .dynamic.select = order_select, .layout = RV_LAYOUT_FULL,
                            RV_SCREEN_CONTEXT(order_menu), .closed = order_closed),
 };
 
 static const struct rv_menu_entry entries[] = {
     RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_SOUND_CHECK,
-                  RV_ROW_PUSH("Playback Log", "log"),
-                  .pane = RV_PANE(.caption = "Save Your Listening History",
+                  RV_ROW_PUSH(RV_TEXT(playback_log), "log"),
+                  .pane = RV_PANE(.caption = RV_TEXT(save_your_listening_history),
                                   .bitmap = RV_BITMAP("settings-playback-log"))),
 };
 

@@ -1,11 +1,11 @@
 id = "album-artists"
 name = "Album Artists"
 description = "Browse the library by Album Artist, falling back to Artist, from Music or the Main Menu."
-version = "0.1.7"
+version = "0.2.0"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.5"
+api = "2.12"
 stability = "beta"
 category = "media"
 

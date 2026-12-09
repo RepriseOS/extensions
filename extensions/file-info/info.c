@@ -12,6 +12,8 @@
 #include "rv_libc.h"
 #include "rv_media.h"
 
+extern rv_extension_handle self;
+
 enum field {
     TITLE,
     ARTIST,
@@ -48,18 +50,25 @@ enum field {
     FIELDS
 };
 
-/* Labels in field order, each found by its offset into one string. */
-static const char labels[] =
-    "Title\0Artist\0Author\0Album\0Podcast\0Book\0Show\0Year\0Genre\0Category\0"
-    "Composer\0Grouping\0Comment\0Description\0Release Date\0Duration\0Chapters\0"
-    "Track\0Disc\0Kind\0Sample Rate\0Bitrate\0File Size\0Volume Adjustment\0"
-    "Rating\0Play Count\0Last Played\0Skip Count\0Last Skipped\0Date Added\0"
-    "Date Modified\0Album Artist";
-static const uint16_t label_offsets[FIELDS] = {
-    0,   6,   13,  20,  26,  34,  39,  44,  49,  55,  64,  73,  82,  90,  102, 115,
-    124, 133, 139, 144, 149, 161, 169, 179, 197, 204, 215, 227, 238, 251, 262, 276,
+/* Labels in field order, keys of translations/en.toml. */
+static const rv_text_id labels[FIELDS] = {
+    RV_TEXT(field, title),         RV_TEXT_STOCK(artist),
+    RV_TEXT(field, author),        RV_TEXT_STOCK(album),
+    RV_TEXT(field, podcast),       RV_TEXT(field, book),
+    RV_TEXT(field, show),          RV_TEXT_STOCK(year),
+    RV_TEXT(field, genre),         RV_TEXT(field, category),
+    RV_TEXT(field, composer),      RV_TEXT(field, grouping),
+    RV_TEXT(field, comment),       RV_TEXT(field, description),
+    RV_TEXT(field, release_date),  RV_TEXT(field, duration),
+    RV_TEXT(field, chapters),      RV_TEXT(field, track),
+    RV_TEXT(field, disc),          RV_TEXT(field, kind),
+    RV_TEXT(field, sample_rate),   RV_TEXT(field, bitrate),
+    RV_TEXT(field, file_size),     RV_TEXT(field, volume_adjustment),
+    RV_TEXT(field, rating),        RV_TEXT(field, play_count),
+    RV_TEXT(field, last_played),   RV_TEXT(field, skip_count),
+    RV_TEXT(field, last_skipped),  RV_TEXT(field, date_added),
+    RV_TEXT(field, date_modified), RV_TEXT_STOCK(album_artist),
 };
-_Static_assert(sizeof labels == 276 + sizeof "Album Artist", "label offsets drifted");
 
 /* Rows per media kind, in display order. Fields without a value are left out. */
 static const uint8_t song_rows[] = {
@@ -181,8 +190,8 @@ static void ordinal(uint32_t value, uint32_t total)
 {
     number(value, "");
     if (value && total >= value)
-        rv_format(info.value, sizeof info.value, "%lu of %lu", (unsigned long)value,
-                  (unsigned long)total);
+        rv_format(info.value, sizeof info.value, rv_text(self, RV_TEXT(n_of_total)),
+                  (unsigned long)value, (unsigned long)total);
 }
 
 /* A local date and time from one of the DateTime getters: "2024-03-05 14:07".
@@ -285,7 +294,8 @@ static const char *value(const void *item, enum field field)
         if (rating > 0 && rating <= 100)
             rv_format(info.value, sizeof info.value, "%d/5", (int)(rating / 20));
         else
-            rv_format(info.value, sizeof info.value, "Unrated");
+            rv_format(info.value, sizeof info.value, "%s",
+                      rv_text(self, RV_TEXT(unrated)));
         break;
     }
     case VOLUME:
@@ -373,7 +383,7 @@ const char *info_row(const void *item, uint32_t index, const char **out)
     info.value[0] = 0;
     /* The list can outlive the item when the library reloads. */
     *out = rv_item_valid(item) ? value(item, field) : info.value;
-    return labels + label_offsets[field];
+    return rv_text(self, labels[field]);
 }
 
 void info_release(void)

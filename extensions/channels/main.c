@@ -16,9 +16,9 @@
 static rv_extension_handle self;
 
 static const struct rv_setting settings[] = {
-    RV_SETTING_INT(KEY_MODE, "Channels", MODE_DEFAULT, CHANNELS_STEREO,
+    RV_SETTING_INT(KEY_MODE, RV_TEXT(channels), MODE_DEFAULT, CHANNELS_STEREO,
                    CHANNELS_CUSTOM),
-    RV_SETTING_INT(KEY_WIDTH, NULL, WIDTH_DEFAULT, 0, WIDTH_LABELS - 1),
+    RV_SETTING_INT(KEY_WIDTH, 0, WIDTH_DEFAULT, 0, WIDTH_LABELS - 1),
 };
 
 /* Leaves what the settings say for the pump task. */
@@ -61,18 +61,19 @@ static const char *caption(const struct rv_context *ctx)
     (void)ctx;
     int mode = rv_setting_get_int(self, KEY_MODE);
     if (mode != CHANNELS_CUSTOM)
-        return mode_labels[mode];
+        return rv_text(self, mode_labels[mode]);
     rv_format(text, sizeof text, "%u %%",
               width_percent(rv_setting_get_int(self, KEY_WIDTH)));
     return text;
 }
 
 static const struct rv_menu_entry entries[] = {
-    RV_MENU_ENTRY(
-        RV_MENU_SETTINGS, RV_SETTINGS_SOUND_CHECK, RV_ROW_PUSH("Channels", "editor"),
-        .pane =
-            RV_PANE(.caption_text = caption, .bitmap = RV_BITMAP("settings-channels")),
-        .host = "sound-menu", .host_screen = "sound", .host_after = "sound-check"),
+    RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_SOUND_CHECK,
+                  RV_ROW_PUSH(RV_TEXT(channels), "editor"),
+                  .pane = RV_PANE(.caption_text = caption,
+                                  .bitmap = RV_BITMAP("settings-channels")),
+                  .host = "sound-menu", .host_screen = "sound",
+                  .host_after = "sound-check"),
 };
 
 static const struct rv_descriptor extension = {

@@ -6,6 +6,7 @@
 #define BASS_SHARED_H
 
 #include "bass.h"
+#include "rv_api.h"
 #include <stdint.h>
 
 enum {
@@ -27,7 +28,9 @@ static inline unsigned int bass_percent(unsigned int strength)
 int bass_design(int32_t out[BASS_STAGES][5], unsigned int *precut_tenths,
                 unsigned int strength, unsigned int rate);
 
-/* modes.c: the strengths by name, for the Settings caption and the editor. */
-extern const char *const strength_labels[BASS_STRENGTHS];
+/* modes.c: the strengths by name, for the Settings caption and the editor.
+ * The quarters take the percent template; strength_label fills it in. */
+extern const rv_text_id strength_labels[BASS_STRENGTHS];
+const char *strength_label(rv_extension_handle self, uint32_t strength);
 
 #endif

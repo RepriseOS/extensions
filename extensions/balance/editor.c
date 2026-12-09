@@ -85,7 +85,7 @@ static void draw_image(const struct rv_canvas *c, int baseline, int index)
         right_gain = balance_gain((unsigned int)(BALANCE_CENTRE - index));
     else
         left_gain = balance_gain((unsigned int)(index - BALANCE_CENTRE));
-    rv_canvas_header(c, "Stereo image", NULL, 0);
+    rv_canvas_header(c, rv_text(self, RV_TEXT(stereo_image)), NULL, 0);
     for (int h = 1; h <= RADIUS; h++) {
         int d = isqrt(RADIUS * RADIUS - h * h);
         int l = h * left_gain >> 15, r = h * right_gain >> 15;
@@ -114,8 +114,8 @@ static void draw_image(const struct rv_canvas *c, int baseline, int index)
 
 static void draw_field(const struct rv_canvas *c, int height)
 {
-    static const char *const title = "Balance";
-    const char *value = balance_labels[position()];
+    const char *title = rv_text(self, RV_TEXT(balance));
+    const char *value = balance_label(self, (uint32_t)position());
     uint8_t state = RV_CELL_EDITING;
     rv_canvas_fields(c, height - FIELD_HEIGHT, FIELD_HEIGHT, &title, &value, &state, 1);
 }
@@ -165,7 +165,7 @@ static void opened(const struct rv_context *ctx)
 }
 
 static const struct rv_screen screens[] = {
-    RV_SCREEN_CANVAS("editor", "Balance", draw, input,
+    RV_SCREEN_CANVAS("editor", RV_TEXT(balance), draw, input,
                      .transition = RV_TRANSITION_FROM_PANE, .opened = opened),
 };
 

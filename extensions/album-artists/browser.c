@@ -1123,8 +1123,8 @@ void browser_open(const struct rv_context *ctx)
         goto done;
     /* The stock Artists screen titles itself from the selection. */
     _Alignas(uint32_t) uint8_t storage[NativeString_bytes];
-    struct NativeString *title =
-        NativeString_InitUtf8((struct NativeString *)storage, "Album Artists");
+    struct NativeString *title = NativeString_InitUtf8(
+        (struct NativeString *)storage, rv_text(self, RV_TEXT(album_artists)));
     MediaListSelection_SetTitle(MediaListSelection_GetInstance(), title);
     NativeString_Destroy(title);
     void *screen = UI_CreateScreenController(

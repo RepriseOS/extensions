@@ -318,20 +318,25 @@ static void show_info(const struct rv_context *ctx)
 }
 
 static const struct rv_context_row song_menu[] = {
-    RV_CONTEXT_ROW(RV_ROW_ACTION("Move to Top", move_top), .available = can_move_up),
-    RV_CONTEXT_ROW(RV_ROW_ACTION("Move Up", move_up), .available = can_move_up),
-    RV_CONTEXT_ROW(RV_ROW_ACTION("Move Down", move_down), .available = can_move_down),
-    RV_CONTEXT_ROW(RV_ROW_ACTION("Move to Bottom", move_bottom),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_STOCK(move_to_top), move_top),
+                   .available = can_move_up),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_STOCK(move_up), move_up),
+                   .available = can_move_up),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_STOCK(move_down), move_down),
                    .available = can_move_down),
-    RV_CONTEXT_ROW(RV_ROW_ACTION("Remove", remove_song), .available = can_remove),
-    RV_CONTEXT_ROW(RV_ROW_ACTION("Browse Album", browse_album),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_STOCK(move_to_bottom), move_bottom),
+                   .available = can_move_down),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT(remove), remove_song),
+                   .available = can_remove),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT(browse, album), browse_album),
                    .available = can_browse_pair),
-    RV_CONTEXT_ROW(RV_ROW_ACTION("Browse Artist", browse_artist),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT(browse, artist), browse_artist),
                    .available = can_browse_pair),
-    RV_CONTEXT_ROW(RV_ROW_ACTION("Browse Compilation", browse_compilation),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT(browse, compilation), browse_compilation),
                    .available = can_browse_compilation),
-    RV_CONTEXT_ROW(RV_ROW_ACTION("File Info", show_info), .available = can_show_info),
-    RV_CONTEXT_ROW(RV_ROW_PUSH("Clear Up Next", "clear"), .available = upcoming),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT(file_info), show_info),
+                   .available = can_show_info),
+    RV_CONTEXT_ROW(RV_ROW_PUSH(RV_TEXT(clear_up_next), "clear"), .available = upcoming),
 };
 
 /* Clear is button 0. */
@@ -345,17 +350,18 @@ static int clear_chosen(const struct rv_context *ctx, uint32_t index)
     return 1;
 }
 
-static const char *const clear_buttons[] = {"Clear", "Cancel"};
+static const rv_text_id clear_buttons[] = {RV_TEXT(clear, label),
+                                           RV_TEXT_STOCK(cancel)};
 
 static const struct rv_screen screens[] = {
     RV_SCREEN_DYNAMIC_LIST(
-        "queue", "Up Next", song_count, song_row, .dynamic.select = song_select,
+        "queue", RV_TEXT(up_next), song_count, song_row, .dynamic.select = song_select,
         .layout = RV_LAYOUT_FULL, .dynamic.detail = RV_DETAIL_BELOW,
-        .dynamic.initial = song_first, .dynamic.empty = "No Upcoming Items",
+        .dynamic.initial = song_first, .dynamic.empty = RV_TEXT(no_upcoming_items),
         RV_SCREEN_CONTEXT(song_menu), .opened = queue_opened, .closed = queue_closed),
-    RV_SCREEN_DIALOG("clear", "Up Next", "Clear Up Next?",
-                     "The items after the current one are removed from the queue.",
-                     clear_buttons, clear_chosen, .dialog.initial = 1),
+    RV_SCREEN_DIALOG("clear", RV_TEXT(up_next), RV_TEXT(clear, question),
+                     RV_TEXT(clear, detail), clear_buttons, clear_chosen,
+                     .dialog.initial = 1),
 };
 
 /* The menus that hand over one song, and the ones that hand over an album or
@@ -366,27 +372,30 @@ static const struct rv_screen screens[] = {
     (RV_MENU_BIT(RV_MENU_ALBUM_CONTEXT) | RV_MENU_BIT(RV_MENU_ARTIST_CONTEXT))
 
 static const struct rv_menu_entry entries[] = {
-    RV_MENUS_ENTRY(ITEM_MENUS, 0, RV_ROW_ACTION("Play Next", song_next),
+    RV_MENUS_ENTRY(ITEM_MENUS, 0, RV_ROW_ACTION(RV_TEXT(play_next), song_next),
                    .available = can_add_item),
-    RV_MENUS_ENTRY(ITEM_MENUS, 0, RV_ROW_ACTION("Play Last", song_last),
+    RV_MENUS_ENTRY(ITEM_MENUS, 0, RV_ROW_ACTION(RV_TEXT(play_last), song_last),
                    .available = can_add_item),
-    RV_MENUS_ENTRY(SELECTION_MENUS, 0, RV_ROW_ACTION("Play Next", selection_next),
+    RV_MENUS_ENTRY(SELECTION_MENUS, 0,
+                   RV_ROW_ACTION(RV_TEXT(play_next), selection_next),
                    .available = can_add),
-    RV_MENUS_ENTRY(SELECTION_MENUS, 0, RV_ROW_ACTION("Play Last", selection_last),
+    RV_MENUS_ENTRY(SELECTION_MENUS, 0,
+                   RV_ROW_ACTION(RV_TEXT(play_last), selection_last),
                    .available = can_add),
-    RV_MENU_ENTRY(RV_MENU_NOW_PLAYING_CONTEXT, 0, RV_ROW_PUSH("Up Next", "queue"),
-                  .available = available),
-    RV_MENU_ENTRY(RV_MENU_NOW_PLAYING_CONTEXT, 0, RV_ROW_PUSH("Clear Up Next", "clear"),
-                  .available = upcoming),
-    RV_MENU_ENTRY(RV_MENU_MUSIC, RV_MUSIC_AUDIOBOOKS, RV_ROW_PUSH("Up Next", "queue"),
-                  .shown_by = KEY_IN_MUSIC),
-    RV_MENU_ENTRY(RV_MENU_MAIN, RV_MAIN_AUDIOBOOKS, RV_ROW_PUSH("Up Next", "queue"),
-                  .shown_by = KEY_IN_MAIN, .preview = RV_PREVIEW_MUSIC),
+    RV_MENU_ENTRY(RV_MENU_NOW_PLAYING_CONTEXT, 0,
+                  RV_ROW_PUSH(RV_TEXT(up_next), "queue"), .available = available),
+    RV_MENU_ENTRY(RV_MENU_NOW_PLAYING_CONTEXT, 0,
+                  RV_ROW_PUSH(RV_TEXT(clear_up_next), "clear"), .available = upcoming),
+    RV_MENU_ENTRY(RV_MENU_MUSIC, RV_MUSIC_AUDIOBOOKS,
+                  RV_ROW_PUSH(RV_TEXT(up_next), "queue"), .shown_by = KEY_IN_MUSIC),
+    RV_MENU_ENTRY(RV_MENU_MAIN, RV_MAIN_AUDIOBOOKS,
+                  RV_ROW_PUSH(RV_TEXT(up_next), "queue"), .shown_by = KEY_IN_MAIN,
+                  .preview = RV_PREVIEW_MUSIC),
 };
 
 static const struct rv_setting settings[] = {
-    RV_SETTING_BOOL(KEY_IN_MUSIC, "Up Next in Music", 1),
-    RV_SETTING_BOOL(KEY_IN_MAIN, "Up Next in Main Menu", 0),
+    RV_SETTING_BOOL(KEY_IN_MUSIC, RV_TEXT(up_next_in_music), 1),
+    RV_SETTING_BOOL(KEY_IN_MAIN, RV_TEXT(up_next_in_main_menu), 0),
 };
 
 /* The old core's built-in Up Next row in its menu visibility record. */
