@@ -1,0 +1,15 @@
+podcasts = "Podcasts"
+
+[format]
+label = "Định dạng"
+
+[column]
+title = "Tiêu đề"
+composer = "Nhà soạn nhạc"
+genre = "Thể loại"
+rating = "Đánh giá"
+time_zone = "Múi giờ"
+play_count = "Lượt phát"
+skip_count = "Lượt bỏ qua"
+shuffle = "Xáo trộn"
+repeat = "Lặp lại"
