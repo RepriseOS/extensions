@@ -174,5 +174,10 @@ repo = "RepriseOS/repriseos-extensions"
 path = "extensions/vorbis"
 tag_prefix = "vorbis/v"
 
+[wavpack]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/wavpack"
+tag_prefix = "wavpack/v"
+
 [lock-screen]
 repo = "DrRetroMod/lock-screen"

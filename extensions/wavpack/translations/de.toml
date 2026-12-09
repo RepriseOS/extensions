@@ -1,0 +1,3 @@
+["@manifest"]
+name = "WavPack"
+description = "Spielt WavPack-Dateien bis 96 kHz ab: verlustfrei, hybrid und Gleitkomma, Mono und Stereo, mit Vor- und Zurückspulen. Die Modi Fast und Normal über 48 kHz, Very High bis 16 Bit."

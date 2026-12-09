@@ -36,5 +36,6 @@ This repository hosts the source for these RepriseOS extensions and accepts prop
 - [Hi-Res WAV/AIFF](extensions/hires-wav/) plays the WAV files Apple's player skips, AIFF files and plain or float AIFF-C files, up to 32 bits and 96 kHz, floats included. It uses the included [Codec library](extensions/codec/).
 - [Opus](extensions/opus/) plays Ogg Opus files, mono and stereo, with seeking. It uses the included [Codec library](extensions/codec/).
 - [Vorbis](extensions/vorbis/) plays Ogg Vorbis files, mono and stereo, up to 48 kHz, with seeking. It uses the included [Codec library](extensions/codec/).
+- [WavPack](extensions/wavpack/) plays WavPack files up to 96 kHz, lossless, hybrid and float, mono and stereo, with seeking. It uses the included [Codec library](extensions/codec/).
 
 To add your extension to the catalog, open a PR following the [submission guide](catalog/README.md). Later releases are picked up automatically.
