@@ -1,0 +1,21 @@
+id = "rtl"
+name = "RTL Text"
+description = "Shared Hebrew font fallback, bidirectional layout and stock marquee support."
+version = "0.1.0"
+author = "Spencer Spiegelman"
+license = "GPL-3.0-only"
+repository = "https://github.com/RepriseOS/extensions"
+api = "2.17"
+stability = "beta"
+library = true
+exports = ["rtl_prepare_hebrew_ui", "rtl_set_metadata_policy"]
+
+[[module]]
+name = "main"
+trigger = "always"
+
+[[asset]]
+name = "hebrew-glyphs"
+file = "build/hebrew-glyphs.pack"
+preload = "never"
+compress = false
