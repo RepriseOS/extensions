@@ -169,5 +169,10 @@ repo = "RepriseOS/repriseos-extensions"
 path = "extensions/opus"
 tag_prefix = "opus/v"
 
+[vorbis]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/vorbis"
+tag_prefix = "vorbis/v"
+
 [lock-screen]
 repo = "DrRetroMod/lock-screen"

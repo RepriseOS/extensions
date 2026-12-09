@@ -26,6 +26,7 @@ Extensions derived from the RepriseOS core and related work:
   player (FLAC, Hi-Res WAV/AIFF, Opus, Vorbis and WavPack) are based on
   native codec playback by morgenman, RepriseOS pull request #110
   (https://github.com/RepriseOS/repriseos/pull/110).
+  extensions/vorbis/qsort.c is adapted from its payload/codecs/runtime.c.
 
 Third-party work included or built upon:
 

@@ -1,0 +1,3 @@
+details = "Plays Ogg Vorbis files named .ogg or .oga from the Music library, mono and stereo, up to 48 kHz, with seeking. Needs the Codec library."
+
+icon = "assets/codecs.png"

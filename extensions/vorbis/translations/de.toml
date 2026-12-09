@@ -1,0 +1,3 @@
+["@manifest"]
+name = "Vorbis"
+description = "Spielt Ogg-Vorbis-Dateien in Mono und Stereo ab, mit Vor- und Zurückspulen."

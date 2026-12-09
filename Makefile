@@ -6,7 +6,7 @@ extensions := album-artists appearance balance bass-enhancement channels chapter
               equalizer eu-volume-limit extension-info fast-seek fatigue-reduction \
               file-info flac hires-wav homebrew iap-auth-bypass library-sorting \
               long-audio-fix night-shift opus playback-log playback-queue \
-              progress-indicator sleep-timer sound-menu surround usb-debug
+              progress-indicator sleep-timer sound-menu surround usb-debug vorbis
 
 .PHONY: all $(extensions)
 all: $(extensions) $(OUT)/assets.json
