@@ -32,6 +32,7 @@ This repository hosts the source for these RepriseOS extensions and accepts prop
 - [Extension Info](extensions/extension-info/) lists the installed extensions in Settings > Extensions with their state and memory. It also shows how the iPod's memory is used.
 - [USB Debug](extensions/usb-debug/) lets a computer inspect and control the iPod over USB with `reprise debug`, for developers. Its Debugging row in Settings turns it on. Its Disk Mode row lets the iPod sync while Debugging is on.
 - [Codec](extensions/codec/) is the library the format extensions share. It plays their files through Apple's player, with seeking, the volume, the EQ and the audio extensions as for any other track.
+- [FLAC](extensions/flac/) plays FLAC files, mono and stereo, up to 32 bits at 96 kHz, with seeking. It uses the included [Codec library](extensions/codec/).
 - [Hi-Res WAV/AIFF](extensions/hires-wav/) plays the WAV files Apple's player skips, AIFF files and plain or float AIFF-C files, up to 32 bits and 96 kHz, floats included. It uses the included [Codec library](extensions/codec/).
 
 To add your extension to the catalog, open a PR following the [submission guide](catalog/README.md). Later releases are picked up automatically.

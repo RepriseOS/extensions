@@ -1,0 +1,3 @@
+details = "Plays FLAC files from the Music library, mono and stereo, up to 32 bits at 96 kHz, with seeking. Files above 16 bits or 48 kHz are converted down to what the iPod plays, and files above 96 kHz are skipped. Needs the Codec library."
+
+icon = "assets/codecs.png"
