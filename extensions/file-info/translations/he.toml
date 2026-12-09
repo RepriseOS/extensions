@@ -1,0 +1,6 @@
+file_info = "פרטי קובץ"
+
+[field]
+title = "כותרת"
+duration = "משך"
+file_size = "גודל קובץ"

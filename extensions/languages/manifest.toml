@@ -9,6 +9,9 @@ api = "2.16"
 stability = "beta"
 category = "system"
 
+[libraries]
+optional = ["rtl"]
+
 [[module]]
 name = "main"
 trigger = "always"

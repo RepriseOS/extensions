@@ -1,0 +1,16 @@
+# Hebrew rendering fixture. Missing Apple strings use the English base.
+[language]
+name = "עברית"
+locale = "he_IL"
+base = "en_US"
+
+[strings]
+dad00d6 = "מוזיקה"
+dad00dc = "תוספות"
+dad00df = "הגדרות"
+dad00e1 = "מתנגן כעת"
+dad00e4 = "רשימות השמעה"
+dad00e5 = "אמנים"
+dad00e6 = "אלבומים"
+dad00e8 = "שירים"
+dad0830 = "שפה"

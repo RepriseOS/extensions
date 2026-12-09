@@ -5,7 +5,7 @@ extensions := album-artists appearance balance bass-enhancement channels chapter
               chapter-menu clicker-modes compressor cover-grid crossfeed dsp equalizer \
               eu-volume-limit extension-info fast-seek fatigue-reduction file-info \
               homebrew iap-auth-bypass languages library-sorting long-audio-fix \
-              night-shift playback-log playback-queue progress-indicator sleep-timer \
+              night-shift playback-log playback-queue progress-indicator rightflow rtl sleep-timer \
               sound-menu surround usb-debug
 
 .PHONY: all $(extensions)
@@ -42,6 +42,7 @@ check:
 	$(PYTHON) extensions/fatigue-reduction/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/file-info/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/library-sorting/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/rtl/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/surround/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/progress-indicator/tests/run.py "$(abspath $(SDK))"
 	@mkdir -p "$(OUT)"

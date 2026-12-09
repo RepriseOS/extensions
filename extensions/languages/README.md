@@ -62,4 +62,7 @@ Step 5 lists the core's and each extension's texts. Those are translated in `pay
 | Texts read the same conversions as English | `%d` and `%s` in the same order; date templates (`%b %-d %Y`) may reorder theirs |
 | Characters up to U+FFFF | Apple's Helvetica draws Latin, Greek and Cyrillic, including Vietnamese; Chinese, Japanese and Korean come from Apple's CJK fonts |
 
-Apple's fonts draw no right-to-left or joined scripts. Text Apple builds in code, outside its string resources, stays in the base language.
+The Hebrew prototype needs the optional RTL Text library. Its sample file
+covers the main Music menu and a few Settings labels. A build without the
+library leaves the Hebrew row out. Text Apple builds in code, outside its
+string resources, stays in the base language.
