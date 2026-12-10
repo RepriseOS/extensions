@@ -1,4 +1,1 @@
-rightflow = "RightFlow"
-languages = "Languages"
-hebrew = "Hebrew"
-restart_to_apply = "Restart to apply"
+# This package uses the name and description from its manifest.

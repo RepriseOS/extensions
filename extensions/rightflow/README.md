@@ -5,5 +5,7 @@ Cover Flow views, Now Playing, and File Info. Hebrew is currently supported.
 It works with the iPod UI set to English. Install the RTL Text library
 alongside RightFlow and restart.
 
-Settings → RightFlow → Languages controls which scripts RightFlow prepares
-for metadata at startup. Restart after changing the selection.
+With on-demand RTL Text, RightFlow loads script glyphs when matching metadata
+first appears. Installing RightFlow enables automatic RTL metadata. Removing
+`rightflow.rvx` and restarting turns it off. The system Language menu still
+controls the UI language.
