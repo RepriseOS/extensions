@@ -11,6 +11,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from rvt import catalog as catalog_module  # noqa: E402
 from rvt.bitmaps import describe  # noqa: E402
 
+# The credits.toml of the test themes.
+CREDITS = '[package]\ncopyright = ["2026 Tester"]\nlicense = "CC0-1.0"\n'
+
 
 def png(width, height, color_type, rows):
     """A PNG from raw scanlines (each prefixed with its filter byte)."""
