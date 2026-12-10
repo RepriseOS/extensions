@@ -1,7 +1,7 @@
 id = "rtl"
 name = "RTL Text"
 description = "Shared right-to-left text rendering with glyph fallback, bidirectional layout and stock marquee support."
-version = "0.1.9"
+version = "0.1.12"
 author = "Spencer Spiegelman"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
