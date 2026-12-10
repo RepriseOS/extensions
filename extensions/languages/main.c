@@ -21,6 +21,32 @@
 
 #define APPLE_ROWS 21
 
+/* Apple 2.0.5 language table order. */
+static const char *const hebrew_names[APPLE_ROWS] = {
+    "אנגלית",
+    "יפנית",
+    "צ׳כית",
+    "דנית",
+    "גרמנית",
+    "ספרדית",
+    "צרפתית",
+    "יוונית",
+    "איטלקית",
+    "הונגרית",
+    "הולנדית",
+    "נורווגית",
+    "פורטוגזית",
+    "רוסית",
+    "פולנית",
+    "פינית",
+    "שוודית",
+    "טורקית",
+    "קוריאנית",
+    "סינית מפושטת",
+    "סינית מסורתית",
+};
+#define HEBREW_LOCALE_CODE 0x6865494c
+
 enum { KEY_LOCALE = 1 }; /* the chosen language's locale, a string */
 
 rv_extension_handle self;
@@ -192,6 +218,13 @@ static int get_resource(void *svc, uint32_t type, uint32_t id, void **out, const
  * variant ships. The added rows show their endonyms. */
 static const char *row_name(void *model, uint32_t row, const void *next)
 {
+    if (chosen >= 0 && chosen_code == HEBREW_LOCALE_CODE) {
+        if (row < APPLE_ROWS)
+            return hebrew_names[row];
+        uint32_t index = first + row - APPLE_ROWS;
+        if (index < languages_count() && code_of(languages_get(index)->locale) == 0x7669564e)
+            return "וייטנאמית";
+    }
     if (row >= APPLE_ROWS) {
         uint32_t index = first + row - APPLE_ROWS;
         prepare_hebrew_ui(index);

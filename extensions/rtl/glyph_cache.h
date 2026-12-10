@@ -3,5 +3,6 @@
 #pragma once
 
 #include <stdbool.h>
+#include "rv_api.h"
 
-bool rtl_append_hebrew_glyphs(void);
+bool rtl_append_glyph_strikes(rv_extension_handle self);

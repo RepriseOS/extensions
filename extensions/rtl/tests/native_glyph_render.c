@@ -72,7 +72,7 @@ static void check_atlas(const void *font, unsigned ppem, int ascent, int descent
 
         uint8_t pixels[STRIDE * STRIDE];
         memset(pixels, 0x55, sizeof(pixels));
-        uint32_t index = fallback_index(font, glyph->codepoint);
+        uint32_t index = rtl_atlas_index(font, glyph->codepoint);
         assert(index == (bold ? ATLAS_BOLD_INDEX : ATLAS_INDEX) + glyph->codepoint - HEBREW_FIRST);
         assert(native_glyph_render((void *)font, 0, index, pixels, STRIDE));
         unsigned ink = 0;
@@ -106,7 +106,7 @@ int main(void)
     } font = {.size = &size};
     assert(offsetof(struct fake_size, ppem) == FREETYPE_SIZE_PPEM);
     assert(offsetof(struct fake_font, size) == SCALABLE_FONT_SIZE);
-    uint32_t index = fallback_index(&font, dot.codepoint);
+    uint32_t index = rtl_atlas_index(&font, dot.codepoint);
     uint8_t output[9] = {0, 0, 0x55, 0, 0, 0x55, 0x55, 0x55, 0x55};
     assert(native_glyph_render(&font, 0, index, output, 3));
     assert(output[0] == 28 && output[1] == 28 && output[3] == 28 && output[4] == 28);

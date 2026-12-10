@@ -16,7 +16,7 @@ enum { FIELD_BYTES = 768 };
 static rv_extension_handle extension;
 static uint32_t metadata_policy;
 static int prepare_hebrew_ui;
-static int hebrew_ready;
+static int atlas_ready;
 static int demand_started;
 static int atlas_attempted;
 static int append_attempted;
@@ -36,13 +36,13 @@ static void activate_after_demand(void *arg)
     if (append_attempted)
         return;
     append_attempted = 1;
-    if (!hebrew_ready) {
+    if (!atlas_ready) {
         if (atlas_attempted || !metadata_load_hebrew(extension))
             return;
         atlas_attempted = 1;
-        hebrew_ready = 1;
+        atlas_ready = 1;
     }
-    if (rtl_append_hebrew_glyphs()) {
+    if (rtl_append_glyph_strikes(extension)) {
         append_succeeded = 1;
         metadata_policy = delayed_policy;
         rv_ui_redraw(extension);
@@ -61,15 +61,15 @@ static void request_append(void)
  * between draws. */
 static void observe_metadata(const char *text)
 {
-    if (demand_started || !text || !(delayed_policy & RTL_METADATA_HEBREW) ||
+    if (demand_started || !text || !(delayed_policy & RTL_METADATA_ENABLED) ||
         !hebrew_metadata_length(text, FIELD_BYTES))
         return;
     request_append();
 }
 
-static int hebrew_active(void)
+static int rtl_active(void)
 {
-    return hebrew_ready && (prepare_hebrew_ui || (metadata_policy & RTL_METADATA_HEBREW));
+    return atlas_ready && (prepare_hebrew_ui || (metadata_policy & RTL_METADATA_ENABLED));
 }
 
 void *metadata_allocate(size_t bytes)
@@ -85,7 +85,7 @@ void metadata_free(void *block)
 
 /* TextView_DrawString reads this alignment byte before laying out the line. */
 enum { TEXT_HORIZONTAL_ALIGNMENT = 0xe9, TEXT_ALIGN_RIGHT = 2 };
-enum { MARQUEE_CACHE_BOUNDS = 0x44, MARQUEE_CYCLE_WIDTH = 0x58 };
+enum { MARQUEE_CACHE_BOUNDS = 0x44 };
 
 /* The firmware lays out these strings after RVX has reordered them. Reuse
  * the native renderer for the shortened string, including its view styling. */
@@ -107,10 +107,10 @@ static const char *fit_right(void *graphics, char *display, int width)
     return start - 3;
 }
 
-static uint32_t draw_hebrew_text(uint32_t view, uint32_t text, uint32_t style,
+static uint32_t draw_rtl_text(uint32_t view, uint32_t text, uint32_t style,
                                  const void *next)
 {
-    if (!hebrew_active()) {
+    if (!rtl_active()) {
         uint32_t result = rv_hook_next(next, view, text, style, 0, 0, 0);
         observe_metadata((const char *)(uintptr_t)text);
         return result;
@@ -148,7 +148,7 @@ static uint32_t draw_hebrew_text(uint32_t view, uint32_t text, uint32_t style,
 static RV_ARM uint32_t prepare_marquee_line(uint32_t string, const void *next)
 {
     uint32_t original = rv_hook_next(next, string, 0, 0, 0, 0, 0);
-    if (!hebrew_active()) {
+    if (!rtl_active()) {
         observe_metadata((const char *)(uintptr_t)original);
         return original;
     }
@@ -163,7 +163,6 @@ static RV_ARM uint32_t prepare_marquee_line(uint32_t string, const void *next)
 struct marquee_draw {
     uint32_t graphics;
     int32_t bounds[4];
-    uint32_t redrawn_cache;
     int draw_ellipsis;
 };
 
@@ -171,7 +170,7 @@ static struct marquee_draw *rtl_marquee;
 
 static uint32_t draw_marquee(uint32_t view, uint32_t text, uint32_t style, const void *next)
 {
-    if (!hebrew_active()) {
+    if (!rtl_active()) {
         uint32_t result = rv_hook_next(next, view, text, style, 0, 0, 0);
         observe_metadata((const char *)(uintptr_t)text);
         return result;
@@ -196,8 +195,9 @@ static uint32_t draw_marquee(uint32_t view, uint32_t text, uint32_t style, const
     return result;
 }
 
-/* Start at the right edge of the visual line. Advance through the native
- * cycle in screen order, including its empty gap before the line repeats. */
+/* Reflect the native source window and placement independently. The glyph
+ * pixels are already in visual order. The stock controller still owns the
+ * offset, gap, delays, redraws, wrap and reset. */
 static uint32_t blit_marquee(uint32_t graphics, uint32_t cache, uint32_t source,
                              uint32_t destination, const void *next, uint32_t alpha,
                              uint32_t mode)
@@ -208,63 +208,47 @@ static uint32_t blit_marquee(uint32_t graphics, uint32_t cache, uint32_t source,
     const int32_t *bounds = (const void *)(uintptr_t)(cache + MARQUEE_CACHE_BOUNDS);
     const int32_t *src = (const void *)(uintptr_t)source;
     const int32_t *dst = (const void *)(uintptr_t)destination;
-    int32_t view_width = rtl_marquee->bounds[3] - rtl_marquee->bounds[1];
-    int32_t cache_width = bounds[3] - bounds[1];
-    int32_t cycle_width = *(const int32_t *)(uintptr_t)(cache + MARQUEE_CYCLE_WIDTH);
-    int32_t offset = src[1] - bounds[1] - rtl_marquee->bounds[1];
-    if (view_width <= 0 || cache_width <= view_width || cycle_width < cache_width ||
-        offset < 0 || offset >= cycle_width || dst[1] != rtl_marquee->bounds[1] ||
-        dst[3] != rtl_marquee->bounds[3])
-        return rv_hook_next(next, graphics, cache, source, destination, alpha, mode);
-
-    rtl_marquee->redrawn_cache = cache;
-    if (offset == 0) {
+    if (src[1] == bounds[1] + rtl_marquee->bounds[1] &&
+        dst[1] == rtl_marquee->bounds[1] && dst[3] == rtl_marquee->bounds[3]) {
         rtl_marquee->draw_ellipsis = 1;
         return 0;
     }
+    int32_t cache_axis = bounds[1] + bounds[3];
+    int32_t view_axis = rtl_marquee->bounds[1] + rtl_marquee->bounds[3];
+    /* The wrap blit supplies the full cache as its source and relies on
+     * destination clipping. Select the visible slice before reflecting it. */
+    int32_t source_right = src[1] + dst[3] - dst[1];
+    if (source_right > src[3])
+        source_right = src[3];
+    int32_t from[4] = {src[0], cache_axis - source_right, src[2], cache_axis - src[1]};
+    int32_t to[4] = {dst[0], view_axis - dst[3], dst[2], view_axis - dst[1]};
 
-    int32_t start = offset + cache_width - view_width;
-    if (start >= cycle_width)
-        start -= cycle_width;
-    int32_t visible = cache_width - start;
-    if (visible > view_width)
-        visible = view_width;
-    if (visible > 0) {
-        int32_t from[4] = {src[0], bounds[1] + start, src[2], bounds[1] + start + visible};
-        int32_t to[4] = {dst[0], dst[1], dst[2], dst[1] + visible};
-        rv_hook_next(next, graphics, cache, (uintptr_t)from, (uintptr_t)to, alpha, mode);
+    /* Preserve the blank native gap outside the cached glyph bitmap. */
+    if (from[1] < bounds[1]) {
+        to[1] += bounds[1] - from[1];
+        from[1] = bounds[1];
     }
-
-    int32_t repeat_at = cycle_width - start;
-    if (repeat_at < view_width) {
-        int32_t from[4] = {src[0], bounds[1], src[2], bounds[1] + view_width - repeat_at};
-        int32_t to[4] = {dst[0], dst[1] + repeat_at, dst[2], dst[3]};
-        rv_hook_next(next, graphics, cache, (uintptr_t)from, (uintptr_t)to, alpha, mode);
+    if (from[3] > bounds[3]) {
+        to[3] -= from[3] - bounds[3];
+        from[3] = bounds[3];
     }
-    return 0;
-}
-
-static uint32_t blit_marquee_wrap(uint32_t graphics, uint32_t cache, uint32_t source,
-                                  uint32_t destination, const void *next, uint32_t alpha,
-                                  uint32_t mode)
-{
-    if (rtl_marquee && rtl_marquee->graphics == graphics && rtl_marquee->redrawn_cache == cache)
+    if (from[1] >= from[3])
         return 0;
-    return rv_hook_next(next, graphics, cache, source, destination, alpha, mode);
+    return rv_hook_next(next, graphics, cache, (uintptr_t)from, (uintptr_t)to, alpha, mode);
 }
 
-static uint32_t preload_hebrew(uint32_t preloader, uint32_t screen, const void *next)
+static uint32_t preload_rtl_glyphs(uint32_t preloader, uint32_t screen, const void *next)
 {
     static const uint8_t music_fields[] = {0, 1, 2, 3, 5};
-    if (prepare_hebrew_ui && !hebrew_ready && !atlas_attempted) {
+    if (prepare_hebrew_ui && !atlas_ready && !atlas_attempted) {
         atlas_attempted = 1;
         if (metadata_load_hebrew(extension)) {
-            hebrew_ready = 1;
+            atlas_ready = 1;
             metadata_policy = delayed_policy;
         }
     }
-    void *fields = (metadata_policy & RTL_METADATA_HEBREW) ? ImportGlyphFields_Get() : NULL;
-    if (fields && hebrew_ready) {
+    void *fields = (metadata_policy & RTL_METADATA_ENABLED) ? ImportGlyphFields_Get() : NULL;
+    if (fields && atlas_ready) {
         uint16_t codepoints[HEBREW_LAST - HEBREW_FIRST + 1];
         unsigned count = 0;
         for (unsigned codepoint = HEBREW_FIRST; codepoint <= HEBREW_LAST; ++codepoint)
@@ -277,15 +261,15 @@ static uint32_t preload_hebrew(uint32_t preloader, uint32_t screen, const void *
 }
 
 static const struct rv_hook hooks[] = {
-    RV_HOOK_FILTER(RV_SITE_TextView_DrawString_entry, draw_hebrew_text),
+    RV_HOOK_FILTER(RV_SITE_TextView_DrawString_entry, draw_rtl_text),
     RV_HOOK_FILTER(RV_SITE_MarqueeTextView_PrepareLine_GetUtf8_call, prepare_marquee_line),
-    RV_HOOK_FILTER(RV_SITE_UI_PreloadScreenGlyphs_AddScreenDefinition_call, preload_hebrew),
+    RV_HOOK_FILTER(RV_SITE_UI_PreloadScreenGlyphs_AddScreenDefinition_call, preload_rtl_glyphs),
     RV_HOOK_FILTER(RV_SITE_MarqueeTextView_Draw_slot, draw_marquee),
     RV_HOOK_FILTER(RV_SITE_ScalableFont_GetGlyphIndex_slot, native_glyph_index),
     RV_HOOK_FILTER(RV_SITE_ScalableFont_GetGlyphMetrics_slot, native_glyph_metrics),
     RV_HOOK_POINTER(RV_SITE_ScalableFont_RenderGlyph_slot, native_glyph_render),
     RV_HOOK_FILTER(RV_SITE_MarqueeTextView_Draw_CopyVisibleRect_call, blit_marquee),
-    RV_HOOK_FILTER(RV_SITE_MarqueeTextView_Draw_CopyWrappedRect_call, blit_marquee_wrap),
+    RV_HOOK_FILTER(RV_SITE_MarqueeTextView_Draw_CopyWrappedRect_call, blit_marquee),
 };
 
 void rtl_set_metadata_policy(uint32_t policy)
