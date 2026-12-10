@@ -15,6 +15,7 @@
 #include "rv_api.h"
 #include "rv_sites.h"
 #include "rv_ui.h"
+#include "rtl.h"
 #include <stddef.h>
 
 #define APPLE_ROWS 21
@@ -27,6 +28,7 @@ rv_extension_handle self;
 static uint32_t first;
 static int chosen = -1; /* the list index of the language in use */
 static uint32_t chosen_code;
+static int hebrew_ui_requested;
 
 /* A language's bank and image in Apple's heap. Apple's static text views keep
  * pointers into the image they were built from, so a bank once used stays
@@ -48,6 +50,18 @@ static void *service(void)
 static void *banks(void)
 {
     return (uint8_t *)service() + BankResourceService_banks;
+}
+
+static void prepare_hebrew_ui(uint32_t index)
+{
+    if (hebrew_ui_requested || index >= languages_count())
+        return;
+    const char *locale = languages_get(index)->locale;
+    if (locale[0] == 'h' && locale[1] == 'e' && locale[2] == '_' &&
+        rtl_prepare_hebrew_ui) {
+        hebrew_ui_requested = 1;
+        (rtl_prepare_hebrew_ui)();
+    }
 }
 
 /* Apple's four-character code of a locale, "de_DE" -> 'deDE'. 0 for en_US,
@@ -101,6 +115,7 @@ static int take(uint32_t index)
     BankResourceService_RegisterBank(service(), chosen_code, k->bank, 0);
     bank = k->bank;
     chosen = (int)index;
+    prepare_hebrew_ui(index);
     return 1;
 }
 
@@ -188,8 +203,11 @@ static int get_resource(void *svc, uint32_t type, uint32_t id, void **out, const
  * variant ships. The added rows show their endonyms. */
 static const char *row_name(void *model, uint32_t row, const void *next)
 {
-    if (row >= APPLE_ROWS)
-        return languages_name(first + row - APPLE_ROWS);
+    if (row >= APPLE_ROWS) {
+        uint32_t index = first + row - APPLE_ROWS;
+        prepare_hebrew_ui(index);
+        return languages_name(index);
+    }
     char locale[6] = "en_US";
     uint32_t code = RV_FIELD(apple_row(row), SettingsLanguage_code, uint32_t);
     if (code) {
@@ -199,8 +217,10 @@ static const char *row_name(void *model, uint32_t row, const void *next)
         locale[4] = (char)code;
     }
     int index = languages_find(locale);
-    if (index >= 0 && (uint32_t)index < first)
+    if (index >= 0 && (uint32_t)index < first) {
+        prepare_hebrew_ui((uint32_t)index);
         return languages_name((uint32_t)index);
+    }
     return (const char *)rv_hook_next(next, (uint32_t)model, row, 0, 0, 0, 0);
 }
 

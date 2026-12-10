@@ -1,0 +1,20 @@
+The RTL Text library is licensed under GPL-3.0-only. See ../../COPYING.
+
+SheenBidi v2.9.0 is vendored at commit
+83f77108a2873600283f6da4b326a2dca7a3a7a6 under Apache-2.0.
+See https://github.com/Tehreer/SheenBidi and licenses/SheenBidi-Apache-2.0.txt.
+The vendor source files retain their upstream notices.
+
+The two Hebrew glyph atlases are derived from the static Regular and Bold
+fonts in the `NotoSansHebrew/full/ttf/` directory of Noto Sans Hebrew v3.001,
+under the SIL Open Font License 1.1. See licenses/Noto-Sans-Hebrew-OFL.txt.
+The released font files identify Copyright 2024 The Noto Project Authors.
+Release: https://github.com/notofonts/hebrew/releases/tag/NotoSansHebrew-v3.001
+Source revision: 036f3206f67caac235cf8546a7751d3440771a7e
+
+SHA-256 of NotoSansHebrew-v3.001.zip:
+df0a71814b4e63644cf40fcc4529111b61266b7a2dafbe95068b29a7520cc3cb
+SHA-256 of NotoSansHebrew-Regular.ttf:
+671951828bd5c95db818e5bb12dcea2d0c0dda00311888522be061ee6835125e
+SHA-256 of NotoSansHebrew-Bold.ttf:
+96f88305d31a8432f0fe6648c853cb9ef77db8e52ada8948ed0c577037d45423

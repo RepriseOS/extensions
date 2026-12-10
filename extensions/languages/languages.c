@@ -2,6 +2,7 @@
 
 #include "languages.h"
 #include "osos-2.0.5.h"
+#include "rtl.h"
 #include <stddef.h>
 
 #define ASSET "apple"
@@ -12,6 +13,7 @@
 static uint8_t *head;
 static const struct language *list;
 static uint32_t count;
+static uint8_t visible[LANGUAGES_MAX];
 
 uint32_t languages_read(void)
 {
@@ -28,13 +30,24 @@ uint32_t languages_read(void)
         rv_free(self, block);
         return 0;
     }
+    const struct language *records = (const struct language *)(block + sizeof top);
+    count = 0;
+    for (uint32_t i = 0; i < top[1]; i++)
+        if (records[i].name >= top[2] || records[i].locale[7] || records[i].base[7] ||
+            records[i].bytes > LANGUAGE_MAX_BYTES) {
+            rv_free(self, block);
+            return 0;
+        }
     head = block;
-    list = (const struct language *)(block + sizeof top);
-    count = top[1];
-    for (uint32_t i = 0; i < count; i++)
-        if (list[i].name >= top[2] || list[i].locale[7] || list[i].base[7] ||
-            list[i].bytes > LANGUAGE_MAX_BYTES)
-            count = 0;
+    list = records;
+    for (uint32_t i = 0; i < top[1]; i++) {
+        const char *tag = list[i].locale;
+        if (tag[0] == 'h' && tag[1] == 'e' && tag[2] == '_') {
+            if (!rtl_prepare_hebrew_ui)
+                continue;
+        }
+        visible[count++] = (uint8_t)i;
+    }
     return count;
 }
 
@@ -45,12 +58,12 @@ uint32_t languages_count(void)
 
 const struct language *languages_get(uint32_t index)
 {
-    return index < count ? &list[index] : NULL;
+    return index < count ? &list[visible[index]] : NULL;
 }
 
 const char *languages_name(uint32_t index)
 {
-    return index < count ? (const char *)head + list[index].name : "";
+    return index < count ? (const char *)head + list[visible[index]].name : "";
 }
 
 static int same(const char *a, const char *b)
@@ -63,7 +76,7 @@ static int same(const char *a, const char *b)
 int languages_find(const char *locale)
 {
     for (uint32_t i = 0; i < count; i++)
-        if (same(list[i].locale, locale))
+        if (same(list[visible[i]].locale, locale))
             return (int)i;
     return -1;
 }
@@ -86,11 +99,11 @@ uint8_t *languages_select(uint32_t index, uint32_t *bytes, uint32_t before)
 {
     if (index >= count)
         return NULL;
-    uint32_t n = list[index].bytes, got;
+    uint32_t n = list[visible[index]].bytes, got;
     uint8_t *block = Runtime_OperatorNew(before + n);
     if (!block)
         return NULL;
-    if (rv_asset_read(self, ASSET, list[index].offset, block + before, n, &got) != RV_OK ||
+    if (rv_asset_read(self, ASSET, list[visible[index]].offset, block + before, n, &got) != RV_OK ||
         got != n || !languages_valid(block + before, n)) {
         Runtime_OperatorDelete(block);
         return NULL;
