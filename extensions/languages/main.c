@@ -187,8 +187,26 @@ static void add_names(void *set)
 static uint32_t build_names(uint32_t preloader, uint32_t kind, uint32_t incremental,
                             const void *next)
 {
-    if (languages_count())
-        preload_glyphs((void *)preloader, incremental, NULL, add_names);
+    void *list = (void *)FontCache_Instance[2];
+    uint32_t count = list ? RV_FIELD(list, Array_count, uint32_t) : 0;
+    for (uint32_t i = 0; i < count; i++) {
+        void *entry = NULL;
+        if (!RV_METHOD(list, Array_get_method, int (*)(void *, int, void *))(list, (int)i, &entry) ||
+            !entry || RV_FIELD(entry, ScaledFontEntry_size, int16_t) > 80)
+            continue;
+        void *font = RV_FIELD(entry, ScaledFontEntry_font, void *);
+        if (!font || !RV_METHOD(font, Font_uses_glyph_set_method, int (*)(void *))(font))
+            continue;
+        RV_METHOD(font, Font_open_method, void (*)(void *))(font);
+        void *set = RV_METHOD(font, Font_glyph_set_method, void *(*)(void *))(font);
+        for (uint32_t n = 0; n < languages_count(); n++)
+            BitSet_AddUtf8(set, languages_name(n));
+        if (chosen >= 0 && chosen_code == HEBREW_LOCALE_CODE) {
+            for (unsigned n = 0; n < APPLE_ROWS; n++)
+                BitSet_AddUtf8(set, hebrew_names[n]);
+            BitSet_AddUtf8(set, "וייטנאמית");
+        }
+    }
     return rv_hook_next(next, preloader, kind, incremental, 0, 0, 0);
 }
 
