@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 /* The theme file, /Reprise/Themes/<id>.rvt: a header, then one appearance pack
- * for light and one for dark, either optional. The layout is documented in
- * themes/docs/format.md; this header is its one source of numbers,
- * vendored by the appearance extension byte for byte. All integers are
+ * for light and one for dark, either optional, then the theme's notice when it
+ * names one and the text of its licence. The layout is documented in
+ * themes/docs/format.md; this header is its one source of numbers, which
+ * the appearance extension builds against. All integers are
  * little-endian. A reader accepts exactly RVT_VERSION and places the packs by
  * the header's own header-bytes field, never by RVT_HEADER_BYTES.
  *
@@ -29,8 +30,8 @@
 #define RVT_H
 
 #define RVT_MAGIC 0x30545652u /* "RVT0" */
-#define RVT_VERSION 6
-#define RVT_HEADER_BYTES 416
+#define RVT_VERSION 7
+#define RVT_HEADER_BYTES 440
 #define RVT_FINGERPRINT_BYTES 8
 #define RVT_ID_BYTES 32
 #define RVT_NAME_BYTES 48
@@ -38,6 +39,8 @@
 #define RVT_AUTHOR_BYTES 64
 #define RVT_LICENSE_BYTES 32
 #define RVT_REPOSITORY_BYTES 168
+#define RVT_NOTICE_MAX 8192         /* bytes of a notice */
+#define RVT_LICENSE_TEXT_MAX 65536  /* bytes of a licence text */
 
 /* Header field offsets. The CRC covers the first RVT_HEADER_BYTES with its own
  * word as zero. The text fields are non-empty, end in a NUL and are zero after
@@ -58,6 +61,16 @@
 #define RVT_HEADER_AUTHOR 152        /* RVT_AUTHOR_BYTES, UTF-8 */
 #define RVT_HEADER_LICENSE 216       /* RVT_LICENSE_BYTES, an SPDX id */
 #define RVT_HEADER_REPOSITORY 248    /* RVT_REPOSITORY_BYTES, an https:// URL */
+/* The notice and the licence text follow the packs, each 4-byte aligned, as
+ * raw UTF-8 with line feeds and paragraphs separated by a blank line. The
+ * notice is absent with offset, bytes and CRC 0; the licence text is always
+ * there. */
+#define RVT_HEADER_NOTICE_OFFSET 416       /* u32 */
+#define RVT_HEADER_NOTICE_BYTES 420        /* u32, at most RVT_NOTICE_MAX */
+#define RVT_HEADER_NOTICE_CRC 424          /* u32, CRC-32 of the notice */
+#define RVT_HEADER_LICENSE_TEXT_OFFSET 428 /* u32 */
+#define RVT_HEADER_LICENSE_TEXT_BYTES 432  /* u32, 1 to RVT_LICENSE_TEXT_MAX */
+#define RVT_HEADER_LICENSE_TEXT_CRC 436    /* u32, CRC-32 of the licence text */
 
 #define RVT_APPEARANCE_LIGHT 1
 #define RVT_APPEARANCE_DARK 2

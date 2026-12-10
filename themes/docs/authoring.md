@@ -4,8 +4,8 @@ A theme is a folder compiled into one `.rvt` file. It sets colours, a palette pe
 
 ## Quickstart
 
-1. `python3 -m rvt new mytheme` writes `mytheme/theme.toml` with every role and option commented out, and empty `light/` and `dark/` folders, each with `apple/`, `reprise/` and `extensions/`. Run `python3 -m rvt` from the `themes/` directory.
-2. Edit `theme.toml`. Put art in `light/apple/` and `dark/apple/`, named after the [bitmaps](bitmaps.md) it replaces, and [extension bitmaps](#extension-bitmaps) in `light/extensions/<id>/` and `dark/extensions/<id>/`.
+1. `python3 -m rvt new mytheme` writes `mytheme/theme.toml` with every role and option commented out, `mytheme/credits.toml`, and empty `light/` and `dark/` folders, each with `apple/`, `reprise/` and `extensions/`. Run `python3 -m rvt` from the `themes/` directory.
+2. Edit `theme.toml` and `credits.toml`. Put art in `light/apple/` and `dark/apple/`, named after the [bitmaps](bitmaps.md) it replaces, and [extension bitmaps](#extension-bitmaps) in `light/extensions/<id>/` and `dark/extensions/<id>/`.
 3. `python3 -m rvt check mytheme` prints what each rule matched, the warnings and a size table. It writes nothing.
 4. `python3 -m rvt compile mytheme` writes `dist/mytheme/mytheme.rvt` and `report.json`. `--strict` turns warnings into errors.
 5. Copy `mytheme.rvt` to `/Reprise/Themes/` on the iPod. It appears under Settings > Appearance > Theme.
@@ -15,6 +15,7 @@ The iPod derives the theme's art from `/Reprise/Firmware/reprise.bin`, so that f
 ```
 mytheme/
   theme.toml
+  credits.toml      the copyright lines, the licence and the outside work the theme contains
   light/
     apple/          art for the light appearance: a PNG per replaced Apple bitmap, a TOML per derived one
     extensions/     one folder per extension id, with a PNG per bitmap asset it replaces
@@ -31,8 +32,7 @@ schema = 1
 id = "mytheme"          # the file's stem; "classic" is the built-in theme
 name = "My Theme"       # shown in Settings
 version = "1.0"         # up to 31 printable ASCII characters
-author = "..."          # up to 63 UTF-8 bytes
-license = "CC-BY-4.0"   # an SPDX id
+author = "Your Name"      # up to 63 UTF-8 bytes
 repository = "https://github.com/you/themes"  # an https:// URL of up to 167 characters
 
 [light]
@@ -62,7 +62,7 @@ solid_coverage = ["Settings_AppleLogo_Image"]
 [dark]                  # the same tables; an empty table is Classic dark colours and no art
 ```
 
-`version`, `author`, `license` and `repository` are required. The compiler writes them into the file's header. One repository can hold several themes.
+`version`, `author` and `repository` are required. The compiler writes them into the file's header. One repository can hold several themes.
 
 Declare `[light]`, `[dark]` or both. For a missing appearance the iPod keeps Classic, and turning Dark Mode on with a light-only theme says the theme has no dark appearance. Unknown keys are rejected. `fonts`, `layouts`, `metrics`, `animations`, `sounds`, `strings` and `wallpapers` are rejected as unsupported.
 
@@ -162,6 +162,39 @@ Stock blue art for selection, focus and progress that the theme leaves stock is 
 Stock white art of highlighted rows that the theme leaves stock and untinted takes `on_accent` while `on_accent` differs from white. This covers the submenu chevron, the Settings checkmark, the playing and video icons, the Genius icons, the Genius slider icon and the podcast new-item dots.
 
 Screens RepriseOS draws itself use `dim`, `paragraph`, `fill`, `separator` and `accent_wash` for their greys and the selected cell. They draw the highlighted row or the cell being edited on the lists' selection bar with `on_accent` text, and use `accent_text` for accent text.
+
+## credits.toml
+
+`credits.toml` sits beside `theme.toml` and is required. It names who holds the theme's own work, the theme's licence and each outside work the theme contains. The compiler writes two pages from it into the file: the Notice page and the Licence page. Settings > RepriseOS Info shows both. `[package] license` is the licence in the file's header.
+
+```toml
+[package]
+copyright = ["2026 Your Name"]   # required: the copyright lines of the theme's own work
+license = "CC-BY-4.0"            # required: an SPDX id or LicenseRef-<Name>, up to 31 characters
+license_file = "LICENSE"         # optional: the licence text, see below
+notice = "Free text on the Notice page, after the contributors."  # optional
+
+[[part]]                          # one per outside work, in the order the Notice page lists them
+name = "Example Icons"            # required: the label on both pages
+by = "Upstream Author"            # optional: who made it
+source = "github.com/example/icons, Icons.ttf"  # optional: where to find it
+used_for = "the glyphs of the artwork"  # optional: what the theme uses it for, without "Used for"
+license = "MIT"                   # required: one SPDX id or LicenseRef-<Name>
+copyright = ["2016 Upstream Author"]  # optional under a no-notice licence (NO_NOTICE in rvt/credits.py) or when license_file has copyright lines
+license_file = "LICENSE.example-icons"   # optional: the upstream licence file
+```
+
+The SDK's `docs/credits.md` is the full reference: every key, the rules and the layout of both pages. Extensions and eApps use the same file. In short:
+
+- A copyright value is the text after "Copyright (C)", which the compiler writes.
+- The compiler has the texts of the GPL and LGPL family, MPL-2.0, Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, 0BSD, Zlib, CC-BY-4.0, CC-BY-SA-4.0 and CC0-1.0. Any other licence and every `LicenseRef-<Name>` need `license_file`, a file in the theme folder. Set `license_file` too when the upstream wording differs from the template, such as a named organisation in BSD-3-Clause.
+- The header's licence field holds 31 characters. A `WITH` exception does not fit: write the licence's id and put the exception in its `license_file`.
+- The Notice page starts with the copyright lines, the licence and the repository. The package's `notice` follows, then one paragraph per part and a pointer to the Licence page.
+- The Licence page starts with the package licence. Other licence texts follow from smallest to largest. Each section shows the text's title, the names it covers with their copyright lines, then the text.
+- Every text holds only the system font's characters: printable ASCII, U+00A0 to U+017F and `– — ‘ ’ “ ” „ • … € ™`. Files are UTF-8. Notices and licence files are written in paragraphs separated by blank lines.
+- The Notice page holds at most 8 KiB. The Licence page holds at most 64 KiB in three parts of 24,000 bytes. A larger page stops the compile.
+
+A theme is data. Its author picks its licence. Art derived from Classic's dark background or other RepriseOS art is GPL-3.0-only. A theme with such art is GPL-3.0-only too. A theme holds no Apple pixels; recolour rules over Apple's art are fine.
 
 ## Art
 
