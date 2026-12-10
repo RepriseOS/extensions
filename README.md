@@ -34,3 +34,5 @@ This repository hosts the source for these RepriseOS extensions and accepts prop
 - [Languages](extensions/languages/) adds languages Apple lacks to Settings > Language, and regional variants of Apple's languages. Apple's menus, the core and the extensions switch to the chosen language.
 
 To add your extension to the catalog, open a PR following the [submission guide](catalog/README.md). Later releases are picked up automatically.
+
+Each extension's `NOTICE` and `LICENSE` come from its `credits.toml` through `make credits`. A workflow adds contributors to `credits.toml` after each merge.

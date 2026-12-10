@@ -1,5 +1,6 @@
 [package]
 copyright = ["RepriseOS contributors"]
+contributors = ["paviro (Maintainer)", "lgreitis (Maintainer)", "MeowIce", "alexballvideos-netizen", "kayboll"]
 
 [[part]]
 name = "Cupertino Icons"

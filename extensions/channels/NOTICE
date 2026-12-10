@@ -1,0 +1,13 @@
+Copyright (C) RepriseOS contributors
+
+GPL-3.0-only. Provided as is, without warranty of any kind.
+
+Source: github.com/RepriseOS/extensions
+
+Contributors:
+lgreitis (Maintainer)
+paviro (Maintainer)
+
+Rockbox channel modes by Thom Johansen and Michael Sevakis. Source: github.com/Rockbox/rockbox, lib/rbcodec/dsp/channel_mode.c. Used for the channel modes. GPL-2.0-or-later, used here under GPL-3.0-only. Modified by RepriseOS contributors, 2026.
+
+The licence texts are in the LICENSE file.

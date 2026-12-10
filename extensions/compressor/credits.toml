@@ -1,5 +1,6 @@
 [package]
 copyright = ["RepriseOS contributors"]
+contributors = ["paviro (Maintainer)"]
 
 [[part]]
 name = "Rockbox compressor"

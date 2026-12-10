@@ -1,5 +1,6 @@
 [package]
 copyright = ["RepriseOS contributors"]
+contributors = ["paviro (Maintainer)", "lgreitis (Maintainer)"]
 notice = """
 The Simple mode is Jan Meier's passive crossfeed circuit.
 """

@@ -54,6 +54,25 @@ check: check-credits
 	    -o "$(OUT)/test-playback-log"
 	"$(OUT)/test-playback-log"
 
+# The NOTICE and LICENSE files beside each credits.toml are generated from it.
+# `make credits` writes them; `make check-credits` fails when one differs.
+credits_flags :=
+.PHONY: credits
+credits: credits_flags :=
+credits: write-credits
+check-credits: credits_flags := --check
+check-credits: write-credits
+
+.PHONY: write-credits
+write-credits:
+	@for extension in $(extensions); do \
+	    $(PYTHON) "$(abspath $(SDK))/credits.py" write --kind extension \
+	        extensions/$$extension/credits.toml $(credits_flags) || exit 1; \
+	done
+	@$(PYTHON) "$(abspath $(SDK))/credits.py" write --kind theme --name Classic \
+	    --repository https://github.com/RepriseOS/extensions \
+	    themes/themes/classic/credits.toml $(credits_flags)
+
 check-credits:
 	@for extension in $(extensions); do \
 	    test -f extensions/$$extension/credits.toml || \

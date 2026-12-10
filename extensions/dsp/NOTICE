@@ -1,0 +1,13 @@
+Copyright (C) RepriseOS contributors
+
+GPL-3.0-only. Provided as is, without warranty of any kind.
+
+Source: github.com/RepriseOS/extensions
+
+Contributors:
+paviro (Maintainer)
+lgreitis (Maintainer)
+
+Rockbox shelving filters by Thom Johansen. Source: github.com/Rockbox/rockbox, lib/rbcodec/dsp/dsp_filter.c, filter_shelf_coefs and filter_bishelf_coefs. Used for the shelving filters. GPL-2.0-or-later, used here under GPL-3.0-only. Modified by RepriseOS contributors, 2026.
+
+The licence texts are in the LICENSE file.

@@ -1,0 +1,14 @@
+Copyright (C) RepriseOS contributors
+
+GPL-3.0-only. Provided as is, without warranty of any kind.
+
+Source: github.com/RepriseOS/extensions
+
+Contributors:
+paviro (Maintainer)
+
+Rockbox auditory fatigue reduction by Chiwen Chang. Source: github.com/Rockbox/rockbox, lib/rbcodec/dsp/afr.c. Used for the auditory fatigue reduction filters. GPL-2.0-or-later, used here under GPL-3.0-only. Modified by RepriseOS contributors, 2026.
+
+Cupertino Icons by Vladimir Kharlampidi. Source: github.com/flutter/packages, CupertinoIcons.ttf. Used for the Settings ear icon. MIT.
+
+The licence texts are in the LICENSE file.

@@ -5,9 +5,10 @@ The contributors are recorded in this repository's git history.
 Files that carry an "Adapted from" or copyright header keep that header.
 
 Each extension has a credits.toml in extensions/<id>/. It names who holds the
-extension's own work. It lists the outside works the extension contains. The
-packer writes a Notice page and a Licence page from it into the extension's
-.rvx. Settings > RepriseOS Info shows both pages.
+extension's own work and its contributors. It lists the outside works the
+extension contains. The packer writes a Notice page and a Licence page from it
+into the extension's .rvx. Settings > RepriseOS Info shows both pages. `make
+credits` writes the same pages as NOTICE and LICENSE beside each credits.toml.
 
 The rvt compiler and the themes in themes/ are credited in themes/NOTICE.
 
