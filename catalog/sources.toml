@@ -156,3 +156,6 @@ tag_prefix = "languages/v"
 
 [lock-screen]
 repo = "DrRetroMod/lock-screen"
+
+[skip]
+repo = "matteosandrin/ipod-skip"
