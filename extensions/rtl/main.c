@@ -16,7 +16,7 @@ enum { FIELD_BYTES = 768 };
 static rv_extension_handle extension;
 static uint32_t metadata_policy;
 static int prepare_hebrew_ui;
-static int hebrew_ready;
+static int atlas_ready;
 static int demand_started;
 static int atlas_attempted;
 static int append_attempted;
@@ -36,11 +36,11 @@ static void activate_after_demand(void *arg)
     if (append_attempted)
         return;
     append_attempted = 1;
-    if (!hebrew_ready) {
+    if (!atlas_ready) {
         if (atlas_attempted || !metadata_load_hebrew(extension))
             return;
         atlas_attempted = 1;
-        hebrew_ready = 1;
+        atlas_ready = 1;
     }
     if (rtl_append_hebrew_glyphs()) {
         append_succeeded = 1;
@@ -61,15 +61,15 @@ static void request_append(void)
  * between draws. */
 static void observe_metadata(const char *text)
 {
-    if (demand_started || !text || !(delayed_policy & RTL_METADATA_HEBREW) ||
+    if (demand_started || !text || !(delayed_policy & RTL_METADATA_ENABLED) ||
         !hebrew_metadata_length(text, FIELD_BYTES))
         return;
     request_append();
 }
 
-static int hebrew_active(void)
+static int rtl_active(void)
 {
-    return hebrew_ready && (prepare_hebrew_ui || (metadata_policy & RTL_METADATA_HEBREW));
+    return atlas_ready && (prepare_hebrew_ui || (metadata_policy & RTL_METADATA_ENABLED));
 }
 
 void *metadata_allocate(size_t bytes)
@@ -107,10 +107,10 @@ static const char *fit_right(void *graphics, char *display, int width)
     return start - 3;
 }
 
-static uint32_t draw_hebrew_text(uint32_t view, uint32_t text, uint32_t style,
+static uint32_t draw_rtl_text(uint32_t view, uint32_t text, uint32_t style,
                                  const void *next)
 {
-    if (!hebrew_active()) {
+    if (!rtl_active()) {
         uint32_t result = rv_hook_next(next, view, text, style, 0, 0, 0);
         observe_metadata((const char *)(uintptr_t)text);
         return result;
@@ -148,7 +148,7 @@ static uint32_t draw_hebrew_text(uint32_t view, uint32_t text, uint32_t style,
 static RV_ARM uint32_t prepare_marquee_line(uint32_t string, const void *next)
 {
     uint32_t original = rv_hook_next(next, string, 0, 0, 0, 0, 0);
-    if (!hebrew_active()) {
+    if (!rtl_active()) {
         observe_metadata((const char *)(uintptr_t)original);
         return original;
     }
@@ -171,7 +171,7 @@ static struct marquee_draw *rtl_marquee;
 
 static uint32_t draw_marquee(uint32_t view, uint32_t text, uint32_t style, const void *next)
 {
-    if (!hebrew_active()) {
+    if (!rtl_active()) {
         uint32_t result = rv_hook_next(next, view, text, style, 0, 0, 0);
         observe_metadata((const char *)(uintptr_t)text);
         return result;
@@ -253,18 +253,18 @@ static uint32_t blit_marquee_wrap(uint32_t graphics, uint32_t cache, uint32_t so
     return rv_hook_next(next, graphics, cache, source, destination, alpha, mode);
 }
 
-static uint32_t preload_hebrew(uint32_t preloader, uint32_t screen, const void *next)
+static uint32_t preload_rtl_glyphs(uint32_t preloader, uint32_t screen, const void *next)
 {
     static const uint8_t music_fields[] = {0, 1, 2, 3, 5};
-    if (prepare_hebrew_ui && !hebrew_ready && !atlas_attempted) {
+    if (prepare_hebrew_ui && !atlas_ready && !atlas_attempted) {
         atlas_attempted = 1;
         if (metadata_load_hebrew(extension)) {
-            hebrew_ready = 1;
+            atlas_ready = 1;
             metadata_policy = delayed_policy;
         }
     }
-    void *fields = (metadata_policy & RTL_METADATA_HEBREW) ? ImportGlyphFields_Get() : NULL;
-    if (fields && hebrew_ready) {
+    void *fields = (metadata_policy & RTL_METADATA_ENABLED) ? ImportGlyphFields_Get() : NULL;
+    if (fields && atlas_ready) {
         uint16_t codepoints[HEBREW_LAST - HEBREW_FIRST + 1];
         unsigned count = 0;
         for (unsigned codepoint = HEBREW_FIRST; codepoint <= HEBREW_LAST; ++codepoint)
@@ -277,9 +277,9 @@ static uint32_t preload_hebrew(uint32_t preloader, uint32_t screen, const void *
 }
 
 static const struct rv_hook hooks[] = {
-    RV_HOOK_FILTER(RV_SITE_TextView_DrawString_entry, draw_hebrew_text),
+    RV_HOOK_FILTER(RV_SITE_TextView_DrawString_entry, draw_rtl_text),
     RV_HOOK_FILTER(RV_SITE_MarqueeTextView_PrepareLine_GetUtf8_call, prepare_marquee_line),
-    RV_HOOK_FILTER(RV_SITE_UI_PreloadScreenGlyphs_AddScreenDefinition_call, preload_hebrew),
+    RV_HOOK_FILTER(RV_SITE_UI_PreloadScreenGlyphs_AddScreenDefinition_call, preload_rtl_glyphs),
     RV_HOOK_FILTER(RV_SITE_MarqueeTextView_Draw_slot, draw_marquee),
     RV_HOOK_FILTER(RV_SITE_ScalableFont_GetGlyphIndex_slot, native_glyph_index),
     RV_HOOK_FILTER(RV_SITE_ScalableFont_GetGlyphMetrics_slot, native_glyph_metrics),
