@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-#include "glyph_cache.h"
 #include "hebrew_visual.h"
 #include "metadata_draw.h"
 #include "native_glyphs.h"
@@ -17,55 +16,7 @@ static rv_extension_handle extension;
 static uint32_t metadata_policy;
 static int prepare_hebrew_ui;
 static int atlas_ready;
-static int demand_started;
 static int atlas_attempted;
-static int append_attempted;
-static int append_succeeded;
-static uint32_t readiness_polls;
-static uint32_t delayed_policy;
-
-static void activate_after_demand(void *arg)
-{
-    (void)arg;
-    void *model = UI_GetSelectionModel();
-    if (!model || !SelectionModel_GlyphsReady(model)) {
-        if (++readiness_polls <= 20)
-            rv_timer_start(extension, 250, 0, activate_after_demand, NULL);
-        return;
-    }
-    if (append_attempted)
-        return;
-    append_attempted = 1;
-    if (!atlas_ready) {
-        if (atlas_attempted || !metadata_load_hebrew(extension))
-            return;
-        atlas_attempted = 1;
-        atlas_ready = 1;
-    }
-    if (rtl_append_glyph_strikes(extension)) {
-        append_succeeded = 1;
-        metadata_policy = delayed_policy;
-        rv_ui_redraw(extension);
-    }
-}
-
-static void request_append(void)
-{
-    if (demand_started)
-        return;
-    demand_started = 1;
-    rv_timer_start(extension, 1, 0, activate_after_demand, NULL);
-}
-
-/* The timer runs after the draw unwinds so glyph-cache changes happen
- * between draws. */
-static void observe_metadata(const char *text)
-{
-    if (demand_started || !text || !(delayed_policy & RTL_METADATA_ENABLED) ||
-        !hebrew_metadata_length(text, FIELD_BYTES))
-        return;
-    request_append();
-}
 
 static int rtl_active(void)
 {
@@ -110,11 +61,8 @@ static const char *fit_right(void *graphics, char *display, int width)
 static uint32_t draw_rtl_text(uint32_t view, uint32_t text, uint32_t style,
                                  const void *next)
 {
-    if (!rtl_active()) {
-        uint32_t result = rv_hook_next(next, view, text, style, 0, 0, 0);
-        observe_metadata((const char *)(uintptr_t)text);
-        return result;
-    }
+    if (!rtl_active())
+        return rv_hook_next(next, view, text, style, 0, 0, 0);
 
     char visual[FIELD_BYTES + 3];
     const char *logical = (const char *)(uintptr_t)text;
@@ -148,10 +96,8 @@ static uint32_t draw_rtl_text(uint32_t view, uint32_t text, uint32_t style,
 static RV_ARM uint32_t prepare_marquee_line(uint32_t string, const void *next)
 {
     uint32_t original = rv_hook_next(next, string, 0, 0, 0, 0, 0);
-    if (!rtl_active()) {
-        observe_metadata((const char *)(uintptr_t)original);
+    if (!rtl_active())
         return original;
-    }
 
     char visual[FIELD_BYTES];
     if (hebrew_visual_order((const char *)(uintptr_t)original, visual, sizeof(visual)) != visual)
@@ -170,11 +116,8 @@ static struct marquee_draw *rtl_marquee;
 
 static uint32_t draw_marquee(uint32_t view, uint32_t text, uint32_t style, const void *next)
 {
-    if (!rtl_active()) {
-        uint32_t result = rv_hook_next(next, view, text, style, 0, 0, 0);
-        observe_metadata((const char *)(uintptr_t)text);
-        return result;
-    }
+    if (!rtl_active())
+        return rv_hook_next(next, view, text, style, 0, 0, 0);
 
     uint8_t *native = (void *)(uintptr_t)view;
     const char *logical = (const void *)(uintptr_t)text;
@@ -240,14 +183,13 @@ static uint32_t blit_marquee(uint32_t graphics, uint32_t cache, uint32_t source,
 static uint32_t preload_rtl_glyphs(uint32_t preloader, uint32_t screen, const void *next)
 {
     static const uint8_t music_fields[] = {0, 1, 2, 3, 5};
-    if (prepare_hebrew_ui && !atlas_ready && !atlas_attempted) {
-        atlas_attempted = 1;
-        if (metadata_load_hebrew(extension)) {
-            atlas_ready = 1;
-            metadata_policy = delayed_policy;
-        }
-    }
     void *fields = (metadata_policy & RTL_METADATA_ENABLED) ? ImportGlyphFields_Get() : NULL;
+    if ((fields || prepare_hebrew_ui) && !atlas_attempted) {
+        /* The stock glyph cache is built at boot. Supply the selected atlas
+         * before that pass, since a later redraw does not rebuild the cache. */
+        atlas_attempted = 1;
+        atlas_ready = metadata_load_hebrew(extension);
+    }
     if (fields && atlas_ready) {
         uint16_t codepoints[HEBREW_LAST - HEBREW_FIRST + 1];
         unsigned count = 0;
@@ -274,17 +216,12 @@ static const struct rv_hook hooks[] = {
 
 void rtl_set_metadata_policy(uint32_t policy)
 {
-    delayed_policy = policy;
-    if (append_succeeded)
-        metadata_policy = policy;
-    else
-        metadata_policy = 0;
+    metadata_policy = policy;
 }
 
 void rtl_prepare_hebrew_ui(void)
 {
     prepare_hebrew_ui = 1;
-    request_append();
 }
 
 static const struct rv_descriptor descriptor = {
