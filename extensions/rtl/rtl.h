@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 enum {
-    RTL_METADATA_HEBREW = 1,
+    RTL_METADATA_ENABLED = 1,
     RTL_METADATA_LEFT_ELLIPSIS = 2,
     RTL_METADATA_SCROLL_FROM_RIGHT = 4,
 };

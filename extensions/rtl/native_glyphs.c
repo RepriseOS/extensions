@@ -6,8 +6,6 @@
 /* Apple 2.0.5 uses 16-bit indices. All four stock scalable faces end below
  * 0x4300, leaving separate index ranges for the Hebrew regular and bold atlases. */
 enum {
-    ATLAS_INDEX = 0x6000,
-    ATLAS_BOLD_INDEX = 0x6100,
     ATLAS_PPEM = 18,
     MAX_PPEM = 64,
     FONT_ASCENT = 0x52,
@@ -100,7 +98,7 @@ static int calculate_metrics(const void *font, const struct glyph *glyph,
     return 1;
 }
 
-static uint32_t fallback_index(const void *font, uint32_t codepoint)
+uint32_t rtl_atlas_index(const void *font, uint32_t codepoint)
 {
     if (!hebrew_glyph_lookup(codepoint, 0))
         return 0;
@@ -113,7 +111,7 @@ static uint32_t fallback_index(const void *font, uint32_t codepoint)
 uint32_t native_glyph_index(uint32_t font, uint32_t codepoint, const void *next)
 {
     uint32_t original = rv_hook_next(next, font, codepoint, 0, 0, 0, 0);
-    return original ? original : fallback_index((const void *)(uintptr_t)font, codepoint);
+    return original ? original : rtl_atlas_index((const void *)(uintptr_t)font, codepoint);
 }
 
 uint32_t native_glyph_metrics(uint32_t font, uint32_t index, uint32_t output,
