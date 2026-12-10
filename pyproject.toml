@@ -20,3 +20,6 @@ indent-style = "space"
 # Scripts that put another directory on sys.path before importing from it.
 "tools/catalog.py" = ["E402"]
 "tools/catalog_package.py" = ["E402"]
+# A byte copy of the SDK's credits.py, whose import order follows the SDK's
+# isort settings.
+"themes/rvt/credits.py" = ["I001"]
