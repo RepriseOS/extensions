@@ -25,8 +25,10 @@ $(OUT)/assets.json: $(extensions)
 	        "$(OUT)/Extensions/$$extension.rvx" >> $@ || exit 1; \
 	done
 
-.PHONY: check
-check:
+.PHONY: check check-credits
+# Every extension credits its sources in a credits.toml. The SDK checks the
+# file.
+check: check-credits
 	$(PYTHON) extensions/album-artists/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/appearance/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/balance/tests/run.py "$(abspath $(SDK))"
@@ -51,6 +53,14 @@ check:
 	$(CC) $(TEST_FLAGS) $(call text_flags,playback-log) extensions/playback-log/test.c \
 	    -o "$(OUT)/test-playback-log"
 	"$(OUT)/test-playback-log"
+
+check-credits:
+	@for extension in $(extensions); do \
+	    test -f extensions/$$extension/credits.toml || \
+	        { echo "$$extension: no credits.toml"; exit 1; }; \
+	    $(PYTHON) "$(abspath $(SDK))/credits.py" check --kind extension \
+	        extensions/$$extension/credits.toml || exit 1; \
+	done
 
 PYTHON ?= python3
 # The text ids and an English rv_text for a host test (extensions/shared/testtext.py).

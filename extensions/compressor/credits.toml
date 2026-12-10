@@ -1,0 +1,11 @@
+[package]
+copyright = ["RepriseOS contributors"]
+
+[[part]]
+name = "Rockbox compressor"
+by = "Jeffrey Goode"
+source = "github.com/Rockbox/rockbox, lib/rbcodec/dsp/compressor.c"
+used_for = "the compressor"
+license = "GPL-2.0-or-later"
+copyright = ["2009 Jeffrey Goode"]
+notice = "Modified by RepriseOS contributors, 2026."
