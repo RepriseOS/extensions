@@ -5,7 +5,7 @@
 //                          All Rights Reserved.                          //
 ////////////////////////////////////////////////////////////////////////////
 
-// Modified by the RepriseOS authors, 2026: read_code counts the bits of codes
+// Modified by RepriseOS contributors, 2026: read_code counts the bits of codes
 // above 255 with a count-leading-zeros instruction. It refills the bit buffer
 // three bytes at a time while fewer than eight bits are left.
 

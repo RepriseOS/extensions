@@ -3,7 +3,7 @@
 """Run the host tests with a staged SDK: python3 tests/run.py SDK.
 
 The reference filters follow Rockbox lib/rbcodec/dsp/afr.c (Copyright (C)
-2014 by Chiwen Chang). Modified by the RepriseOS and RevolaOS authors, 2026.
+2014 by Chiwen Chang). Modified by RepriseOS contributors, 2026.
 Rockbox is GPL-2.0-or-later; this version is GPL-3.0-only.
 """
 
