@@ -19,7 +19,12 @@ $(OUT)/catalog.inc: $(CATALOG) tools/catalog_inc.py | $(OUT)
 	$(PYTHON) tools/catalog_inc.py $< $@
 $(OUT)/main/catalog.c.o: $(OUT)/catalog.inc
 
-$(CLASSIC): $(THEMES)/themes/classic/theme.toml \
+# Classic's credits.toml and the licence and notice files it names.
+CLASSIC_CREDITS := $(THEMES)/themes/classic/credits.toml
+CLASSIC_CREDIT_FILES := $(addprefix $(THEMES)/themes/classic/,$(shell sed -nE \
+    's/^[[:space:]]*(license|notice)_file[[:space:]]*=[[:space:]]*"([^"]*)".*/\2/p' $(CLASSIC_CREDITS) 2>/dev/null))
+$(CLASSIC): $(THEMES)/themes/classic/theme.toml $(CLASSIC_CREDITS) $(CLASSIC_CREDIT_FILES) \
+    $(wildcard $(THEMES)/rvt/licences/*) \
     $(wildcard $(THEMES)/themes/classic/dark/apple/*) $(wildcard $(THEMES)/rvt/*.py) \
     $(wildcard $(RVT_DATA)/*) tools/catalog_inc.py
 	mkdir -p build
