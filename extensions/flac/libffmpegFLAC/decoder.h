@@ -1,4 +1,4 @@
-/* Modified by the RepriseOS authors, 2026: FLACContext holds the output
+/* Modified by RepriseOS contributors, 2026: FLACContext holds the output
    depth the caller sets for the stream. */
 
 #ifndef _FLAC_DECODER_H

@@ -3,7 +3,7 @@
  * Ported from Rockbox lib/rbcodec/dsp/compressor.c.
  *
  * Copyright (C) 2009 Jeffrey Goode
- * Modified by the RepriseOS and RevolaOS authors, 2026.
+ * Modified by RepriseOS contributors, 2026.
  *
  * This program is free software; you can redistribute it and/or modify it
  * under the terms of the GNU General Public License as published by the Free
