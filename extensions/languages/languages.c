@@ -45,7 +45,6 @@ uint32_t languages_read(void)
         if (tag[0] == 'h' && tag[1] == 'e' && tag[2] == '_') {
             if (!rtl_prepare_hebrew_ui)
                 continue;
-            (rtl_prepare_hebrew_ui)();
         }
         visible[count++] = (uint8_t)i;
     }

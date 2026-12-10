@@ -1,7 +1,7 @@
 id = "rightflow"
 name = "RightFlow"
 description = "Right-to-left and bidirectional music metadata in native RepriseOS views."
-version = "0.5.1"
+version = "0.5.2"
 author = "Spencer Spiegelman"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
