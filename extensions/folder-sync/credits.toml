@@ -1,0 +1,18 @@
+[package]
+copyright = ["RepriseOS contributors"]
+contributors = ["lgreitis (Maintainer)"]
+
+[[part]]
+name = "ipod-things Folder Sync"
+by = "aurelian-th"
+source = "github.com/aurelian-th/ipod-things, source/firmware/extensions/foldersync at d6ef4e4"
+used_for = "the folder import, the tag readers, the iTunesDB writer and the file system bridge"
+license = "GPL-3.0-only"
+
+[[part]]
+name = "Unicode Character Database"
+by = "Unicode, Inc."
+source = "unicode.org/ucd, through Python's unicodedata"
+used_for = "the composition table in tables.h"
+license = "Unicode-3.0"
+license_file = "assets/LICENSE.unicode"

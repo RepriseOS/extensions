@@ -1,0 +1,17 @@
+Copyright (C) RepriseOS contributors
+
+GPL-3.0-only. Provided as is, without warranty of any kind.
+
+Source: github.com/RepriseOS/extensions
+
+Contributors:
+lgreitis (Maintainer)
+paviro (Maintainer)
+
+libopus by the Xiph.Org Foundation, Skype Limited, CSIRO, Jean-Marc Valin, Timothy B. Terriberry, Gregory Maxwell and contributors, ported to Rockbox by Frederik M.J. Vestre and Nils Wallménius, with ARM routines by Michael Giacomelli. Source: github.com/Rockbox/rockbox, lib/rbcodec/codecs/libopus. Used for decoding Opus. BSD-3-Clause.
+
+Native codec playback by morgenman. Source: github.com/RepriseOS/repriseos/pull/110. Used for reading Ogg Opus files through Apple's player. GPL-3.0-only.
+
+Opus logo by Xiph.Org Foundation. Source: wiki.xiph.org/Logos. Used for the catalog icon. CC-BY-3.0. Adapted by RepriseOS contributors, 2026.
+
+The licence texts are in the LICENSE file.
