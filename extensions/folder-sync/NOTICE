@@ -1,0 +1,14 @@
+Copyright (C) RepriseOS contributors
+
+GPL-3.0-only. Provided as is, without warranty of any kind.
+
+Source: github.com/RepriseOS/repriseos-extensions
+
+Contributors:
+lgreitis (Maintainer)
+
+ipod-things Folder Sync by aurelian-th. Source: github.com/aurelian-th/ipod-things, source/firmware/extensions/foldersync at d6ef4e4. Used for the folder import, the tag readers, the iTunesDB writer and the file system bridge. GPL-3.0-only.
+
+Unicode Character Database by Unicode, Inc. Source: unicode.org/ucd, through Python's unicodedata. Used for the composition table in tables.h. Unicode-3.0.
+
+The licence texts are in the LICENSE file.

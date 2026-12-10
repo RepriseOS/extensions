@@ -4,125 +4,13 @@ The contributors are recorded in this repository's git history.
 
 Files that carry an "Adapted from" or copyright header keep that header.
 
-Extensions derived from the RepriseOS core and related work:
+Each extension has a credits.toml in extensions/<id>/. It names who holds the
+extension's own work and its contributors. It lists the outside works the
+extension contains. The packer writes a Notice page and a Licence page from it
+into the extension's .rvx. Settings > RepriseOS Info shows both pages. `make
+credits` writes the same pages as NOTICE and LICENSE beside each credits.toml.
 
-- Album Artists derives from Album Artists by lgreitis.
-- Folder Sync adapts libsync, audio_tags, tables and the filesystem bridge
-  from aurelian-th/ipod-things, source/firmware/extensions/foldersync at
-  d6ef4e41c2c008ff990f68e2c8e536ca7549e2b1 (GPL-3.0-only).
-  Its jpeg/ directory contains TJpgDec R0.03 (C) 2021 ChaN, distributed
-  under the license in jpeg/tjpgd.c. tinfl.h contains the public-domain
-  miniz v1.15 decompressor by Rich Geldreich from Rockbox xrick.
-- File Info derives from File Info by lgreitis.
-- Playback Queue derives from Play Next and Play Last by lgreitis and
-  brilliant-alien. Its Up Next screen derives from Up Next by Alex Ball.
-- The DSP library's coefficient and math routines derive from the EQ
-  coefficients by lgreitis.
-- Equalizer derives from Custom EQ by lgreitis. Its Settings icon is the
-  core's settings-eq art.
-- Clicker Modes derives from the clicker modes by Alex Ball and lgreitis.
-- iAP Auth Bypass derives from the iAP auth bypass by RaduTek.
-- Homebrew derives from the homebrew patch by lgreitis.
-- Appearance derives from Dark Mode by lgreitis and Alex Ball. The Classic
-  theme it carries is built by the rvt compiler in themes/ (see themes/NOTICE).
-- Night Shift derives from kayboll's RepriseOS work.
-- Playback Log derives from the work of brilliant-alien and lgreitis in
-  osos-lab. Its Settings artwork is from osos-lab commit 10485fa.
-- The Codec library and the format extensions' playback through Apple's
-  player (FLAC, Hi-Res WAV/AIFF, Opus, Vorbis and WavPack) are based on
-  native codec playback by morgenman, RepriseOS pull request #110
-  (https://github.com/RepriseOS/repriseos/pull/110).
-  extensions/vorbis/qsort.c is adapted from its payload/codecs/runtime.c.
-
-Third-party work included or built upon:
-
-- Rockbox (https://github.com/Rockbox/rockbox), GPL-2.0-or-later. Each file
-  taken from it keeps its Rockbox copyright lines and a modification notice.
-  Ported files stay GPL-2.0-or-later. Files based on it are GPL-3.0-only.
-  - lib/rbcodec/dsp/crossfeed.c, Copyright (C) 2006 Thom Johansen, 2010
-    Bertrik Sikken, 2012 Michael Sevakis: ported in Crossfeed's
-    crossfeed.c. It is the basis of Crossfeed's design.c and response.c.
-    Crossfeed's Simple mode models Jan Meier's passive crossfeed circuit.
-  - lib/rbcodec/dsp/dsp_filter.c, Copyright (C) 2006-2007 Thom Johansen: the
-    basis of the shelving filters in the DSP library and Crossfeed.
-  - lib/rbcodec/dsp/channel_mode.c, Copyright (C) 2006 Thom Johansen, 2012
-    Michael Sevakis: ported in Channels.
-  - lib/rbcodec/dsp/compressor.c, Copyright (C) 2009 Jeffrey Goode: ported in
-    Compressor.
-  - lib/rbcodec/dsp/afr.c, Copyright (C) 2014 Chiwen Chang: ported in Fatigue
-    Reduction.
-  - lib/rbcodec/dsp/pbe.c, Copyright (C) 2014 Chiwen Chang: the basis of Bass
-    Enhancement.
-  - lib/rbcodec/dsp/surround.c, Copyright (C) 2014 Chiwen Chang: the basis of
-    Surround.
-  - Rockbox's audio decoders, each in the extension that plays the format.
-    They keep their own licences:
-    - lib/rbcodec/codecs/libffmpegFLAC in extensions/flac/libffmpegFLAC:
-      FFmpeg's FLAC decoder by Alex Beregszaszi and Michael Niedermayer,
-      LGPL-2.0-or-later and LGPL-2.1-or-later (see
-      extensions/flac/libffmpegFLAC/COPYING); its ARM routines by Thom
-      Johansen, Michael Giacomelli and Ciro Iriarte, GPL-2.0-or-later.
-    - lib/rbcodec/codecs/libopus in extensions/opus/libopus: Xiph.Org
-      Foundation, Skype Limited, CSIRO, Jean-Marc Valin, Timothy B.
-      Terriberry, Gregory Maxwell and contributors, BSD-2-Clause and
-      BSD-3-Clause, with royalty-free patent licences (see
-      extensions/opus/libopus/COPYING); its Rockbox ARM and FFT routines by
-      Michael Giacomelli under the same BSD terms.
-    - lib/rbcodec/codecs/libtremor in extensions/vorbis/libtremor and its ARM
-      and lookup headers in extensions/vorbis/lib: Xiph.Org Foundation,
-      BSD-3-Clause (see extensions/vorbis/libtremor/COPYING). Rockbox's MDCT
-      in extensions/vorbis/lib: the FFmpeg Project, Fabrice Bellard, Loren
-      Merritt, Dave Hooper, Mohamed Tarek and Michael Giacomelli,
-      LGPL-2.0-or-later, LGPL-2.1-or-later (see extensions/vorbis/lib/COPYING)
-      and GPL-2.0-or-later.
-    - lib/rbcodec/codecs/libwavpack in extensions/wavpack/libwavpack: Conifer
-      Software, BSD-3-Clause (see extensions/wavpack/libwavpack/LICENSE); its
-      ARM routines by David Bryant, GPL-2.0-or-later.
-- x17 (https://github.com/manz/x17) by Emmanuel Peralta, MIT. The SM1
-  programs in extensions/codec/sm1 and extensions/flac/sm1 are written in its
-  assembly language. The build assembles them with x17. x17's documentation
-  describes the SM1 instructions and engine modes they use.
-- The Vietnamese in extensions/languages/apple/vi_VN.toml and in the
-  extensions' translations/vi.toml files is based on RepriseOS pull request
-  #37 by MeowIce (https://github.com/RepriseOS/repriseos/pull/37).
-  GPL-3.0-only.
-- Cupertino Icons (https://github.com/flutter/packages): the icons of Album
-  Artists, Appearance, Chapter Marks, Chapter Menu, Clicker Modes, Cover Grid,
-  EU Volume Limit, Extension Info, Fast Seek, Fatigue Reduction, File Info,
-  Homebrew, iAP Auth Bypass, Languages, Library Sorting, Long Audio Fix,
-  Night Shift, Playback Queue, Progress Indicator, Scripts, Sleep Timer, Sound
-  Menu and USB Debug. MIT, see
-  assets/LICENSE.cupertino-icons in each of these extensions.
-- The FLAC, Opus and Vorbis catalog icons adapt XiphWiki artwork for
-  monochrome display (https://wiki.xiph.org/Logos, CC BY 3.0,
-  https://creativecommons.org/licenses/by/3.0/). The FLAC tagline and
-  Vorbis wordmark are omitted. Trademarks belong to their owners.
-- The WavPack catalog icon adapts Denisko's monochrome logo for a dark
-  background (https://www.wavpack.com/wavpacklogo.svg).
-- The Codec catalog icon adapts Cider's lossless.svg
-  (https://github.com/ciderapp/Cider) via Resono, with wider tips. AGPL-3.0,
-  see extensions/codec/assets/LICENSE.lossless.txt.
-- SheenBidi 2.9.0 (https://github.com/Tehreer/SheenBidi), commit
-  83f77108a2873600283f6da4b326a2dca7a3a7a6, in
-  extensions/scripts/vendor/SheenBidi: Scripts' bidirectional order. Its
-  files keep their notices. Apache-2.0, see
-  extensions/scripts/assets/LICENSE.sheenbidi.
-- FreeType 2.13.3 (https://freetype.org/), src/base/ftoutln.c.
-  Scripts adapts FT_Outline_EmboldenXY for clockwise TrueType outlines.
-  Copyright (C) 1996-2024 David Turner, Robert Wilhelm, and Werner Lemberg.
-  GPL-2.0-or-later, used here under GPL-3.0-only. See COPYING.
-- Noto Sans Hebrew 3.001 (https://github.com/notofonts/hebrew), release
-  NotoSansHebrew-v3.001, source revision
-  036f3206f67caac235cf8546a7751d3440771a7e: Scripts' Hebrew outlines in
-  extensions/scripts/glyphs/ come from its Regular font.
-  Copyright 2022 The Noto Project Authors. SIL Open Font License 1.1, see
-  extensions/scripts/assets/LICENSE.noto-sans-hebrew.
-- The Unicode Character Database 16.0 (https://www.unicode.org/ucd/): the
-  combining mark ranges in extensions/scripts/marks.inc. Unicode License v3,
-  see extensions/scripts/assets/LICENSE.unicode.
-- The Classic theme's dark background, carried by the Appearance extension, is
-  RepriseOS's themes/dark/background-dark-image.png by lgreitis (5ec8799).
-  GPL-3.0-only.
+The rvt compiler and the themes in themes/ are credited in themes/NOTICE.
 
 No Apple firmware ships in this repository or its builds. Building reads the
 firmware from an IPSW the user supplies.
