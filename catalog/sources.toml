@@ -156,3 +156,6 @@ tag_prefix = "languages/v"
 
 [lock-screen]
 repo = "DrRetroMod/lock-screen"
+
+[battery]
+repo = "5pz2sbz8zy-crypto/battery-percentage"
