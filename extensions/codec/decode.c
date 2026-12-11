@@ -20,10 +20,12 @@ struct decoder {
     uint32_t stream_id;
     uint32_t per_read;     /* the most frames one commit holds */
     uint32_t noise;
-    uint8_t shift, dither, sm1_fir, fir_primed;
+    uint8_t shift, dither, sm1_fir, fir_primed, fir_eof;
     uint8_t ended, fetched, mark_seek, parser_positioned;
     uint32_t seek_epoch;
     uint64_t position;     /* output frames delivered, from the stream's start */
+    uint64_t fir_base;     /* output frame index where the current SM1 FIR run started */
+    uint64_t fir_taken;    /* real source frames consumed in the current SM1 FIR run */
     uint32_t last_ms;      /* the last PCM block's start ms, which the End block repeats */
     uint64_t target;       /* the source frame a seek asked for: output before it is dropped */
     /* The planes the codec decoded into, and the frames the stages gave
@@ -154,7 +156,8 @@ static int configure_source(struct decoder *d, const uint8_t *format)
     d->shift = (uint8_t)(f.depth - 16);
     d->dither = f.bits > 16;
     d->noise = (uint32_t)(uintptr_t)d ^ (uint32_t)f.frames;
-    d->fir_primed = 0;
+    d->fir_primed = d->fir_eof = 0;
+    d->fir_base = d->fir_taken = 0;
     raw_pending = raw_used = 0;
     d->fetched = d->mark_seek = d->parser_positioned = 0;
     d->seek_epoch = 0;
@@ -173,10 +176,12 @@ static void reset_source(struct decoder *d, uint64_t start, uint64_t target)
     d->codec->decoder.reset(d->state, start);
     if (!d->native && !d->sm1_fir)
         rate_reset(&d->rate);
-    d->fir_primed = 0;
+    d->fir_primed = d->fir_eof = 0;
     raw_pending = raw_used = 0;
     d->pending = d->used = 0;
     d->position = rate_frames(d->rate.stages, start);
+    d->fir_base = d->position;
+    d->fir_taken = 0;
     d->target = target;
     d->ended = d->more = 0;
     d->mark_seek = 1;
@@ -346,11 +351,22 @@ static inline void put_le24_pair(uint8_t *p, int32_t a, int32_t b, int32_t c, in
     w[2] = (u2 >> 16) | (u3 << 8);
 }
 
-static uint32_t render_fir(struct decoder *d, uint32_t limit, uint8_t *fir_flags)
+static uint64_t fir_end_out(const struct decoder *d)
 {
     uint64_t end_out = rate_frames(1, d->format.frames);
+    if (d->fir_eof) {
+        uint64_t eof_end = d->fir_base + (d->fir_taken + 1) / 2;
+        if (end_out > eof_end)
+            end_out = eof_end;
+    }
+    return end_out;
+}
+
+static uint32_t render_fir(struct decoder *d, uint32_t limit, uint8_t *fir_flags)
+{
 restart:;
     uint32_t epoch = d->seek_epoch;
+    uint64_t end_out = fir_end_out(d);
     if (d->position >= end_out) {
         d->ended = 1;
         return 0;
@@ -363,7 +379,8 @@ restart:;
         uint64_t drop = (uint64_t)extra * 2u;
         while (drop) {
             if (d->used == d->pending) {
-                if (!feed_next(d)) {
+                if (d->fir_eof || !feed_next(d)) {
+                    d->fir_eof = 1;
                     d->ended = 1;
                     return 0;
                 }
@@ -374,6 +391,7 @@ restart:;
             uint32_t avail = d->pending - d->used;
             uint32_t take = drop < avail ? (uint32_t)drop : avail;
             d->used += take;
+            d->fir_taken += take;
             drop -= take;
         }
         d->position += extra;
@@ -387,14 +405,26 @@ restart:;
     if (!d->fir_primed && limit > SM1_FIR_PRIME_FRAMES)
         limit = SM1_FIR_PRIME_FRAMES;
     uint32_t n_out = limit < avail_out ? limit : avail_out;
-    uint32_t src_need = (!d->fir_primed ? (15u + skip) * 2u : 0u) + n_out * 2u;
+    uint32_t prime = !d->fir_primed ? (15u + skip) * 2u : 0u;
+    uint32_t src_need = prime + n_out * 2u;
     uint8_t *dest = native_packet.bytes + SM1_HEADER;
     uint32_t packed = 0, channels = d->format.channels;
     uint8_t shift = d->shift;
     while (packed < src_need) {
         if (d->used == d->pending) {
-            if (!feed_next(d)) {
-                memset(dest + packed * 6u, 0, (src_need - packed) * 6u);
+            if (d->fir_eof || !feed_next(d)) {
+                d->fir_eof = 1;
+                end_out = fir_end_out(d);
+                if (d->position + skip >= end_out) {
+                    d->ended = 1;
+                    return 0;
+                }
+                avail_out = (uint32_t)(end_out - d->position - skip);
+                if (n_out > avail_out)
+                    n_out = avail_out;
+                src_need = prime + n_out * 2u;
+                if (packed < src_need)
+                    memset(dest + packed * 6u, 0, (src_need - packed) * 6u);
                 break;
             }
             d->used = 0;
@@ -455,6 +485,7 @@ restart:;
             }
         }
         d->used += take;
+        d->fir_taken += take;
         packed += take;
     }
     *fir_flags = !d->fir_primed ? (uint8_t)((skip << 2) | 3u) : 1u;
@@ -478,10 +509,18 @@ static uint32_t pull_raw(struct decoder *d, uint8_t *dest, uint32_t need)
         }
         const uint8_t *chunk;
         uint32_t bytes, flags;
+        uint32_t epoch = d->seek_epoch;
         if (!fetch(d, &chunk, &bytes, &flags))
             break;
         uint32_t frames = bytes / 6u;
         if (bytes % 6u || frames > SM1_FRAMES) {
+            release(d);
+            break;
+        }
+        if (epoch != d->seek_epoch) {
+            memcpy(raw_stash, chunk, frames * 6u);
+            raw_used = 0;
+            raw_pending = frames;
             release(d);
             return 0;
         }
@@ -501,7 +540,9 @@ static uint32_t pull_raw(struct decoder *d, uint8_t *dest, uint32_t need)
 
 static uint32_t raw_packet_fir(struct decoder *d, uint32_t limit, uint8_t *fir_flags)
 {
-    uint64_t end_out = rate_frames(1, d->format.frames);
+restart:;
+    uint32_t epoch = d->seek_epoch;
+    uint64_t end_out = fir_end_out(d);
     if (d->position >= end_out) {
         d->ended = 1;
         return 0;
@@ -511,9 +552,16 @@ static uint32_t raw_packet_fir(struct decoder *d, uint32_t limit, uint8_t *fir_f
         uint64_t target_out = rate_frames(1, d->target);
         skip = target_out > d->position ? (uint32_t)(target_out - d->position) : 0;
         uint32_t extra = skip > 16 ? skip - 16 : 0;
-        if (extra && pull_raw(d, 0, extra * 2u) < extra * 2u) {
-            d->ended = 1;
-            return 0;
+        if (extra) {
+            uint32_t dropped = pull_raw(d, 0, extra * 2u);
+            if (epoch != d->seek_epoch)
+                goto restart;
+            d->fir_taken += dropped;
+            if (dropped < extra * 2u) {
+                d->fir_eof = 1;
+                d->ended = 1;
+                return 0;
+            }
         }
         d->position += extra;
         skip -= extra;
@@ -526,12 +574,27 @@ static uint32_t raw_packet_fir(struct decoder *d, uint32_t limit, uint8_t *fir_f
     if (!d->fir_primed && limit > SM1_FIR_PRIME_FRAMES)
         limit = SM1_FIR_PRIME_FRAMES;
     uint32_t n_out = limit < avail_out ? limit : avail_out;
-    uint32_t src_need = (!d->fir_primed ? (15u + skip) * 2u : 0u) + n_out * 2u;
+    uint32_t prime = !d->fir_primed ? (15u + skip) * 2u : 0u;
+    uint32_t src_need = prime + n_out * 2u;
     uint8_t *dest = native_packet.bytes + SM1_HEADER;
-    uint32_t got = pull_raw(d, dest, src_need);
-    if (!got) {
-        d->ended = 1;
-        return 0;
+    uint32_t got = 0;
+    if (!d->fir_eof) {
+        got = pull_raw(d, dest, src_need);
+        if (epoch != d->seek_epoch)
+            goto restart;
+        d->fir_taken += got;
+        if (got < src_need) {
+            d->fir_eof = 1;
+            end_out = fir_end_out(d);
+            if (d->position + skip >= end_out) {
+                d->ended = 1;
+                return 0;
+            }
+            avail_out = (uint32_t)(end_out - d->position - skip);
+            if (n_out > avail_out)
+                n_out = avail_out;
+            src_need = prime + n_out * 2u;
+        }
     }
     if (got < src_need)
         memset(dest + got * 6u, 0, (src_need - got) * 6u);

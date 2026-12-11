@@ -151,6 +151,21 @@ static void reset(void *state, uint64_t start_frame)
         flac_sm1_reset(s->inner, start_frame);
 }
 
+static int sm1_packet(void *state, const struct codec_packet_source *source, uint8_t **data,
+                      uint32_t *bytes, uint64_t *first, uint32_t *frames)
+{
+    struct flac_session *s = state;
+    if (!s || !s->use_sm1)
+        return -1;
+    return flac_sm1_packet(s->inner, source, data, bytes, first, frames);
+}
+
+static const struct codec_sm1_decoder sm1_decoder = {
+    &flac_sm1_image,
+    sm1_packet,
+    flac_sm1_supports,
+};
+
 static const struct codec codec = {
     .name = "FLAC",
     .rate_max = RATE_MAX,
@@ -174,6 +189,6 @@ static const struct rv_descriptor extension = {
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     flac_self = handle;
-    codec_bind_sm1(&codec, &flac_sm1);
+    codec_bind_sm1(&codec, &sm1_decoder);
     return &extension;
 }

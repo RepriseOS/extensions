@@ -9,7 +9,7 @@ static const struct sm1_section sections[] = {
     {0, 0, 0, sizeof init_words / 4, init_lanes},
     {0, 1, 0, sizeof decode_words / 4, decode_lanes},
 };
-static const struct sm1_image image = {2, sections};
+const struct sm1_image flac_sm1_image = {2, sections};
 
 struct buffer {
     void *allocation;
@@ -219,8 +219,8 @@ static int load(struct source *s, const struct codec_packet_source *input)
     return 0;
 }
 
-static int packet(void *state, const struct codec_packet_source *input, uint8_t **data,
-                  uint32_t *bytes, uint64_t *first, uint32_t *frames)
+int flac_sm1_packet(void *state, const struct codec_packet_source *input, uint8_t **data,
+                    uint32_t *bytes, uint64_t *first, uint32_t *frames)
 {
     struct source *s = state;
     uint32_t used = HEADER, records = 0, epoch = s->epoch;
@@ -327,4 +327,4 @@ int flac_sm1_supports(const struct codec_format *format)
            format->chunk_frames_max <= WINDOW;
 }
 
-const struct codec_sm1_decoder flac_sm1 = {&image, packet, flac_sm1_supports};
+const struct codec_sm1_decoder flac_sm1 = {&flac_sm1_image, flac_sm1_packet, flac_sm1_supports};
