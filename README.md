@@ -31,6 +31,7 @@ This repository hosts the source for these RepriseOS extensions and accepts prop
 - [Library Sorting](extensions/library-sorting/) adds Settings > Sorting to order Cover Flow, the album lists, Songs, Audiobooks, Movies and Music Videos by name, artist, album, year or last added.
 - [Extension Info](extensions/extension-info/) lists the installed extensions in Settings > Extensions with their state and memory. It also shows how the iPod's memory is used.
 - [USB Debug](extensions/usb-debug/) lets a computer inspect and control the iPod over USB with `reprise debug`, for developers. Its Debugging row in Settings turns it on. Its Disk Mode row lets the iPod sync while Debugging is on.
+- [Languages](extensions/languages/) adds languages Apple lacks to Settings > Language, and regional variants of Apple's languages. Apple's menus, the core and the extensions switch to the chosen language.
 - [Codec](extensions/codec/) is the library the format extensions share. It plays their files through Apple's player, with seeking, the volume, the EQ and the audio extensions as for any other track.
 - [FLAC](extensions/flac/) plays FLAC files, mono and stereo, up to 32 bits at 96 kHz, with seeking. It uses the included [Codec library](extensions/codec/).
 - [Hi-Res WAV/AIFF](extensions/hires-wav/) plays the WAV files Apple's player skips, AIFF files and plain or float AIFF-C files, up to 32 bits and 96 kHz, floats included. It uses the included [Codec library](extensions/codec/).

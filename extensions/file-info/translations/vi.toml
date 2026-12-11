@@ -1,0 +1,16 @@
+unrated = "Chưa đánh giá"
+n_of_total = "%lu trên %lu"
+
+[field]
+title = "Tiêu đề"
+genre = "Thể loại"
+composer = "Nhà soạn nhạc"
+grouping = "Nhóm"
+duration = "Thời lượng"
+track = "Bài"
+disc = "Đĩa"
+bitrate = "Tốc độ bit"
+file_size = "Dung lượng tệp"
+rating = "Đánh giá"
+play_count = "Lượt phát"
+skip_count = "Lượt bỏ qua"

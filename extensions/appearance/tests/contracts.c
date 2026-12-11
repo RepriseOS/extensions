@@ -352,10 +352,21 @@ static int binds,
 
 static int legacy_sites_only;
 
+static uint32_t display_bg_written = 0xffffffffu;
+
+int DisplayPipe_SetBackgroundColor(void *display, uint32_t color)
+{
+    (void)display;
+    display_bg_written = color;
+    return 0;
+}
+
 int rv_hook_bind(rv_extension_handle s, const struct rv_hook *hook)
 {
     (void)s;
-    if (legacy_sites_only && hook->site == RV_SITE_ArtworkReflection_Background_word)
+    if (legacy_sites_only &&
+        (hook->site == RV_SITE_ArtworkReflection_Background_word ||
+         hook->site == RV_SITE_DisplayPipe_SetBackgroundColor_slot))
         return RV_BAD_SITE;
     if (bind_failures_at && binds + 1 == bind_failures_at)
         return RV_NO_MEMORY;
@@ -3025,21 +3036,39 @@ static void bind_contracts(void)
     assert(passed[0] == 0xabcd && passed[1] == reflection_word.word &&
            passed[2] == 0x8000);
     assert(bind_reflection(0) && !binds);
+    set_dark(1);
+    display_bg_written = 0xffffffffu;
+    assert(bind_display_background(1) && !display_bg_bound && !binds &&
+           display_bg_written == 0xffffffffu);
+    set_dark(0);
     legacy_sites_only = 0;
     bind_failures_at = 5;
     assert(!render_bind(1) && binds == 0);
     bind_failures_at = 0;
     assert(render_bind(0) && binds == 0);
     set_dark(1);
-    assert(render_bind(1) && binds == (int)THEMED_HOOKS + 2);
-    assert(render_bind(1) && binds == (int)THEMED_HOOKS + 2);
-    bind_failures_at = THEMED_HOOKS + 2;
-    assert(render_bind(0) && binds == 0);
-    assert(!render_bind(1) && binds == 0);
+    assert(render_bind(1) && binds == (int)THEMED_HOOKS + 3);
+    assert(display_bg_bound && display_bg_written == 0xff181818u);
+    assert(display_background(0x1234, 0xffffffffu, NULL) == 0x600d &&
+           passed[0] == 0x1234 && passed[1] == 0xff181818u);
+    assert(display_background(0x1234, 0x00ffffffu, NULL) == 0x600d &&
+           passed[0] == 0x1234 && passed[1] == 0x00181818u);
+    assert(display_background(0x1234, 0x00000000u, NULL) == 0x600d &&
+           passed[0] == 0x1234 && passed[1] == 0x00000000u);
+    assert(display_background(0x1234, 0xffffffffu, NULL) == 0x600d &&
+           passed[0] == 0x1234 && passed[1] == 0xff181818u);
+    assert(render_bind(1) && binds == (int)THEMED_HOOKS + 3);
+    bind_failures_at = THEMED_HOOKS + 3;
+    assert(render_bind(0) && binds == 0 && !display_bg_bound &&
+           display_bg_written == 0xffffffffu);
+    assert(!render_bind(1) && binds == 0 && !display_bg_bound &&
+           display_bg_written == 0xffffffffu);
     bind_failures_at = 0;
-    assert(render_bind(1) && binds == (int)THEMED_HOOKS + 2);
+    assert(render_bind(1) && binds == (int)THEMED_HOOKS + 3 &&
+           display_bg_written == 0xff181818u);
     set_dark(0);
-    assert(render_bind(1) && binds == (int)THEMED_HOOKS);
+    assert(render_bind(1) && binds == (int)THEMED_HOOKS && !display_bg_bound &&
+           display_bg_written == 0xffffffffu);
     assert(render_bind(0) && binds == 0);
 }
 
@@ -3068,8 +3097,9 @@ static void look_contracts(void)
            setting_ints[KEY_AVAILABLE] == 1);
     assert(!strcmp(look_problem(PANE_THEME), "Theme unavailable") &&
            !look_problem(PANE_DARK));
-    /* The draw hooks, reflection, the engraved label hook and the latch. */
-    assert(look_dark_available() && binds == (int)THEMED_HOOKS + 3);
+    /* The draw hooks, reflection, display background, the engraved label hook and the
+     * latch. */
+    assert(look_dark_available() && binds == (int)THEMED_HOOKS + 4);
     assert(canvas_colors && redraws == 1 && !module_loaded && !open_files &&
            !look_theming_off());
     /* The canvases take Classic dark's roles, the derived ones included. */

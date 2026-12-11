@@ -72,12 +72,16 @@ Third-party work included or built upon:
     - lib/rbcodec/codecs/libwavpack in extensions/wavpack/libwavpack: Conifer
       Software, BSD-3-Clause (see extensions/wavpack/libwavpack/LICENSE); its
       ARM routines by David Bryant, GPL-2.0-or-later.
+- The Vietnamese in extensions/languages/apple/vi_VN.toml and in the
+  extensions' translations/vi.toml files is based on RepriseOS pull request
+  #37 by MeowIce (https://github.com/RepriseOS/repriseos/pull/37).
+  GPL-3.0-only.
 - Cupertino Icons (https://github.com/flutter/packages): the icons of Album
   Artists, Appearance, Chapter Marks, Chapter Menu, Clicker Modes, Cover Grid,
   EU Volume Limit, Extension Info, Fast Seek, Fatigue Reduction, File Info,
-  FLAC, Hi-Res WAV/AIFF, Homebrew, iAP Auth Bypass, Library Sorting, Long Audio
-  Fix, Night Shift, Opus, Playback Queue, Progress Indicator, Sleep Timer,
-  Sound Menu, USB Debug, Vorbis and WavPack. MIT, see
+  FLAC, Hi-Res WAV/AIFF, Homebrew, iAP Auth Bypass, Languages, Library Sorting,
+  Long Audio Fix, Night Shift, Opus, Playback Queue, Progress Indicator, Sleep
+  Timer, Sound Menu, USB Debug, Vorbis and WavPack. MIT, see
   assets/LICENSE.cupertino-icons in each of these extensions.
 - The Classic theme's dark background, carried by the Appearance extension, is
   RepriseOS's themes/dark/background-dark-image.png by lgreitis (5ec8799).

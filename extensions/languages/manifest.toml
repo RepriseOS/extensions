@@ -1,0 +1,22 @@
+id = "languages"
+name = "Languages"
+description = "Adds languages Apple lacks to Settings > Language."
+version = "0.1.0"
+author = "RepriseOS contributors"
+license = "GPL-3.0-only"
+repository = "https://github.com/RepriseOS/extensions"
+api = "2.16"
+stability = "beta"
+category = "system"
+
+[[module]]
+name = "main"
+trigger = "always"
+
+# Every apple/<tag>.toml, packed by the Makefile.
+[[asset]]
+name = "apple"
+file = "build/apple.bin"
+compress = false
+preload = "never"
+
