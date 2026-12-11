@@ -476,6 +476,7 @@ int flac_decoder_init(struct flac_decoder *d, const struct flac_info *info,
     c->samplerate = (int)info->rate;
     c->channels = info->channels;
     c->bps = c->stream_bps = info->bps;
+    c->output_depth = flac_output_depth(info);
     for (int i = 0; i < 2; i++) {
         c->decoded[i] = alloc(context, (uint32_t)info->max_blocksize * sizeof(int32_t));
         if (!c->decoded[i])

@@ -90,13 +90,20 @@ with tempfile.TemporaryDirectory(prefix="flac-tests-") as name:
     # Generate crc16-table.h and flac.inc (via x17 if present, else stub image)
     crc_h = work / "crc16-table.h"
     crc_h.write_text(
-        subprocess.check_output([sys.executable, str(ext / "crc16-table.py")], text=True)
+        subprocess.check_output(
+            [sys.executable, str(ext / "crc16-table.py")], text=True
+        )
     )
     flac_inc = work / "flac.inc"
     flac_x17i = work / "flac.x17i"
     if x17:
         run(x17, "image", str(ext / "sm1/flac.sm"), "-o", str(flac_x17i))
-        run(sys.executable, str(codec_ext / "sm1/image.py"), str(flac_x17i), str(flac_inc))
+        run(
+            sys.executable,
+            str(codec_ext / "sm1/image.py"),
+            str(flac_x17i),
+            str(flac_inc),
+        )
     else:
         flac_inc.write_text(
             "static const uint32_t init_words[4][2] = {{0}};\n"
@@ -117,10 +124,15 @@ with tempfile.TemporaryDirectory(prefix="flac-tests-") as name:
         ),
     ]
     f24_frames = [
-        ([i * 1024 - 90000 for i in range(192)], [-i * 768 + 70000 for i in range(192)]),
+        (
+            [i * 1024 - 90000 for i in range(192)],
+            [-i * 768 + 70000 for i in range(192)],
+        ),
     ]
     flac16 = work / "test16.flac"
     flac24 = work / "test24.flac"
+    low24 = work / "test24-44100.flac"
+    low24.write_bytes(make_flac(44100, 24, f24_frames))
     pkt16 = work / "test16.pkt"
     flac16.write_bytes(make_flac(44100, 16, f16_frames))
     flac24.write_bytes(make_flac(96000, 24, f24_frames))
@@ -152,7 +164,7 @@ with tempfile.TemporaryDirectory(prefix="flac-tests-") as name:
         "-o",
         str(exe),
     )
-    run(str(exe), str(flac16), str(pkt16), str(flac24))
+    run(str(exe), str(flac16), str(pkt16), str(flac24), str(low24))
 
     if x17:
         pcm = work / "test16.pcm"

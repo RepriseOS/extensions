@@ -14,7 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "codec.h"
+#include "flac.h"
 #include "rv_api.h"
 
 extern const struct rv_descriptor *rv_module_entry(rv_extension_handle handle);
@@ -193,15 +193,33 @@ static void test_sm1_16bit(const char *flac_path, const char *pkt_path)
     free(data);
 }
 
-static void test_arm_24bit(const char *flac_path)
+static void test_crc(void)
+{
+    uint8_t input[1032];
+    for (unsigned i = 0; i < sizeof input; ++i)
+        input[i] = (uint8_t)(i * 71 + (i >> 3));
+    for (unsigned start = 0; start < 8; ++start) {
+        uint16_t crc = 0;
+        for (unsigned i = 0; i <= 1024; ++i) {
+            assert(flac_crc16(input + start, i) == crc);
+            crc ^= (uint16_t)input[start + i] << 8;
+            for (int bit = 0; bit < 8; ++bit)
+                crc = (crc << 1) ^ ((crc & 0x8000) ? 0x8005 : 0);
+        }
+    }
+}
+
+static void test_arm_24bit(const char *flac_path, uint32_t rate, uint8_t depth)
 {
     uint32_t size = 0;
     uint8_t *data = read_all(flac_path, &size);
     struct codec_stream stream = {data, size};
     struct codec_format format = {0};
     void *framer = 0;
-    assert(registered_codec->framer.open(&stream, &format, &framer) == CODEC_OPEN_STARTED);
-    assert(format.rate == 96000 && format.bits == 24 && format.channels == 2);
+    assert(registered_codec->framer.open(&stream, &format, &framer) ==
+           CODEC_OPEN_STARTED);
+    assert(format.rate == rate && format.depth == depth && format.bits == 24 &&
+           format.channels == 2);
     assert(registered_sm1->supports(&format) == 0);
 
     struct frame_slice slices[8];
@@ -215,10 +233,10 @@ static void test_arm_24bit(const char *flac_path)
     int got = registered_codec->decoder.decode(state, slices[0].data, slices[0].bytes, planes,
                                                &more);
     assert(got == 192);
-    int shift = format.depth - 24;
+    int scale = 1 << (depth - 24);
     for (int i = 0; i < 192; ++i) {
-        int32_t exp_l = (i * 1024 - 90000) << shift;
-        int32_t exp_r = (-i * 768 + 70000) << shift;
+        int32_t exp_l = (i * 1024 - 90000) * scale;
+        int32_t exp_r = (-i * 768 + 70000) * scale;
         assert(planes[0][i] == exp_l);
         assert(planes[1][i] == exp_r);
     }
@@ -230,14 +248,16 @@ static void test_arm_24bit(const char *flac_path)
 
 int main(int argc, char **argv)
 {
-    assert(argc == 4);
+    assert(argc == 5);
+    test_crc();
     const struct rv_descriptor *desc = rv_module_entry((rv_extension_handle)1);
     assert(desc && desc->unload);
     assert(registered_codec && registered_sm1);
     assert(registered_sm1->image && registered_sm1->packet && registered_sm1->supports);
 
     test_sm1_16bit(argv[1], argv[2]);
-    test_arm_24bit(argv[3]);
+    test_arm_24bit(argv[3], 96000, 24);
+    test_arm_24bit(argv[4], 44100, 29);
 
     desc->unload();
     assert(!registered_codec && !registered_sm1);

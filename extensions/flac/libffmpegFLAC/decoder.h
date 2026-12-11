@@ -48,6 +48,7 @@ typedef struct FLACContext {
 
     int32_t *decoded[MAX_CHANNELS];
     int64_t *side;  /* the 33-bit side channel of a 32-bit stream, or NULL */
+    int output_depth;
 } FLACContext;
 
 int flac_decode_frame(FLACContext *s,

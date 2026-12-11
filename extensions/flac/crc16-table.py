@@ -9,9 +9,10 @@ def advance(crc):
 
 
 row = [advance(byte << 8) for byte in range(256)]
-for _ in range(8):
+for _ in range(4):
+    packed = [(advance(v) << 16) | v for v in row]
     print("{")
     for start in range(0, 256, 8):
-        print("    " + ", ".join(f"0x{v:04x}" for v in row[start : start + 8]) + ",")
+        print("    " + ", ".join(f"0x{v:08x}" for v in packed[start : start + 8]) + ",")
     print("},")
-    row = [advance(crc) for crc in row]
+    row = [advance(v >> 16) for v in packed]

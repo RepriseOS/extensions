@@ -953,14 +953,15 @@ int flac_decode_frame(FLACContext *s,
              }
 #endif
 
-    scale=FLAC_OUTPUT_DEPTH-s->bps;
+    scale = s->output_depth - s->bps;
     if (scale < 0 && s->channels <= 2)
         flac_decorrelate_wide(s, -scale);
     else switch(s->ch_mode)
     {
         case INDEPENDENT:
             if (s->channels <= 2) {
-                /* Always decorrelate exactly the two supported channels. */
+                if (!scale)
+                    break;
                 DECORRELATE(flac_decorrelate_indep_arm, a, b)
             } else {
                 if ((tmp=flac_downmix(s)) != 0)

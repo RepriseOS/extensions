@@ -31,6 +31,14 @@ struct flac_info {
     uint32_t seekpoints;
 };
 
+/* High-rate PCM goes straight to the SM1 FIR's packed 24-bit input. */
+static inline uint8_t flac_output_depth(const struct flac_info *info)
+{
+    if (info->bps == 24 && info->rate > CODEC_RATE_MAX && info->rate <= 2 * CODEC_RATE_MAX)
+        return 24;
+    return FLAC_OUTPUT_DEPTH;
+}
+
 struct flac_io {
     uint32_t (*read)(void *context, uint64_t offset, void *buffer, uint32_t bytes);
     void *context;

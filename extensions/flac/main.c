@@ -54,7 +54,7 @@ static enum codec_open_result open(struct codec_stream *stream, struct codec_for
         .rate = info->rate,
         .frames = info->samples,
         .channels = info->channels,
-        .depth = FLAC_OUTPUT_DEPTH,
+        .depth = flac_output_depth(info),
         .bits = info->bps,
         .preroll = 0,
         .chunk_frames_max = info->max_blocksize,
