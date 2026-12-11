@@ -1,0 +1,6 @@
+[package]
+copyright = ["RepriseOS contributors"]
+contributors = ["paviro (Maintainer)", "lgreitis (Maintainer)", "MeowIce", "brilliant-alien"]
+notice = """
+The Settings artwork is by lgreitis (4f2f661).
+"""

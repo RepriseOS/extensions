@@ -8,6 +8,12 @@ import zlib
 import fixtures  # noqa: F401  (puts the package on sys.path)
 from rvt import rvtfile as format
 
+LICENSE_TEXT = b"Licence terms.\n"
+
+
+def encode(*args, license_text=LICENSE_TEXT, notice=None):
+    return format.encode_file(*args, license_text, notice)
+
 
 class HeaderTests(unittest.TestCase):
     def test_constants_come_from_the_header(self):
@@ -54,7 +60,8 @@ class HeaderTests(unittest.TestCase):
         )
         self.assertEqual(
             format.HEADER_OFFSETS,
-            (0, 4, 6, 8, 16, 20, 24, 28, 32, 36, 40, 72, 120, 152, 216, 248),
+            (0, 4, 6, 8, 16, 20, 24, 28, 32, 36, 40, 72, 120, 152, 216, 248)
+            + (416, 420, 424, 428, 432, 436),
         )
         self.assertEqual(format.PACK_OFFSETS, (0, 4, 8, 12))
         self.assertEqual(
@@ -90,7 +97,7 @@ class HeaderTests(unittest.TestCase):
         )
         self.assertEqual(format.RELIGHT_FIELDS[:2], ("t_zero", "t_full"))
         self.assertEqual(format.SCRATCH_PIXELS, 3840)
-        self.assertEqual(format.VERSION, 6)
+        self.assertEqual(format.VERSION, 7)
         self.assertEqual(format.VALUES["RVT_EXTENSION_KINDS"], 3)
         self.assertEqual(format.VALUES["RVT_KIND_PIXELS_LZ"], 5)
         self.assertEqual(format.fnv1a(b""), 2166136261)
@@ -126,18 +133,19 @@ class FileTests(unittest.TestCase):
             "license": "CC-BY-4.0",
             "repository": "https://example.com/theme",
         }
-        data = format.encode_file(
-            self.fingerprint, "my-theme", "Mine", self.packs(), metadata
+        notice = b"Art by Someone.\n"
+        data = encode(
+            self.fingerprint, "my-theme", "Mine", self.packs(), metadata, notice=notice
         )
         light = format.PACK_HEADER_BYTES + format.STYLE_BYTES
         dark = light + 16
         self.assertEqual(data[0:4], b"RVT0")
-        self.assertEqual(struct.unpack_from("<HH", data, 4), (format.VERSION, 416))
+        self.assertEqual(struct.unpack_from("<HH", data, 4), (format.VERSION, 440))
         self.assertEqual(data[8:16], self.fingerprint)
         self.assertEqual(
-            struct.unpack_from("<IIIII", data, 16), (3, 416, light, 416 + light, dark)
+            struct.unpack_from("<IIIII", data, 16), (3, 440, light, 440 + light, dark)
         )
-        sealed = bytearray(data[:416])
+        sealed = bytearray(data[:440])
         crc = struct.unpack_from("<I", sealed, 36)[0]
         struct.pack_into("<I", sealed, 36, 0)
         self.assertEqual(crc, zlib.crc32(sealed))
@@ -147,32 +155,50 @@ class FileTests(unittest.TestCase):
         self.assertEqual(data[152:216], b"Someone".ljust(64, b"\0"))
         self.assertEqual(data[216:248], b"CC-BY-4.0".ljust(32, b"\0"))
         self.assertEqual(data[248:416], b"https://example.com/theme".ljust(168, b"\0"))
-        self.assertEqual(len(data), 416 + light + dark)
-        body_bytes, count, crc, assets = struct.unpack_from("<IIII", data, 416 + light)
+        texts = 440 + light + dark
+        self.assertEqual(
+            struct.unpack_from("<6I", data, 416),
+            (
+                texts,
+                len(notice),
+                zlib.crc32(notice),
+                texts + 16,
+                len(LICENSE_TEXT),
+                zlib.crc32(LICENSE_TEXT),
+            ),
+        )
+        self.assertEqual(data[texts : texts + 16], notice)
+        self.assertEqual(data[texts + 16 :], LICENSE_TEXT + bytes(1))
+        body_bytes, count, crc, assets = struct.unpack_from("<IIII", data, 440 + light)
         self.assertEqual((body_bytes, count, assets), (format.STYLE_BYTES + 16, 1, 0))
-        self.assertEqual(crc, zlib.crc32(data[416 + light + 16 :]))
+        self.assertEqual(crc, zlib.crc32(data[440 + light + 16 : texts]))
         # The extension bitmap count is the fourth header word and is bounded.
         packs = self.packs()
         packs["light"] = (packs["light"][0], 0, 2)
-        data = format.encode_file(self.fingerprint, "x", "X", packs, META)
-        self.assertEqual(struct.unpack_from("<I", data, 416 + 12)[0], 2)
+        data = encode(self.fingerprint, "x", "X", packs, META)
+        self.assertEqual(struct.unpack_from("<I", data, 440 + 12)[0], 2)
         self.assertEqual(format.decode_file(data)["packs"]["light"], packs["light"])
         packs["light"] = (packs["light"][0], 0, 65)
         with self.assertRaisesRegex(ValueError, "65 extension bitmaps"):
-            format.decode_file(
-                format.encode_file(self.fingerprint, "x", "X", packs, META)
-            )
+            format.decode_file(encode(self.fingerprint, "x", "X", packs, META))
 
     def test_round_trip(self):
-        data = format.encode_file(
-            self.fingerprint, "x", "é" * 23 + "x", self.packs(), META
-        )
+        data = encode(self.fingerprint, "x", "é" * 23 + "x", self.packs(), META)
         decoded = format.decode_file(data)
         self.assertEqual(decoded["id"], "x")
         self.assertEqual(decoded["name"], "é" * 23 + "x")
         self.assertEqual(decoded["fingerprint"], self.fingerprint)
         self.assertEqual(decoded["packs"], self.packs())
         self.assertEqual({key: decoded[key] for key in format.METADATA}, META)
+        self.assertEqual(
+            (decoded["notice"], decoded["license_text"]), (None, LICENSE_TEXT)
+        )
+        with_notice = format.decode_file(
+            encode(self.fingerprint, "x", "X", self.packs(), META, notice=b"N\n")
+        )
+        self.assertEqual(
+            (with_notice["notice"], with_notice["license_text"]), (b"N\n", LICENSE_TEXT)
+        )
         metadata = {
             "version": "1.2.3",
             "author": "é" * 31 + "x",
@@ -180,42 +206,45 @@ class FileTests(unittest.TestCase):
             "repository": "https://" + "a" * 159,
         }
         decoded = format.decode_file(
-            format.encode_file(self.fingerprint, "x", "X", self.packs(), metadata)
+            encode(self.fingerprint, "x", "X", self.packs(), metadata)
         )
         self.assertEqual({key: decoded[key] for key in format.METADATA}, metadata)
-        only_dark = format.encode_file(
+        only_dark = encode(
             self.fingerprint, "x", "X", {"dark": self.packs()["dark"]}, META
         )
         self.assertEqual(struct.unpack_from("<IIIII", only_dark, 16)[:3], (2, 0, 0))
         self.assertEqual(list(format.decode_file(only_dark)["packs"]), ["dark"])
 
     def test_packs_follow_a_larger_header(self):
-        data = format.encode_file(self.fingerprint, "x", "X", self.packs(), META)
-        header = bytearray(data[:416]) + bytes(8)
-        struct.pack_into("<H", header, 6, 424)
-        struct.pack_into("<I", header, 20, 424)
+        data = encode(self.fingerprint, "x", "X", self.packs(), META)
+        header = bytearray(data[:440]) + bytes(8)
+        struct.pack_into("<H", header, 6, 448)
+        struct.pack_into("<I", header, 20, 448)
         light = format.PACK_HEADER_BYTES + format.STYLE_BYTES
-        struct.pack_into("<I", header, 28, 424 + light)
+        struct.pack_into("<I", header, 28, 448 + light)
+        licence = struct.unpack_from("<I", header, 428)[0]
+        struct.pack_into("<I", header, 428, licence + 8)
         struct.pack_into("<I", header, 36, 0)
-        struct.pack_into("<I", header, 36, zlib.crc32(header[:416]))
-        larger = bytes(header) + data[416:]
-        self.assertEqual(format.decode_file(larger)["packs"], self.packs())
+        struct.pack_into("<I", header, 36, zlib.crc32(header[:440]))
+        larger = bytes(header) + data[440:]
+        decoded = format.decode_file(larger)
+        self.assertEqual(
+            (decoded["packs"], decoded["license_text"]), (self.packs(), LICENSE_TEXT)
+        )
         struct.pack_into("<H", header, 6, 400)
         struct.pack_into("<I", header, 36, 0)
-        struct.pack_into("<I", header, 36, zlib.crc32(header[:416]))
-        with self.assertRaisesRegex(ValueError, "at least 416 header bytes"):
-            format.decode_file(bytes(header) + data[416:])
+        struct.pack_into("<I", header, 36, zlib.crc32(header[:440]))
+        with self.assertRaisesRegex(ValueError, "at least 440 header bytes"):
+            format.decode_file(bytes(header) + data[440:])
 
     def test_rejects_invalid_input(self):
         for identifier in ("", "Test", "-a", "a" * 32, "a b", "é"):
             with self.assertRaisesRegex(ValueError, "^id:"):
-                format.encode_file(
-                    self.fingerprint, identifier, "X", self.packs(), META
-                )
+                encode(self.fingerprint, identifier, "X", self.packs(), META)
         with self.assertRaisesRegex(ValueError, "exceeds 47"):
-            format.encode_file(self.fingerprint, "x", "n" * 48, self.packs(), META)
+            encode(self.fingerprint, "x", "n" * 48, self.packs(), META)
         with self.assertRaisesRegex(ValueError, "light or dark"):
-            format.encode_file(self.fingerprint, "x", "X", {}, META)
+            encode(self.fingerprint, "x", "X", {}, META)
         for key, value in (
             ("version", "v" * 32),
             ("version", "1.0\n"),
@@ -230,53 +259,80 @@ class FileTests(unittest.TestCase):
             ("homepage", "https://example.com"),
         ):
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
-                format.encode_file(
-                    self.fingerprint, "x", "X", self.packs(), {**META, key: value}
-                )
+                encode(self.fingerprint, "x", "X", self.packs(), {**META, key: value})
         for key in META:
             missing = {k: v for k, v in META.items() if k != key}
             with self.assertRaisesRegex(ValueError, f"^{key}: required"):
-                format.encode_file(self.fingerprint, "x", "X", self.packs(), missing)
+                encode(self.fingerprint, "x", "X", self.packs(), missing)
+        with self.assertRaisesRegex(ValueError, "^notice: expected 1 to 8192"):
+            encode(self.fingerprint, "x", "X", self.packs(), META, notice=b"")
+        with self.assertRaisesRegex(ValueError, "^notice: expected 1 to 8192"):
+            encode(self.fingerprint, "x", "X", self.packs(), META, notice=bytes(8193))
+        with self.assertRaisesRegex(ValueError, "^license text: expected 1 to 65536"):
+            encode(self.fingerprint, "x", "X", self.packs(), META, license_text=b"")
+        with self.assertRaisesRegex(ValueError, "^license text: expected 1 to 65536"):
+            encode(
+                self.fingerprint,
+                "x",
+                "X",
+                self.packs(),
+                META,
+                license_text=bytes(65537),
+            )
         with self.assertRaisesRegex(ValueError, "multiple of 4"):
             format.encode_pack(bytes(format.STYLE_BYTES + 1), 0)
 
     def test_rejects_malformed_files(self):
-        data = format.encode_file(self.fingerprint, "x", "X", self.packs(), META)
+        data = encode(self.fingerprint, "x", "X", self.packs(), META, notice=b"N\n")
+        texts = struct.unpack_from("<I", data, 416)[0]
 
         def resealed(header):
             header = bytearray(header)
             struct.pack_into("<I", header, 36, 0)
             struct.pack_into("<I", header, 36, zlib.crc32(header))
-            return bytes(header) + data[416:]
+            return bytes(header) + data[440:]
 
         cases = {
             "bad magic": b"RVT1" + data[4:],
             "newer version": resealed(
-                data[:4] + struct.pack("<H", format.VERSION + 1) + data[6:416]
+                data[:4] + struct.pack("<H", format.VERSION + 1) + data[6:440]
             ),
             "older version": resealed(
-                data[:4] + struct.pack("<H", format.VERSION - 1) + data[6:416]
+                data[:4] + struct.pack("<H", format.VERSION - 1) + data[6:440]
             ),
-            "header bytes": resealed(data[:6] + struct.pack("<H", 420) + data[8:416]),
+            "header bytes": resealed(data[:6] + struct.pack("<H", 436) + data[8:440]),
             "CRC": data[:36] + b"\0\0\0\0" + data[40:],
             "appearance bits": resealed(
-                data[:16] + struct.pack("<I", 4) + data[20:416]
+                data[:16] + struct.pack("<I", 4) + data[20:440]
             ),
-            "misplaced": resealed(data[:20] + struct.pack("<I", 132) + data[24:416]),
+            "misplaced": resealed(data[:20] + struct.pack("<I", 132) + data[24:440]),
             "truncated": data[:-4],
             "trailing": data + bytes(4),
-            "pack CRC": data[:-1] + bytes([data[-1] ^ 1]),
-            "id": resealed(data[:40] + b"Bad\0" + bytes(28) + data[72:416]),
-            "name": resealed(data[:72] + b"n" * 48 + data[120:416]),
-            "no version": resealed(data[:120] + bytes(32) + data[152:416]),
-            "version": resealed(data[:120] + b"\x01\0" + bytes(30) + data[152:416]),
-            "author": resealed(data[:152] + b"a\x01\0" + bytes(61) + data[216:416]),
-            "author encoding": resealed(
-                data[:152] + b"\xff\0" + bytes(62) + data[216:416]
+            "pack CRC": data[: texts - 1] + bytes([data[texts - 1] ^ 1]) + data[texts:],
+            "notice CRC": data[:texts] + b"n" + data[texts + 1 :],
+            "licence CRC": data[:-4] + bytes([data[-4] ^ 1]) + data[-3:],
+            "licence absent": resealed(data[:428] + bytes(12)),
+            "notice offset 0": resealed(data[:416] + bytes(4) + data[420:440]),
+            "notice too large": resealed(
+                data[:420] + struct.pack("<I", 8193) + data[424:440]
             ),
-            "author terminator": resealed(data[:152] + b"a" * 64 + data[216:416]),
-            "license": resealed(data[:216] + b"a b\0" + bytes(28) + data[248:416]),
-            "repository": resealed(data[:248] + b"ftp:\0" + bytes(163)),
+            "licence too large": resealed(
+                data[:432] + struct.pack("<I", 65537) + data[436:440]
+            ),
+            "notice misplaced": resealed(
+                data[:416] + struct.pack("<I", texts + 4) + data[420:440]
+            ),
+            "id": resealed(data[:40] + b"Bad\0" + bytes(28) + data[72:440]),
+            "name": resealed(data[:72] + b"n" * 48 + data[120:440]),
+            "no version": resealed(data[:120] + bytes(32) + data[152:440]),
+            "version": resealed(data[:120] + b"\x01\0" + bytes(30) + data[152:440]),
+            "author": resealed(data[:152] + b"a\x01\0" + bytes(61) + data[216:440]),
+            "author encoding": resealed(
+                data[:152] + b"\xff\0" + bytes(62) + data[216:440]
+            ),
+            "author terminator": resealed(data[:152] + b"a" * 64 + data[216:440]),
+            "license": resealed(data[:216] + b"a b\0" + bytes(28) + data[248:440]),
+            "repository": resealed(data[:248] + b"ftp:\0" + bytes(163) + data[416:440]),
         }
         for name, bad in cases.items():
             with self.subTest(name), self.assertRaises(ValueError):

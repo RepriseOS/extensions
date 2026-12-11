@@ -1,0 +1,12 @@
+[package]
+copyright = ["RepriseOS contributors"]
+contributors = ["paviro (Maintainer)", "lgreitis (Maintainer)"]
+
+[[part]]
+name = "Rockbox shelving filters"
+by = "Thom Johansen"
+source = "github.com/Rockbox/rockbox, lib/rbcodec/dsp/dsp_filter.c, filter_shelf_coefs and filter_bishelf_coefs"
+used_for = "the shelving filters"
+license = "GPL-2.0-or-later"
+copyright = ["2006-2007 Thom Johansen"]
+notice = "Modified by RepriseOS contributors, 2026."

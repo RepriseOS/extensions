@@ -1,0 +1,12 @@
+[package]
+copyright = ["RepriseOS contributors"]
+contributors = ["paviro (Maintainer)", "lgreitis (Maintainer)", "MeowIce", "alexballvideos-netizen", "kayboll"]
+
+[[part]]
+name = "Cupertino Icons"
+by = "Vladimir Kharlampidi"
+source = "github.com/flutter/packages, CupertinoIcons.ttf"
+used_for = "the Settings icons"
+license = "MIT"
+copyright = ["2016 Vladimir Kharlampidi"]
+license_file = "assets/LICENSE.cupertino-icons"

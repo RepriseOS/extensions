@@ -1,63 +1,16 @@
 RepriseOS extensions
-Copyright (C) lgreitis and RepriseOS contributors. GPL-3.0-only.
+Copyright (C) RepriseOS contributors. GPL-3.0-only.
 The contributors are recorded in this repository's git history.
 
 Files that carry an "Adapted from" or copyright header keep that header.
 
-Extensions derived from the RepriseOS core and related work:
+Each extension has a credits.toml in extensions/<id>/. It names who holds the
+extension's own work and its contributors. It lists the outside works the
+extension contains. The packer writes a Notice page and a Licence page from it
+into the extension's .rvx. Settings > RepriseOS Info shows both pages. `make
+credits` writes the same pages as NOTICE and LICENSE beside each credits.toml.
 
-- Album Artists derives from Album Artists by lgreitis.
-- File Info derives from File Info by lgreitis.
-- Playback Queue derives from Play Next and Play Last by lgreitis and
-  brilliant-alien. Its Up Next screen derives from Up Next by Alex Ball.
-- The DSP library's coefficient and math routines derive from the EQ
-  coefficients by lgreitis.
-- Equalizer derives from Custom EQ by lgreitis. Its Settings icon is the
-  core's settings-eq art.
-- Clicker Modes derives from the clicker modes by Alex Ball and lgreitis.
-- iAP Auth Bypass derives from the iAP auth bypass by RaduTek.
-- Homebrew derives from the homebrew patch by lgreitis.
-- Appearance derives from Dark Mode by lgreitis and Alex Ball. The Classic
-  theme it carries is built by the rvt compiler in themes/ (see themes/NOTICE).
-- Night Shift derives from kayboll's RepriseOS work.
-- Playback Log derives from the work of brilliant-alien and lgreitis in
-  osos-lab. Its Settings artwork is from osos-lab commit 10485fa.
-
-Third-party work included or built upon:
-
-- Rockbox (https://github.com/Rockbox/rockbox), GPL-2.0-or-later. Each file
-  taken from it keeps its Rockbox copyright lines and a modification notice.
-  Ported files stay GPL-2.0-or-later. Files based on it are GPL-3.0-only.
-  - lib/rbcodec/dsp/crossfeed.c, Copyright (C) 2006 Thom Johansen, 2010
-    Bertrik Sikken, 2012 Michael Sevakis: ported in Crossfeed's
-    crossfeed.c. It is the basis of Crossfeed's design.c and response.c.
-    Crossfeed's Simple mode models Jan Meier's passive crossfeed circuit.
-  - lib/rbcodec/dsp/dsp_filter.c, Copyright (C) 2006-2007 Thom Johansen: the
-    basis of the shelving filters in the DSP library and Crossfeed.
-  - lib/rbcodec/dsp/channel_mode.c, Copyright (C) 2006 Thom Johansen, 2012
-    Michael Sevakis: ported in Channels.
-  - lib/rbcodec/dsp/compressor.c, Copyright (C) 2009 Jeffrey Goode: ported in
-    Compressor.
-  - lib/rbcodec/dsp/afr.c, Copyright (C) 2014 Chiwen Chang: ported in Fatigue
-    Reduction.
-  - lib/rbcodec/dsp/pbe.c, Copyright (C) 2014 Chiwen Chang: the basis of Bass
-    Enhancement.
-  - lib/rbcodec/dsp/surround.c, Copyright (C) 2014 Chiwen Chang: the basis of
-    Surround.
-- The Vietnamese in extensions/languages/apple/vi_VN.toml and in the
-  extensions' translations/vi.toml files is based on RepriseOS pull request
-  #37 by MeowIce (https://github.com/RepriseOS/repriseos/pull/37).
-  GPL-3.0-only.
-- Cupertino Icons (https://github.com/flutter/packages): the icons of Album
-  Artists, Appearance, Chapter Marks, Chapter Menu, Clicker Modes, Cover Grid,
-  EU Volume Limit, Extension Info, Fast Seek, Fatigue Reduction, File Info,
-  Homebrew, iAP Auth Bypass, Languages, Library Sorting, Long Audio Fix,
-  Night Shift, Playback Queue, Progress Indicator, Sleep Timer, Sound Menu and
-  USB Debug.
-  MIT, see assets/LICENSE.cupertino-icons in each of these extensions.
-- The Classic theme's dark background, carried by the Appearance extension, is
-  RepriseOS's themes/dark/background-dark-image.png by lgreitis (5ec8799).
-  GPL-3.0-only.
+The rvt compiler and the themes in themes/ are credited in themes/NOTICE.
 
 No Apple firmware ships in this repository or its builds. Building reads the
 firmware from an IPSW the user supplies.

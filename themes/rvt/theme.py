@@ -13,7 +13,12 @@ from rvt.catalog import Catalog
 from rvt.errors import fail
 
 SCHEMA = 1
-THEME_KEYS = {"schema", "id", "name", *rvtfile.METADATA, *rvtfile.APPEARANCES}
+# The header's metadata that theme.toml gives; the licence comes from
+# credits.toml.
+METADATA = ("version", "author", "repository")
+THEME_KEYS = {"schema", "id", "name", *METADATA, *rvtfile.APPEARANCES}
+# Keys that belong in credits.toml.
+CREDITS_KEYS = ("license", "copyright", "notice", "license_files")
 APPEARANCE_KEYS = {
     "colors",
     "accents",
@@ -59,6 +64,16 @@ def check_keys(table, allowed, where: str) -> None:
         fail(where, "expected a table")
     for key in sorted(table):
         at = f"{where}.{key}" if where else key
+        if not where and key in CREDITS_KEYS:
+            target = (
+                "license_file of [package] or a [[part]]"
+                if key == "license_files"
+                else key
+            )
+            fail(
+                at,
+                f"goes in credits.toml beside theme.toml as {target} (docs/authoring.md)",
+            )
         if key in UNSUPPORTED:
             fail(at, f"unsupported capability: {UNSUPPORTED[key]} are not themeable")
         if key not in allowed:
@@ -86,14 +101,15 @@ def load(folder: Path) -> dict:
     except tomllib.TOMLDecodeError as error:
         fail(path.name, f"invalid TOML: {error}")
     check_keys(theme, THEME_KEYS, "")
-    for key in ("schema", "id", "name", *rvtfile.METADATA):
+    for key in ("schema", "id", "name", *METADATA):
         if key not in theme:
             fail(key, "required")
     if type(theme["schema"]) is not int or theme["schema"] != SCHEMA:
         fail("schema", f"unsupported schema {theme['schema']!r}; expected {SCHEMA}")
     rvtfile.check_id(theme["id"])
     rvtfile.check_name(theme["name"])
-    rvtfile.check_metadata({key: theme[key] for key in rvtfile.METADATA})
+    for key in METADATA:
+        rvtfile.METADATA[key](theme[key])
     if not any(key in theme for key in rvtfile.APPEARANCES):
         fail("", "declare [light], [dark] or both")
     for key in rvtfile.APPEARANCES:
@@ -358,8 +374,8 @@ def template(identifier: str, name: str) -> str:
         f'name = "{name}"',
         'version = "1.0"',
         'author = "Your Name"',
-        'license = "CC-BY-4.0"',
         f'repository = "https://github.com/you/{identifier}"',
+        "# The copyright lines and the licence are in credits.toml.",
         "",
         "# Art goes beside this file: <appearance>/apple/<CatalogName>.png or",
         "# .toml for Apple's bitmaps, <appearance>/extensions/<extension-id>/",
@@ -428,3 +444,30 @@ def template(identifier: str, name: str) -> str:
             '# "Clock_*_Image_*" = { kind = "alias", from_other = true }',
         ]
     return "\n".join(out) + "\n"
+
+
+def credits_template() -> str:
+    """A credits.toml with the package table filled in and a part as a
+    comment."""
+    return "\n".join(
+        [
+            "# The theme's copyright lines, its licence and every outside work it",
+            "# contains (docs/authoring.md).",
+            "[package]",
+            'copyright = ["2026 Your Name"]',
+            'license = "CC-BY-4.0"         # an SPDX id or LicenseRef-<Name>',
+            '# license_file = "LICENSE"    # the licence text, when rvt has none',
+            '# notice = "Free text on the Notice page, after the contributors."',
+            "",
+            "# One [[part]] per outside work, such as an icon font.",
+            "# [[part]]",
+            '# name = "Cupertino Icons"',
+            '# by = "Vladimir Kharlampidi"',
+            '# source = "github.com/flutter/packages, CupertinoIcons.ttf"',
+            '# used_for = "the glyphs of the artwork"',
+            '# license = "MIT"',
+            '# copyright = ["2016 Vladimir Kharlampidi"]',
+            '# license_file = "LICENSE.cupertino-icons"  # the upstream licence file',
+            "",
+        ]
+    )

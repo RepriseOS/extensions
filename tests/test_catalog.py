@@ -305,6 +305,16 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "description"):
             catalog.submission_body("<!-- " + body + " -->", "example/timer")
 
+    def test_an_outside_package_without_a_notice_gets_a_warning(self):
+        outside = {"repo": "creator/timer"}
+        first_party = {"repo": catalog.FIRST_PARTY}
+        self.assertIn(
+            "carries no Notice page", catalog.missing_notice("timer", outside, False)
+        )
+        self.assertIsNone(catalog.missing_notice("timer", outside, True))
+        self.assertIsNone(catalog.missing_notice("balance", first_party, False))
+        self.assertFalse(catalog.carries_notice(b"not a package"))
+
     def test_submission_checks_changed_external_sources_only(self):
         sources = {
             "existing": {"repo": "creator/existing"},

@@ -13,12 +13,12 @@ from pathlib import Path
 
 import fixtures
 from fixtures import rgba_png
-from rvt import cli, inspector, lz, rvtfile, style
+from rvt import cli, credits, inspector, lz, rvtfile, style
 from rvt.compiler import compile_theme, write
 
 THEME = (
     'schema = 1\nid = "test"\nname = "Test"\nversion = "1.0"\nauthor = "Tester"\n'
-    'license = "CC0-1.0"\nrepository = "https://example.com/test"\n'
+    'repository = "https://example.com/test"\n'
 )
 
 
@@ -52,14 +52,18 @@ class CompileTests(unittest.TestCase):
     def theme(self, toml=THEME, **files):
         """Write theme.toml and art given as "light/apple/Alpha" -> fixture name."""
         (self.root / "theme.toml").write_text(toml)
+        (self.root / "credits.toml").write_text(fixtures.CREDITS)
         for appearance in ("light", "dark"):
             if (self.root / appearance).is_dir():
                 shutil.rmtree(self.root / appearance)
         for path, art in files.items():
-            if path.endswith(".toml"):
+            if path.endswith(".toml") or path in ("COPYING", "LICENSE.x"):
                 target = self.root / path
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(art)
+                if isinstance(art, bytes):
+                    target.write_bytes(art)
+                else:
+                    target.write_text(art)
                 continue
             target = self.root / f"{path}.png"
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -203,8 +207,11 @@ class CompileTests(unittest.TestCase):
             "repository": "https://example.com/test",
         }
         toml = 'schema = 1\nid = "test"\nname = "Test"\n'
-        toml += "".join(f'{k} = "{v}"\n' for k, v in metadata.items())
-        data, report = self.compile(toml + "[light]\n")
+        toml += "".join(f'{k} = "{v}"\n' for k, v in metadata.items() if k != "license")
+        data, report = self.compile(
+            toml + "[light]\n",
+            **{"credits.toml": fixtures.CREDITS.replace("CC0-1.0", "CC-BY-4.0")},
+        )
         self.assertEqual({k: report[k] for k in metadata}, metadata)
         result = inspector.inspect(data, self.catalog)
         self.assertEqual({k: result[k] for k in metadata}, metadata)
@@ -243,6 +250,124 @@ class CompileTests(unittest.TestCase):
         self.assertNotIn("teal", builtin)
         self.assertIn("yellow", builtin)
 
+    def test_credits_give_the_notice_and_licence_pages(self):
+        data, _ = self.compile(THEME + "[light]\n")
+        header = rvtfile.decode_file(data)
+        self.assertEqual(header["license"], "CC0-1.0")
+        self.assertEqual(
+            header["notice"],
+            b"Copyright (C) 2026 Tester\n\n"
+            b"CC0-1.0. Provided as is, without warranty of any kind.\n\n"
+            b"Source: example.com/test\n\n"
+            b"The licence texts are on the Licence page.\n",
+        )
+        _, licence, _ = credits.render(
+            self.root / "credits.toml",
+            kind="theme",
+            name="Test",
+            project="RepriseOS",
+            repository="https://example.com/test",
+        )
+        self.assertEqual(header["license_text"], licence)
+        self.assertTrue(
+            licence.startswith(
+                b"Creative Commons Zero v1.0 Universal\n\n"
+                b"Test\nCopyright (C) 2026 Tester\n\n"
+            )
+        )
+        own = '[package]\ncopyright = ["2026 Tester"]\nlicense = "LicenseRef-mine"\n'
+        own_file = own + 'license_file = "COPYING"\n'
+        data, _ = self.compile(
+            THEME + "[light]\n",
+            **{"credits.toml": own_file, "COPYING": "Use it,\r\nTester.\n"},
+        )
+        header = rvtfile.decode_file(data)
+        self.assertEqual(header["license"], "LicenseRef-mine")
+        self.assertIn(b"\nmine. Provided as is", header["notice"])
+        self.assertTrue(header["license_text"].endswith(b"\n\nUse it, Tester.\n"))
+        mit = (
+            fixtures.CREDITS
+            + '[[part]]\nname = "Icons"\nby = "Someone"\nlicense = "MIT"\n'
+            + 'license_file = "LICENSE.x"\n'
+        )
+        data, _ = self.compile(
+            THEME + "[light]\n",
+            **{
+                "credits.toml": mit,
+                "LICENSE.x": "MIT License\n\nCopyright (c) 2020 Someone\n\nTerms.\n",
+            },
+        )
+        header = rvtfile.decode_file(data)
+        self.assertIn(
+            b"\n\nIcons by Someone. MIT.\n\nThe licence texts", header["notice"]
+        )
+        package, icons = header["license_text"].split(
+            b"\n\n" + credits.RULE_LINE.encode() + b"\n"
+        )
+        self.assertTrue(
+            package.startswith(
+                b"Creative Commons Zero v1.0 Universal\n\nTest\n"
+                b"Copyright (C) 2026 Tester\n\n"
+            )
+        )
+        self.assertEqual(
+            icons, b"MIT License\n\nIcons\n\nCopyright (c) 2020 Someone\n\nTerms.\n"
+        )
+
+    def test_credits_are_checked(self):
+        light = THEME + "[light]\n"
+        for key, line in (
+            ("license", 'license = "CC0-1.0"'),
+            ("copyright", 'copyright = ["2026 Tester"]'),
+            ("notice", 'notice = "NOTICE"'),
+            ("license_files", 'license_files = ["COPYING"]'),
+        ):
+            with self.subTest(key):
+                self.rejects(f"^{key}: goes in credits.toml", f"{line}\n{light}")
+        self.theme(light)
+        (self.root / "credits.toml").unlink()
+        with self.assertRaisesRegex(ValueError, "credits.toml: missing"):
+            compile_theme(self.catalog, self.root)
+        package = '[package]\ncopyright = ["2026 Tester"]\n'
+        cases = {
+            'package: add license = "SPDX id"': package,
+            'package: add copyright = \\["YEAR HOLDER"\\]': (
+                '[package]\nlicense = "CC0-1.0"\n'
+            ),
+            "package: mine has no bundled text": (
+                package + 'license = "LicenseRef-mine"\n'
+            ),
+            "character U\\+4E2D is not in the system font": (
+                fixtures.CREDITS + 'notice = "中"\n'
+            ),
+            'license "LicenseRef-a-very-long-licence-name" does not fit': (
+                package + 'license = "LicenseRef-a-very-long-licence-name"\n'
+                'license_file = "COPYING"\n'
+            ),
+            "Notice page: 8,3.. bytes, at most 8,192": (
+                fixtures.CREDITS + f'notice = "{"a" * 8200}"\n'
+            ),
+            "a paragraph of .* at most 24,000: add blank lines": (
+                package + 'license = "LicenseRef-mine"\nlicense_file = "COPYING"\n'
+            ),
+        }
+        for pattern, toml in cases.items():
+            with self.subTest(pattern):
+                self.rejects(
+                    pattern,
+                    light,
+                    **{"credits.toml": toml, "COPYING": "a " * 13000},
+                )
+        self.rejects(
+            "Licence page: .* bytes, at most 65,536: remove a part or split the package",
+            light,
+            **{
+                "credits.toml": package
+                + 'license = "LicenseRef-mine"\nlicense_file = "COPYING"\n',
+                "COPYING": ("a " * 5000 + "\n\n") * 7,
+            },
+        )
+
     def test_invalid_toml_and_art_are_rejected(self):
         cases = {
             "schema: unsupported schema 2": THEME.replace("schema = 1", "schema = 2"),
@@ -253,10 +378,10 @@ class CompileTests(unittest.TestCase):
             "^version: expected": THEME.replace('"1.0"', '"1.0\\t"') + "[light]\n",
             "^author: expected a non-empty": THEME.replace('"Tester"', '""')
             + "[light]\n",
-            "^license: expected an SPDX id": THEME.replace('"CC0-1.0"', '"GPL 3"')
-            + "[light]\n",
             "^repository: expected": THEME.replace("https://", "http://") + "[light]\n",
-            "^license: required": THEME.replace('license = "CC0-1.0"\n', "")
+            "^repository: required": THEME.replace(
+                'repository = "https://example.com/test"\n', ""
+            )
             + "[light]\n",
             "homepage: unknown key": THEME + 'homepage = "x"\n[light]\n',
             r"declare \[light\]": THEME,
@@ -375,6 +500,7 @@ class CompileTests(unittest.TestCase):
                 "Test",
                 {"light": (bytes(body), count, 0)},
                 {key: header[key] for key in rvtfile.METADATA},
+                header["license_text"],
             )
 
         def tinted(index, value=1):
@@ -500,6 +626,24 @@ class CompileTests(unittest.TestCase):
             )
         self.assertIn("1 records: 1 pixels; 0 tinted", output.getvalue())
         self.assertIn("0 extension bitmaps", output.getvalue())
+        self.assertIn("\nnotice page: 152 bytes\n", output.getvalue())
+        self.assertNotIn("Copyright (C) 2026 Tester", output.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            cli.main(
+                [
+                    "inspect",
+                    str(out / "test" / "test.rvt"),
+                    "--catalog",
+                    str(catalog_path),
+                    "--pages",
+                ]
+            )
+        pages = output.getvalue().partition("\nCopyright (C) 2026 Tester\n")[2]
+        self.assertIn(
+            "\nThe licence texts are on the Licence page.\n\n"
+            "Creative Commons Zero v1.0 Universal\n\nTest\n",
+            pages,
+        )
 
     def test_write_returns_the_rvt_path(self):
         self.theme(THEME + "[dark]\n")

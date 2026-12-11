@@ -1,0 +1,122 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Settings for tools/contributors.py.
+
+# People with push, maintain or admin access to the repository are marked
+# (Maintainer).
+repository = "RepriseOS/extensions"
+
+# Commits that touch every extension without changing it.
+ignore_subjects = ["build: bump extension versions"]
+
+# Commits that change more extensions than this are not counted: a change to
+# every extension is not a contribution to each.
+bulk = 12
+
+# Accounts and commit names the lists leave out: bots and coding assistants.
+exclude = [
+    "amazonq-agent", "claude", "codex", "copilot", "dependabot", "ghost",
+    "github-actions", "zed-agent",
+]
+# Commit emails of coding assistants, from their author and Co-authored-by lines.
+exclude_emails = [
+    "agent@warp.dev", "ai@local", "aider@aider.chat", "amp@ampcode.com",
+    "codex@openai.com", "cursoragent@cursor.com", "droid@factory.ai",
+    "no-reply@lovable.dev", "noreply@aider.chat", "noreply@anthropic.com",
+    "noreply@cline.bot", "noreply@factory.ai", "noreply@google.com",
+    "noreply@lovable.dev", "noreply@opencode.ai", "noreply@openai.com",
+    "noreply@roocode.com", "noreply@x.ai", "openhands@all-hands.dev",
+    "qwen-coder@alibabacloud.com", "zed@zed.dev",
+]
+
+# Commits before the move. Each table counts, per person, the commits to the
+# files the extension derives from in the RepriseOS core's history, once per
+# commit (the files are named in the comment). Files that moved into the SDK
+# count for the SDK. A translator counts one commit for the translation pull
+# request. The counts add to the commits in this repository.
+[origin.album-artists]
+# payload/album_artist.c, payload/album_artists.c, payload/album_artists_index.h
+lgreitis = 8
+paviro = 6
+alexballvideos-netizen = 1
+MeowIce = 1
+
+[origin.classic]
+# payload/dark_mode.c, themes/dark/background-dark-image.png
+lgreitis = 9
+paviro = 9
+alexballvideos-netizen = 1
+kayboll = 1
+
+[origin.appearance]
+# payload/dark_mode.c, themes/dark/background-dark-image.png
+lgreitis = 9
+paviro = 9
+alexballvideos-netizen = 1
+kayboll = 1
+MeowIce = 1
+
+[origin.clicker-modes]
+# payload/clicker.c
+paviro = 3
+lgreitis = 2
+alexballvideos-netizen = 1
+
+[origin.dsp]
+# payload/eq_coefficients.c
+paviro = 7
+lgreitis = 6
+
+[origin.equalizer]
+# payload/assets/settings-eq.png, payload/custom_eq.S, payload/custom_eq.c, payload/custom_eq.ui, payload/eq_coefficients.h
+paviro = 12
+lgreitis = 11
+MeowIce = 1
+zandercodes = 1
+
+[origin.file-info]
+# payload/file_info.c
+paviro = 13
+lgreitis = 1
+MeowIce = 1
+
+[origin.homebrew]
+# payload/homebrew.c
+lgreitis = 3
+paviro = 3
+
+[origin.iap-auth-bypass]
+# payload/iap_auth.c
+paviro = 3
+RaduTek = 1
+
+[origin.languages]
+MeowIce = 1
+
+[origin.library-sorting]
+MeowIce = 1
+
+[origin.night-shift]
+# payload/night_shift.c
+lgreitis = 2
+kayboll = 1
+
+[origin.playback-log]
+# payload/playback_log.c
+lgreitis = 3
+brilliant-alien = 1
+MeowIce = 1
+
+[origin.playback-queue]
+# payload/play_next.c, payload/queue_selection.c, payload/up_next.c
+lgreitis = 8
+paviro = 5
+alexballvideos-netizen = 1
+brilliant-alien = 1
+MeowIce = 1
+zandercodes = 1
+
+[origin.sleep-timer]
+MeowIce = 1
+
+[origin.sound-menu]
+MeowIce = 1

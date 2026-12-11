@@ -1,0 +1,24 @@
+[package]
+copyright = ["RepriseOS contributors"]
+contributors = ["paviro (Maintainer)", "lgreitis (Maintainer)"]
+notice = """
+The Simple mode is Jan Meier's passive crossfeed circuit.
+"""
+
+[[part]]
+name = "Rockbox crossfeed"
+by = "Thom Johansen, Bertrik Sikken and Michael Sevakis"
+source = "github.com/Rockbox/rockbox, lib/rbcodec/dsp/crossfeed.c"
+used_for = "the crossfeed effect, the Custom filter design and the editor's plot of Simple"
+license = "GPL-2.0-or-later"
+copyright = ["2006 Thom Johansen", "2010 Bertrik Sikken", "2012 Michael Sevakis"]
+notice = "Modified by RepriseOS contributors, 2026."
+
+[[part]]
+name = "Rockbox shelf filter"
+by = "Thom Johansen"
+source = "github.com/Rockbox/rockbox, lib/rbcodec/dsp/dsp_filter.c, filter_shelf_coefs"
+used_for = "the Custom filter design"
+license = "GPL-2.0-or-later"
+copyright = ["2006-2007 Thom Johansen"]
+notice = "Modified by RepriseOS contributors, 2026."

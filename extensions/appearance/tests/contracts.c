@@ -858,7 +858,7 @@ static uint8_t classic_prefix[2][RVT_STYLE_BYTES];
 
 static void classic_load(void)
 {
-    static uint8_t file[131072];
+    static uint8_t file[262144];
     FILE *f = fopen(CLASSIC_RVT, "rb");
     assert(f);
     size_t size = fread(file, 1, sizeof file, f);

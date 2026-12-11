@@ -25,8 +25,10 @@ $(OUT)/assets.json: $(extensions)
 	        "$(OUT)/Extensions/$$extension.rvx" >> $@ || exit 1; \
 	done
 
-.PHONY: check
-check:
+.PHONY: check check-credits
+# Every extension credits its sources in a credits.toml. The SDK checks the
+# file.
+check: check-credits
 	$(PYTHON) extensions/album-artists/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/appearance/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/balance/tests/run.py "$(abspath $(SDK))"
@@ -51,6 +53,33 @@ check:
 	$(CC) $(TEST_FLAGS) $(call text_flags,playback-log) extensions/playback-log/test.c \
 	    -o "$(OUT)/test-playback-log"
 	"$(OUT)/test-playback-log"
+
+# The NOTICE and LICENSE files beside each credits.toml are generated from it.
+# `make credits` writes them; `make check-credits` fails when one differs.
+credits_flags :=
+.PHONY: credits
+credits: credits_flags :=
+credits: write-credits
+check-credits: credits_flags := --check
+check-credits: write-credits
+
+.PHONY: write-credits
+write-credits:
+	@for extension in $(extensions); do \
+	    $(PYTHON) "$(abspath $(SDK))/credits.py" write --kind extension \
+	        extensions/$$extension/credits.toml $(credits_flags) || exit 1; \
+	done
+	@$(PYTHON) "$(abspath $(SDK))/credits.py" write --kind theme --name Classic \
+	    --repository https://github.com/RepriseOS/extensions \
+	    themes/themes/classic/credits.toml $(credits_flags)
+
+check-credits:
+	@for extension in $(extensions); do \
+	    test -f extensions/$$extension/credits.toml || \
+	        { echo "$$extension: no credits.toml"; exit 1; }; \
+	    $(PYTHON) "$(abspath $(SDK))/credits.py" check --kind extension \
+	        extensions/$$extension/credits.toml || exit 1; \
+	done
 
 PYTHON ?= python3
 # The text ids and an English rv_text for a host test (extensions/shared/testtext.py).

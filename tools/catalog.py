@@ -220,12 +220,37 @@ def package_metadata(document, package):
     return json.loads(result.stdout)
 
 
+def carries_notice(package):
+    """Whether a package holds the Notice page the packer writes from its
+    credits.toml, entry `notice`."""
+    try:
+        _, entries = rvx.unpack(package)
+    except ValueError:
+        return False
+    return any(entry["name"] == rvx.fnv1a(b"notice") for entry in entries)
+
+
+def missing_notice(identifier, source, has_notice):
+    """The warning for an outside package without a Notice page: Settings >
+    RepriseOS Info then shows only its manifest details. None for a
+    first-party package or one with a Notice page."""
+    if source["repo"] == FIRST_PARTY or has_notice:
+        return None
+    return (
+        f"{identifier} carries no Notice page. Settings > RepriseOS Info shows"
+        " only its name, version, author, licence and repository."
+    )
+
+
 def snapshot(identifier, source, version, read_file, package, release):
     document = read_file("manifest.toml")
     doc = tomllib.loads(document.decode())
     if doc["id"] != identifier or doc["version"] != version:
         raise ValueError("release tag, registered ID and manifest must agree")
     version_key(version)
+    warning = missing_notice(identifier, source, carries_notice(package))
+    if warning:
+        print(warning, file=sys.stderr)
     entry = package_metadata(document, package)
     entry.setdefault("repository", f"https://github.com/{source['repo']}")
 

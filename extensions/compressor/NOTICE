@@ -1,0 +1,12 @@
+Copyright (C) RepriseOS contributors
+
+GPL-3.0-only. Provided as is, without warranty of any kind.
+
+Source: github.com/RepriseOS/extensions
+
+Contributors:
+paviro (Maintainer)
+
+Rockbox compressor by Jeffrey Goode. Source: github.com/Rockbox/rockbox, lib/rbcodec/dsp/compressor.c. Used for the compressor. GPL-2.0-or-later, used here under GPL-3.0-only. Modified by RepriseOS contributors, 2026.
+
+The licence texts are in the LICENSE file.

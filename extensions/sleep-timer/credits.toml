@@ -1,0 +1,12 @@
+[package]
+copyright = ["RepriseOS contributors"]
+contributors = ["MeowIce", "paviro (Maintainer)", "kayboll"]
+
+[[part]]
+name = "Cupertino Icons"
+by = "Vladimir Kharlampidi"
+source = "github.com/flutter/packages, CupertinoIcons.ttf"
+used_for = "the Now Playing moon"
+license = "MIT"
+copyright = ["2016 Vladimir Kharlampidi"]
+license_file = "assets/LICENSE.cupertino-icons"

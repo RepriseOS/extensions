@@ -1,0 +1,12 @@
+[package]
+copyright = ["RepriseOS contributors"]
+contributors = ["paviro (Maintainer)"]
+
+[[part]]
+name = "Rockbox Haas surround"
+by = "Chiwen Chang"
+source = "github.com/Rockbox/rockbox, lib/rbcodec/dsp/surround.c"
+used_for = "the surround effect"
+license = "GPL-2.0-or-later"
+copyright = ["2014 by Chiwen Chang"]
+notice = "Modified by RepriseOS contributors, 2026."
