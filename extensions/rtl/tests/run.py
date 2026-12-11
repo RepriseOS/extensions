@@ -2,11 +2,10 @@
 """Run host-side tests of RTL conversion, native drawing bounds, and glyph coverage."""
 
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
-
+from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 subprocess.run([sys.executable, str(root / "tests" / "glyph_pack.py")], check=True)

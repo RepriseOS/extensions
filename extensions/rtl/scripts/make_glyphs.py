@@ -7,7 +7,6 @@ from pathlib import Path
 from fontTools.ttLib import TTFont
 from PIL import ImageFont
 
-
 HEBREW_REPERTOIRE = {
     *range(0x0591, 0x05C8), *range(0x05D0, 0x05EB), *range(0x05F0, 0x05F5)
 }
