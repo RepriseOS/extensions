@@ -661,6 +661,28 @@ int main(void)
     assert(!qualified(180000, 89999) && qualified(180000, 90000));
     assert(!qualified(3600000, 239999) && qualified(3600000, 240000));
 
+    assert(percent_listened(1000, 0) == 0 && percent_listened(0, 0) == 0);
+    assert(percent_listened(0, 180000) == 0);
+    assert(percent_listened(30000, 180000) == 16);
+    assert(percent_listened(180000, 180000) == 100);
+    assert(percent_listened(74000, 112120) == 66);
+    assert(percent_listened(112120, 112120) == 100);
+    assert(percent_listened(103600, 103600) == 100);
+    assert(percent_listened(400000, 180000) == 222);
+    assert(percent_listened(50000000u, 60000000u) == 83);
+    assert(percent_listened(UINT32_MAX - 1, UINT32_MAX) == 99);
+    assert(percent_listened(UINT32_MAX, UINT32_MAX) == 100);
+    const uint32_t samples[] = {
+        0, 1, 2, 99, 100, 101, 1000, 112120, 42949672u, 42949673u,
+        50000000u, 0x7fffffffu, UINT32_MAX - 1, UINT32_MAX,
+    };
+    for (unsigned i = 0; i < sizeof samples / sizeof samples[0]; i++) {
+        for (unsigned j = 1; j < sizeof samples / sizeof samples[0]; j++) {
+            uint32_t a = samples[i], b = samples[j];
+            assert(percent_listened(a, b) == (uint32_t)((uint64_t)a * 100 / b));
+        }
+    }
+
     struct track_session track = {.state = 4};
     struct osos_player *player = osos_player_get();
     player->current = &track;
