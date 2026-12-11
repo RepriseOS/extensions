@@ -170,12 +170,12 @@ static void test_sm1_16bit(const char *flac_path, const char *pkt_path)
         assert(fwrite(pkt, 1, bytes, pkt_fp) == bytes);
         total_frames += frames;
     }
-    fclose(pkt_fp);
     assert(total_frames == format.frames);
 
     /* Pass 2: registered reset -> registered sm1->packet replays cleanly. */
     registered_codec->decoder.reset(state, 0);
     feed.index = 0;
+    source.limit = 64;
     uint32_t replay_frames = 0;
     for (;;) {
         uint8_t *pkt = 0;
@@ -184,9 +184,30 @@ static void test_sm1_16bit(const char *flac_path, const char *pkt_path)
         assert(registered_sm1->packet(state, &source, &pkt, &bytes, &first, &frames) == 0);
         if (!frames)
             break;
+        assert(first == replay_frames && frames == 64);
+        if (first % 192)
+            assert(bytes == 21);
+        else
+            assert(bytes > 21);
+        assert(fwrite(&bytes, sizeof bytes, 1, pkt_fp) == 1);
+        assert(fwrite(pkt, 1, bytes, pkt_fp) == bytes);
         replay_frames += frames;
     }
+    fclose(pkt_fp);
     assert(replay_frames == format.frames);
+
+    /* A damaged frame emits a silence record, even on a seek into its middle. */
+    registered_codec->decoder.reset(state, 0);
+    feed.index = 0;
+    target = 96;
+    size_t frame_offset = (size_t)(slices[0].data - data);
+    data[frame_offset + slices[0].bytes - 1] ^= 1;
+    uint8_t *pkt = 0;
+    uint32_t bytes = 0, frames = 0;
+    uint64_t first = 0;
+    assert(registered_sm1->packet(state, &source, &pkt, &bytes, &first, &frames) == 0);
+    assert(first == target && frames == 64 && bytes == 21);
+    assert(!pkt[18] && !pkt[19] && !pkt[20]);
 
     registered_codec->decoder.stop(state);
     registered_codec->framer.close(framer);

@@ -154,26 +154,26 @@ no_reset:
         ldi s5, #16
         sub(s5, s4, s5)
         st(5, SHIFT16)
-        ; DIRECT = 1 only when (FLAGS & 13) == 8 (halve==0, reuse==0, drained==1)
-        ; and WIDTH <= 24.
+        ; Without resampling, 16-bit PCM can stay in Y across small output
+        ; slots. Wider PCM needs per-packet dither seeds, so only go direct
+        ; when the whole window drains in this packet.
         ld(s4, FLAGS)
-        ldi s5, #13
-        x18.and s4, s4, s5
-        ldi s5, #8
-        sub(s4, s4, s5)
+        x18.and s4, s4, s14
         ptst p3, s0, #29, #11
         jmp #2, #3, no_direct
-        ld(s4, WIDTH)
-        ldi s5, #24
-        sub(s4, s5, s4)
-        neg(no_direct)
         ld(s4, WIDTH)
         ldi s5, #16
         sub(s4, s5, s4)
         ptst p3, s0, #13, #11
         jmp #2, #3, set_fast16
-        nop()
-        nop()
+        ld(s4, WIDTH)
+        ldi s5, #24
+        sub(s4, s5, s4)
+        neg(no_direct)
+        ld(s4, FLAGS)
+        ldi s5, #8
+        x18.and s4, s4, s5
+        zero(no_direct)
         go(set_direct)
 set_fast16:
         st(14, FAST16)

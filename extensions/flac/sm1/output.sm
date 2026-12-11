@@ -107,6 +107,30 @@ render:
         jmp #3, #3, render_start
         ldi s3, #0
         nop()
+        ; MeCCA always reads from PLANE. Copy a later slice forward,
+        ; leaving the rest of the decoded window intact.
+        ld(s4, CENTRE)
+        zero(next_record)
+        ld(s5, OUTPUTS)
+        ld(s6, LENGTH)
+        sub(s6, s6, s4)
+        add(s7, s4, s4)
+        sub(s4, s6, s5)
+        neg(invalid_packet)
+        add(s4, s5, s5)
+        zero(next_record)
+        ldi s6, #(PLANE - 1)
+        add(s7, s6, s7)
+direct_slice:
+        x17.mve e4, s7
+        ldy s3, e4
+        x17.mve e5, s6
+        x17.sty e5, #3, #0
+        sub(s4, s4, s14)
+        ptst p3, s0, #29, #11
+        jmp #2, #3, direct_slice
+        add(s6, s6, s14)
+        add(s7, s7, s14)
         go(next_record)
 render_start:
         st(3, POS)

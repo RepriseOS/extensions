@@ -174,5 +174,6 @@ with tempfile.TemporaryDirectory(prefix="flac-tests-") as name:
             for lsamp, rsamp in zip(left, right, strict=True):
                 expected += struct.pack("<hh", lsamp, rsamp)
         actual = pcm.read_bytes()
-        assert actual == bytes(expected), (len(actual), len(expected))
+        # The second pass drains each frame through three 64-frame slots.
+        assert actual == bytes(expected) * 2, (len(actual), 2 * len(expected))
 print("FLAC SM1 handoff tests passed")

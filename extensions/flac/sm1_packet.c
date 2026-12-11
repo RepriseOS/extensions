@@ -23,9 +23,8 @@ static struct buffer dma_packet;
 
 struct source {
     struct flac_info info;
-    struct buffer frame;
     uint64_t sample, next;
-    uint32_t frames, at, size, epoch;
+    uint32_t frames, at, size, epoch, payload_at;
     uint8_t assignment, halve, reset, initialized, padded, reuse;
 };
 
@@ -71,7 +70,6 @@ void flac_sm1_reset(void *state, uint64_t start)
 void flac_sm1_stop(void *state)
 {
     struct source *s = state;
-    rv_free(flac_self, s->frame.allocation);
     rv_free(flac_self, s);
 }
 
@@ -187,10 +185,11 @@ static uint32_t final_extent(const struct source *s, const struct flac_header *h
     return (b.bit + 7) / 8 + 2;
 }
 
-/* Apple's cache releases data before the next fetch. Keep the compressed
- * frame until all of its output windows have been handed to the DSP. */
-static int load(struct source *s, const struct codec_packet_source *input)
+/* Copy from Apple's cache directly into the DMA record before release.
+ * Header-only drains leave the compressed bytes in place. */
+static int load(struct source *s, const struct codec_packet_source *input, uint32_t used)
 {
+    uint32_t epoch = s->epoch;
     const uint8_t *p;
     uint32_t bytes;
     while (input->fetch(input->context, &p, &bytes)) {
@@ -207,12 +206,16 @@ static int load(struct source *s, const struct codec_packet_source *input)
         if (h.sample + h.blocksize >= s->info.samples)
             bytes = final_extent(s, &h, p, bytes);
         s->size = bytes && !flac_crc16(p, bytes) ? bytes - h.bytes - 2 : 0;
-        if (s->size && !reserve(&s->frame, s->size, 0)) {
+        if (epoch != s->epoch)
+            used = HEADER;
+        s->payload_at = used + RECORD;
+        if (s->size > CODEC_CHUNK_MAX ||
+            !reserve(&dma_packet, s->payload_at + s->size, used == HEADER ? 0 : used)) {
             input->release(input->context);
             return -1;
         }
         if (s->size)
-            memcpy(s->frame.data, p + h.bytes, s->size);
+            memcpy(dma_packet.data + s->payload_at, p + h.bytes, s->size);
         input->release(input->context);
         return 1;
     }
@@ -237,7 +240,7 @@ int flac_sm1_packet(void *state, const struct codec_packet_source *input, uint8_
                 s->at = s->size = 0;
                 s->padded = 1;
             } else {
-                int got = load(s, input);
+                int got = load(s, input, used);
                 if (got <= 0)
                     return got;
                 if (epoch != s->epoch) {
@@ -280,9 +283,13 @@ int flac_sm1_packet(void *state, const struct codec_packet_source *input, uint8_
         uint32_t payload = s->reuse ? 0 : s->size;
         /* Only zero-output preroll records precede the record that publishes
          * PCM. A seek may put the filter history in the preceding frame. */
-        if (!length || records >= 255 || s->size > CODEC_CHUNK_MAX ||
-            !reserve(&dma_packet, used + RECORD + payload, used == HEADER ? 0 : used))
+        if (!length || records >= 255 || (s->padded && !reserve(&dma_packet, used + RECORD, used)))
             return -1;
+        /* A later window of a multi-window frame no longer needs preroll. */
+        if (payload && s->payload_at != used + RECORD) {
+            memmove(dma_packet.data + used + RECORD, dma_packet.data + s->payload_at, payload);
+            s->payload_at = used + RECORD;
+        }
         uint8_t *r = dma_packet.data + used;
         word(r, s->frames);
         r[2] = s->info.bps;
@@ -294,8 +301,6 @@ int flac_sm1_packet(void *state, const struct codec_packet_source *input, uint8_
         r[12] = s->halve | (s->reset << 1) | (s->reuse << 2) | (drained << 3);
         r[13] = payload >> 16;
         word(r + 14, payload);
-        if (payload)
-            memcpy(r + RECORD, s->frame.data, payload);
         used += RECORD + payload;
         ++records;
         s->reuse = !drained;
