@@ -154,5 +154,35 @@ repo = "RepriseOS/repriseos-extensions"
 path = "extensions/languages"
 tag_prefix = "languages/v"
 
+[codec]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/codec"
+tag_prefix = "codec/v"
+
+[flac]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/flac"
+tag_prefix = "flac/v"
+
+[hires-wav]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/hires-wav"
+tag_prefix = "hires-wav/v"
+
+[opus]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/opus"
+tag_prefix = "opus/v"
+
+[vorbis]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/vorbis"
+tag_prefix = "vorbis/v"
+
+[wavpack]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/wavpack"
+tag_prefix = "wavpack/v"
+
 [lock-screen]
 repo = "DrRetroMod/lock-screen"

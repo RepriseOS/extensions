@@ -1,0 +1,106 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; MSB-first FLAC window. s9 holds up to 23 unread bits MSB-aligned at bit 23.
+; s10 counts them, s14 is one, s15 is 0xffff. Each refill consumes one of
+; the s8 bytes left in this frame record.
+.macro nop() {
+        alu s0, s0, s0, #0
+}
+.macro mov(d, a) {
+        alu d, a, s0, #14
+}
+.macro add(d, a, b) {
+        alu d, a, b, #14
+}
+.macro sub(d, a, b) {
+        alu d, a, b, #16
+}
+.macro shift(d, n, a) {
+        alu d, n, a, #6
+}
+.macro lshift(d, n, a) {
+        alu d, n, a, #8
+}
+.macro ld(d, a) {
+        lde e6, #a
+        ldy d, e6
+}
+.macro st(n, a) {
+        lde e6, #a
+        x17.sty e6, #(n & 7), #(n >> 3)
+}
+.macro go(label) {
+        jmp #1, #0, label
+        nop()
+        nop()
+}
+.macro zero(label) {
+        ptst p3, s0, #29, #11
+        jmp #3, #3, label
+        nop()
+        nop()
+}
+.macro neg(label) {
+        ptst p3, s0, #13, #11
+        jmp #3, #3, label
+        nop()
+        nop()
+}
+.macro call(label) {
+        x00.ctl #(label - dsp_entry), #4
+        nop()
+        nop()
+}
+.macro ret() {
+        x00.ctl #0, #5
+        nop()
+        nop()
+}
+; Unsigned field of s11 bits (0..15) into d. s9 holds 0..23 MSB-aligned bits.
+; s8 is the exact number of remaining bytes in this packet.
+.macro bits(d) {
+again:
+        sub(s12, s10, s11)
+        ptst p3, s0, #15, #11
+        jmp #2, #3, enough
+        ldi s6, #-16
+        add(s6, s6, s10)
+        mov(s4, s8)
+        zero(bad_frame)
+        x16.getb #7, #7
+        x02.asrc s13, A15
+        sub(s13, s13, s14)
+        lshift(s13, s6, s13)
+        add(s9, s9, s13)
+        ldi s13, #8
+        jmp #1, #0, again
+        sub(s8, s8, s14)
+        add(s10, s10, s13)
+enough:
+        ldi s6, #24
+        sub(s6, s6, s11)
+        lshift(d, s6, s9)
+        sub(s6, s0, s11)
+        lshift(s9, s6, s9)
+        mov(s10, s12)
+}
+.macro field(d, n) {
+        ldi s11, #n
+        bits(d)
+}
+.macro byte(d) {
+        x16.getb #7, #7
+        x02.asrc d, A15
+        sub(d, d, s14)
+}
+.macro header8(a) {
+        byte(s3)
+        st(3, a)
+}
+.macro header16(a) {
+        byte(s5)
+        byte(s3)
+        ldi s6, #-8
+        shift(s5, s6, s5)
+        add(s3, s5, s3)
+        st(3, a)
+}

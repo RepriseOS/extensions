@@ -2,11 +2,12 @@
 SDK ?= ../osos-lab/rvx-sdk
 OUT ?= build
 extensions := album-artists appearance balance bass-enhancement channels chapter-marks \
-              chapter-menu clicker-modes compressor cover-grid crossfeed dsp equalizer \
-              eu-volume-limit extension-info fast-seek fatigue-reduction file-info \
-              homebrew iap-auth-bypass languages library-sorting long-audio-fix \
-              night-shift playback-log playback-queue progress-indicator sleep-timer \
-              sound-menu surround usb-debug
+              chapter-menu clicker-modes codec compressor cover-grid crossfeed dsp \
+              equalizer eu-volume-limit extension-info fast-seek fatigue-reduction \
+              file-info flac hires-wav homebrew iap-auth-bypass languages library-sorting \
+              long-audio-fix night-shift opus playback-log playback-queue \
+              progress-indicator sleep-timer sound-menu surround usb-debug vorbis \
+              wavpack
 
 .PHONY: all $(extensions)
 all: $(extensions) $(OUT)/assets.json
@@ -32,6 +33,7 @@ check:
 	$(PYTHON) extensions/balance/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/bass-enhancement/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/channels/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/codec/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/compressor/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/chapter-marks/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/chapter-menu/tests/run.py "$(abspath $(SDK))"
@@ -41,6 +43,7 @@ check:
 	$(PYTHON) extensions/equalizer/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/fatigue-reduction/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/file-info/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/flac/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/library-sorting/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/surround/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/progress-indicator/tests/run.py "$(abspath $(SDK))"

@@ -1,0 +1,1 @@
+details = "The library the FLAC, Hi-Res WAV/AIFF, Opus, Vorbis and WavPack extensions need. It plays their files through Apple's player, so seeking, the volume, the EQ and the audio extensions work as for any other track. It loads while one of those extensions is on."
