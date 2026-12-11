@@ -7,8 +7,7 @@
 /* What block_fill reads and frames: the file through `read`, from
  * `position` on, cut into chunks by the framer. `frame` is the frame the
  * chunk at `position` starts at, kept across blocks for the trailer of a
- * block that ends up empty. `first` makes the next block short, for a fast
- * start after open or a seek: it reads `first_bytes` at most. */
+ * block that ends up empty. A seek restarts the short opening reads. */
 struct block_input {
     uint32_t (*read)(void *context, uint64_t offset, void *buffer, uint32_t bytes);
     void *context;
@@ -19,8 +18,10 @@ struct block_input {
     void *state;
     uint32_t rate;
     uint32_t first_bytes;
-    uint8_t first;
+    uint8_t first, refill_groups;
 };
+
+uint32_t block_reservation(uint32_t bytes);
 
 /* Fills a stream block as Apple's parsers do: the file's bytes from the
  * block start, one descriptor per chunk the framer finds and the trailer at

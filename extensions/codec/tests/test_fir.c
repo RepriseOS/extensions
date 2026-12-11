@@ -18,10 +18,23 @@
 #include "rate.h"
 #include "rv_api.h"
 #include "sm1.h"
+#include "rv_debug.h"
 
 /* Stubs for Apple / RVX symbols referenced by decode.c and rate.c. */
 rv_extension_handle codec_self;
 uint32_t Audio_CurrentStreamId;
+
+uint8_t AudioOutputQueue[64];
+
+uint32_t Clock_GetMicroseconds(void)
+{
+    return 0;
+}
+
+rv_trace_probe volatile *rv_debug_trace_slot(void)
+{
+    return 0;
+}
 
 void *rv_alloc(rv_extension_handle self, uint32_t bytes)
 {

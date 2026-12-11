@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Run Codec host FIR regression tests: python3 tests/run.py SDK."""
+"""Run codec startup, block and FIR tests: python3 tests/run.py SDK."""
 
 import os
 import shutil
@@ -34,7 +34,7 @@ def check_pcm(name, got_path, ref_path):
 with tempfile.TemporaryDirectory(prefix="codec-tests-") as name:
     work = Path(name)
     exe = work / "test_fir"
-    run(
+    flags = [
         cc,
         "-std=c11",
         "-O2",
@@ -47,7 +47,21 @@ with tempfile.TemporaryDirectory(prefix="codec-tests-") as name:
         "-Wno-int-to-pointer-cast",
         f"-I{sdk}",
         f"-I{ext}",
+    ]
+    run(
+        *flags,
+        str(root / "test_block.c"),
+        str(ext / "block.c"),
+        "-o",
+        str(work / "test_block"),
+    )
+    run(str(work / "test_block"))
+    run(*flags, str(root / "test_startup.c"), "-o", str(work / "test_startup"))
+    run(str(work / "test_startup"))
+    run(
+        *flags,
         str(root / "test_fir.c"),
+        str(ext / "startup.c"),
         str(ext / "rate.c"),
         str(ext / "halve.c"),
         "-o",
@@ -59,6 +73,8 @@ with tempfile.TemporaryDirectory(prefix="codec-tests-") as name:
         run(x17, "image", str(ext / "sm1/pcm24.sm"), "-o", str(image))
         for case in ("raw_514", "raw_610", "trunc_1000"):
             pcm = work / f"{case}.pcm"
-            run(x17, "play", str(image), "-p", str(work / f"{case}.pkt"), "-o", str(pcm))
+            run(
+                x17, "play", str(image), "-p", str(work / f"{case}.pkt"), "-o", str(pcm)
+            )
             check_pcm(case, pcm, work / f"{case}.ref")
-print("Codec FIR tests passed")
+print("Codec startup, block and FIR tests passed")

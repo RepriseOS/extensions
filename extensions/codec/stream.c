@@ -16,6 +16,7 @@
 #include "rate.h"
 #include "rv_api.h"
 #include "rv_libc.h"
+#include "startup.h"
 #include "stream.h"
 
 enum {
@@ -292,7 +293,21 @@ static int parser_read_samples(struct codec_stream *stream, uint8_t *block, uint
     }
     if (!enter(stream))
         return MediaParserResult_Failed;
+    int first = stream->input.first;
+    uint32_t refill = stream->input.refill_groups;
+    if (first) {
+        startup_trace(STARTUP_READ_BEGIN, stream->id);
+        startup_trace(STARTUP_READ_OFFSET, (uint32_t)stream->input.position);
+    }
+    uint32_t started = Clock_GetMicroseconds();
     int result = block_fill(&stream->input, block, bytes, stop);
+    uint32_t elapsed = Clock_GetMicroseconds() - started;
+    if (first)
+        startup_trace(STARTUP_READ_END, stream->id);
+    if (result == MediaParserResult_Stopped)
+        startup_trace(STARTUP_STOPPED_US, elapsed);
+    else if (!first && (refill || elapsed >= 100000))
+        startup_trace(refill ? STARTUP_REFILL_US : STARTUP_SLOW_FILL_US, elapsed);
     stream->busy = 0;
     return result;
 }
@@ -478,14 +493,19 @@ void stream_discard(struct codec_stream *stream)
     parser_delete(stream);
 }
 
-int stream_is_placeholder(const void *parser)
+uint32_t stream_reservation(const void *parser)
 {
-    int found = 0;
     uint32_t state = rv_irq_save();
-    for (struct codec_stream *stream = live; stream && !found; stream = stream->next)
-        found = stream == parser && stream->silent;
+    for (struct codec_stream *stream = live; stream; stream = stream->next) {
+        if (stream == parser) {
+            uint32_t bytes = (uint32_t)stream->input.size;
+            int silent = stream->silent;
+            rv_irq_restore(state);
+            return silent ? 1 : block_reservation(bytes);
+        }
+    }
     rv_irq_restore(state);
-    return found;
+    return 0;
 }
 
 void codec_sm1_pcm24(struct codec_stream *stream, int big_endian)

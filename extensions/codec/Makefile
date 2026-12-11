@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-main_SOURCES := main.c stream.c block.c sm1.c rate.c
+main_SOURCES := main.c startup.c stream.c block.c sm1.c rate.c
 # RV_LIBC_ARM: the halver copies every input sample through memcpy, and decode
 # packs decoded planes into SM1 packets.
 EXTRA_CFLAGS := -DRV_LIBC_ARM

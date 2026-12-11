@@ -7,6 +7,8 @@
 #include "codec.h"
 #include "decode.h"
 #include "sm1.h"
+#include "startup.h"
+#include "rv_audio.h"
 #include "osos-2.0.5.h"
 #include "rv_api.h"
 #include "rv_libc.h"
@@ -210,6 +212,7 @@ static uint32_t on_upcoming(uint32_t engine, uint32_t path, uint32_t out_id, uin
 {
     if (!claimed((const char *)path))
         return rv_hook_next(hook, engine, path, out_id, params, 0, 0);
+    startup_trace(STARTUP_OPEN_BEGIN, 0);
     uint8_t *record = upcoming_record();
     struct codec_stream *parser = 0;
     int unplayable = record && record[MediaRecord_flags_8f] & MediaRecordFlags8F_Unplayable;
@@ -222,6 +225,7 @@ static uint32_t on_upcoming(uint32_t engine, uint32_t path, uint32_t out_id, uin
     }
     if ((unplayable || status == CODEC_OPEN_RETRY) &&
         !(parser = record ? stream_create_silent() : 0)) {
+        startup_trace(STARTUP_OPEN_END, UINT32_MAX);
         done();
         return MediaStreamOpen_Failed;
     }
@@ -237,23 +241,27 @@ static uint32_t on_upcoming(uint32_t engine, uint32_t path, uint32_t out_id, uin
     rv_irq_restore(state);
     /* Apple made no stream for it (no slot, or no memory), or made one and
      * dropped it with the parser (fewer than 4 free blocks). */
-    if (left)
+    uint32_t id = UINT32_MAX;
+    if (left) {
         stream_discard(left);
-    else if (result != MediaStreamOpen_Failed)
-        stream_opened(parser, *(const uint32_t *)out_id);
+    } else if (result != MediaStreamOpen_Failed) {
+        id = *(const uint32_t *)out_id;
+        stream_opened(parser, id);
+    }
+    startup_trace(STARTUP_OPEN_END, id);
     done();
     return result;
 }
 
-/* (stream, out_blocks): Apple sizes a stream's block reservation from its
- * file. A placeholder holds 1 ms of silence and takes one block, so the
- * look-ahead's budget stays with the real files. */
+/* Reuse the open parser's size to avoid reopening each file during
+ * synchronous look-ahead. A silent placeholder only needs one block. */
 static uint32_t on_count(uint32_t stream, uint32_t out_blocks, const void *hook)
 {
     const void *parser = *(const void *const *)(stream + MediaStream_parser);
-    if (!stream_is_placeholder(parser))
+    uint32_t blocks = stream_reservation(parser);
+    if (!blocks)
         return rv_hook_next(hook, stream, out_blocks, 0, 0, 0, 0);
-    *(uint32_t *)out_blocks = 1;
+    *(uint32_t *)out_blocks = blocks;
     return 0;
 }
 
@@ -262,6 +270,7 @@ static uint32_t on_count(uint32_t stream, uint32_t out_blocks, const void *hook)
  * posts. */
 static uint32_t on_start(uint32_t loader, uint32_t start, uint32_t end, const void *hook)
 {
+    startup_trace(STARTUP_STREAM_START, *(const uint32_t *)(loader + TrackLoader_current));
     uint32_t result = rv_hook_next(hook, loader, start, end, 0, 0, 0);
     if (result == TrackLoader_StreamStarted) {
         failed_starts = 0;
@@ -315,6 +324,7 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_MeCCA_LoadInit_ALACImage_call, sm1_init_image),
     RV_HOOK_FILTER(RV_SITE_MeCCA_LoadDecoder_ALACImage_call, sm1_decode_image),
     RV_HOOK_FILTER(RV_SITE_AudioDecoder_SelectForCodec_entry, decoder_on_select),
+    RV_HOOK_FILTER_AT(RV_SITE_AudioOutputQueue_Get_call, startup_output, RV_AUDIO_STAGE_DITHER + 1),
 };
 
 static const struct codec_service service = {.bind_pcm16 = bind_pcm16};
@@ -329,5 +339,6 @@ static const struct rv_descriptor library = {
 const struct rv_descriptor *rv_module_entry(rv_extension_handle self)
 {
     codec_self = self;
+    startup_init();
     return &library;
 }

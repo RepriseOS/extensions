@@ -27,8 +27,8 @@ void stream_opening(struct codec_stream *stream);
 void stream_opened(struct codec_stream *stream, uint32_t id);
 /* Closes and frees a started parser that Apple left with the library. */
 void stream_discard(struct codec_stream *stream);
-/* 1 when `parser` is a live placeholder of the library. */
-int stream_is_placeholder(const void *parser);
+/* Returns zero for Apple's parsers. */
+uint32_t stream_reservation(const void *parser);
 
 /* What the decoder needs of the stream with Apple's id `id`: its codec,
  * format and the framer's state. 0 when no live parser has that id. With

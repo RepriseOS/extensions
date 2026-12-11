@@ -6,6 +6,7 @@
 
 #include "decode.h"
 #include "sm1.h"
+#include "startup.h"
 #include "osos-2.0.5.h"
 #include "rate.h"
 #include "rv_api.h"
@@ -69,6 +70,7 @@ static int fetch(struct decoder *d, const uint8_t **chunk, uint32_t *bytes, uint
     void *data = 0;
     *flags = 0;
     int status;
+    uint32_t started = startup_measuring ? Clock_GetMicroseconds() : 0;
     unsigned retry = 0;
     for (;;) {
         status = StreamController_FetchFrame(controller, d->stream_id, 0, 0, &got, &data, &ms, flags);
@@ -85,6 +87,8 @@ static int fetch(struct decoder *d, const uint8_t **chunk, uint32_t *bytes, uint
         if (!decoder_sm1_stream(d->stream_id))
             return 0;
     }
+    if (startup_measuring)
+        startup_fetch(status ? 0 : got, Clock_GetMicroseconds() - started, !d->fetched);
     if (status || !got)
         return 0;
     d->fetched = 1;
@@ -698,6 +702,8 @@ static int make_packet(struct decoder *d, uint32_t *bytes, void **data, uint32_t
     apply_seek(d);
     if (d->ended)
         return 0;
+    uint32_t started = startup_measuring ? Clock_GetMicroseconds() : 0;
+    int first_packet = !d->fetched;
     uint32_t frames = 0;
     uint8_t *packet = native_packet.bytes;
     if (d->native) {
@@ -716,10 +722,14 @@ static int make_packet(struct decoder *d, uint32_t *bytes, void **data, uint32_t
     } else {
         frames = make_pcm_packet(d, bytes, &packet);
     }
+    if (startup_measuring)
+        startup_prepared(frames, Clock_GetMicroseconds() - started);
     if (!frames) {
         d->ended = 1;
         return 0;
     }
+    if (first_packet)
+        startup_packet(frames, d->native != 0);
     *ms = d->last_ms = (uint32_t)(d->position * 1000 / (d->format.rate >> d->rate.stages));
     d->position += frames;
     *data = packet;
@@ -787,12 +797,16 @@ uint32_t decoder_on_select(uint32_t slot, uint32_t format, const void *hook)
 {
     if (native_id != UINT32_MAX)
         retire_native();
+    startup_select(Audio_CurrentStreamId);
 
     int configured = configure_source(&live, (const uint8_t *)format);
-    if (configured == 0)
+    if (configured == 0) {
+        startup_format(0, 0, 0);
         return rv_hook_next(hook, slot, format, 0, 0, 0, 0);
+    }
     if (configured < 0)
         return (uint32_t)-1;
+    startup_format(live.format.rate, live.format.bits, live.format.rate >> live.rate.stages);
 
     uint32_t native[0x54 / sizeof(uint32_t)] = {0};
     memcpy(native, (const void *)format, 0x2c);

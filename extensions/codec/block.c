@@ -13,12 +13,18 @@
  * it again from the file, as MP3Parser_IndexFrames leaves a frame that fails
  * MP3Parser_FrameFits. The first block of a stream, and the first after a
  * seek, is short for a quick start, as Apple's MP3 and MP4 parsers cap theirs
- * at MP3Parser_FirstBlockBytes; the caller sizes it so that it holds about a
- * second of audio, which covers the read of the blocks after it. */
+ * at MP3Parser_FirstBlockBytes. A complete chunk may need more bytes. */
 
 #include "block.h"
 #include "osos-2.0.5.h"
 #include "rv_libc.h"
+
+/* MediaStream_CountFileBlocks adds descriptor space and a spare block. */
+uint32_t block_reservation(uint32_t bytes)
+{
+    uint32_t blocks = (bytes / MediaStream_BlockBytes + 1) * 8 / 7 + 1;
+    return blocks < 4 ? 4 : blocks;
+}
 
 static void put(uint8_t *block, uint32_t at, uint32_t value)
 {
@@ -44,6 +50,11 @@ int block_fill(struct block_input *in, uint8_t *block, uint32_t bytes,
     uint32_t count = 0, loaded = 0, framed = 0;
     uint64_t first_frame = in->frame, last_frame = in->frame;
     int ended = 0, full = 0;
+    uint32_t cap = 0;
+    if (in->first)
+        cap = in->first_bytes;
+    else if (in->refill_groups)
+        cap = in->refill_groups * WAVParser_ReadGroupBytes;
 
     put(block, end - MediaBlockTrailer_ZeroWord, 0);
     put(block, end - MediaBlockTrailer_ChunkCount, 0);
@@ -58,11 +69,11 @@ int block_fill(struct block_input *in, uint8_t *block, uint32_t bytes,
         uint64_t left = in->position + loaded < in->size ? in->size - in->position - loaded : 0;
         uint32_t take = WAVParser_ReadGroupBytes;
         /* Keep the opening read small too when the first block asks for less than one group. */
-        if (in->first && !count && in->first_bytes < take)
-            take = in->first_bytes;
+        if (cap && !count && cap < take)
+            take = cap;
         /* The short block stops at the cap once it holds a chunk. */
-        if (in->first && count && loaded + take > in->first_bytes)
-            take = loaded < in->first_bytes ? in->first_bytes - loaded : 0;
+        if (cap && count && loaded + take > cap)
+            take = loaded < cap ? cap - loaded : 0;
         if (room <= MediaChunkDescriptor_bytes)
             take = 0;
         else if (take > room - MediaChunkDescriptor_bytes)
@@ -71,6 +82,8 @@ int block_fill(struct block_input *in, uint8_t *block, uint32_t bytes,
             take = (uint32_t)left;
         if (take) {
             uint32_t got = in->read(in->context, in->position + loaded, block + loaded, take);
+            if (*stop == MediaStream_StopRequested)
+                return MediaParserResult_Stopped;
             if (got != take)
                 return MediaParserResult_Failed;
             loaded += got;
@@ -91,7 +104,7 @@ int block_fill(struct block_input *in, uint8_t *block, uint32_t bytes,
                 if (in->position + loaded >= in->size) {
                     framed = loaded;
                     ended = 1;
-                } else if (!take || (in->first && count && loaded >= in->first_bytes)) {
+                } else if (!take || (cap && count && loaded >= cap)) {
                     full = 1;
                 }
                 break;
@@ -120,6 +133,14 @@ int block_fill(struct block_input *in, uint8_t *block, uint32_t bytes,
     if (!count && !ended)
         return MediaParserResult_Failed; /* a chunk larger than a block */
     in->position += framed;
+    /* Publish 128 KiB before attempting a full 512 KiB fill. At high
+     * rates the shorter playback window needs a 256 KiB step too. */
+    if (in->first)
+        in->refill_groups = 2;
+    else if (in->refill_groups == 2 && in->rate > CODEC_RATE_MAX)
+        in->refill_groups = 4;
+    else
+        in->refill_groups = 0;
     in->first = 0;
     put(block, end - MediaBlockTrailer_ChunkCount, count);
     put(block, end - MediaBlockTrailer_StartMs, block_ms(in->rate, first_frame));
