@@ -17,6 +17,7 @@ struct wav {
     uint64_t data;   /* the offset of the first sample */
     uint64_t frames; /* in the file */
     uint32_t rate;
+    uint16_t decoded_block; /* zero uses WAV_CHUNK_FRAMES */
     uint16_t channels;
     uint16_t format;   /* WAV_INTEGER or WAV_FLOAT */
     uint16_t width;    /* bytes per sample */

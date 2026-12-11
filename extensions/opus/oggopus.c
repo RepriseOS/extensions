@@ -59,14 +59,14 @@ static int read_head(const struct ogg_io *io, uint8_t *head, uint32_t *serial, u
         return OGGOPUS_NOT_OPUS;
     uint8_t channels = head[9];
     if ((head[8] >> 4) || channels < 1 || channels > 2 || head[18] > 1)
-        return OGGOPUS_UNPLAYABLE;
+        return OGGOPUS_HEAD;
     /* Mapping family 1 plays when it describes one stream in channel order. */
     if (head[18] == 1) {
         if (bytes < HEAD_BYTES + 2 + channels || head[19] != 1 || head[20] != channels - 1)
-            return OGGOPUS_UNPLAYABLE;
+            return OGGOPUS_MAPPING;
         for (uint32_t i = 0; i < channels; i++)
             if (head[21 + i] != i)
-                return OGGOPUS_UNPLAYABLE;
+                return OGGOPUS_MAPPING;
     }
     return bytes;
 }
@@ -82,7 +82,7 @@ int oggopus_open(struct oggopus *opus, const struct ogg_io *io)
     if (bytes < 0)
         return bytes;
     if (ogg_multiplexed(io))
-        return OGGOPUS_UNPLAYABLE;
+        return OGGOPUS_MULTIPLEX;
     opus->channels = head[9];
     opus->preskip = (uint16_t)(head[10] | head[11] << 8);
     opus->gain = (int16_t)(head[16] | head[17] << 8);
@@ -90,15 +90,15 @@ int oggopus_open(struct oggopus *opus, const struct ogg_io *io)
     uint8_t tags[TAGS_BYTES_MAX];
     bytes = ogg_read_packet(io, serial, &offset, &segment, tags, sizeof tags);
     if (bytes < 8 || !is_tags(tags, 8))
-        return OGGOPUS_UNPLAYABLE;
+        return OGGOPUS_TAGS;
     struct ogg_page tags_page;
     if (!ogg_read_page(io, offset, &tags_page))
-        return OGGOPUS_UNPLAYABLE;
+        return OGGOPUS_TAG_PAGE;
     uint64_t audio = segment >= tags_page.segments ? offset + tags_page.bytes : offset;
     ogg_start(&opus->ogg, io, serial, audio, duration, 0);
-    int64_t granule = ogg_last_granule(&opus->ogg);
+    int64_t granule = ogg_last_granule(&opus->ogg, &opus->tail_status);
     if (granule <= opus->preskip)
-        return OGGOPUS_UNPLAYABLE;
+        return OGGOPUS_GRANULE;
     opus->samples = (uint64_t)granule - opus->preskip;
     return 0;
 }

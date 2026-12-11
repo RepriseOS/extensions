@@ -6,6 +6,7 @@
 
 #include "codec.h"
 #include "decode.h"
+#include "sm1.h"
 #include "osos-2.0.5.h"
 #include "rv_api.h"
 #include "rv_libc.h"
@@ -27,6 +28,7 @@ enum {
 
 static const struct codec *volatile bound[CODEC_BOUND_MAX];
 static codec_pcm16_decoder packed_decoders[CODEC_BOUND_MAX];
+static const struct codec_sm1_decoder *native_decoders[CODEC_BOUND_MAX];
 /* Hook calls running codec code, which codec_unbind waits out. */
 static volatile uint32_t users;
 /* The parser the OpenStream filter opened for `path`, until the factory
@@ -51,13 +53,15 @@ static void done(void)
     rv_irq_restore(state);
 }
 
-static void bind_pcm16(const struct codec *codec, codec_pcm16_decoder pcm16)
+static void bind_decoder(const struct codec *codec, codec_pcm16_decoder pcm16,
+                         const struct codec_sm1_decoder *sm1)
 {
     int placed = 0;
     uint32_t state = rv_irq_save();
     for (int i = 0; i < CODEC_BOUND_MAX && !placed; i++) {
         if (!bound[i]) {
             packed_decoders[i] = pcm16;
+            native_decoders[i] = sm1;
             bound[i] = codec;
             placed = 1;
         }
@@ -65,6 +69,29 @@ static void bind_pcm16(const struct codec *codec, codec_pcm16_decoder pcm16)
     rv_irq_restore(state);
     if (!placed)
         rv_log("codec: no room to bind a codec");
+}
+
+static void bind_pcm16(const struct codec *codec, codec_pcm16_decoder pcm16)
+{
+    bind_decoder(codec, pcm16, 0);
+}
+
+void codec_bind_sm1(const struct codec *codec, const struct codec_sm1_decoder *decoder)
+{
+    bind_decoder(codec, 0, decoder);
+}
+
+const struct codec_sm1_decoder *codec_sm1_for(const struct codec *codec)
+{
+    const struct codec_sm1_decoder *result = 0;
+    uint32_t irq = rv_irq_save();
+    for (unsigned i = 0; i < CODEC_BOUND_MAX; ++i)
+        if (bound[i] == codec) {
+            result = native_decoders[i];
+            break;
+        }
+    rv_irq_restore(irq);
+    return result;
 }
 
 void codec_bind(const struct codec *codec)
@@ -93,6 +120,7 @@ void codec_unbind(const struct codec *codec)
         if (bound[i] == codec) {
             bound[i] = 0;
             packed_decoders[i] = 0;
+            native_decoders[i] = 0;
         }
     rv_irq_restore(state);
     while (users)
@@ -133,7 +161,13 @@ static enum codec_open_result open_codec(const char *path, struct codec_stream *
             continue;
         if (!stream && !(stream = stream_create(path)))
             break;
-        result = stream_start(stream, codec);
+        result = stream_start(stream, codec, 0);
+        if (result == CODEC_OPEN_RETRY) {
+            stream_free(stream);
+            stream = stream_create(path);
+            if (stream)
+                result = stream_start(stream, codec, 1);
+        }
     }
     if (result == CODEC_OPEN_STARTED)
         *parser = stream;
@@ -171,17 +205,6 @@ static uint32_t on_create(uint32_t factory, uint32_t path, uint32_t out_parser, 
     return 0;
 }
 
-/* (engine, path, out_id, params): the track loader opens an upcoming track,
- * the playing one included. The codec opens here, before Apple registers the
- * stream, and the factory filter takes the parser. A refused file gets
- * Apple's unplayable flag, in RAM only, so the player's next and previous
- * pass over it. The look-ahead queues list positions in order and stops at
- * the first one that fails to open, so a refused file opens as 1 ms of
- * silence. Apple selects no flagged entry, and the tracks after it stay
- * queued for Next. The placeholder reserves one block (on_count). The
- * look-ahead passes a run of refused files and queues the playable track
- * after it. The run it passes ends at the block budget or the stream
- * slots. */
 static uint32_t on_upcoming(uint32_t engine, uint32_t path, uint32_t out_id, uint32_t params,
                             const void *hook)
 {
@@ -191,12 +214,14 @@ static uint32_t on_upcoming(uint32_t engine, uint32_t path, uint32_t out_id, uin
     struct codec_stream *parser = 0;
     int unplayable = record && record[MediaRecord_flags_8f] & MediaRecordFlags8F_Unplayable;
     use();
-    if (!unplayable && open_codec((const char *)path, &parser) == CODEC_OPEN_REFUSED) {
+    int status = unplayable ? -1 : (int)open_codec((const char *)path, &parser);
+    if (status == CODEC_OPEN_REFUSED) {
         if (record)
             record[MediaRecord_flags_8f] |= MediaRecordFlags8F_Unplayable;
         unplayable = 1;
     }
-    if (unplayable && !(parser = record ? stream_create_silent() : 0)) {
+    if ((unplayable || status == CODEC_OPEN_RETRY) &&
+        !(parser = record ? stream_create_silent() : 0)) {
         done();
         return MediaStreamOpen_Failed;
     }
@@ -286,6 +311,9 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_MediaStream_ReserveBlocks_CountFileBlocks_call, on_count),
     RV_HOOK_FILTER(RV_SITE_MeCCATrackLoader_StartStream_slot, on_start),
     RV_HOOK_FILTER(RV_SITE_SysInfo_AudioCodecs_CloseDict_call, on_codecs),
+    RV_HOOK_FILTER(RV_SITE_IRAM_StreamController_Get_target, decoder_sm1_controller),
+    RV_HOOK_FILTER(RV_SITE_MeCCA_LoadInit_ALACImage_call, sm1_init_image),
+    RV_HOOK_FILTER(RV_SITE_MeCCA_LoadDecoder_ALACImage_call, sm1_decode_image),
     RV_HOOK_FILTER(RV_SITE_AudioDecoder_SelectForCodec_entry, decoder_on_select),
 };
 

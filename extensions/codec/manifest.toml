@@ -5,14 +5,16 @@ version = "0.2.0"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.12"
+api = "2.18"
 stability = "beta"
 library = true
 exports = [
     "codec_bind",
+    "codec_bind_sm1",
     "codec_unbind",
     "codec_read",
     "codec_file_size",
+    "codec_sm1_pcm24",
 ]
 
 [[module]]

@@ -4,6 +4,7 @@
 
 #include "codec.h"
 #include "flac.h"
+#include "sm1_packet.h"
 #include "rv_api.h"
 #include "rv_libc.h"
 
@@ -11,7 +12,7 @@
  * Files above 96 kHz are refused, and the player passes over them. */
 enum { RATE_MAX = 96000, BITS_MAX = 32 };
 
-static rv_extension_handle self;
+rv_extension_handle flac_self;
 
 static int claims(const char *path)
 {
@@ -35,24 +36,18 @@ static uint32_t read_file(void *context, uint64_t offset, void *buffer, uint32_t
     return codec_read(context, offset, buffer, bytes);
 }
 
-static void *allocate(void *context, uint32_t bytes)
-{
-    (void)context;
-    return rv_alloc(self, bytes);
-}
-
 /* ---- the framer ---- */
 
 static enum codec_open_result open(struct codec_stream *stream, struct codec_format *format,
                                    void **state)
 {
-    struct flac *flac = rv_alloc(self, sizeof *flac);
+    struct flac *flac = rv_alloc(flac_self, sizeof *flac);
     if (!flac)
         return CODEC_OPEN_APPLE;
     struct flac_io io = {read_file, stream, codec_file_size(stream)};
     const struct flac_info *info = &flac->info;
     if (flac_open(flac, &io) || info->rate > RATE_MAX) {
-        rv_free(self, flac);
+        rv_free(flac_self, flac);
         return CODEC_OPEN_REFUSED;
     }
     *format = (struct codec_format){
@@ -81,31 +76,63 @@ static int seek(void *state, uint64_t frame, uint64_t *offset, uint64_t *start)
 
 static void close(void *state)
 {
-    rv_free(self, state);
+    rv_free(flac_self, state);
 }
 
 /* ---- the decoder ---- */
 
+struct flac_session {
+    uint8_t use_sm1;
+    void *inner;
+};
+
+static void *allocate(void *context, uint32_t bytes)
+{
+    (void)context;
+    return rv_alloc(flac_self, bytes);
+}
+
 static void stop(void *state)
 {
-    struct flac_decoder *d = state;
-    for (int i = 0; i < 2; i++)
-        rv_free(self, d->context.decoded[i]);
-    rv_free(self, d->context.side);
-    rv_free(self, d);
+    struct flac_session *s = state;
+    if (s->use_sm1) {
+        flac_sm1_stop(s->inner);
+    } else if (s->inner) {
+        struct flac_decoder *d = s->inner;
+        for (int i = 0; i < 2; i++)
+            rv_free(flac_self, d->context.decoded[i]);
+        rv_free(flac_self, d->context.side);
+        rv_free(flac_self, d);
+    }
+    rv_free(flac_self, s);
 }
 
 static int start(void **state, const struct codec_format *format, const void *framer)
 {
-    (void)format;
-    struct flac_decoder *d = rv_alloc(self, sizeof *d);
-    if (!d)
+    struct flac_session *s = rv_alloc(flac_self, sizeof *s);
+    if (!s)
         return -1;
-    if (flac_decoder_init(d, &((const struct flac *)framer)->info, allocate, 0)) {
-        stop(d);
-        return -1;
+    if (flac_sm1_supports(format)) {
+        s->use_sm1 = 1;
+        if (flac_sm1_start(&s->inner, format, framer)) {
+            rv_free(flac_self, s);
+            return -1;
+        }
+    } else {
+        s->use_sm1 = 0;
+        struct flac_decoder *d = rv_alloc(flac_self, sizeof *d);
+        if (!d) {
+            rv_free(flac_self, s);
+            return -1;
+        }
+        if (flac_decoder_init(d, &((const struct flac *)framer)->info, allocate, 0)) {
+            s->inner = d;
+            stop(s);
+            return -1;
+        }
+        s->inner = d;
     }
-    *state = d;
+    *state = s;
     return 0;
 }
 
@@ -113,14 +140,15 @@ static int decode(void *state, const uint8_t *chunk, uint32_t bytes, int32_t **p
                   int *more)
 {
     (void)more;
-    return flac_decode(state, chunk, bytes, planes);
+    struct flac_session *s = state;
+    return flac_decode(s->inner, chunk, bytes, planes);
 }
 
-/* Every frame decodes on its own. */
-static void reset(void *state, uint64_t start)
+static void reset(void *state, uint64_t start_frame)
 {
-    (void)state;
-    (void)start;
+    struct flac_session *s = state;
+    if (s->use_sm1)
+        flac_sm1_reset(s->inner, start_frame);
 }
 
 static const struct codec codec = {
@@ -135,6 +163,7 @@ static const struct codec codec = {
 static void unload(void)
 {
     codec_unbind(&codec);
+    flac_sm1_release();
 }
 
 static const struct rv_descriptor extension = {
@@ -144,7 +173,7 @@ static const struct rv_descriptor extension = {
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    self = handle;
-    codec_bind(&codec);
+    flac_self = handle;
+    codec_bind_sm1(&codec, &flac_sm1);
     return &extension;
 }

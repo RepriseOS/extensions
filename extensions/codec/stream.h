@@ -13,7 +13,8 @@ enum { STREAM_OUTPUT_FRAMES_MAX = 4096 };
 struct codec_stream *stream_create(const char *path);
 /* Runs the codec's open. On CODEC_OPEN_STARTED the stream is a live parser;
  * otherwise it stays as it was, for the next codec or stream_free. */
-enum codec_open_result stream_start(struct codec_stream *stream, const struct codec *codec);
+enum codec_open_result stream_start(struct codec_stream *stream, const struct codec *codec,
+                                    int buffered_retry);
 /* A live parser that plays 1 ms of silence as 16-bit PCM: the placeholder
  * that keeps the look-ahead going past a refused file. */
 struct codec_stream *stream_create_silent(void);
@@ -32,6 +33,7 @@ int stream_is_placeholder(const void *parser);
 /* What the decoder needs of the stream with Apple's id `id`: its codec,
  * format and the framer's state. 0 when no live parser has that id. With
  * `framer` given, the framer's state stays until stream_unhold. */
+int stream_pcm_order(uint32_t id);
 int stream_lookup(uint32_t id, const struct codec **codec, struct codec_format *format,
                   const void **framer);
 void stream_unhold(uint32_t id);

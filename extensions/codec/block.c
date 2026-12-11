@@ -57,6 +57,9 @@ int block_fill(struct block_input *in, uint8_t *block, uint32_t bytes,
         uint32_t room = (uint32_t)(descriptor - (block + loaded));
         uint64_t left = in->position + loaded < in->size ? in->size - in->position - loaded : 0;
         uint32_t take = WAVParser_ReadGroupBytes;
+        /* Keep the opening read small too when the first block asks for less than one group. */
+        if (in->first && !count && in->first_bytes < take)
+            take = in->first_bytes;
         /* The short block stops at the cap once it holds a chunk. */
         if (in->first && count && loaded + take > in->first_bytes)
             take = loaded < in->first_bytes ? in->first_bytes - loaded : 0;

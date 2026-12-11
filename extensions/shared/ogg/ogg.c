@@ -17,7 +17,7 @@
 
 enum {
     PAGE_HEADER = 27,
-    SCAN_BYTES = 4096,
+    SCAN_BYTES = 512, /* stack space on the player and stream-cache tasks */
     CRC_BYTES = 512,
     BISECT_WINDOW = 65536, /* probe until the target is this close, then walk */
     PROBES_MAX = 32,       /* probes of one seek, with a bisection after each poor one */
@@ -119,22 +119,39 @@ int ogg_read_page(const struct ogg_io *io, uint64_t offset, struct ogg_page *out
 
 /* 1 when the whole page matches its CRC. It reads in small pieces, in file
  * order, to keep the stack short. */
-static int page_valid(const struct ogg_io *io, const struct ogg_page *page)
+static int page_valid(const struct ogg_io *io, const struct ogg_page *page,
+                      struct ogg_page_check *check)
 {
     uint8_t chunk[CRC_BYTES];
     uint32_t crc = 0, done = 0;
-    if (page->offset + page->bytes > io->size)
+    check->offset = page->offset;
+    if (page->bytes > io->size - page->offset) {
+        check->error = OGG_PAGE_TRUNCATED;
+        check->expected = page->bytes;
+        check->actual = (uint32_t)(io->size - page->offset);
         return 0;
+    }
     while (done < page->bytes) {
         uint32_t take = page->bytes - done < CRC_BYTES ? page->bytes - done : CRC_BYTES;
-        if (io->read(io->context, page->offset + done, chunk, take) != take)
+        uint32_t got = io->read(io->context, page->offset + done, chunk, take);
+        if (got != take) {
+            check->error = OGG_PAGE_SHORT_READ;
+            check->offset += done;
+            check->expected = take;
+            check->actual = got;
             return 0;
+        }
         if (done == 0)
             memset(chunk + 22, 0, 4); /* the CRC field counts as zero */
         crc = crc_update(crc, chunk, take);
         done += take;
     }
-    return crc == page->crc;
+    if (crc == page->crc)
+        return 1;
+    check->error = OGG_PAGE_CRC;
+    check->expected = page->crc;
+    check->actual = crc;
+    return 0;
 }
 
 /* The page whose capture pattern is at window[at] of the window read from
@@ -165,7 +182,7 @@ static int find_page(const struct ogg_io *io, uint32_t serial, uint64_t offset, 
         if (got < 4)
             return 0;
         for (uint32_t i = 0; i + 4 <= got && offset + i < limit; i++) {
-            if (memcmp(chunk + i, "OggS", 4))
+            if (chunk[i] != 'O' || memcmp(chunk + i, "OggS", 4))
                 continue;
             if (page_in_window(io, chunk, got, i, offset, out) && out->serial == serial &&
                 out->granule != OGG_NO_GRANULE)
@@ -197,9 +214,13 @@ int ogg_read_packet(const struct ogg_io *io, uint32_t serial, uint64_t *offset, 
             at += lacing[i];
         while (*segment < page.segments) {
             uint8_t lace = lacing[(*segment)++];
-            if (length + lace <= capacity &&
-                io->read(io->context, at, buffer + length, lace) != lace)
-                return 0;
+            if (length < capacity) {
+                uint32_t take = capacity - length;
+                if (take > lace)
+                    take = lace;
+                if (take && io->read(io->context, at, buffer + length, take) != take)
+                    return 0;
+            }
             length += lace;
             at += lace;
             if (lace < 255)
@@ -222,33 +243,54 @@ int ogg_multiplexed(const struct ogg_io *io)
 
 /* Backwards from the file's end, window by window, to the last whole page
  * of the stream with a granule that passes its CRC. */
-int64_t ogg_last_granule(struct ogg *ogg)
+int64_t ogg_last_granule(struct ogg *ogg, enum ogg_tail_status *status)
 {
     uint8_t window[SCAN_BYTES];
     struct ogg_page page;
     const struct ogg_io *io = &ogg->io;
+    enum ogg_tail_status reached = OGG_TAIL_NO_CAPTURE;
     uint64_t end = io->size, stop = io->size > TAIL_BYTES ? io->size - TAIL_BYTES : 0;
     if (stop < ogg->audio)
         stop = ogg->audio;
     ogg->last = OGG_NO_GRANULE;
+    ogg->tail_check.error = OGG_PAGE_OK;
     while (end > stop && ogg->last == OGG_NO_GRANULE) {
         uint64_t from = end - stop > SCAN_BYTES ? end - SCAN_BYTES : stop;
         uint32_t got = io->read(io->context, from, window, (uint32_t)(end - from));
-        if (got != end - from || got < 4)
+        if (got != end - from) {
+            reached = OGG_TAIL_READ_FAILED;
+            break;
+        }
+        if (got < 4)
             break;
         for (uint32_t i = got - 3; i-- > 0;) {
-            if (memcmp(window + i, "OggS", 4))
+            if (window[i] != 'O' || memcmp(window + i, "OggS", 4))
                 continue;
-            if (page_in_window(io, window, got, i, from, &page) && page.serial == ogg->serial &&
-                page.granule != OGG_NO_GRANULE && page_valid(io, &page)) {
-                ogg->last = page.granule;
-                break;
+            if (reached < OGG_TAIL_NO_STREAM)
+                reached = OGG_TAIL_NO_STREAM;
+            if (!page_in_window(io, window, got, i, from, &page) || page.serial != ogg->serial)
+                continue;
+            if (reached < OGG_TAIL_NO_TIMESTAMP)
+                reached = OGG_TAIL_NO_TIMESTAMP;
+            if (page.granule == OGG_NO_GRANULE)
+                continue;
+            reached = OGG_TAIL_INVALID_PAGE;
+            struct ogg_page_check check;
+            if (!page_valid(io, &page, &check)) {
+                if (ogg->tail_check.error == OGG_PAGE_OK)
+                    ogg->tail_check = check;
+                continue;
             }
+            ogg->last = page.granule;
+            reached = OGG_TAIL_OK;
+            break;
         }
         if (from == stop)
             break;
         end = from + 3; /* a capture pattern split by the window edge is seen whole */
     }
+    if (status)
+        *status = reached;
     return ogg->last;
 }
 

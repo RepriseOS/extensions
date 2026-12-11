@@ -19,15 +19,17 @@
 #include "stream.h"
 
 enum {
+    CACHE_LINE_BYTES = 32,
     CACHE_BYTES = 4096, /* a codec's open and seek read the file in aligned blocks */
     RELEASE_WAIT_MS = 2000,
     RELEASE_STEP_MS = 20,
     OPENING_STEP_MS = 5,
     SILENCE_RATE = 44100,
     SILENCE_FRAMES = 45, /* the placeholder's length: 1 ms */
-    /* The short first block holds about this much audio: the decoder plays
-     * it while the read task fills the blocks after it. */
-    FIRST_BLOCK_MS = 1000,
+    /* The short first block holds about this much audio: enough for block 1's
+     * background read without stalling start/skip for 50-120 ms. */
+    FIRST_BLOCK_MS = 200,
+    FIRST_BLOCK_MIN = 16384,
 };
 
 /* The framer's state. A side that moves it from OPEN to CLOSING under the
@@ -41,10 +43,11 @@ struct codec_stream {
     struct codec_stream *next;
     const struct codec *volatile codec; /* NULL once the framer has closed */
     uint32_t file[MediaFile_bytes / sizeof(uint32_t)]; /* Apple's MediaFile on the file */
-    uint8_t file_made;
+    uint8_t file_made, short_read, buffered_retry;
     uint8_t silent; /* the placeholder */
     uint32_t id;    /* Apple's stream id after the OpenStream call; STREAM_ID_NONE before */
     struct codec_format format;
+    uint8_t pcm_order; /* raw 24-bit PCM: 1 big endian, 2 little endian */
     uint8_t stages; /* halvings to CODEC_RATE_MAX */
     struct block_input input;
     /* The seek the parser last positioned to, for the decoder: the frame of
@@ -57,7 +60,7 @@ struct codec_stream {
     volatile uint8_t busy, held, framer;
     uint64_t cache_offset;
     uint32_t cache_bytes;
-    uint8_t cache[CACHE_BYTES]; /* last: a placeholder is allocated up to here */
+    uint8_t cache_storage[CACHE_BYTES + CACHE_LINE_BYTES - 1]; /* last: a placeholder is allocated up to here */
 };
 
 rv_extension_handle codec_self;
@@ -143,11 +146,43 @@ static uint32_t read_raw(void *context, uint64_t offset, void *buffer, uint32_t 
     return MediaFile_Read(stream->file, buffer, bytes, MediaFileRead_Raw);
 }
 
+/* OSOS read-ahead DMA can leave the final cache line stale on an unaligned destination. */
+static uint8_t *cache_data(struct codec_stream *stream)
+{
+    uintptr_t mask = CACHE_LINE_BYTES - 1;
+    return (uint8_t *)(((uintptr_t)stream->cache_storage + mask) & ~mask);
+}
+
+/* Sub-sector requests on the retry use the native file's buffered read path. */
+static uint32_t read_open_cache(struct codec_stream *stream, uint64_t block, uint32_t wanted)
+{
+    uint8_t *data = cache_data(stream);
+    if (!stream->buffered_retry)
+        return read_raw(stream, block, data, wanted);
+    if (MediaFile_Seek(stream->file, 0, (int64_t)block, FileSeek_Start))
+        return 0;
+    uint32_t done = 0;
+    while (done < wanted) {
+        uint32_t count = wanted - done;
+        if (count > 256)
+            count = 256;
+        uint32_t got = MediaFile_Read(stream->file, data + done, count, MediaFileRead_Raw);
+        done += got;
+        if (got != count)
+            break;
+    }
+    return done;
+}
+
 static int fill_cache(struct codec_stream *stream, uint64_t block)
 {
     if (stream->cache_bytes && stream->cache_offset == block)
         return 1;
-    stream->cache_bytes = read_raw(stream, block, stream->cache, CACHE_BYTES);
+    uint64_t remaining = stream->input.size - block;
+    uint32_t wanted = remaining < CACHE_BYTES ? (uint32_t)remaining : CACHE_BYTES;
+    stream->cache_bytes = read_open_cache(stream, block, wanted);
+    if (stream->cache_bytes < wanted)
+        stream->short_read = 1;
     stream->cache_offset = block;
     return stream->cache_bytes != 0;
 }
@@ -171,7 +206,7 @@ uint32_t codec_read(struct codec_stream *stream, uint64_t offset, void *buffer, 
         uint32_t take = stream->cache_bytes - skip;
         if (take > bytes - done)
             take = bytes - done;
-        memcpy(to + done, stream->cache + skip, take);
+        memcpy(to + done, cache_data(stream) + skip, take);
         done += take;
     }
     return done;
@@ -292,7 +327,7 @@ static int parser_get_info(struct codec_stream *stream, uint8_t *info)
     track[MediaTrackInfo_codec] = MediaTrackCodec_WAV;
     *(uint32_t *)(void *)(track + MediaTrackInfo_bitrate) = bitrate;
     *(uint32_t *)(void *)(track + MediaTrackInfo_bits) = 16;
-    *(uint32_t *)(void *)(track + MediaTrackInfo_channels) = stream->silent ? 2 : f->channels;
+    *(uint32_t *)(void *)(track + MediaTrackInfo_channels) = 2; /* MeCCA mode 3 outputs stereo, including expanded mono. */
     *(uint32_t *)(void *)(track + MediaTrackInfo_sample_rate) = rate;
     *(uint32_t *)(void *)(track + MediaTrackInfo_frames_per_read) = per_read;
     track[MediaTrackInfo_crypto_slot] = 0;
@@ -365,10 +400,10 @@ void stream_free(struct codec_stream *stream)
     rv_free(codec_self, stream);
 }
 
-/* The placeholder reads no file and ends before `cache`. */
+/* The placeholder reads no file and ends before the cache storage. */
 struct codec_stream *stream_create_silent(void)
 {
-    struct codec_stream *stream = rv_alloc(codec_self, offsetof(struct codec_stream, cache));
+    struct codec_stream *stream = rv_alloc(codec_self, offsetof(struct codec_stream, cache_storage));
     if (!stream)
         return 0;
     stream->vtable = vtable;
@@ -379,11 +414,24 @@ struct codec_stream *stream_create_silent(void)
     return stream;
 }
 
-enum codec_open_result stream_start(struct codec_stream *stream, const struct codec *codec)
+enum codec_open_result stream_start(struct codec_stream *stream, const struct codec *codec,
+                                    int buffered_retry)
 {
+    stream->buffered_retry = buffered_retry;
     struct codec_format f = {0};
     void *state = 0;
+    stream->short_read = 0;
     enum codec_open_result result = codec->framer.open(stream, &f, &state);
+    if (result != CODEC_OPEN_STARTED && result != CODEC_OPEN_RETRY && stream->short_read) {
+        /* A short header read must not permanently mark a playable file refused. */
+        stream->cache_bytes = stream->short_read = 0;
+        f = (struct codec_format){0};
+        state = NULL;
+        result = codec->framer.open(stream, &f, &state);
+        if (result == CODEC_OPEN_REFUSED && stream->short_read)
+            result = CODEC_OPEN_APPLE;
+    }
+    stream->buffered_retry = 0;
     if (result != CODEC_OPEN_STARTED)
         return result;
     int stages = rate_stages(f.rate);
@@ -400,12 +448,10 @@ enum codec_open_result stream_start(struct codec_stream *stream, const struct co
     stream->input.position = 0;
     stream->input.frame = 0;
     stream->input.first = 1;
-    uint64_t second = stream->input.size * f.rate / f.frames * FIRST_BLOCK_MS / 1000;
-    /* At most one block, with room for its trailer and descriptors. */
-    uint32_t most = MediaStream_BlockBytes - WAVParser_ReadGroupBytes;
-    stream->input.first_bytes = second < MP3Parser_FirstBlockBytes ? MP3Parser_FirstBlockBytes
-                                : second > most                    ? most
-                                                                   : (uint32_t)second;
+    uint64_t first = stream->input.size * f.rate / f.frames * FIRST_BLOCK_MS / 1000;
+    stream->input.first_bytes = first < FIRST_BLOCK_MIN            ? FIRST_BLOCK_MIN
+                                : first > MP3Parser_FirstBlockBytes ? MP3Parser_FirstBlockBytes
+                                                                    : (uint32_t)first;
     stream->seeked = 0;
     stream->codec = codec;
     stream->framer = FRAMER_OPEN;
@@ -440,6 +486,24 @@ int stream_is_placeholder(const void *parser)
         found = stream == parser && stream->silent;
     rv_irq_restore(state);
     return found;
+}
+
+void codec_sm1_pcm24(struct codec_stream *stream, int big_endian)
+{
+    stream->pcm_order = big_endian ? 1 : 2;
+}
+
+int stream_pcm_order(uint32_t id)
+{
+    int order = 0;
+    uint32_t irq = rv_irq_save();
+    for (struct codec_stream *s = live; s; s = s->next)
+        if (s->id == id && id != STREAM_ID_NONE && s->framer == FRAMER_OPEN) {
+            order = s->pcm_order;
+            break;
+        }
+    rv_irq_restore(irq);
+    return order;
 }
 
 int stream_lookup(uint32_t id, const struct codec **codec, struct codec_format *format,

@@ -30,10 +30,6 @@ enum {
     TAIL_BYTES = 1 << 17,     /* searched for the last frame */
 };
 
-static void quiet(void)
-{
-}
-
 static uint32_t be(const uint8_t *at, int bytes)
 {
     uint32_t value = 0;
@@ -74,7 +70,7 @@ static uint32_t find_ff(const uint8_t *at, uint32_t bytes)
 
 /* The frame header at `at`, `bytes` long at most. Returns 1 with its first
  * sample, block size and length for a valid header of this stream, else 0. */
-static int parse_header(const struct flac_info *info, const uint8_t *at, uint32_t bytes,
+int flac_parse_header(const struct flac_info *info, const uint8_t *at, uint32_t bytes,
                         struct flac_header *out)
 {
     static const uint16_t blocksizes[16] = {0,    192,  576,  1152, 2304,  4608,  0,     0,
@@ -145,7 +141,7 @@ static int find_header(struct flac *flac, uint64_t offset, uint64_t limit, int f
             return found;
         for (uint32_t i = 0; i + 6 <= got && offset + i < limit;) {
             if (window[i] == 0xff && (window[i + 1] & 0xfe) == 0xf8 &&
-                parse_header(&flac->info, window + i, got - i, &header) &&
+                flac_parse_header(&flac->info, window + i, got - i, &header) &&
                 header.sample + header.blocksize <= flac->info.samples) {
                 if (!first && header.sample > until)
                     return found;
@@ -304,7 +300,7 @@ int flac_next(struct flac *flac, uint8_t *data, uint32_t bytes, uint64_t offset,
     }
     int at_end = offset + bytes >= flac->io.size;
     if (!flac->scan.known || flac->scan.offset != offset) {
-        if (!parse_header(info, data, bytes, &flac->scan.header)) {
+        if (!flac_parse_header(info, data, bytes, &flac->scan.header)) {
             resync(data, bytes, at_end, out);
             return 0;
         }
@@ -333,7 +329,7 @@ int flac_next(struct flac *flac, uint8_t *data, uint32_t bytes, uint64_t offset,
             struct flac_header next;
             if (bytes - i < HEADER_BYTES_MAX && !at_end)
                 break; /* the candidate may run past the bytes at hand */
-            if (parse_header(info, data + i, bytes - i, &next) && next.sample == want) {
+            if (flac_parse_header(info, data + i, bytes - i, &next) && next.sample == want) {
                 frame_out(first, i, out);
                 scan_from(flac, offset + i, &next); /* the next call starts here */
                 return 1;
@@ -463,7 +459,11 @@ done:
     return 0;
 }
 
-/* ---- the decoder ---- */
+/* ---- host reference decoder ---- */
+#ifndef FLAC_SM1_PLAYER
+static void quiet(void)
+{
+}
 
 int flac_decoder_init(struct flac_decoder *d, const struct flac_info *info,
                       void *(*alloc)(void *context, uint32_t bytes), void *context)
@@ -493,7 +493,7 @@ int flac_decode(struct flac_decoder *d, const uint8_t *chunk, uint32_t bytes, in
 {
     FLACContext *c = &d->context;
     struct flac_header header;
-    if (!parse_header(&d->info, chunk, bytes, &header))
+    if (!flac_parse_header(&d->info, chunk, bytes, &header))
         return -1;
     /* A frame whose body the decoder cannot read, or whose CRC-16 over
      * everything before it fails, comes out as silence of its length: the
@@ -511,3 +511,5 @@ int flac_decode(struct flac_decoder *d, const uint8_t *chunk, uint32_t bytes, in
     planes[1] = c->decoded[1];
     return (int)header.blocksize;
 }
+
+#endif

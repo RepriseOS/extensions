@@ -1,37 +1,18 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* The library's AudioDecoder: Apple's decode task calls it through the
- * AudioDecoder vtable like PCMDecoder and MeCCADecoder. Each decode fetches
- * one chunk from the stream cache, runs the codec's decoder on it, halves
- * the rate when needed, dithers to 16 bits and commits up to one PCM buffer
- * to the output. While this decoder is installed the decode task runs below
- * the UI task, and at Apple's priority while the output queue, which holds
- * 743 ms, runs low.
- *
+/* The shared codec feeds native MeCCA mode 3 with SM1 input packets.
  * Based on morgenman/repriseos-with-more-codecs payload/codecs/pump.c (fca3a74)
  * by morgenman. */
 
 #include "decode.h"
+#include "sm1.h"
 #include "osos-2.0.5.h"
 #include "rate.h"
 #include "rv_api.h"
 #include "rv_libc.h"
 #include "stream.h"
 
-enum {
-    /* The decode task's priority while the library's decoder is installed
-     * and the output ring is well filled: below the UI task (0x34), above
-     * StreamCacheReadTask (0x3c). Apple's decoders run it at 7. */
-    CODEC_DECODE_TASK_PRIORITY = 0x38,
-    APPLE_DECODE_TASK_PRIORITY = 7,
-    /* The output ring's fill, in eighths of the highest fill seen, at which
-     * the decode task moves to Apple's priority and back. */
-    RAISE_BELOW_EIGHTHS = 4,
-    LOWER_ABOVE_EIGHTHS = 6,
-};
-
 struct decoder {
-    const void *const *vtable; /* the AudioDecoder vtable: Apple calls through it */
     const struct codec *codec;
     void *state;
     struct codec_format format;
@@ -39,11 +20,9 @@ struct decoder {
     uint32_t stream_id;
     uint32_t per_read;     /* the most frames one commit holds */
     uint32_t noise;
-    uint8_t shift, dither;
-    uint8_t ended, paused;
-    uint8_t end_sent;      /* the empty End block went out after the last PCM */
-    uint8_t end_posted;    /* the end of stream went to EndOfStreamTask after it */
-    uint8_t first;         /* the next commit is the first after configure */
+    uint8_t shift, dither, sm1_fir, fir_primed;
+    uint8_t ended, fetched, mark_seek, parser_positioned;
+    uint32_t seek_epoch;
     uint64_t position;     /* output frames delivered, from the stream's start */
     uint32_t last_ms;      /* the last PCM block's start ms, which the End block repeats */
     uint64_t target;       /* the source frame a seek asked for: output before it is dropped */
@@ -51,22 +30,33 @@ struct decoder {
      * from them, as far as taken. */
     int32_t *decoded[CODEC_PLANES];
     int32_t *planes[CODEC_PLANES];
+    const struct codec_sm1_decoder *native;
     codec_pcm16_decoder decode_pcm16;
     const int16_t *pcm16;
     uint32_t pending, used;
     uint8_t more;          /* the codec has more output from the last chunk */
-    /* The decode task and whether its priority is the library's. */
-    uint32_t task;
-    uint8_t lowered;
-    uint8_t raised;        /* lowered, and at Apple's priority while the output ring is low */
-    uint32_t ring, top;    /* the output ring's size, and the highest fill seen in it */
 };
 
-extern rv_extension_handle codec_self;
 static struct decoder live;
-static const void *const vtable[AudioDecoder_unhalt_method / sizeof(void *) + 1];
+static uint32_t native_id = UINT32_MAX;
+static int raw_order;
+static volatile uint8_t fetching;
+static uint32_t synthetic_id = UINT32_MAX;
+static uint8_t raw_stash[SM1_FRAMES * 6];
+static uint32_t raw_pending, raw_used;
+static union {
+    uint8_t bytes[SM1_PACKET_MAX];
+    struct {
+        uint8_t header[SM1_HEADER];
+        int32_t samples[SM1_WIDE_FRAMES * CODEC_PLANES];
+    } wide;
+    struct {
+        uint8_t header[SM1_HEADER];
+        int16_t samples[SM1_FRAMES * 2];
+    } packed;
+} native_packet __attribute__((aligned(32)));
 
-/* ---- Apple's stream cache and output ---- */
+static void cache_seek(struct decoder *d, uint32_t ms);
 
 /* The next chunk of the stream: 1 with its bytes and StreamFrameFlags, 0 at
  * the stream's end. */
@@ -76,9 +66,29 @@ static int fetch(struct decoder *d, const uint8_t **chunk, uint32_t *bytes, uint
     uint32_t got = 0, ms = 0;
     void *data = 0;
     *flags = 0;
-    if (StreamController_FetchFrame(controller, d->stream_id, 0, 0, &got, &data, &ms, flags) ||
-        !got)
+    int status;
+    unsigned retry = 0;
+    for (;;) {
+        status = StreamController_FetchFrame(controller, d->stream_id, 0, 0, &got, &data, &ms, flags);
+        if (!status && got)
+            break;
+        if (!status)
+            StreamController_ReleaseFrame(controller, d->stream_id, 0);
+        /* MeCCA interprets an empty packet as end-of-track. Give a newly
+         * opened nonempty stream a bounded chance to produce its first frame. */
+        if (d->fetched || retry == 6 || !decoder_sm1_stream(d->stream_id))
+            break;
+        ++retry;
+        Scheduler_YieldOrDelay(10);
+        if (!decoder_sm1_stream(d->stream_id))
+            return 0;
+    }
+    if (status || !got)
         return 0;
+    d->fetched = 1;
+    if (*flags & StreamFrameFlags_AfterSeek)
+        cache_seek(d, ms);
+    d->parser_positioned = 0;
     *chunk = data;
     *bytes = got;
     return 1;
@@ -89,138 +99,48 @@ static void release(struct decoder *d)
     StreamController_ReleaseFrame(StreamController_Get(), d->stream_id, 0);
 }
 
-/* Apple's PCM write buffer: one of Audio_PCMBuffer0 and 1, in turn. */
-static int16_t *acquire_output(void)
-{
-    int16_t *pcm = 0;
-    if (Audio_AcquirePCMWriteBuffer(Audio_GetPCMBufferManager(), 0, &pcm, 0))
-        return 0;
-    return pcm;
-}
-
-static void commit_output(struct decoder *d, int16_t *pcm, uint32_t frames, uint32_t start_ms,
-                          uint32_t flags)
-{
-    Audio_CommitPCMWriteBuffer(Audio_GetPCMBufferManager(), 0, 0, pcm, frames, 0, start_ms, flags,
-                               d->stream_id);
-}
-
-/* ---- the decode task's priority ---- */
-
-/* The decode task's own priority while the library's decoder is installed.
- * A close on another task clears `lowered` and then sets Apple's priority.
- * A close can land before or during this call. The task then finds
- * `lowered` clear and goes back to Apple's priority. */
-static void set_own_priority(struct decoder *d, uint32_t priority)
-{
-    Kernel_SetPriority(0, priority);
-    if (!d->lowered)
-        Kernel_SetPriority(0, APPLE_DECODE_TASK_PRIORITY);
-}
-
-/* The flag changes before the call. */
-static void lower_priority(struct decoder *d)
-{
-    if (d->lowered)
-        return;
-    d->task = Kernel_GetCurrentTask();
-    d->raised = 0;
-    d->lowered = 1;
-    set_own_priority(d, CODEC_DECODE_TASK_PRIORITY);
-}
-
-static void restore_priority(struct decoder *d)
-{
-    if (!d->lowered)
-        return;
-    d->lowered = 0;
-    d->raised = 0;
-    Kernel_SetPriority(d->task, APPLE_DECODE_TASK_PRIORITY);
-}
-
-/* The bytes queued in Apple's output ring, up to the committed write that
- * AudioOutputQueue_Read reads to. AudioOutputQueue_Read is the one writer of
- * `read` between rebuilds. AudioOutputQueue_Write is the one writer of
- * `committed_write`. It runs on the decode task, after each decode. A
- * snapshot across a rebuild can give one wrong reading. The next stream's
- * configure clears what that reading left in `top`. */
-static uint32_t output_queued(uint32_t *ring)
-{
-    uint32_t read = RV_FIELD(AudioOutputQueue, AudioOutputQueue_read, volatile uint32_t);
-    uint32_t written =
-        RV_FIELD(AudioOutputQueue, AudioOutputQueue_committed_write, volatile uint32_t);
-    *ring = RV_FIELD(AudioOutputQueue, AudioOutputQueue_ring_bytes, volatile uint32_t);
-    return written >= read ? written - read : written + *ring - read;
-}
-
-/* The decode task runs below the UI while the output ring is well filled.
- * Below half of its highest fill the task runs at Apple's priority, ahead of
- * the UI, until the ring holds three quarters again. A UI burst such as
- * Cover Flow loading covers then waits for the decoder. The highest fill
- * stops short of the ring's size by the output block Apple keeps free. Runs
- * on the decode task. */
-static void pace_priority(struct decoder *d)
-{
-    if (!d->lowered)
-        return;
-    uint32_t ring, queued = output_queued(&ring);
-    if (ring != d->ring) {
-        d->ring = ring;
-        d->top = 0;
-    }
-    if (queued > ring)
-        return;
-    if (queued > d->top)
-        d->top = queued;
-    uint32_t eighth = d->top / 8;
-    if (!d->raised && queued < eighth * RAISE_BELOW_EIGHTHS) {
-        d->raised = 1;
-        set_own_priority(d, APPLE_DECODE_TASK_PRIORITY);
-    } else if (d->raised && queued > eighth * LOWER_ABOVE_EIGHTHS) {
-        d->raised = 0;
-        set_own_priority(d, CODEC_DECODE_TASK_PRIORITY);
-    }
-}
-
-/* ---- the AudioDecoder methods ---- */
-
 static void stop_codec(struct decoder *d)
 {
     d->more = 0;
     if (d->codec && d->state)
         d->codec->decoder.stop(d->state);
     d->state = 0;
-    rate_free(&d->rate);
+    if (!d->native && !d->sm1_fir)
+        rate_free(&d->rate);
+    d->native = 0;
+    d->sm1_fir = d->fir_primed = 0;
+    raw_pending = raw_used = 0;
     d->pending = d->used = 0;
     d->codec = 0;
 }
 
-/* AudioDecoder_configure_method, from Audio_StartStream: the stream's codec
- * and format from its parser, found by the id Audio_StartStream set. -1 when
- * the stream is none of the library's. Commits stay within the frames per
- * read the parser reported: the output waits for that much ring space. */
-static int decoder_configure(struct decoder *d, const uint8_t *format)
+/* 1 for an extension stream, 0 for Apple, -1 if the extension failed to start.
+ * Hold the parser until the decoder has copied its initial state. */
+static int configure_source(struct decoder *d, const uint8_t *format)
 {
-    stop_codec(d);
     const struct codec *codec;
     struct codec_format f;
     const void *framer;
     d->stream_id = Audio_CurrentStreamId;
+    if (!stream_lookup(d->stream_id, &codec, &f, &framer))
+        return 0;
+
     d->per_read = *(const uint32_t *)(const void *)(format + AudioDecodeFormat_frames_per_read);
     if (!d->per_read || d->per_read > STREAM_OUTPUT_FRAMES_MAX)
         d->per_read = STREAM_OUTPUT_FRAMES_MAX;
-    d->ring = d->top = 0; /* the highest fill depends on the stream's block */
-    if (!stream_lookup(d->stream_id, &codec, &f, &framer)) {
-        rv_log("codec: configure: no parser for the stream id");
-        return -1;
-    }
     int stages = rate_stages(f.rate);
-    if (stages < 0 || rate_init(&d->rate, f.channels, (uint8_t)stages)) {
+    d->native = codec_sm1_for(codec);
+    if (d->native && d->native->supports && !d->native->supports(&f))
+        d->native = 0;
+    d->sm1_fir = !d->native && stages == 1;
+    if (stages < 0 || (!d->native && !d->sm1_fir && rate_init(&d->rate, f.channels, (uint8_t)stages))) {
         rv_log("codec: configure: rate stage");
         stream_unhold(d->stream_id);
         rate_free(&d->rate);
         return -1;
     }
+    if (d->native || d->sm1_fir)
+        d->rate = (struct rate){.stages = (uint8_t)stages};
     d->decode_pcm16 = !stages && f.depth == 16 && f.bits <= 16 ? decoder_pcm16_for(codec) : 0;
     int started = codec->decoder.start(&d->state, &f, framer);
     stream_unhold(d->stream_id);
@@ -234,31 +154,52 @@ static int decoder_configure(struct decoder *d, const uint8_t *format)
     d->shift = (uint8_t)(f.depth - 16);
     d->dither = f.bits > 16;
     d->noise = (uint32_t)(uintptr_t)d ^ (uint32_t)f.frames;
+    d->fir_primed = 0;
+    raw_pending = raw_used = 0;
+    d->fetched = d->mark_seek = d->parser_positioned = 0;
+    d->seek_epoch = 0;
     d->position = 0;
     d->last_ms = 0;
     d->target = 0;
     d->ended = 0;
-    d->end_sent = 0;
-    d->end_posted = 0;
-    d->paused = 0;
-    d->first = 1;
-    PCMDecoder_ScheduleNext(d); /* the first decode, as Apple's configure methods queue it */
-    return 0;
+    return 1;
 }
 
 /* The first chunk after a seek: the codec and the stages start afresh, and
  * the output before the target is dropped. Audio_StartStream's seek to the
  * start before the first chunk resets the codec too. */
-static void apply_seek(struct decoder *d)
+static void reset_source(struct decoder *d, uint64_t start, uint64_t target)
 {
-    uint64_t start, target;
-    if (!stream_take_seek(d->stream_id, &start, &target))
-        return;
     d->codec->decoder.reset(d->state, start);
-    rate_reset(&d->rate);
+    if (!d->native && !d->sm1_fir)
+        rate_reset(&d->rate);
+    d->fir_primed = 0;
+    raw_pending = raw_used = 0;
     d->pending = d->used = 0;
     d->position = rate_frames(d->rate.stages, start);
     d->target = target;
+    d->ended = d->more = 0;
+    d->mark_seek = 1;
+    ++d->seek_epoch;
+}
+
+static int apply_seek(struct decoder *d)
+{
+    uint64_t start, target;
+    if (!stream_take_seek(d->stream_id, &start, &target))
+        return 0;
+    reset_source(d, start, target);
+    d->parser_positioned = 1;
+    return 1;
+}
+
+static void cache_seek(struct decoder *d, uint32_t ms)
+{
+    if (!apply_seek(d) && !d->parser_positioned) {
+        /* A seek within Apple's existing cache can bypass the parser. */
+        uint64_t frame = (uint64_t)ms * d->format.rate / 1000;
+        reset_source(d, frame, frame);
+    }
 }
 
 /* Decodes the next chunk, or the next part of the last one, into the rate
@@ -270,12 +211,9 @@ static int feed_next(struct decoder *d)
         const uint8_t *chunk = 0;
         uint32_t bytes = 0, flags;
         int more = 0, fetched = !d->more;
-        pace_priority(d);
         if (fetched) {
             if (!fetch(d, &chunk, &bytes, &flags))
                 return 0;
-            if (flags & StreamFrameFlags_AfterSeek)
-                apply_seek(d);
         }
         int frames;
         if (d->decode_pcm16)
@@ -287,57 +225,36 @@ static int feed_next(struct decoder *d)
         d->more = (uint8_t)(more && frames > 0);
         if (frames <= 0)
             continue; /* a chunk without output, or a damaged one */
-        if (d->decode_pcm16)
+        if (d->decode_pcm16) {
             d->pending = (uint32_t)frames;
-        else
+        } else if (d->sm1_fir) {
+            for (uint32_t c = 0; c < d->format.channels; ++c)
+                d->planes[c] = d->decoded[c];
+            d->pending = (uint32_t)frames;
+        } else {
             rate_feed(&d->rate, d->decoded, (uint32_t)frames);
+        }
         return 1;
     }
 }
 
-/* AudioDecoder_decode_method, on the decode task: one output buffer of up
- * to per_read frames, from the frames the stages hold and as many chunks as
- * that takes. */
-static int decoder_decode(struct decoder *d)
+static uint32_t render(struct decoder *d, uint32_t limit)
 {
-    if (d->paused)
-        return -1;
-    if (!d->codec)
-        return -1;
-    lower_priority(d);
-    pace_priority(d);
-    if (d->end_sent) {
-        /* The decode after the End block, as Apple's decoders end: the end of
-         * stream goes to EndOfStreamTask_Run, which marks the audio track ended
-         * and starts the next track while the queue plays this one out. The
-         * End page then only reports the track played out. The codec's state
-         * goes first: the next track's configure may run before this returns. */
-        if (!d->end_posted) {
-            d->end_posted = 1;
-            stop_codec(d);
-            Semaphore_Post(MeCCA_EndOfStreamSemaphore);
-        }
-        return -1;
-    }
-    int16_t *out = acquire_output();
-    if (!out)
-        return -1;
-    if (d->ended) {
-        /* The empty End block after the last PCM, as PCMDecoder commits it:
-         * the player advances once the output has played everything. */
-        d->end_sent = 1;
-        commit_output(d, out, 0, d->last_ms, AudioPCMFlags_End);
-        return 0;
-    }
-    uint32_t frames = 0, limit = d->per_read;
+    uint32_t frames = 0;
     uint64_t end = rate_frames(d->rate.stages, d->format.frames);
     while (frames < limit) {
         if (d->used == d->pending) {
             d->pending = rate_take(&d->rate, d->planes);
             d->used = 0;
             if (!d->pending) {
-                if (!d->rate.ended && feed_next(d))
+                uint32_t epoch = d->seek_epoch;
+                if (!d->rate.ended && feed_next(d)) {
+                    if (epoch != d->seek_epoch)
+                        frames = 0; /* discard samples gathered before the seek */
                     continue;
+                }
+                if (epoch != d->seek_epoch)
+                    frames = 0;
                 rate_end(&d->rate);
                 d->pending = rate_take(&d->rate, d->planes);
                 if (!d->pending) {
@@ -364,138 +281,483 @@ static int decoder_decode(struct decoder *d)
         if (take > end - at)
             take = (uint32_t)(end - at);
         uint32_t channels = d->format.channels;
-        int16_t *dest = out + channels * frames;
-        if (d->decode_pcm16)
-            memcpy(dest, d->pcm16 + channels * d->used, channels * take * sizeof *dest);
-        else
-            decoder_convert(dest, d->planes, d->used, take, channels, d->shift,
-                            d->dither ? &d->noise : 0);
+        if (d->decode_pcm16) {
+            const int16_t *src = d->pcm16 + channels * d->used;
+            int16_t *dest = native_packet.packed.samples + frames * 2;
+            if (channels == 2) {
+                memcpy(dest, src, take * 2 * sizeof *src);
+            } else {
+                for (uint32_t i = 0; i < take; ++i) {
+                    dest[2 * i] = src[i];
+                    dest[2 * i + 1] = src[i];
+                }
+            }
+        } else {
+            const int32_t *left = d->planes[0] + d->used;
+            const int32_t *right = d->planes[channels - 1] + d->used;
+            int32_t *dest = native_packet.wide.samples + frames * 2;
+            uint32_t i = 0;
+            for (; i + 4 <= take; i += 4, dest += 8) {
+                int32_t l0 = left[i], r0 = right[i];
+                int32_t l1 = left[i + 1], r1 = right[i + 1];
+                int32_t l2 = left[i + 2], r2 = right[i + 2];
+                int32_t l3 = left[i + 3], r3 = right[i + 3];
+                dest[0] = l0;
+                dest[1] = r0;
+                dest[2] = l1;
+                dest[3] = r1;
+                dest[4] = l2;
+                dest[5] = r2;
+                dest[6] = l3;
+                dest[7] = r3;
+            }
+            for (; i < take; ++i, dest += 2) {
+                dest[0] = left[i];
+                dest[1] = right[i];
+            }
+        }
         d->used += take;
         frames += take;
     }
-    uint32_t start_ms = (uint32_t)(d->position * 1000 / (d->format.rate >> d->rate.stages));
-    uint32_t flags = d->first ? AudioPCMFlags_First : 0;
-    d->position += frames;
-    d->first = 0;
-    if (frames)
-        d->last_ms = start_ms; /* an empty write replaces its page's tag with its own */
-    if (!frames && d->ended) {
-        d->end_sent = 1;
-        flags |= AudioPCMFlags_End;
+    return frames;
+}
+
+int decoder_sm1_stream(uint32_t id)
+{
+    return id != UINT32_MAX && native_id == id;
+}
+
+static inline void put_le24(uint8_t *p, int32_t v)
+{
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+    p[2] = (uint8_t)(v >> 16);
+}
+
+static inline void put_le24_pair(uint8_t *p, int32_t a, int32_t b, int32_t c, int32_t d)
+{
+    uint32_t u0 = (uint32_t)a & 0xffffffu;
+    uint32_t u1 = (uint32_t)b & 0xffffffu;
+    uint32_t u2 = (uint32_t)c & 0xffffffu;
+    uint32_t u3 = (uint32_t)d & 0xffffffu;
+    uint32_t *w = (uint32_t *)(void *)p;
+    w[0] = u0 | (u1 << 24);
+    w[1] = (u1 >> 8) | (u2 << 16);
+    w[2] = (u2 >> 16) | (u3 << 8);
+}
+
+static uint32_t render_fir(struct decoder *d, uint32_t limit, uint8_t *fir_flags)
+{
+    uint64_t end_out = rate_frames(1, d->format.frames);
+restart:;
+    uint32_t epoch = d->seek_epoch;
+    if (d->position >= end_out) {
+        d->ended = 1;
+        return 0;
     }
-    commit_output(d, out, frames, start_ms, flags);
+    uint32_t skip = 0;
+    if (!d->fir_primed) {
+        uint64_t target_out = rate_frames(1, d->target);
+        skip = target_out > d->position ? (uint32_t)(target_out - d->position) : 0;
+        uint32_t extra = skip > 16 ? skip - 16 : 0;
+        uint64_t drop = (uint64_t)extra * 2u;
+        while (drop) {
+            if (d->used == d->pending) {
+                if (!feed_next(d)) {
+                    d->ended = 1;
+                    return 0;
+                }
+                d->used = 0;
+                if (epoch != d->seek_epoch)
+                    goto restart;
+            }
+            uint32_t avail = d->pending - d->used;
+            uint32_t take = drop < avail ? (uint32_t)drop : avail;
+            d->used += take;
+            drop -= take;
+        }
+        d->position += extra;
+        skip -= extra;
+    }
+    if (d->position + skip >= end_out) {
+        d->ended = 1;
+        return 0;
+    }
+    uint32_t avail_out = (uint32_t)(end_out - d->position - skip);
+    if (!d->fir_primed && limit > SM1_FIR_PRIME_FRAMES)
+        limit = SM1_FIR_PRIME_FRAMES;
+    uint32_t n_out = limit < avail_out ? limit : avail_out;
+    uint32_t src_need = (!d->fir_primed ? (15u + skip) * 2u : 0u) + n_out * 2u;
+    uint8_t *dest = native_packet.bytes + SM1_HEADER;
+    uint32_t packed = 0, channels = d->format.channels;
+    uint8_t shift = d->shift;
+    while (packed < src_need) {
+        if (d->used == d->pending) {
+            if (!feed_next(d)) {
+                memset(dest + packed * 6u, 0, (src_need - packed) * 6u);
+                break;
+            }
+            d->used = 0;
+            if (epoch != d->seek_epoch)
+                goto restart;
+        }
+        uint32_t take = d->pending - d->used;
+        if (take > src_need - packed)
+            take = src_need - packed;
+        const int32_t *left = d->planes[0] + d->used;
+        const int32_t *right = d->planes[channels - 1] + d->used;
+        uint8_t *p = dest + packed * 6u;
+        uint32_t i = 0;
+        if (shift > 8) {
+            uint8_t rsh = (uint8_t)(shift - 8);
+            if ((packed & 1u) && take) {
+                put_le24(p, left[0] >> rsh);
+                put_le24(p + 3, right[0] >> rsh);
+                p += 6;
+                i = 1;
+            }
+            for (; i + 2 <= take; i += 2, p += 12)
+                put_le24_pair(p, left[i] >> rsh, right[i] >> rsh,
+                              left[i + 1] >> rsh, right[i + 1] >> rsh);
+            if (i < take) {
+                put_le24(p, left[i] >> rsh);
+                put_le24(p + 3, right[i] >> rsh);
+            }
+        } else if (shift < 8) {
+            uint8_t lsh = (uint8_t)(8 - shift);
+            if ((packed & 1u) && take) {
+                put_le24(p, (int32_t)((uint32_t)left[0] << lsh));
+                put_le24(p + 3, (int32_t)((uint32_t)right[0] << lsh));
+                p += 6;
+                i = 1;
+            }
+            for (; i + 2 <= take; i += 2, p += 12)
+                put_le24_pair(p, (int32_t)((uint32_t)left[i] << lsh),
+                              (int32_t)((uint32_t)right[i] << lsh),
+                              (int32_t)((uint32_t)left[i + 1] << lsh),
+                              (int32_t)((uint32_t)right[i + 1] << lsh));
+            if (i < take) {
+                put_le24(p, (int32_t)((uint32_t)left[i] << lsh));
+                put_le24(p + 3, (int32_t)((uint32_t)right[i] << lsh));
+            }
+        } else {
+            if ((packed & 1u) && take) {
+                put_le24(p, left[0]);
+                put_le24(p + 3, right[0]);
+                p += 6;
+                i = 1;
+            }
+            for (; i + 2 <= take; i += 2, p += 12)
+                put_le24_pair(p, left[i], right[i], left[i + 1], right[i + 1]);
+            if (i < take) {
+                put_le24(p, left[i]);
+                put_le24(p + 3, right[i]);
+            }
+        }
+        d->used += take;
+        packed += take;
+    }
+    *fir_flags = !d->fir_primed ? (uint8_t)((skip << 2) | 3u) : 1u;
+    d->fir_primed = 1;
+    d->position += skip;
+    return n_out;
+}
+
+static uint32_t pull_raw(struct decoder *d, uint8_t *dest, uint32_t need)
+{
+    uint32_t got = 0;
+    while (got < need) {
+        if (raw_used < raw_pending) {
+            uint32_t avail = raw_pending - raw_used;
+            uint32_t take = need - got < avail ? need - got : avail;
+            if (dest)
+                memcpy(dest + got * 6u, raw_stash + raw_used * 6u, take * 6u);
+            raw_used += take;
+            got += take;
+            continue;
+        }
+        const uint8_t *chunk;
+        uint32_t bytes, flags;
+        if (!fetch(d, &chunk, &bytes, &flags))
+            break;
+        uint32_t frames = bytes / 6u;
+        if (bytes % 6u || frames > SM1_FRAMES) {
+            release(d);
+            return 0;
+        }
+        uint32_t take = need - got < frames ? need - got : frames;
+        if (dest && take)
+            memcpy(dest + got * 6u, chunk, take * 6u);
+        uint32_t rem = frames - take;
+        if (rem)
+            memcpy(raw_stash, chunk + take * 6u, rem * 6u);
+        raw_used = 0;
+        raw_pending = rem;
+        release(d);
+        got += take;
+    }
+    return got;
+}
+
+static uint32_t raw_packet_fir(struct decoder *d, uint32_t limit, uint8_t *fir_flags)
+{
+    uint64_t end_out = rate_frames(1, d->format.frames);
+    if (d->position >= end_out) {
+        d->ended = 1;
+        return 0;
+    }
+    uint32_t skip = 0;
+    if (!d->fir_primed) {
+        uint64_t target_out = rate_frames(1, d->target);
+        skip = target_out > d->position ? (uint32_t)(target_out - d->position) : 0;
+        uint32_t extra = skip > 16 ? skip - 16 : 0;
+        if (extra && pull_raw(d, 0, extra * 2u) < extra * 2u) {
+            d->ended = 1;
+            return 0;
+        }
+        d->position += extra;
+        skip -= extra;
+    }
+    if (d->position + skip >= end_out) {
+        d->ended = 1;
+        return 0;
+    }
+    uint32_t avail_out = (uint32_t)(end_out - d->position - skip);
+    if (!d->fir_primed && limit > SM1_FIR_PRIME_FRAMES)
+        limit = SM1_FIR_PRIME_FRAMES;
+    uint32_t n_out = limit < avail_out ? limit : avail_out;
+    uint32_t src_need = (!d->fir_primed ? (15u + skip) * 2u : 0u) + n_out * 2u;
+    uint8_t *dest = native_packet.bytes + SM1_HEADER;
+    uint32_t got = pull_raw(d, dest, src_need);
+    if (!got) {
+        d->ended = 1;
+        return 0;
+    }
+    if (got < src_need)
+        memset(dest + got * 6u, 0, (src_need - got) * 6u);
+    *fir_flags = !d->fir_primed ? (uint8_t)((skip << 2) | 3u) : 1u;
+    d->fir_primed = 1;
+    d->position += skip;
+    return n_out;
+}
+
+static uint32_t raw_packet(struct decoder *d)
+{
+    const uint8_t *chunk;
+    uint32_t bytes, source_flags;
+    while (fetch(d, &chunk, &bytes, &source_flags)) {
+        uint32_t frames = bytes / 6;
+        if (bytes % 6 || frames > SM1_FRAMES) {
+            release(d);
+            return 0;
+        }
+        uint64_t skip = d->target > d->position ? d->target - d->position : 0;
+        if (skip > frames)
+            skip = frames;
+        d->position += skip;
+        frames -= (uint32_t)skip;
+        if (d->position >= d->format.frames)
+            frames = 0;
+        else if (frames > d->format.frames - d->position)
+            frames = (uint32_t)(d->format.frames - d->position);
+        memcpy(native_packet.bytes + SM1_HEADER, chunk + skip * 6, frames * 6);
+        release(d);
+        if (frames || d->position >= d->format.frames)
+            return frames;
+    }
     return 0;
 }
 
-static void decoder_pause(struct decoder *d)
+const struct sm1_image *decoder_native_image(void)
 {
-    d->paused = 1;
+    return live.native ? live.native->image : 0;
 }
 
-/* AudioDecoder_halt_method, before a seek: what the stages and the last
- * chunk left is dropped; the first chunk after the seek sets the position. */
-static void decoder_halt(struct decoder *d)
+static int native_source_fetch(void *context, const uint8_t **data, uint32_t *bytes)
 {
-    d->paused = 1;
-    d->pending = d->used = 0;
-    /* The parts of a chunk not delivered are dropped: a codec starts afresh
-     * on the next chunk, and the first chunk after the seek resets it. */
-    d->more = 0;
-    rate_reset(&d->rate);
+    uint32_t flags;
+    return fetch(context, data, bytes, &flags);
 }
 
-static void decoder_resume(struct decoder *d)
+static void native_source_release(void *context)
 {
-    d->paused = 0;
-    PCMDecoder_ScheduleNext(d);
+    release(context);
 }
 
-/* AudioDecoder_close_method, from the next decoder selection. */
-static void decoder_close(struct decoder *d)
+static uint32_t make_pcm_packet(struct decoder *d, uint32_t *bytes, uint8_t **out)
 {
-    stop_codec(d);
-    restore_priority(d);
+    uint32_t frames, width, mode, src_frames = 0;
+    uint8_t fir_flags = 0;
+    uint8_t *packet = native_packet.bytes;
+    if (d->sm1_fir) {
+        frames = raw_order ? raw_packet_fir(d, d->per_read, &fir_flags)
+                           : render_fir(d, d->per_read, &fir_flags);
+        width = 3;
+        mode = raw_order ? (uint32_t)(raw_order - 1) : (d->dither ? 1u : 17u);
+        uint32_t prime = (fir_flags & 2u) ? (uint32_t)(15u + (fir_flags >> 2)) : 0u;
+        src_frames = (prime + frames) * 2u;
+    } else if (raw_order) {
+        frames = raw_packet(d);
+        width = 3;
+        mode = (uint32_t)(raw_order - 1);
+    } else {
+        frames = render(d, d->per_read);
+        width = d->decode_pcm16 ? 2 : 4;
+        mode = d->decode_pcm16 ? SM1_PACKED16 : SM1_WIDE + d->shift;
+        if (!d->decode_pcm16 && d->shift && d->dither)
+            mode |= SM1_DITHER;
+    }
+    if (!frames)
+        return 0;
+    uint32_t samples = frames * 2;
+    uint32_t seed = d->noise;
+    packet[0] = (uint8_t)(samples >> 8);
+    packet[1] = (uint8_t)samples;
+    packet[2] = (uint8_t)mode;
+    packet[3] = fir_flags;
+    packet[4] = (uint8_t)(seed >> 8);
+    packet[5] = (uint8_t)seed;
+    packet[6] = (uint8_t)(seed >> 24);
+    packet[7] = (uint8_t)(seed >> 16);
+    if (raw_order || (mode & SM1_DITHER) || (d->sm1_fir && d->dither))
+        d->noise = sm1_advance_noise(seed, 2 * samples);
+    *bytes = SM1_HEADER + (d->sm1_fir ? src_frames * 2u : samples) * width;
+    *out = packet;
+    return frames;
 }
 
-/* AudioDecoder_unhalt_method, after a seek: the next decode runs. */
-static int decoder_unhalt(struct decoder *d)
+static int make_packet(struct decoder *d, uint32_t *bytes, void **data, uint32_t *ms,
+                       uint32_t *flags)
 {
-    d->paused = 0;
-    PCMDecoder_ScheduleNext(d);
+    *bytes = *flags = 0;
+    *data = 0;
+    *ms = d->last_ms;
+    apply_seek(d);
+    if (d->ended)
+        return 0;
+    uint32_t frames = 0;
+    uint8_t *packet = native_packet.bytes;
+    if (d->native) {
+        struct codec_packet_source source = {
+            d, native_source_fetch, native_source_release, &d->target, d->per_read, d->noise,
+        };
+        uint64_t first = d->position;
+        int result = d->native->packet(d->state, &source, &packet, bytes, &first, &frames);
+        if (frames && !result) {
+            d->position = first;
+            if (d->dither)
+                d->noise = sm1_advance_noise(d->noise, 4 * frames);
+        } else {
+            frames = 0;
+        }
+    } else {
+        frames = make_pcm_packet(d, bytes, &packet);
+    }
+    if (!frames) {
+        d->ended = 1;
+        return 0;
+    }
+    *ms = d->last_ms = (uint32_t)(d->position * 1000 / (d->format.rate >> d->rate.stages));
+    d->position += frames;
+    *data = packet;
+    if (d->mark_seek)
+        *flags |= StreamFrameFlags_AfterSeek;
+    d->mark_seek = 0;
     return 0;
 }
 
-static void decoder_nothing(struct decoder *d)
+static int native_fetch(void *controller, uint32_t id, uint32_t track, uint32_t unused,
+                        uint32_t *bytes, void **data, uint32_t *ms, uint32_t *flags)
 {
-    (void)d;
+    (void)controller;
+    (void)track;
+    (void)unused;
+    uint32_t irq = rv_irq_save();
+    if (!decoder_sm1_stream(id) || fetching) {
+        rv_irq_restore(irq);
+        return -1;
+    }
+    fetching = 1;
+    rv_irq_restore(irq);
+    int result = make_packet(&live, bytes, data, ms, flags);
+    irq = rv_irq_save();
+    synthetic_id = id;
+    fetching = 0;
+    rv_irq_restore(irq);
+    return result;
 }
 
-#define METHOD(offset) [(offset) / sizeof(void *)]
-
-static const void *const vtable[AudioDecoder_unhalt_method / sizeof(void *) + 1] = {
-    METHOD(AudioDecoder_pause_method) = (const void *)decoder_pause,
-    METHOD(AudioDecoder_resume_method) = (const void *)decoder_resume,
-    METHOD(AudioDecoder_configure_method) = (const void *)decoder_configure,
-    METHOD(AudioDecoder_close_method) = (const void *)decoder_close,
-    METHOD(AudioDecoder_defer_wake_method) = (const void *)decoder_nothing,
-    /* The wait and the schedule are PCMDecoder's own: they read nothing of
-     * the decoder, so the decode task sleeps in Apple's code and the library
-     * unloads while it waits there. */
-    METHOD(AudioDecoder_wait_method) = (const void *)PCMDecoder_WaitForWork,
-    METHOD(AudioDecoder_decode_method) = (const void *)decoder_decode,
-    METHOD(AudioDecoder_slot_2c_method) = (const void *)decoder_nothing,
-    METHOD(AudioDecoder_halt_method) = (const void *)decoder_halt,
-    METHOD(AudioDecoder_slot_34_method) = (const void *)decoder_nothing,
-    METHOD(AudioDecoder_schedule_method) = (const void *)PCMDecoder_ScheduleNext,
-    METHOD(AudioDecoder_unhalt_method) = (const void *)decoder_unhalt,
-};
-
-/* ---- installing and releasing ---- */
-
-/* 1 when the stream Audio_StartStream is starting has one of the library's
- * parsers. */
-static int ours(void)
+static int native_release(void *controller, uint32_t id, uint32_t track, uint32_t bytes)
 {
-    const struct codec *codec;
-    struct codec_format format;
-    return stream_lookup(Audio_CurrentStreamId, &codec, &format, 0);
+    (void)controller;
+    (void)track;
+    (void)bytes;
+    /* The source cache frame was released as soon as its samples were copied. */
+    if (synthetic_id == id)
+        synthetic_id = UINT32_MAX;
+    return 0;
 }
 
-/* (slot, format): as AudioDecoder_SelectForCodec, for a stream of the
- * library: the decoder in the slot closes, the library's goes in, selected
- * is set and configure runs. Apple's routine is skipped for it. Any other
- * stream goes on to Apple. */
+uint32_t decoder_sm1_controller(const void *next)
+{
+    static const void *const methods[] = {[7] = native_fetch, [8] = native_release};
+    static const void *const *const proxy = methods;
+    uint32_t lr = rv_hook_added(next);
+    uint32_t id = *(const volatile uint32_t *)0x220106f4;
+    if ((lr == 0x22006220 && decoder_sm1_stream(id)) ||
+        (lr == 0x22006594 && id != UINT32_MAX && id == synthetic_id))
+        return (uint32_t)(uintptr_t)&proxy;
+    return rv_hook_next(next, 0, 0, 0, 0, 0, 0);
+}
+
+static void retire_native(void)
+{
+    uint32_t irq = rv_irq_save();
+    native_id = UINT32_MAX;
+    rv_irq_restore(irq);
+    while (fetching)
+        Scheduler_YieldOrDelay(1);
+    stop_codec(&live);
+}
+
 uint32_t decoder_on_select(uint32_t slot, uint32_t format, const void *hook)
 {
-    uint8_t *s = (uint8_t *)slot;
-    if (!ours())
+    if (native_id != UINT32_MAX)
+        retire_native();
+
+    int configured = configure_source(&live, (const uint8_t *)format);
+    if (configured == 0)
         return rv_hook_next(hook, slot, format, 0, 0, 0, 0);
-    live.vtable = vtable;
-    void **decoder = (void **)(void *)(s + AudioDecoderSlot_decoder);
-    if (s[AudioDecoderSlot_selected] && *decoder && *decoder != &live) {
-        void (*close)(void *) =
-            (void (*)(void *))(*(void *const **)*decoder)[AudioDecoder_close_method /
-                                                           sizeof(void *)];
-        close(*decoder);
+    if (configured < 0)
+        return (uint32_t)-1;
+
+    uint32_t native[0x54 / sizeof(uint32_t)] = {0};
+    memcpy(native, (const void *)format, 0x2c);
+    uint8_t *fields = (uint8_t *)native;
+    native[0] = 3;
+    raw_order = stream_pcm_order(live.stream_id);
+    if (!live.native) {
+        uint32_t cap = live.sm1_fir      ? SM1_FIR_FRAMES
+                     : raw_order         ? SM1_FRAMES
+                     : live.decode_pcm16 ? SM1_FRAMES
+                                         : SM1_WIDE_FRAMES;
+        if (live.per_read > cap)
+            live.per_read = cap;
     }
-    *decoder = &live;
-    s[AudioDecoderSlot_selected] = 1;
-    return (uint32_t)decoder_configure(&live, (const uint8_t *)format);
+    native[0x28 / 4] = live.per_read;
+    fields[0x2c] = 16;
+    fields[0x2d] = 40;
+    fields[0x2e] = 10;
+    fields[0x2f] = 14;
+    native_id = live.stream_id;
+    uint32_t result = rv_hook_next(hook, slot, (uint32_t)native, 0, 0, 0, 0);
+    if (result)
+        retire_native();
+    return result;
 }
 
-/* Apple's slot gets PCMDecoder back without a selection, so the next start
- * closes nothing of the library. The decode task waits in PCMDecoder's wait,
- * so no library code runs on it. A decoder of another codec stays. */
 void decoder_release(const struct codec *codec)
 {
-    struct decoder *d = &live;
-    if (codec && d->codec && d->codec != codec)
-        return;
-    stop_codec(d);
-    restore_priority(d);
-    uint8_t *slot = MeCCA_DecoderSlotRef;
-    if (slot && *(void **)(void *)(slot + AudioDecoderSlot_decoder) == d) {
-        *(void **)(void *)(slot + AudioDecoderSlot_decoder) = PCMDecoder_Get();
-        slot[AudioDecoderSlot_selected] = 0;
-    }
+    if (native_id != UINT32_MAX && (!codec || codec == live.codec))
+        retire_native();
 }

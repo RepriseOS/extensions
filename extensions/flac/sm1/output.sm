@@ -1,0 +1,447 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; X has two planar windows, each prefixed by 62 inputs from the previous
+; record. The high 24 bits are in X and the low five per lane share a Y word.
+.macro yindex(e, reg, base) {
+        ldi s13, #(base - 1)
+        add(s13, s13, reg)
+        x17.mve e, s13
+}
+.macro low_index(reg) {
+        mov(s4, reg)
+        neg(history_word)
+        yindex(e4, reg, TAIL)
+        go(done)
+history_word:
+        yindex(e4, reg, LOWTAIL + 62)
+done:
+}
+.macro xbase(reg, base) {
+        ldi s11, #base
+        add(s11, reg, s11)
+        xindex(s11)
+}
+; Split each Q30 coefficient at bit 16. The same addresses and products as
+; halve_block, with all intermediate bits kept through the Q30 rounding step.
+.macro tap(c, part) {
+        ; Signed low half and its compensating carry in the high half.
+        ldi s3, #((((c + (part << 11)) >> part) & 32767) - (((c + (part << 11)) >> part) & 32768))
+        x03.tapa s12, #8, s3, s5, s7, #2, R6
+}
+.macro dot(part) {
+        ld(s3, TAPINDEX)
+        xindex(s3)
+        rimm R6, #2
+        x03.tap0a s12, #8, s0, s5, s7, #2, R6
+        tap(-25786, part)
+        tap(117077, part)
+        tap(-315208, part)
+        tap(685162, part)
+        tap(-1312194, part)
+        tap(2304152, part)
+        tap(-3795049, part)
+        tap(5952446, part)
+        tap(-8993888, part)
+        tap(13223757, part)
+        tap(-19117653, part)
+        tap(27528257, part)
+        tap(-40253920, part)
+        tap(61980725, part)
+        tap(-109996813, part)
+        tap(340454426, part)
+        tap(340454426, part)
+        tap(-109996813, part)
+        tap(61980725, part)
+        tap(-40253920, part)
+        tap(27528257, part)
+        tap(-19117653, part)
+        tap(13223757, part)
+        tap(-8993888, part)
+        tap(5952446, part)
+        tap(-3795049, part)
+        tap(2304152, part)
+        tap(-1312194, part)
+        tap(685162, part)
+        tap(-315208, part)
+        tap(117077, part)
+        tap(-25786, part)
+}
+.macro history(copy) {
+        ldi s12, #0
+loop:
+        add(s5, s12, s7)
+        xbase(s5, 0)
+        x03.xrd s1, #2, #0
+        xbase(s5, RDATA - 62)
+        x03.xrd s2, #2, #0
+        ldi s6, #62
+        sub(s5, s5, s6)
+        low_index(s5)
+        ldy s3, e4
+        ldi s4, #copy
+        ptst p3, s0, #29, #11
+        jmp #2, #3, write
+        nop()
+        nop()
+        ldi s1, #0
+        ldi s2, #0
+        ldi s3, #0
+write:
+        xbase(s12, 0)
+        xwrite(1)
+        xbase(s12, RDATA - 62)
+        xwrite(2)
+        yindex(e4, s12, LOWTAIL)
+        x17.sty e4, #3, #0
+        add(s12, s12, s14)
+        ldi s4, #62
+        sub(s4, s12, s4)
+        neg(loop)
+}
+clear_history:
+        ldi s7, #0
+        history(0)
+        ret()
+render:
+        ld(s4, DIRECT)
+        ptst p3, s0, #29, #11
+        jmp #3, #3, render_start
+        ldi s3, #0
+        nop()
+        go(next_record)
+render_start:
+        st(3, POS)
+output_frame:
+        ld(s3, POS)
+        ld(s4, OUTPUTS)
+        sub(s4, s3, s4)
+        zero(output_done)
+        ldi s3, #0
+        st(3, CH)
+output_channel:
+        ld(s3, CENTRE)
+        ld(s4, CH)
+        ldi s5, #LDATA
+        zero(have_base)
+        ldi s5, #RDATA
+have_base:
+        add(s5, s5, s3)
+        st(5, WINDOW)
+        xindex(s5)
+        x03.xrd s1, #2, #0
+        ld(s4, FLAGS)
+        x18.and s4, s4, s14
+        zero(unfiltered_tail)
+        ld(s4, WIDTH)
+        ldi s6, #24
+        sub(s4, s6, s4)
+        ptst p3, s0, #13, #11
+        jmp #3, #3, wide_fir_setup
+        nop()
+        nop()
+        ; Fast register-only FIR for WIDTH <= 24 (TAIL == 0).
+        ; Save 24-bit X[centre] in s9, dot(0) bits 21..30 in s10, dot(0) >> 26 in s11.
+        ldi s4, #31
+        sub(s3, s5, s4)
+        st(3, TAPINDEX)
+        mov(s9, s1)
+        dot(0)
+        ldi s6, #16
+        lshift(s10, s6, s7)
+        ldi s6, #3
+        x18.and s4, s5, s6
+        ldi s6, #-8
+        shift(s4, s6, s4)
+        add(s10, s10, s4)
+        ldi s6, #2
+        shift(s11, s6, s5)
+        dot(16)
+        ; Combine bits 21..30 + rounding (512), then sum bits 31.. into s1:s2.
+        ldi s6, #1023
+        x18.and s3, s7, s6
+        add(s3, s3, s10)
+        ldi s4, #512
+        add(s3, s3, s4)
+        ldi s6, #10
+        shift(s2, s6, s3)
+        lshift(s7, s6, s7)
+        add(s2, s2, s7)
+        ldi s6, #3
+        x18.and s4, s5, s6
+        ldi s6, #-14
+        shift(s4, s6, s4)
+        add(s2, s2, s4)
+        x18.and s4, s11, s15
+        add(s2, s2, s4)
+        ldi s6, #16
+        shift(s1, s6, s11)
+        ldi s6, #2
+        shift(s5, s6, s5)
+        add(s1, s1, s5)
+        ldi s6, #4095
+        x18.and s4, s9, s6
+        ldi s6, #-4
+        shift(s4, s6, s4)
+        add(s2, s2, s4)
+        ldi s6, #16
+        shift(s4, s6, s2)
+        x18.and s2, s2, s15
+        ldi s6, #12
+        shift(s9, s6, s9)
+        add(s1, s1, s9)
+        add(s1, s1, s4)
+        go(convert)
+unfiltered_tail:
+        low_index(s3)
+        ldy s2, e4
+        ld(s4, CH)
+        zero(unfiltered_low_left)
+        ldi s6, #5
+        shift(s2, s6, s2)
+unfiltered_low_left:
+        ldi s6, #31
+        x18.and s2, s2, s6
+        go(unfiltered)
+wide_fir_setup:
+        low_index(s3)
+        ldy s2, e4
+        ld(s4, CH)
+        zero(low_left)
+        ldi s6, #5
+        shift(s2, s6, s2)
+low_left:
+        ldi s6, #31
+        x18.and s2, s2, s6
+        ; Divide the dot product by 2^31 because x03.tap doubles each product.
+        ; The centre term is exactly half the centre sample. Keep the low 31
+        ; bits as well as the integer result until every product has been added.
+        ldi s3, #0
+        st(3, SUM)
+        ldi s3, #0
+        st(3, SUM + 1)
+        ldi s3, #0
+        st(3, SUM + 2)
+        ldi s3, #0
+        st(3, SUM + 3)
+        ldi s3, #0
+        st(3, SUM + 4)
+        ; (centre + 1) << 30 expressed in base 4096.
+        ldi s6, #31
+        x18.and s3, s1, s14
+        ldi s4, #-5
+        shift(s3, s4, s3)
+        add(s3, s3, s2)
+        add(s3, s3, s14)
+        ldi s4, #-6
+        shift(s3, s4, s3)
+        st(3, SUM + 2)
+        shift(s3, s14, s1)
+        ldi s4, #4095
+        x18.and s5, s3, s4
+        st(5, SUM + 3)
+        ldi s4, #12
+        shift(s3, s4, s3)
+        st(3, SUM + 4)
+        ; SUM+4 initially holds a signed value (centreHi >> 13).
+        ld(s3, WINDOW)
+        ldi s4, #31
+        sub(s3, s3, s4)
+        st(3, TAPINDEX)
+        call(high_dot)
+        ld(s4, WIDTH)
+        ldi s3, #24
+        sub(s4, s3, s4)
+        ptst p3, s0, #13, #11
+        jmp #2, #3, quantize_sum
+        nop()
+        nop()
+        ; Reuse predictor scratch after subframe reconstruction. Only sources
+        ; above 24 bits have a nonzero low-five-bit plane.
+        ld(s7, CENTRE)
+        ldi s6, #31
+        sub(s7, s7, s6)
+        ldi s12, #0
+low_samples:
+        add(s5, s12, s7)
+        low_index(s5)
+        ldy s3, e4
+        ld(s4, CH)
+        zero(low_input_left)
+        ldi s6, #5
+        shift(s3, s6, s3)
+low_input_left:
+        ldi s6, #31
+        x18.and s3, s3, s6
+        xbase(s12, 0x207c)
+        xwrite(3)
+        ldi s6, #2
+        add(s12, s12, s6)
+        ldi s6, #63
+        sub(s4, s12, s6)
+        neg(low_samples)
+        ldi s3, #0x207c
+        st(3, TAPINDEX)
+        call(low_dot)
+quantize_sum:
+        ; Normalize the low base-4096 digits before extracting bits 31.. .
+        ld(s3, SUM + 2)
+        ldi s6, #12
+        shift(s4, s6, s3)
+        ld(s5, SUM + 3)
+        add(s5, s5, s4)
+        ldi s6, #7
+        shift(s2, s6, s3)
+        ldi s6, #31
+        x18.and s2, s2, s6
+        ldi s6, #4095
+        x18.and s3, s5, s6
+        ldi s6, #-5
+        shift(s3, s6, s3)
+        add(s2, s2, s3)
+        ld(s1, SUM + 4)
+        ldi s6, #12
+        shift(s4, s6, s5)
+        add(s1, s1, s4)
+        add(s1, s1, s1)
+        ldi s6, #16
+        shift(s4, s6, s2)
+        add(s1, s1, s4)
+        x18.and s2, s2, s15
+        go(convert)
+unfiltered:
+        ; Reassemble the 29-bit sample as high:low 16-bit limbs.
+        ldi s6, #-5
+        shift(s3, s6, s1)
+        x18.and s3, s3, s15
+        add(s2, s3, s2)
+        ldi s6, #11
+        shift(s1, s6, s1)
+convert:
+        ld(s4, WIDTH)
+        ldi s6, #16
+        sub(s4, s6, s4)
+        ptst p3, s0, #13, #11
+        jmp #2, #3, round16
+        nop()
+        nop()
+        st(1, HIGH)
+        st(2, LOW)
+        ld(s1, SEEDL)
+        ld(s2, SEEDH)
+        x18.and s1, s1, s15
+        x18.and s2, s2, s15
+        random_byte()
+        ldi s6, #3
+        shift(s12, s6, s2)
+        random_byte()
+        ldi s6, #3
+        shift(s6, s6, s2)
+        sub(s12, s12, s6)
+        st(1, SEEDL)
+        st(2, SEEDH)
+        ld(s1, HIGH)
+        ld(s2, LOW)
+        x18.and s2, s2, s15
+        add(s2, s2, s12)
+round16:
+        ldi s3, #4096
+        add(s2, s2, s3)
+        ldi s6, #13
+        shift(s2, s6, s2)
+        ldi s6, #-3
+        shift(s1, s6, s1)
+        add(s3, s1, s2)
+        ldi s6, #-8
+        alu s3, s6, s3, #7
+        ldi s6, #8
+        shift(s3, s6, s3)
+        ld(s5, POS)
+        add(s5, s5, s5)
+        ld(s4, CH)
+        add(s5, s5, s4)
+        yindex(e4, s5, PLANE)
+        x17.sty e4, #3, #0
+        ptst p3, s0, #29, #11
+        jmp #2, #3, advance
+        nop()
+        nop()
+        st(14, CH)
+        go(output_channel)
+advance:
+        ld(s3, POS)
+        add(s3, s3, s14)
+        st(3, POS)
+        ld(s3, FLAGS)
+        x18.and s3, s3, s14
+        ld(s5, CENTRE)
+        add(s5, s5, s14)
+        add(s5, s5, s3)
+        st(5, CENTRE)
+        go(output_frame)
+output_done:
+        ld(s4, FLAGS)
+        ldi s3, #9
+        x18.and s4, s4, s3
+        sub(s4, s4, s3)
+        ptst p3, s0, #29, #11
+        jmp #2, #3, next_record
+        nop()
+        nop()
+        ld(s7, LENGTH)
+        history(1)
+next_record:
+        ld(s3, RECORDS)
+        sub(s3, s3, s14)
+        st(3, RECORDS)
+        mov(s4, s3)
+        zero(ready)
+        go(record)
+.macro digit(reg, index, left, last) {
+        ldi s6, #-left
+        shift(s3, s6, reg)
+        ld(s4, SUM + index)
+        add(s3, s3, s4)
+        add(s3, s3, s1)
+        ldi s6, #12
+        shift(s1, s6, s3)
+        ldi s6, #(4095 - 4096 * last)
+        x18.and s3, s3, s6
+        st(3, SUM + index)
+}
+.macro sum48(base, left) {
+        ldi s1, #0
+        ldi s6, #4095
+        x18.and s2, s7, s6
+        digit(s2, base, left, 0)
+        ldi s6, #12
+        shift(s2, s6, s7)
+        ldi s6, #4095
+        x18.and s2, s2, s6
+        digit(s2, base + 1, left, 0)
+        ldi s6, #4095
+        x18.and s2, s5, s6
+        digit(s2, base + 2, left, 0)
+        ldi s6, #12
+        shift(s2, s6, s5)
+        digit(s2, base + 3, left, base)
+        ldi s4, #base
+        ptst p3, s0, #29, #11
+        jmp #2, #3, done
+        nop()
+        nop()
+        ld(s3, SUM + 4)
+        add(s3, s3, s1)
+        st(3, SUM + 4)
+done:
+}
+high_dot:
+        dot(16)
+        sum48(1, 9)
+        dot(0)
+        sum48(0, 5)
+        ret()
+low_dot:
+        dot(16)
+        sum48(1, 4)
+        dot(0)
+        sum48(0, 0)
+        ret()

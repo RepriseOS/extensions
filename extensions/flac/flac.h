@@ -43,6 +43,9 @@ struct flac_header {
     uint32_t blocksize, bytes;
 };
 
+int flac_parse_header(const struct flac_info *info, const uint8_t *at, uint32_t bytes,
+                      struct flac_header *out);
+
 /* The framer's state: the metadata, and the frame under its scan, so that a
  * call with more of the same bytes goes on where the last one stopped. */
 struct flac {

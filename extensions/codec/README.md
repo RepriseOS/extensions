@@ -9,12 +9,11 @@ A format extension hands the library its codec when it loads. When Apple's playe
 | Step | What it does |
 |---|---|
 | Read side | Apple's stream cache task reads the file in 64 KiB groups into its blocks; the format's framer marks each frame or packet, and a frame that runs past a block starts the next one |
-| First block | The first block of a track, and the first after a seek, holds about a second of audio, so the sound starts before the rest of the file has been read |
-| Decode side | Apple's decode task runs the format's decoder on one frame at a time, in parts when a frame holds more than the decoder's buffers, and commits up to 4,096 frames of 16-bit PCM per block to the output |
-| Priority | While one of these decoders plays, the decode task runs below the user interface as long as the output queue is above half of its highest fill. Below that it runs at Apple's decode priority, above the user interface, until the queue is back above three quarters of its highest fill. The output queue holds about 0.7 s |
-| Rate | Sources of 88.2 and 96 kHz are halved by a 63-tap half-band low-pass, flat within 0.001 dB to 20 kHz and at least 80 dB down from 28 kHz at 96 kHz in |
-| Bit depth | Sources of more than 16 bits are rounded to 16 with triangular dither of one step |
-| Channels | Mono and stereo; the formats skip files with more channels |
+| First block | The first block of a track, and the first after a seek, holds about 200 ms of audio (16 to 64 KiB), so playback starts and skips quickly while the rest of the file reads in the background |
+| Decode side | Streams play through Apple's native MeCCA mode-3 SM1 audio engine. FLAC up to 48 kHz and 16 bits decodes on SM1 directly. Higher-rate or wider FLAC and the other compressed formats decode on ARM and send PCM to SM1 for rate halving, dither and 16-bit output. Stereo 24-bit WAV/AIFF at 44.1, 48, 88.2 and 96 kHz sends source samples directly to SM1 |
+| Rate | Sources of 88.2 and 96 kHz are halved by a half-band low-pass filter on SM1 (with an ARM fallback for other rates above 48 kHz) |
+| Bit depth | Sources of more than 16 bits are rounded to 16 on SM1 with triangular dither of one step |
+| Channels | Mono is duplicated into the stereo output slot. Stereo retains both channels |
 | Seeking | The parser positions the file before the target by what the decoder needs to settle, and the decoder drops the output before the target |
 | Refused files | A file its format refuses, such as FLAC above 96 kHz, is marked unplayable until the iPod restarts. Next, Previous and the end of a track pass over it, and over several refused files in a row. Choosing one from a list plays the next playable track |
 | Failed starts | A track that fails to start, such as a damaged file, MP3 and AAC included, is skipped. After three in a row the player stops |

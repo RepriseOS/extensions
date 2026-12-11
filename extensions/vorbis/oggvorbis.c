@@ -166,7 +166,7 @@ int oggvorbis_open(struct oggvorbis *v, const struct ogg_io *io)
         return OGGVORBIS_UNPLAYABLE;
     uint64_t audio = segment >= setup_page.segments ? offset + setup_page.bytes : offset;
     ogg_start(&v->ogg, io, page.serial, audio, duration, v);
-    int64_t granule = ogg_last_granule(&v->ogg);
+    int64_t granule = ogg_last_granule(&v->ogg, NULL);
     if (granule <= 0)
         return OGGVORBIS_UNPLAYABLE;
     v->samples = (uint64_t)granule;

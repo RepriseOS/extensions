@@ -33,9 +33,17 @@ struct ogg_page {
     uint8_t first;     /* a beginning-of-stream page */
 };
 
+enum ogg_page_error { OGG_PAGE_OK, OGG_PAGE_TRUNCATED, OGG_PAGE_SHORT_READ, OGG_PAGE_CRC };
+struct ogg_page_check {
+    uint64_t offset;
+    uint32_t expected, actual;
+    enum ogg_page_error error;
+};
+
 /* The framer's state on one stream. */
 struct ogg {
     struct ogg_io io;
+    struct ogg_page_check tail_check;
     /* The duration of a packet in granule units, 0 when unknown. */
     uint32_t (*duration)(void *context, const uint8_t *packet, uint32_t bytes);
     void *context;
@@ -67,7 +75,11 @@ int ogg_read_packet(const struct ogg_io *io, uint32_t serial, uint64_t *offset, 
 int ogg_multiplexed(const struct ogg_io *io);
 /* The last granule of the stream, from the last valid page at the file's
  * end, kept in ogg->last for the seek. */
-int64_t ogg_last_granule(struct ogg *ogg);
+enum ogg_tail_status {
+    OGG_TAIL_OK, OGG_TAIL_NO_CAPTURE, OGG_TAIL_NO_STREAM, OGG_TAIL_NO_TIMESTAMP,
+    OGG_TAIL_INVALID_PAGE, OGG_TAIL_READ_FAILED
+};
+int64_t ogg_last_granule(struct ogg *ogg, enum ogg_tail_status *status);
 
 /* Starts framing at page 0. `audio` is where the first audio page starts. */
 void ogg_start(struct ogg *ogg, const struct ogg_io *io, uint32_t serial, uint64_t audio,

@@ -61,7 +61,11 @@ static enum codec_open_result open(struct codec_stream *stream, struct codec_for
     int status = oggopus_open(opus, &io);
     if (status) {
         rv_free(self, opus);
-        return status == OGGOPUS_UNPLAYABLE ? CODEC_OPEN_REFUSED : CODEC_OPEN_APPLE;
+        if (status == OGGOPUS_NOT_OPUS)
+            return CODEC_OPEN_APPLE;
+        if (status == OGGOPUS_GRANULE)
+            return CODEC_OPEN_RETRY;
+        return CODEC_OPEN_REFUSED;
     }
     *format = (struct codec_format){
         .rate = OGGOPUS_RATE,

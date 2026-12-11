@@ -80,6 +80,13 @@ static enum codec_open_result open(struct codec_stream *stream, struct codec_for
         .preroll = 0,
         .chunk_frames_max = WAV_CHUNK_FRAMES,
     };
+    if (wav->format == WAV_INTEGER && wav->width == 3 && wav->bits == 24 &&
+        wav->channels == 2 &&
+        (wav->rate == 44100 || wav->rate == 48000 || wav->rate == 88200 || wav->rate == 96000)) {
+        wav->decoded_block = CODEC_SM1_PCM_FRAMES;
+        format->chunk_frames_max = wav->decoded_block;
+        codec_sm1_pcm24(stream, wav->big_endian);
+    }
     *state = wav;
     return CODEC_OPEN_STARTED;
 }

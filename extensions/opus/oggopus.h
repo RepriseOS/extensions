@@ -17,17 +17,20 @@ enum {
 /* The framer: the Ogg stream and what OpusHead said. */
 struct oggopus {
     struct ogg ogg;
+    enum ogg_tail_status tail_status;
     uint16_t preskip;
     int16_t gain; /* OpusHead's output gain, in Q8 dB */
     uint8_t channels;
     uint64_t samples; /* the stream's length at 48 kHz, after pre-skip */
 };
 
-enum { OGGOPUS_NOT_OPUS = -1, OGGOPUS_UNPLAYABLE = -2 };
+enum { OGGOPUS_NOT_OPUS = -1, OGGOPUS_HEAD = -16, OGGOPUS_MAPPING = -17,
+       OGGOPUS_MULTIPLEX = -18, OGGOPUS_TAGS = -19, OGGOPUS_TAG_PAGE = -20,
+       OGGOPUS_GRANULE = -21 };
 
 /* 0 when the file is an Ogg Opus stream of one or two channels;
  * OGGOPUS_NOT_OPUS when its first packet is no OpusHead,
- * OGGOPUS_UNPLAYABLE for an Opus stream of another shape, a broken one or
+ * another negative status for an Opus stream of another shape, a broken one or
  * one that shares the file with other streams. */
 int oggopus_open(struct oggopus *opus, const struct ogg_io *io);
 /* The framer's next and seek, as codec_framer defines them: the header

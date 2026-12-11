@@ -12,7 +12,7 @@ Plays FLAC files named `.flac` in Music, like any other track. Seeking lands on 
 | above 48 kHz, up to 96 kHz | half the rate, through a low-pass filter |
 | above 96 kHz | skipped: decoding takes more than half the iPod's CPU |
 
-The iPod plays at most 16 bits at 48 kHz. Files with more bits or a higher rate are converted down to that and will not increase sound quality. Decoding them takes more CPU time and battery. A 24-bit 96 kHz file takes about four times the CPU of a 16-bit 44.1 kHz one.
+The iPod plays at most 16 bits at 48 kHz. Files up to 48 kHz and 16 bits (block size up to 4,096 samples) decode directly on the SM1 audio coprocessor. Wider or higher-rate files decode on ARM and offload rate halving and triangular dither to SM1. Files above 16 bits or 48 kHz are converted down to 16-bit 44.1/48 kHz and use more CPU time and battery.
 
 A sync tool puts the files on the iPod. The [codec library](../codec/README.md) describes what it writes into the music database.
 

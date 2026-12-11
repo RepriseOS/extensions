@@ -204,7 +204,8 @@ int wav_next(struct wav *wav, uint8_t *data, uint32_t bytes, uint64_t offset,
         return 0;
     }
     uint64_t left = wav->frames - at;
-    uint32_t frames = left < WAV_CHUNK_FRAMES ? (uint32_t)left : WAV_CHUNK_FRAMES;
+    uint32_t block = wav->decoded_block ? wav->decoded_block : WAV_CHUNK_FRAMES;
+    uint32_t frames = left < block ? (uint32_t)left : block;
     if (bytes < frames * frame) {
         out->consumed = 0;
         return 0;
@@ -220,7 +221,7 @@ int wav_seek(struct wav *wav, uint64_t frame, uint64_t *offset, uint64_t *start)
 {
     if (frame >= wav->frames)
         frame = wav->frames - 1;
-    frame -= frame % WAV_CHUNK_FRAMES; /* chunks keep their places across seeks */
+    frame -= frame % (wav->decoded_block ? wav->decoded_block : WAV_CHUNK_FRAMES); /* chunks keep their places across seeks */
     *offset = wav->data + frame * wav->width * wav->channels;
     *start = frame;
     return 0;

@@ -71,6 +71,7 @@ enum codec_open_result {
     CODEC_OPEN_APPLE,   /* the next codec takes the file, then Apple's parser */
     CODEC_OPEN_REFUSED, /* the codec's file, unplayable: the player passes over it */
     CODEC_OPEN_STARTED, /* *format and *state set */
+    CODEC_OPEN_RETRY,   /* retry with a fresh file handle; leave the library record playable */
 };
 
 /* The read side. open runs where Apple opens the stream; next and seek run
@@ -147,6 +148,27 @@ struct codec_service {
     void (*bind_pcm16)(const struct codec *codec, codec_pcm16_decoder pcm16);
 };
 
+/* The native image consumes compressed packets and writes the mode-3 S16 slot.
+ * fetch borrows one cache frame until release. A fetch can also deliver a seek,
+ * resetting the codec state and updating target before it returns. */
+struct codec_packet_source {
+    void *context;
+    int (*fetch)(void *context, const uint8_t **data, uint32_t *bytes);
+    void (*release)(void *context);
+    const uint64_t *target;
+    uint32_t limit, seed;
+};
+
+struct sm1_image;
+struct codec_sm1_decoder {
+    const struct sm1_image *image;
+    int (*packet)(void *state, const struct codec_packet_source *source, uint8_t **data,
+                  uint32_t *bytes, uint64_t *first, uint32_t *frames);
+    int (*supports)(const struct codec_format *format);
+};
+
+void (codec_bind_sm1)(const struct codec *codec, const struct codec_sm1_decoder *decoder);
+
 /* Puts a codec in play, from the extension's entry. The library reads the
  * codec until codec_unbind. */
 void (codec_bind)(const struct codec *codec);
@@ -160,5 +182,7 @@ void (codec_unbind)(const struct codec *codec);
  * open and seek. codec_read returns the bytes read. */
 uint32_t (codec_read)(struct codec_stream *stream, uint64_t offset, void *buffer, uint32_t bytes);
 uint64_t (codec_file_size)(struct codec_stream *stream);
+enum { CODEC_SM1_PCM_FRAMES = 512 };
+void (codec_sm1_pcm24)(struct codec_stream *stream, int big_endian);
 
 #endif
