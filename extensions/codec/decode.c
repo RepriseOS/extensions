@@ -130,6 +130,7 @@ static int configure_source(struct decoder *d, const uint8_t *format)
     d->stream_id = Audio_CurrentStreamId;
     if (!stream_lookup(d->stream_id, &codec, &f, &framer))
         return 0;
+    startup_boost();
 
     d->per_read = *(const uint32_t *)(const void *)(format + AudioDecodeFormat_frames_per_read);
     if (!d->per_read || d->per_read > STREAM_OUTPUT_FRAMES_MAX)
@@ -177,6 +178,8 @@ static int configure_source(struct decoder *d, const uint8_t *format)
  * start before the first chunk resets the codec too. */
 static void reset_source(struct decoder *d, uint64_t start, uint64_t target)
 {
+    if (d->fetched)
+        startup_boost();
     d->codec->decoder.reset(d->state, start);
     if (!d->native && !d->sm1_fir)
         rate_reset(&d->rate);
@@ -702,6 +705,7 @@ static int make_packet(struct decoder *d, uint32_t *bytes, void **data, uint32_t
     apply_seek(d);
     if (d->ended)
         return 0;
+    startup_check_queue();
     uint32_t started = startup_measuring ? Clock_GetMicroseconds() : 0;
     int first_packet = !d->fetched;
     uint32_t frames = 0;

@@ -31,6 +31,17 @@ uint32_t Clock_GetMicroseconds(void)
     return 0;
 }
 
+volatile uint32_t Power_CurrentState, Power_ActivityFlags, Power_AudioLimit;
+
+void Power_RequestTimedPerformance(uint32_t hold)
+{
+    (void)hold;
+}
+
+void Power_ApplyClockProfile(void)
+{
+}
+
 rv_trace_probe volatile *rv_debug_trace_slot(void)
 {
     return 0;

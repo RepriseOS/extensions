@@ -10,6 +10,7 @@ A format extension hands the library its codec when it loads. When Apple's playe
 |---|---|
 | Read side | Apple's stream cache task reads the file in 64 KiB groups into its blocks; the format's framer marks each frame or packet, and a frame that runs past a block starts the next one |
 | First block | The first block of a track, and the first after a seek, holds about 200 ms of audio (16 to 64 KiB), followed by a 128 KiB refill and an additional 256 KiB refill above 48 kHz |
+| Playback clock | Requests a short boost at startup and after seeks. A draining output queue requests a faster clock until the queue recovers |
 | Underrun recovery | Fades in the first 128 stereo frames after an empty output queue, including on Apple codecs |
 | Decode side | Streams play through Apple's native MeCCA mode-3 SM1 audio engine. FLAC up to 48 kHz and 16 bits decodes on SM1 directly. Higher-rate or wider FLAC and the other compressed formats decode on ARM and send PCM to SM1 for rate halving, dither and 16-bit output. Stereo 24-bit WAV/AIFF at 44.1, 48, 88.2 and 96 kHz sends source samples directly to SM1 |
 | Rate | Sources of 88.2 and 96 kHz are halved by a half-band low-pass filter on SM1 (with an ARM fallback for other rates above 48 kHz) |

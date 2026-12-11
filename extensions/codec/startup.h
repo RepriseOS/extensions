@@ -20,7 +20,10 @@ enum {
     STARTUP_PREPARE_US,
     STARTUP_MAX_PREPARE_US,
     STARTUP_FETCH_US,
-    STARTUP_OPEN_BEGIN = 0x121,
+    STARTUP_BOOST_FROM,
+    STARTUP_AUDIO_LIMIT,
+    STARTUP_QUEUE_WINDOW,
+    STARTUP_OPEN_BEGIN,
     STARTUP_OPEN_END,
     STARTUP_STREAM_START,
     STARTUP_READ_BEGIN,
@@ -34,6 +37,8 @@ enum {
 void startup_trace(uint32_t kind, uint32_t value);
 void startup_init(void);
 void startup_select(uint32_t stream);
+void startup_boost(void);
+void startup_check_queue(void);
 void startup_format(uint32_t rate, uint32_t bits, uint32_t output_rate);
 extern int startup_measuring;
 void startup_fetch(uint32_t bytes, uint32_t elapsed, int first);

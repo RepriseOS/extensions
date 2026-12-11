@@ -4,6 +4,21 @@
 #include "rv_debug.h"
 #include "osos-2.0.5.h"
 
+/* Firmware 2.0.5 clock symbols missing from the pinned SDK. */
+#ifndef ADDR_Power_RequestTimedPerformance
+#if !__STDC_HOSTED__
+#define Power_RequestTimedPerformance ((void (*)(uint32_t))0x2200443c)
+#define Power_ApplyClockProfile ((void (*)(void))0x220029ac)
+#define Power_CurrentState (*(volatile uint32_t *)0x2200add4)
+#define Power_ActivityFlags (*(volatile uint32_t *)0x2200af7c)
+#define Power_AudioLimit (*(volatile uint32_t *)0x2200af8c)
+#else
+void Power_RequestTimedPerformance(uint32_t hold);
+void Power_ApplyClockProfile(void);
+extern volatile uint32_t Power_CurrentState, Power_ActivityFlags, Power_AudioLimit;
+#endif
+#endif
+
 static rv_trace_probe volatile *probe;
 static uint32_t last_underruns, remaining;
 static uint32_t trace_frames;
@@ -104,6 +119,102 @@ static uint32_t queued_frames(void)
         written +=
             RV_FIELD(AudioOutputQueue, AudioOutputQueue_ring_bytes, volatile uint32_t);
     return (written - read) / 4;
+}
+
+/* Stock states 0..3 select /1, /2, /6, /12. The governor consumes 50 hold
+ * units per 100 ms tick. Ask for five ticks while the new stream primes. */
+enum { SLOWEST = 3, START_HOLD = 250, SAMPLE_US = 50000 };
+
+static struct {
+    uint32_t sampled, previous, healthy_since, boosted;
+    uint32_t window, min_frames, states;
+    unsigned limit;
+    int primed;
+} power;
+
+void startup_boost(void)
+{
+    uint32_t now = Clock_GetMicroseconds();
+    power.sampled = power.window = now;
+    power.boosted = now;
+    power.limit = SLOWEST;
+    power.primed = 0;
+    power.healthy_since = power.states = 0;
+    power.min_frames = UINT32_MAX;
+    startup_trace(STARTUP_BOOST_FROM, Power_CurrentState);
+    Power_RequestTimedPerformance(START_HOLD);
+}
+
+/* AudioOutputQueue_Read asks for speed below 1/4 and relaxes its limit
+ * above 1/2. Anticipate a shortage in between, while there's still time
+ * to try the next speed. Only Apple changes the clock and voltage. */
+static void request_limit(unsigned limit, uint32_t now)
+{
+    /* With ordinary playback flags Apple's audio vote stops at /2.
+     * Use an expiring hold for /1, without touching shared activity bits. */
+    if (!limit) {
+        if ((Power_ActivityFlags & 1) && Power_CurrentState &&
+            now - power.boosted >= 400000) {
+            power.boosted = now;
+            Power_RequestTimedPerformance(START_HOLD);
+        }
+        return;
+    }
+    uint32_t irq = rv_irq_save();
+    int tighten = (Power_ActivityFlags & 1) && Power_AudioLimit > limit;
+    if (tighten)
+        Power_AudioLimit = limit;
+    rv_irq_restore(irq);
+    if (tighten && Power_CurrentState > limit)
+        Power_ApplyClockProfile();
+}
+
+void startup_check_queue(void)
+{
+    uint32_t now = Clock_GetMicroseconds();
+    unsigned state = Power_CurrentState;
+    if (state > SLOWEST)
+        return;
+    power.states |= 1u << state;
+    if (now - power.sampled < SAMPLE_US)
+        return;
+    power.sampled = now;
+    uint32_t capacity =
+        RV_FIELD(AudioOutputQueue, AudioOutputQueue_ring_bytes, volatile uint32_t) / 4;
+    uint32_t frames = queued_frames();
+    if (!capacity || frames > capacity)
+        return;
+    if (frames < power.min_frames)
+        power.min_frames = frames;
+    if (now - power.window >= 1000000) {
+        startup_trace(STARTUP_QUEUE_WINDOW,
+                      (power.states << 24) | (power.limit << 20) | power.min_frames);
+        power.states = 0;
+        power.window = now;
+        power.min_frames = UINT32_MAX;
+    }
+
+    unsigned old = power.limit;
+    if (frames >= capacity / 2)
+        power.primed = 1;
+    if (frames >= capacity * 3 / 4) {
+        if (!power.healthy_since)
+            power.healthy_since = now;
+        if (power.limit < SLOWEST && now - power.healthy_since >= 3000000) {
+            ++power.limit;
+            power.healthy_since = now;
+        }
+    } else {
+        power.healthy_since = 0;
+    }
+    if (power.primed && frames < capacity / 2 && frames < power.previous && state &&
+        state <= power.limit)
+        power.limit = state - 1;
+    if (power.limit < SLOWEST)
+        request_limit(power.limit, now);
+    if (old != power.limit)
+        startup_trace(STARTUP_AUDIO_LIMIT, (power.limit << 20) | frames);
+    power.previous = frames;
 }
 
 static void recover(int16_t *pcm, uint32_t frames, uint32_t rate)
