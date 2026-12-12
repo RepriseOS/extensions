@@ -349,6 +349,28 @@ static int qualified(uint32_t length, uint32_t listened)
     return length > 30000 && listened >= threshold;
 }
 
+/* floor(listened * 100 / length) without 64-bit division, which pulls in a
+ * libgcc ARM-to-Thumb veneer that rvx-pack does not relocate. */
+static uint32_t percent_listened(uint32_t listened, uint32_t length)
+{
+    if (!length)
+        return 0;
+    uint32_t whole = listened / length;
+    uint32_t rem = listened % length;
+    uint64_t scaled = ((uint64_t)rem << 6) + ((uint64_t)rem << 5) +
+                      ((uint64_t)rem << 2);
+    uint64_t step = (uint64_t)length << 6;
+    uint32_t frac = 0;
+    for (uint32_t bit = 64; bit; bit >>= 1) {
+        if (scaled >= step) {
+            scaled -= step;
+            frac |= bit;
+        }
+        step >>= 1;
+    }
+    return whole * 100 + frac;
+}
+
 static void scrobble(const struct output *out, struct osos_media_item *item,
                      uint32_t length, uint32_t elapsed)
 {
@@ -405,9 +427,7 @@ static void detailed_column(unsigned column, const struct log_record *record)
         field_number(record->length);
         break;
     case PLAYBACK_LOG_COLUMN_PERCENT:
-        field_number(record->length ? (uint32_t)((uint64_t)listening.listened_ms * 100 /
-                                                 record->length)
-                                    : 0);
+        field_number(percent_listened(listening.listened_ms, record->length));
         break;
     case PLAYBACK_LOG_COLUMN_ENDED:
         field_text(record->ending == ENDED_END    ? "end"

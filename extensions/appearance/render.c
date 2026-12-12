@@ -80,8 +80,6 @@ static int native_text(uint32_t view)
     case RES_Settings_DateTime_NumericDay:
     case RES_Settings_DateTime_Preivew_NumericDay:
         return 1;
-    case RES_Search_Input_Text:
-        return !style_from_theme();
     default:
         return 0;
     }
@@ -91,6 +89,11 @@ static int native_text(uint32_t view)
  * and on dark art takes the text role under a custom light background. */
 static const uint8_t *map_text(const uint8_t *color, uint32_t view, uint8_t *mapped)
 {
+    if (view == RES_Search_Input_Text && !style_from_theme()) {
+        if (style_dark() && grey(color) && color[0] <= TEXT_DARK_MAX)
+            return recolor(color, Palette_White, mapped);
+        return color;
+    }
     if (native_text(view))
         return color;
     const uint8_t *text = style_color(RVT_ROLE_TEXT);
@@ -227,6 +230,21 @@ static int focused_lock_digit(uint32_t id)
            (int)digit == ScreenLockService_GetFocusedDigit(ScreenLockService_Get());
 }
 
+/* Alarm and Date & Time move one highlight behind three labels. Its left
+ * edge follows the selected label, whose own flags never change. */
+static int focused_picker_value(uint32_t id, const void *view)
+{
+    if (id < RES_DateTimePicker_Value1 || id > RES_DateTimePicker_Value3)
+        return 0;
+
+    enum { PICKER_SELECTION_VIEW = 0x0dad0263 };
+
+    void *picker = RV_FIELD(view, View_parent, void *);
+    void *selection = picker ? View_FindViewById(picker, PICKER_SELECTION_VIEW) : NULL;
+    return selection && RV_FIELD(selection, View_bounds + Rect_left, int32_t) ==
+                            RV_FIELD(view, View_bounds + Rect_left, int32_t);
+}
+
 /* (context, rgba, view): every label. */
 static uint32_t text_color(uint32_t context, uint32_t rgba, uint32_t view,
                            const void *next)
@@ -234,7 +252,8 @@ static uint32_t text_color(uint32_t context, uint32_t rgba, uint32_t view,
     uint8_t mapped[4];
     uint32_t id = view_id(view);
     const uint8_t *color = map_text((const uint8_t *)rgba, id, mapped);
-    if (!style_from_theme() && style_accent_art_active() && focused_lock_digit(id))
+    if (!style_from_theme() && style_accent_art_active() &&
+        (focused_lock_digit(id) || focused_picker_value(id, (const void *)view)))
         color = recolor(color, style_color(RVT_ROLE_ON_ACCENT), mapped);
     return rv_hook_next(next, context, (uint32_t)color, view, 0, 0, 0);
 }
@@ -314,6 +333,77 @@ static uint32_t clear_color(uint32_t red, uint32_t green, uint32_t blue, uint32_
         blue = fraction(background[2]);
     }
     return rv_hook_next(next, red, green, blue, alpha, 0, 0);
+}
+
+/* The S5L8702 display compositor fills pixels uncovered by every active layer
+ * with its background register (DISP +0x24), which stock UI leaves white. Map
+ * light greys there to the active theme's background so rapid transitions never
+ * flash white, while keeping explicit black for video, photos and games. */
+#ifndef RV_SITE_DisplayPipe_SetBackgroundColor_slot
+#define RV_SITE_DisplayPipe_SetBackgroundColor_slot 0xff356e7a
+#endif
+
+#if defined(ADDR_DisplayPipe_SetBackgroundColor) || !defined(__arm__)
+int DisplayPipe_SetBackgroundColor(void *display, uint32_t color);
+static void apply_display_background(uint32_t color)
+{
+    DisplayPipe_SetBackgroundColor(NULL, color);
+}
+#else
+static void apply_display_background(uint32_t color)
+{
+    ((int (*)(void *, uint32_t))(uintptr_t)0x08144818u)(NULL, color);
+}
+#endif
+
+static uint32_t stock_display_bg = 0xffffffffu;
+
+static uint32_t map_display_background(uint32_t color)
+{
+    uint8_t rgba[4] = {(uint8_t)(color >> 16), (uint8_t)(color >> 8), (uint8_t)color,
+                       255};
+    uint8_t mapped[4];
+    if (!background_themed() || !grey(rgba) || rgba[0] < SURFACE_LIGHT_MIN)
+        return color;
+    const uint8_t *background = style_color(RVT_ROLE_BACKGROUND);
+    const uint8_t *out =
+        shade(rgba, background,
+              color_dark(background) ? (255 - rgba[0]) / 4 : rgba[0] - 255, mapped);
+    return (color & 0xff000000u) | ((uint32_t)out[0] << 16) | ((uint32_t)out[1] << 8) |
+           out[2];
+}
+
+/* (display, color): the display pipe's compositor background colour. */
+static uint32_t display_background(uint32_t display, uint32_t color, const void *next)
+{
+    stock_display_bg = color;
+    return rv_hook_next(next, display, map_display_background(color), 0, 0, 0, 0);
+}
+
+static const struct rv_hook display_bg_hook =
+    RV_HOOK_FILTER(RV_SITE_DisplayPipe_SetBackgroundColor_slot, display_background);
+static int display_bg_bound;
+
+static int bind_display_background(int themed)
+{
+    if (!themed) {
+        if (display_bg_bound) {
+            rv_hook_unbind(self, &display_bg_hook);
+            display_bg_bound = 0;
+            apply_display_background(stock_display_bg);
+        }
+        return 1;
+    }
+    if (!display_bg_bound) {
+        int result = rv_hook_bind(self, &display_bg_hook);
+        if (result == RV_BAD_SITE)
+            return 1;
+        if (result != RV_OK)
+            return 0;
+        display_bg_bound = 1;
+    }
+    apply_display_background(map_display_background(stock_display_bg));
+    return 1;
 }
 
 /* Older cores expose only the per-pixel blend call. Keep its input colour
@@ -501,10 +591,12 @@ int render_bind(int on)
                rv_hook_bind(self, &themed_hooks[bound]) == RV_OK)
             bound++;
         if (bound == THEMED_HOOKS && bind_reflection(background_themed()) &&
+            bind_display_background(background_themed()) &&
             bind_engraved(color_dark(style_color(RVT_ROLE_BACKGROUND))))
             return 1;
     }
     bind_engraved(0);
+    bind_display_background(0);
     bind_reflection(0);
     while (bound)
         rv_hook_unbind(self, &themed_hooks[--bound]);
