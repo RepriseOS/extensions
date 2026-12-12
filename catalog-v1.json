@@ -1356,6 +1356,77 @@
       "min_repriseos": "0.5.2"
     },
     {
+      "id": "skip",
+      "name": "Skip",
+      "description": "Turn Next and Previous buttons into skip-ahead and skip-back buttons for podcasts and audiobooks.",
+      "version": "1.0.1",
+      "author": "Matteo Sandrin",
+      "license": "GPL-3.0-only",
+      "repository": "https://github.com/matteosandrin/ipod-skip",
+      "category": "media",
+      "api": "2.6",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repo": "matteosandrin/ipod-skip",
+      "source_path": "",
+      "tag_prefix": "v",
+      "details": "Turn Next and Previous into skip-ahead and skip-back buttons while a podcast or audiobook plays. In Settings > Skip, choose anywhere from 5 to 90 seconds for each button, separately for podcasts and audiobooks. Music and videos keep the usual buttons.",
+      "release": {
+        "tag": "v1.0.1",
+        "url": "https://github.com/matteosandrin/ipod-skip/releases/tag/v1.0.1",
+        "commit": "a376655394631a065b6e23a8cf29dd8b6f797ef5",
+        "published_at": "2026-12-10T16:56:31Z"
+      },
+      "package": {
+        "url": "assets/skip/4b674e98195c681579f73e81fd5544434c77fb4ce01d17b85e5eb5ee8bc4eb77/skip.rvx",
+        "sha256": "4b674e98195c681579f73e81fd5544434c77fb4ce01d17b85e5eb5ee8bc4eb77",
+        "size": 5100
+      },
+      "stability": "beta",
+      "icon": {
+        "url": "assets/skip/a6fe197db7ecd64d00f487397bf020368ea10cb691b49613a8b0ec82ebdb2278/settings-skip.png",
+        "sha256": "a6fe197db7ecd64d00f487397bf020368ea10cb691b49613a8b0ec82ebdb2278",
+        "size": 1922,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [
+        {
+          "url": "assets/skip/97fca0f8b01dd42164b91755377f691e86037a190f66bbacd50773783c9b472a/settings.png",
+          "sha256": "97fca0f8b01dd42164b91755377f691e86037a190f66bbacd50773783c9b472a",
+          "size": 230723,
+          "width": 320,
+          "height": 240,
+          "alt": "The Settings menu with Skip highlighted, between Audiobooks and EQ. The pane shows Podcasts and Audiobooks."
+        },
+        {
+          "url": "assets/skip/b6d79e3e80b4670fa50078b26c95bc6f94dffa7c9c1340561f27c8a7850e3876/skip-menu.png",
+          "sha256": "b6d79e3e80b4670fa50078b26c95bc6f94dffa7c9c1340561f27c8a7850e3876",
+          "size": 230723,
+          "width": 320,
+          "height": 240,
+          "alt": "The Skip menu: Podcasts and Audiobooks, with Podcasts highlighted."
+        },
+        {
+          "url": "assets/skip/2dc8e4ec1133e7b60185a9c21ffb28461d88007451b09bc810ccba10e7e9896e/podcasts.png",
+          "sha256": "2dc8e4ec1133e7b60185a9c21ffb28461d88007451b09bc810ccba10e7e9896e",
+          "size": 230723,
+          "width": 320,
+          "height": 240,
+          "alt": "The Podcasts menu: Next and Previous, both on Default. The pane shows Go to the Next Track."
+        },
+        {
+          "url": "assets/skip/1e0d0e4575154fd773a1a97dc161575b92e8e10d81819baf30eadd9cf9f88197/choices.png",
+          "sha256": "1e0d0e4575154fd773a1a97dc161575b92e8e10d81819baf30eadd9cf9f88197",
+          "size": 230723,
+          "width": 320,
+          "height": 240,
+          "alt": "The Next choices: Default and 5 to 90 Seconds, with 30 Seconds highlighted. The pane shows Skip Ahead 30 Seconds."
+        }
+      ],
+      "min_repriseos": "0.5.2"
+    },
+    {
       "id": "sleep-timer",
       "name": "Sleep Timer",
       "description": "Set Apple's sleep timer from the Now Playing context menu and see the minutes left in Now Playing.",
