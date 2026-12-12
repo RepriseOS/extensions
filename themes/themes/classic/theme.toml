@@ -19,3 +19,4 @@ repository = "https://github.com/RepriseOS/extensions"
 "No_Content_Videos_Small_Image" = { kind = "alias", source = "Media_VideosProxy_Image" }
 "NowPlaying_White_Pause_Image" = { kind = "alias", source = "NowPlaying_Black_Pause_Image" }
 "NowPlaying_White_Play_Image" = { kind = "alias", source = "NowPlaying_Black_Play_Image" }
+"NowPlaying_Black_Volume_Locked_Image" = { kind = "invert" }

@@ -80,8 +80,6 @@ static int native_text(uint32_t view)
     case RES_Settings_DateTime_NumericDay:
     case RES_Settings_DateTime_Preivew_NumericDay:
         return 1;
-    case RES_Search_Input_Text:
-        return !style_from_theme();
     default:
         return 0;
     }
@@ -91,6 +89,11 @@ static int native_text(uint32_t view)
  * and on dark art takes the text role under a custom light background. */
 static const uint8_t *map_text(const uint8_t *color, uint32_t view, uint8_t *mapped)
 {
+    if (view == RES_Search_Input_Text && !style_from_theme()) {
+        if (style_dark() && grey(color) && color[0] <= TEXT_DARK_MAX)
+            return recolor(color, Palette_White, mapped);
+        return color;
+    }
     if (native_text(view))
         return color;
     const uint8_t *text = style_color(RVT_ROLE_TEXT);
@@ -227,6 +230,21 @@ static int focused_lock_digit(uint32_t id)
            (int)digit == ScreenLockService_GetFocusedDigit(ScreenLockService_Get());
 }
 
+/* Alarm and Date & Time move one highlight behind three labels. Its left
+ * edge follows the selected label, whose own flags never change. */
+static int focused_picker_value(uint32_t id, const void *view)
+{
+    if (id < RES_DateTimePicker_Value1 || id > RES_DateTimePicker_Value3)
+        return 0;
+
+    enum { PICKER_SELECTION_VIEW = 0x0dad0263 };
+
+    void *picker = RV_FIELD(view, View_parent, void *);
+    void *selection = picker ? View_FindViewById(picker, PICKER_SELECTION_VIEW) : NULL;
+    return selection && RV_FIELD(selection, View_bounds + Rect_left, int32_t) ==
+                            RV_FIELD(view, View_bounds + Rect_left, int32_t);
+}
+
 /* (context, rgba, view): every label. */
 static uint32_t text_color(uint32_t context, uint32_t rgba, uint32_t view,
                            const void *next)
@@ -234,7 +252,8 @@ static uint32_t text_color(uint32_t context, uint32_t rgba, uint32_t view,
     uint8_t mapped[4];
     uint32_t id = view_id(view);
     const uint8_t *color = map_text((const uint8_t *)rgba, id, mapped);
-    if (!style_from_theme() && style_accent_art_active() && focused_lock_digit(id))
+    if (!style_from_theme() && style_accent_art_active() &&
+        (focused_lock_digit(id) || focused_picker_value(id, (const void *)view)))
         color = recolor(color, style_color(RVT_ROLE_ON_ACCENT), mapped);
     return rv_hook_next(next, context, (uint32_t)color, view, 0, 0, 0);
 }
