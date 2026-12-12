@@ -161,3 +161,6 @@ tag_prefix = "battery-percentage/v"
 
 [lock-screen]
 repo = "DrRetroMod/lock-screen"
+
+[skip]
+repo = "matteosandrin/ipod-skip"
