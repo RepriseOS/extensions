@@ -164,3 +164,6 @@ repo = "DrRetroMod/lock-screen"
 
 [skip]
 repo = "matteosandrin/ipod-skip"
+
+[lyrics]
+repo = "NarkyBark/RepriseOS-Lyrics"
