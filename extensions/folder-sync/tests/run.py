@@ -6,6 +6,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import wave
 from pathlib import Path
 
@@ -73,21 +74,29 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     )
     flac_src = extension.parent / "flac"
     wav_src = extension.parent / "hires-wav"
+    compiler = [
+        os.environ.get("CC", "cc"),
+        "-std=c11",
+        "-O1",
+        "-g",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-fsanitize=address,undefined",
+        "-fno-sanitize-recover=all",
+        "-DFOLDERSYNC_HOST_TEST",
+        "-ffunction-sections",
+        "-Wl,-dead_strip" if sys.platform == "darwin" else "-Wl,--gc-sections",
+        f"-I{sdk}",
+    ]
+    volume = root / "volume"
+    subprocess.run([*compiler, extension / "tests/volume.c", "-o", volume], check=True)
+    subprocess.run([volume], check=True)
+    print("Folder Sync HFS+ and FAT32 volume checks passed")
+
     subprocess.run(
         [
-            os.environ.get("CC", "cc"),
-            "-std=c11",
-            "-O1",
-            "-g",
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-            "-fsanitize=address,undefined",
-            "-fno-sanitize-recover=all",
-            "-DFOLDERSYNC_HOST_TEST",
-            "-ffunction-sections",
-            "-Wl,-dead_strip" if sys.platform == "darwin" else "-Wl,--gc-sections",
-            f"-I{sdk}",
+            *compiler,
             f"-I{extension.parent / 'codec'}",
             f"-I{flac_src}",
             f"-iquote{flac_src / 'include'}",
@@ -161,12 +170,14 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
         + bytes(28)
         + struct.pack("<7I", 3, 123, 0, 80, 0, 0, 0)
     )
-    album = music / ("日本語 " + "x" * 155)
+    album = music / ("Cafe\u0301 日本語 " + "x" * 155)
     album.mkdir()
     (music / "First.wav").rename(album / "First.wav")
     lists = root / "Playlists"
     lists.mkdir()
-    (lists / "Mix.m3u8").write_text(f"#EXTM3U\n/Music/{album.name}/First.wav\n")
+    # A Mac playlist can spell the catalog's decomposed filename in NFC.
+    playlist_album = unicodedata.normalize("NFC", album.name)
+    (lists / "Mix.m3u8").write_text(f"#EXTM3U\n/Music/{playlist_album}/First.wav\n")
     # Neither a failed swap nor a restart between renames may lose play counts.
     pending = counts.with_suffix(".rfs-pending")
     changes = counts.read_bytes()
@@ -182,6 +193,9 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     assert moved[first + 31] == 80 and moved[first + 80] == 3
     assert album.name.encode("utf-16le") in moved
     assert moved.count(b"mhyp") == 4
+    for entry in ("First.wav", "Mix.m3u8"):
+        run("wrote=0", "directory", "read", "failed", fail=True, FAIL_ENTRY=entry)
+        assert db.read_bytes() == moved
     # Restart after installing the new DB but before deleting the staged counts.
     pending.write_bytes(changes)
     run("wrote=0")

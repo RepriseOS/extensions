@@ -5,6 +5,8 @@
 #include <stdint.h>
 #include <stddef.h>
 
+#define LS_MAC_EPOCH 2082844800u
+
 struct ls_dirent {
     const char *name;
     int is_dir;

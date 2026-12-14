@@ -85,6 +85,8 @@ int ls_readdir(void *d, struct ls_dirent *e)
     errno = 0;
     struct dirent *next = readdir(d);
     if (!next) return errno ? -1 : 0;
+    const char *unreadable = getenv("FAIL_ENTRY");
+    if (unreadable && !strcmp(next->d_name, unreadable)) return -1;
     static unsigned seen;
     if (getenv("PARTIAL") && next->d_name[0] != '.' && ++seen > 1) return 0;
     struct stat s;

@@ -98,7 +98,7 @@ static int probe(const char *path, uint32_t *rate, uint64_t *frames)
 static void import_library(enum ls_request request)
 {
     if (!sync_mount()) {
-        ls_status("FAT32 volume unavailable");
+        ls_status("Disk unavailable");
         return;
     }
     if (ls_skip_for_reboot(request, "")) {

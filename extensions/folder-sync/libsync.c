@@ -20,7 +20,6 @@
 
 #define M4V_TYPE    0x4d345620u     /* 'M4V ', the TV episodes under /TV Shows */
 #define MT_TVSHOW   0x40            /* mhit media type */
-#define MAC_EPOCH   2082844800u
 #define MAXFILES    32768
 #define MAXDE       16384           /* entries on the scan stack: one folder and its ancestors */
 #define FCHUNK      512
@@ -82,7 +81,7 @@ static void p32(uint8_t *p, uint32_t v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 1
 static void p16(uint8_t *p, uint32_t v) { p[0] = v; p[1] = v >> 8; }
 static void p64(uint8_t *p, uint64_t v) { p32(p, (uint32_t)v); p32(p + 4, (uint32_t)(v >> 32)); }
 static uint64_t g64(const uint8_t *p) { return (uint64_t)g32(p) | (uint64_t)g32(p + 4) << 32; }
-static uint32_t mac_time(uint32_t t) { return t + MAC_EPOCH; }
+static uint32_t mac_time(uint32_t t) { return t + LS_MAC_EPOCH; }
 static int is_zero20(const uint8_t *p)
 {
     for (int i = 0; i < 20; i++) if (p[i]) return 0;
