@@ -61,6 +61,6 @@ Step 5 lists the core's and each extension's texts. Those are translated in `pay
 | Names are unique | Apple's 21 names included, at most 47 bytes |
 | Texts read the same conversions as English | `%d` and `%s` in the same order; date templates (`%b %-d %Y`) may reorder theirs |
 | Characters up to U+FFFF | Apple's Helvetica draws Latin, Greek and Cyrillic, including Vietnamese; Chinese, Japanese and Korean come from Apple's CJK fonts |
-| A script Apple's fonts lack is named | `script = "Hebr"`, its ISO 15924 code; the row shows while the Scripts extension draws that script |
+| A script Apple's fonts lack is named | `script = "Hebr"`, its ISO 15924 code. The row shows while [Scripts](../scripts/) draws that script. A script Scripts lacks is added there, as [Adding a script](../scripts/README.md#adding-a-script) describes. |
 
 Text Apple builds in code, outside its string resources, stays in the base language.
