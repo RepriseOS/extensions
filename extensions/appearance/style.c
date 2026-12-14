@@ -21,7 +21,7 @@ const rv_text_id accent_labels[ACCENTS] = {
     RV_TEXT(accent, yellow), RV_TEXT(accent, orange),
     RV_TEXT(accent, red),    RV_TEXT(accent, pink),
     RV_TEXT(accent, purple), RV_TEXT(accent, graphite),
-    RV_TEXT_STOCK(mono),
+    RV_TEXT(accent, mono),
 };
 
 /* The palette each listed accent is, in rvt_accent order. */

@@ -25,6 +25,7 @@ red = "Rot"
 pink = "Rosa"
 purple = "Lila"
 graphite = "Graphit"
+mono = "Mono"
 
 [dark_mode]
 label = "Dunkelmodus"

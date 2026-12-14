@@ -29,6 +29,8 @@ red = "Red"
 pink = "Pink"
 purple = "Purple"
 graphite = "Graphite"
+# Black and white; the stock mono is the audio mode
+mono = "Mono"
 
 # Menu Covers and Now Playing Cover
 [covers]
