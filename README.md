@@ -3,6 +3,7 @@
 This repository hosts the source for these RepriseOS extensions and accepts proposals for the extension catalog.
 
 - [Appearance](extensions/appearance/) adds Dark Mode with Auto, accent colours and themes from `/Reprise/Themes` that recolour the screens and replace the artwork.
+- [Battery Percentage](extensions/battery-percentage/) shows the battery charge percentage beside the status bar battery icon, shifting the playback and hold icons and following Light Mode, Dark Mode and custom themes.
 - [Balance](extensions/balance/) adjusts the volume of the left and right channels independently of the main volume.
 - [Night Shift](extensions/night-shift/) warms the display, by hand or from sunset to sunrise. Its row sits in the Appearance menu when that extension runs.
 - [Playback Log](extensions/playback-log/) records listening history for scrobbling and optional detailed reports.

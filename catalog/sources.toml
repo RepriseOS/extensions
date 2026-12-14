@@ -154,6 +154,11 @@ repo = "RepriseOS/repriseos-extensions"
 path = "extensions/languages"
 tag_prefix = "languages/v"
 
+[battery-percentage]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/battery-percentage"
+tag_prefix = "battery-percentage/v"
+
 [codec]
 repo = "RepriseOS/repriseos-extensions"
 path = "extensions/codec"
@@ -186,3 +191,6 @@ tag_prefix = "wavpack/v"
 
 [lock-screen]
 repo = "DrRetroMod/lock-screen"
+
+[skip]
+repo = "matteosandrin/ipod-skip"

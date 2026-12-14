@@ -219,8 +219,10 @@ static const struct rv_descriptor extension = {
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     self = handle;
-    /* The preset name is copied once: a language switch changes it at the next load. */
-    eq_presets_start(rv_resource_string(self, rv_text(self, RV_TEXT_STOCK(custom))));
+    uint32_t name = rv_resource_text(self, RV_TEXT_STOCK(custom));
+    if (!name)
+        return NULL;
+    eq_presets_start(name);
     import_legacy();
     load();
     return &extension;

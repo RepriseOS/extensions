@@ -79,10 +79,18 @@ Third-party work included or built upon:
 - Cupertino Icons (https://github.com/flutter/packages): the icons of Album
   Artists, Appearance, Chapter Marks, Chapter Menu, Clicker Modes, Cover Grid,
   EU Volume Limit, Extension Info, Fast Seek, Fatigue Reduction, File Info,
-  FLAC, Hi-Res WAV/AIFF, Homebrew, iAP Auth Bypass, Languages, Library Sorting,
-  Long Audio Fix, Night Shift, Opus, Playback Queue, Progress Indicator, Sleep
-  Timer, Sound Menu, USB Debug, Vorbis and WavPack. MIT, see
+  Homebrew, iAP Auth Bypass, Languages, Library Sorting, Long Audio Fix,
+  Night Shift, Playback Queue, Progress Indicator, Sleep Timer, Sound Menu
+  and USB Debug. MIT, see
   assets/LICENSE.cupertino-icons in each of these extensions.
+- The FLAC, Opus and Vorbis catalog icons adapt XiphWiki artwork for
+  monochrome display (https://wiki.xiph.org/Logos, CC BY 3.0,
+  https://creativecommons.org/licenses/by/3.0/). The FLAC tagline and
+  Vorbis wordmark are omitted. Trademarks belong to their owners.
+- The WavPack catalog icon adapts Denisko's monochrome logo for a dark
+  background (https://www.wavpack.com/wavpacklogo.svg).
+- The Codec catalog icon adapts Cider's lossless.svg via Resono, with
+  wider tips. AGPL-3.0, see extensions/codec/assets/LICENSE.lossless.txt.
 - The Classic theme's dark background, carried by the Appearance extension, is
   RepriseOS's themes/dark/background-dark-image.png by lgreitis (5ec8799).
   GPL-3.0-only.

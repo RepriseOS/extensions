@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-only
 SDK ?= ../osos-lab/rvx-sdk
 OUT ?= build
-extensions := album-artists appearance balance bass-enhancement channels chapter-marks \
-              chapter-menu clicker-modes codec compressor cover-grid crossfeed dsp \
-              equalizer eu-volume-limit extension-info fast-seek fatigue-reduction \
-              file-info flac hires-wav homebrew iap-auth-bypass languages library-sorting \
-              long-audio-fix night-shift opus playback-log playback-queue \
-              progress-indicator sleep-timer sound-menu surround usb-debug vorbis \
-              wavpack
+extensions := album-artists appearance balance bass-enhancement battery-percentage \
+              channels chapter-marks chapter-menu clicker-modes codec compressor \
+              cover-grid crossfeed dsp equalizer eu-volume-limit extension-info \
+              fast-seek fatigue-reduction file-info flac hires-wav homebrew \
+              iap-auth-bypass languages library-sorting long-audio-fix \
+              night-shift opus playback-log playback-queue progress-indicator \
+              sleep-timer sound-menu surround usb-debug vorbis wavpack
 
 .PHONY: all $(extensions)
 all: $(extensions) $(OUT)/assets.json
@@ -32,6 +32,7 @@ check:
 	$(PYTHON) extensions/appearance/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/balance/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/bass-enhancement/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/battery-percentage/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/channels/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/codec/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/compressor/tests/run.py "$(abspath $(SDK))"

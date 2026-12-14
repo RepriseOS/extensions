@@ -213,6 +213,14 @@ int ScreenLockService_GetFocusedDigit(void *service)
     return focused_digit;
 }
 
+static uint8_t picker[View_bytes], selection_view[View_bytes];
+
+void *View_FindViewById(void *view, uint32_t id)
+{
+    assert(view == picker && id == 0x0dad0263);
+    return selection_view;
+}
+
 /* The navigator's top controller, on the main menu while `on_main` is set. */
 static uint8_t host_navigator[Navigator_top_controller + 8];
 static uint8_t host_controller[MainMediaMenuController_screen_definition +
@@ -2449,9 +2457,10 @@ static void accent_mapping(void)
     expect_text(accent_fill, ORDINARY_VIEW, 150, 78, 188);
     expect_text(accent_text, ORDINARY_VIEW, 218, 143, 255);
     expect_background(DARK16(0x18), DARK16(0x18), DARK16(0x18), 0x18c3);
-    /* Native-colour views keep their colours under every accent. */
+    /* Search uses white ink on the dark field and retains coloured labels. */
     expect_text(accent_text, RES_Search_Input_Text, 0x31, 0x85, 0xd0);
-    expect_text(black, RES_Search_Input_Text, 0, 0, 0);
+    expect_text(black, RES_Search_Input_Text, 255, 255, 255);
+    expect_text(dim_text, RES_Search_Input_Text, 255, 255, 255);
 
     /* Pink, Red, Orange, Green: the accent text presets, light and dark. */
     static const struct {
@@ -2762,6 +2771,19 @@ static void bar_mapping(void)
     assert(focused_lock_digit(RES_VolumeLimitLockScreen_TumblerDigit0_View + 2));
     assert(!focused_lock_digit(ORDINARY_VIEW));
     focused_digit = 0;
+
+    uint8_t value[View_bytes] = {0};
+    assert(!focused_picker_value(RES_DateTimePicker_Value1, value));
+    RV_FIELD(value, View_parent, void *) = picker;
+    for (unsigned focus = 0; focus < 3; focus++) {
+        RV_FIELD(selection_view, View_bounds + Rect_left, int32_t) = 166 + 47 * focus;
+        for (unsigned i = 0; i < 3; i++) {
+            RV_FIELD(value, View_bounds + Rect_left, int32_t) = 166 + 47 * i;
+            assert(focused_picker_value(RES_DateTimePicker_Value1 + i, value) ==
+                   (i == focus));
+        }
+    }
+    assert(!focused_picker_value(ORDINARY_VIEW, value));
 }
 
 /* The calendar cell's bluish grey takes another hue: the stock accent fill

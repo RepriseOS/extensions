@@ -11,6 +11,7 @@
  * row of a language with a regional variant shows its region. */
 
 #include "languages.h"
+#include "../shared/glyphs.h"
 #include "osos-2.0.5.h"
 #include "rv_api.h"
 #include "rv_sites.h"
@@ -104,15 +105,13 @@ static int take(uint32_t index)
     return 1;
 }
 
-/* Apple builds the characters of the strings its screens show only in a
- * glyph preload pass: at boot and after each library load. A bank from later
- * gets a pass of its own once Apple's is done, in one go (`now`) or spread
- * over timer ticks. */
-static void build_glyphs(int now)
+/* Only a newly registered bank needs another pass. Finish it before the
+ * views reload. A deferred pass races the background font builds at boot. */
+static void preload_bank(void)
 {
     void *model = UI_GetSelectionModel();
-    if (SelectionModel_GlyphsReady(model))
-        SelectionModel_StartGlyphPreload(model, !now);
+    if (model && SelectionModel_GlyphsReady(model))
+        SelectionModel_StartGlyphPreload(model, 0);
 }
 
 /* Apple's date strings and views read their strings again, as after
@@ -137,28 +136,18 @@ static void drop(void)
     rv_language_set(self, NULL);
 }
 
-/* The rows' names come from the asset, outside Apple's strings and the
- * pools: they go into the wanted characters of every font up to size 80,
- * the menu, title, dialog and text page fonts, before Apple builds them.
- * (preloader, kind, incremental) */
+static void add_names(void *set)
+{
+    for (uint32_t n = 0; n < languages_count(); n++)
+        BitSet_AddUtf8(set, languages_name(n));
+}
+
+/* The row names live outside the string banks. Include them in Apple's pass. */
 static uint32_t build_names(uint32_t preloader, uint32_t kind, uint32_t incremental,
                             const void *next)
 {
-    void *list = (void *)FontCache_Instance[2];
-    uint32_t count = list ? RV_FIELD(list, Array_count, uint32_t) : 0;
-    for (uint32_t i = 0; i < count; i++) {
-        void *entry = NULL;
-        if (!RV_METHOD(list, Array_get_method, int (*)(void *, int, void *))(list, (int)i, &entry) ||
-            !entry || RV_FIELD(entry, ScaledFontEntry_size, int16_t) > 80)
-            continue;
-        void *font = RV_FIELD(entry, ScaledFontEntry_font, void *);
-        if (!font || !RV_METHOD(font, Font_uses_glyph_set_method, int (*)(void *))(font))
-            continue;
-        RV_METHOD(font, Font_open_method, void (*)(void *))(font);
-        void *set = RV_METHOD(font, Font_glyph_set_method, void *(*)(void *))(font);
-        for (uint32_t n = 0; n < languages_count(); n++)
-            BitSet_AddUtf8(set, languages_name(n));
-    }
+    if (languages_count())
+        preload_glyphs((void *)preloader, incremental, NULL, add_names);
     return rv_hook_next(next, preloader, kind, incremental, 0, 0, 0);
 }
 
@@ -213,7 +202,7 @@ static uint32_t set_language(void *model, uint32_t row, const void *next)
         if (index >= languages_count() || !take(index))
             return 0;
         /* Before Apple's views read again. */
-        build_glyphs(1);
+        preload_bank();
         save(languages_get(index)->locale);
         row = row_of(code_of(languages_get(index)->base));
         return rv_hook_next(next, (uint32_t)model, row, 0, 0, 0, 0);
@@ -246,15 +235,13 @@ static void restore(void)
         drop();
         if (was)
             reload();
-        /* The rows' names. */
-        build_glyphs(0);
         return;
     }
     if (index == chosen || !take((uint32_t)index))
         return;
     /* Before the views read again: the date strings resolve their names
      * through the lookup. */
-    build_glyphs(1);
+    preload_bank();
     reload();
 }
 
