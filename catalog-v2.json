@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "revision": 3,
-  "generated_at": "2026-12-14T17:44:33+00:00",
+  "revision": 4,
+  "generated_at": "2026-12-14T17:46:08+00:00",
   "extensions": [
     {
       "id": "album-artists",
@@ -6136,6 +6136,62 @@
       ],
       "releases": [
         {
+          "version": "0.2.0",
+          "api": "2.12",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.21",
+            "manifest_version": 5,
+            "optional": [
+              "reprise"
+            ],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 5836
+              }
+            ],
+            "imports": {
+              "b3f4a34d": [
+                "0ddaee5f"
+              ],
+              "dd5e607e": [
+                "11a89d4c",
+                "16855ba6",
+                "17ea7559",
+                "19eade07",
+                "38658267",
+                "5d110650",
+                "c4a58768",
+                "c7748e4b"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/playback-queue/063ef5538c8955680fe17ec27b7b85ff5554a64f000cf7105dcfc0729c6f7639/playback-queue.rvx",
+            "sha256": "063ef5538c8955680fe17ec27b7b85ff5554a64f000cf7105dcfc0729c6f7639",
+            "size": 8104
+          },
+          "release": {
+            "tag": "playback-queue/v0.2.0",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/playback-queue%2Fv0.2.0",
+            "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+            "published_at": "2026-12-14T17:44:41Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "media",
+          "prerelease": false,
+          "changelog": "",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
+        {
           "version": "0.1.6",
           "api": "2.5",
           "firmware_id": "660eb6ff",
@@ -6411,6 +6467,77 @@
           "category": "media",
           "prerelease": false,
           "changelog": "Built for RepriseOS 0.5.0 with RVX SDK 2.4.0. Replaces older incompatible builds.\n",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        }
+      ]
+    },
+    {
+      "id": "scripts",
+      "name": "Scripts",
+      "description": "Shows Hebrew in menus, song lists, Cover Flow, Now Playing and File Info.",
+      "author": "RepriseOS contributors",
+      "repository": "https://github.com/RepriseOS/extensions",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/scripts",
+      "tag_prefix": "scripts/v",
+      "details": "Shows Hebrew in Apple's menus, song lists, Cover Flow, Now Playing and File Info. Mixed Hebrew and Latin text reads in the right order. With Languages installed, Settings > Language offers Hebrew.",
+      "icon": {
+        "url": "assets/scripts/67dc35603c66ef574966ef10947aa238a6821cabbd795f28aea8505f1be00d1b/settings-scripts.png",
+        "sha256": "67dc35603c66ef574966ef10947aa238a6821cabbd795f28aea8505f1be00d1b",
+        "size": 1471,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [],
+      "releases": [
+        {
+          "version": "0.1.0",
+          "api": "2.21",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.21",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 29772
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "060ef388",
+                "19eade07",
+                "72a4e2ab",
+                "c4a58768",
+                "c7748e4b",
+                "ccc5cc46",
+                "f6572723"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/scripts/03a8c106348d02e9228021890e3e6f1644fbf4cec08b0f981eb5e296c460cf0c/scripts.rvx",
+            "sha256": "03a8c106348d02e9228021890e3e6f1644fbf4cec08b0f981eb5e296c460cf0c",
+            "size": 38952
+          },
+          "release": {
+            "tag": "scripts/v0.1.0",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/scripts%2Fv0.1.0",
+            "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+            "published_at": "2026-12-14T17:44:03Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "system",
+          "prerelease": false,
+          "changelog": "",
           "channel": "stable",
           "unavailable_libraries": [],
           "status": "available"
@@ -6730,6 +6857,46 @@
       ],
       "releases": [
         {
+          "version": "0.2.0",
+          "api": "2.12",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.21",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 400
+              }
+            ],
+            "imports": {},
+            "exports": []
+          },
+          "package": {
+            "url": "assets/sound-menu/4fffe655724075df3e9f61d9ed22782539bebcdd56e4ed62a2064d2b4d481b76/sound-menu.rvx",
+            "sha256": "4fffe655724075df3e9f61d9ed22782539bebcdd56e4ed62a2064d2b4d481b76",
+            "size": 3776
+          },
+          "release": {
+            "tag": "sound-menu/v0.2.0",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/sound-menu%2Fv0.2.0",
+            "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+            "published_at": "2026-12-14T17:43:45Z"
+          },
+          "stability": "alpha",
+          "license": "GPL-3.0-only",
+          "category": "system",
+          "prerelease": false,
+          "changelog": "",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
+        {
           "version": "0.1.6",
           "api": "2.5",
           "firmware_id": "660eb6ff",
@@ -6839,6 +7006,76 @@
         }
       ],
       "releases": [
+        {
+          "version": "0.2.0",
+          "api": "2.12",
+          "firmware_id": "660eb6ff",
+          "requires": [
+            "dsp"
+          ],
+          "rvx": {
+            "sdk": "2.21",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 9500
+              },
+              {
+                "name": "editor",
+                "preload": "optional",
+                "image_bytes": 9472
+              }
+            ],
+            "imports": {
+              "cf237450": [
+                "670d2291",
+                "75590839",
+                "78a626c0",
+                "95aa05e8"
+              ],
+              "dd5e607e": [
+                "0032da13",
+                "012eabb5",
+                "0a7528df",
+                "2156d82c",
+                "3a61cfc7",
+                "4c4f8a81",
+                "9246f0fc",
+                "b3eac393",
+                "bcd59e7e",
+                "c7748e4b",
+                "d103e5f9",
+                "ef0f43ed",
+                "fde7ac98"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/surround/fa7cf0c47c5c7e71ad64ed5daaff316605e071bb1a6b0d70cdad5ddf24b076e6/surround.rvx",
+            "sha256": "fa7cf0c47c5c7e71ad64ed5daaff316605e071bb1a6b0d70cdad5ddf24b076e6",
+            "size": 16100
+          },
+          "release": {
+            "tag": "surround/v0.2.0",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/surround%2Fv0.2.0",
+            "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+            "published_at": "2026-12-14T17:44:39Z"
+          },
+          "stability": "beta",
+          "note": "Based on Rockbox's Haas surround",
+          "license": "GPL-3.0-only",
+          "category": "effects",
+          "prerelease": false,
+          "changelog": "",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
         {
           "version": "0.1.6",
           "api": "2.5",
@@ -6998,6 +7235,68 @@
       },
       "screenshots": [],
       "releases": [
+        {
+          "version": "0.2.0",
+          "api": "2.12",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.21",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 7372
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "0032da13",
+                "060ef388",
+                "16855ba6",
+                "2eaac160",
+                "38658267",
+                "3a61cfc7",
+                "4c4f8a81",
+                "526b1e3e",
+                "5d110650",
+                "6f81125e",
+                "76275515",
+                "b7f873cf",
+                "c4a58768",
+                "c7748e4b",
+                "d103e5f9",
+                "d381b9c8",
+                "f19099e7",
+                "f6572723",
+                "fde7ac98"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/usb-debug/532be6cc5bd5652193d995975154cca3c4d2f07676256bb439bd3603b2ead28b/usb-debug.rvx",
+            "sha256": "532be6cc5bd5652193d995975154cca3c4d2f07676256bb439bd3603b2ead28b",
+            "size": 10732
+          },
+          "release": {
+            "tag": "usb-debug/v0.2.0",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/usb-debug%2Fv0.2.0",
+            "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+            "published_at": "2026-12-14T17:44:39Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "system",
+          "prerelease": false,
+          "changelog": "",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
         {
           "version": "0.1.7",
           "api": "2.5",
