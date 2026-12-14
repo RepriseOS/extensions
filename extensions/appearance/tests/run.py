@@ -47,6 +47,7 @@ with tempfile.TemporaryDirectory(prefix="appearance-tests-") as name:
             "-g",
             "-fsanitize=address,undefined",
             "-fno-sanitize=alignment",
+            "-fno-sanitize-recover=undefined",
             "-I",
             str(root),
             "-I",

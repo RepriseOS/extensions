@@ -14,6 +14,7 @@ struct ls_dirent {
 
 enum ls_request { LS_IDLE, LS_EJECT, LS_MANUAL };
 
+int ls_path(char *out, size_t capacity, const char *base, const char *suffix);
 int ls_skip_for_reboot(enum ls_request request, const char *root);
 
 struct ls_opts {

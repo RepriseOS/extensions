@@ -765,7 +765,7 @@ static int scan(int rl, int depth)
     if (!d) {
         /* Abort on an unreadable folder: treating it as empty would look like deletions. */
         size_t l = LS_STRLEN(g_rel);
-        LS_SNPRINTF(R->msg, sizeof R->msg, "can't open %s%s", l > 70 ? "..." : "", g_rel + (l > 70 ? l - 70 : 0));
+        LS_SNPRINTF(R->msg, sizeof R->msg, "can't open %s%.70s", l > 70 ? "..." : "", g_rel + (l > 70 ? l - 70 : 0));
         return -1;
     }
     int entry;
@@ -2721,6 +2721,16 @@ static int build_db(const char *out_path)
     return 0;
 }
 
+/* rv_format returns the length written, so check the full path before copying. */
+int ls_path(char *out, size_t capacity, const char *base, const char *suffix)
+{
+    size_t n = LS_STRLEN(base), m = LS_STRLEN(suffix);
+    if (n >= capacity || m >= capacity - n) return 0;
+    LS_MEMCPY(out, base, n);
+    LS_MEMCPY(out + n, suffix, m + 1);
+    return 1;
+}
+
 static char dbp[PATHMAX], tmp[PATHMAX], bak[PATHMAX], pcp[PATHMAX], pending[PATHMAX];
 
 /* Play Counts is indexed by the old track order. Stage it only while
@@ -2779,11 +2789,12 @@ int ls_sync(const struct ls_opts *o, void *mem, size_t memsz, struct ls_result *
     covers = NULL;
     DE = 0; tagbuf = 0; tagbuf_cap = 0;
 
-    LS_SNPRINTF(dbp, sizeof dbp, "%s/iPod_Control/iTunes/iTunesDB", o->root);
-    LS_SNPRINTF(tmp, sizeof tmp, "%s.rfs-new", dbp);
-    LS_SNPRINTF(bak, sizeof bak, "%s.rfs-old", dbp);
-    LS_SNPRINTF(pcp, sizeof pcp, "%s/iPod_Control/iTunes/Play Counts", o->root);
-    LS_SNPRINTF(pending, sizeof pending, "%s.rfs-pending", pcp);
+    if (!ls_path(dbp, sizeof dbp, o->root, "/iPod_Control/iTunes/iTunesDB") ||
+        !ls_path(tmp, sizeof tmp, dbp, ".rfs-new") ||
+        !ls_path(bak, sizeof bak, dbp, ".rfs-old") ||
+        !ls_path(pcp, sizeof pcp, o->root, "/iPod_Control/iTunes/Play Counts") ||
+        !ls_path(pending, sizeof pending, pcp, ".rfs-pending"))
+        return fail("library path too long");
     fd = restore_library();
     if (fd < 0) return fail("cannot open library");
     ls_remove(tmp);

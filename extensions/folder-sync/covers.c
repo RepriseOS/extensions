@@ -89,7 +89,7 @@ static int output(JDEC *jd, void *bitmap, JRECT *rect)
 static int decode(struct raster *r, const char *root, struct cover *cover)
 {
     static char path[1024];
-    snprintf(path, sizeof path, "%s%s", root, cover->path);
+    if (!ls_path(path, sizeof path, root, cover->path)) return -1;
     r->fd = ls_open_r(path);
     if (r->fd < 0) return -1;
     r->position = cover->offset;
@@ -294,8 +294,9 @@ static int write_pixels(struct raster *r, struct shard *files)
     return 1;
 }
 
-static char directory[1024], path[1024], current[1024], staged[1024], backup[1024];
 static struct shard files[FORMATS];
+static char path[1024], current[1024], staged[1024], backup[1024];
+static char directory[sizeof path - sizeof files[0].name];
 
 static int exists(const char *file)
 {
@@ -429,10 +430,11 @@ const char *write_covers(const struct ls_opts *options, struct cover *covers, vo
         if (needs_cover(c)) total++;
     if (!total) return NULL;
     if (options->art_progress) options->art_progress(0, total);
-    snprintf(directory, sizeof directory, "%s/iPod_Control/Artwork", root);
-    snprintf(current, sizeof current, "%s/ArtworkDB", directory);
-    snprintf(backup, sizeof backup, "%s.rfs-old", current);
-    snprintf(staged, sizeof staged, "%s.rfs-new", current);
+    if (!ls_path(directory, sizeof directory, root, "/iPod_Control/Artwork") ||
+        !ls_path(current, sizeof current, directory, "/ArtworkDB") ||
+        !ls_path(backup, sizeof backup, current, ".rfs-old") ||
+        !ls_path(staged, sizeof staged, current, ".rfs-new"))
+        return "Artwork path too long";
     if (!ls_art_directory(directory)) return "Artwork folder unavailable";
 
     uint8_t *db = aligned_buffer(r + 1);

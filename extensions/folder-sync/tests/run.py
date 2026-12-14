@@ -105,6 +105,11 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
         check=True,
     )
 
+    # The pending path fills the 1024-byte buffer without room for the terminator.
+    long_root = "x" * (1024 - len("/iPod_Control/iTunes/Play Counts.rfs-pending"))
+    result = subprocess.run([exe, long_root], text=True, stdout=subprocess.PIPE)
+    assert result.returncode == 1 and "library path too long" in result.stdout, result
+
     music = root / "Music"
     music.mkdir()
     db = root / "iPod_Control/iTunes/iTunesDB"

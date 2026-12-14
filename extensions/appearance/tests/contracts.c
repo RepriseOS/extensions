@@ -790,7 +790,8 @@ static uint32_t write_pack(uint8_t *pack, const struct rec *recs, uint32_t count
         put32(p + 4, recs[i].kind);
         put32(p + 8, recs[i].size);
         p += 12;
-        memcpy(p, recs[i].payload, recs[i].size);
+        if (recs[i].size)
+            memcpy(p, recs[i].payload, recs[i].size);
         memset(p + recs[i].size, 0, ALIGNED(recs[i].size) - recs[i].size);
         p += ALIGNED(recs[i].size);
     }

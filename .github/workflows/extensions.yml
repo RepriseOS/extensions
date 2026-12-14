@@ -18,7 +18,21 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/rvx-sdk
-      - uses: manz/x17@a0a01fa4c9cb46eb2deee7ea82c097997bfb81a1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: manz/x17
+          ref: a0a01fa4c9cb46eb2deee7ea82c097997bfb81a1
+          path: .x17
+          persist-credentials: false
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: 0.17.0
+      # Hosted x64 runners can have different CPU features.
+      - name: Build portable x17 assembler
+        working-directory: .x17
+        run: |
+          zig build -j8 -Doptimize=ReleaseFast -Dtarget=x86_64-linux-gnu -Dcpu=baseline
+          echo "$PWD/zig-out/bin" >> "$GITHUB_PATH"
       - name: Read pinned Rockbox revision
         id: rockbox
         run: echo "sha=$(jq -r .rockbox.commit .sdk/dependencies.lock)" >> "$GITHUB_OUTPUT"
