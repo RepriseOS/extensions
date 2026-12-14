@@ -23,28 +23,31 @@ int DisplayPipe_SetGammaTables(const uint32_t *r, const uint32_t *g, const uint3
 
 static int live;
 
-static void *allocate(rv_extension_handle e, uint32_t n)
+void *(rv_alloc)(rv_extension_handle e, uint32_t n)
 {
     (void)e;
     live++;
     return calloc(1, n);
 }
 
-static void release(rv_extension_handle e, void *p)
+void(rv_free)(rv_extension_handle e, void *p)
 {
     (void)e;
     live--;
     free(p);
 }
-static struct rv_api host;
-const struct rv_api *api = &host;
+
+uint32_t(rv_hook_next)(const void *n, uint32_t a, uint32_t b, uint32_t c, uint32_t d,
+                       uint32_t e, uint32_t f)
+{
+    (void)n, (void)a, (void)b, (void)c, (void)d, (void)e, (void)f;
+    return 0;
+}
+
 rv_extension_handle self;
 
 int main(void)
 {
-    host.alloc = allocate;
-    host.free = release;
-
     /* Window 21:00 to 07:00, 30 %, 10-minute fades. */
     int s = 21 * 60, e = 7 * 60;
     assert(dim_scheduled(20 * 60 + 59, s, e, 30) == 0);

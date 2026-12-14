@@ -67,7 +67,7 @@ void dim_apply(unsigned percent)
 {
     if (percent == current)
         return;
-    if (!tables && !(tables = api->alloc(self, 3 * DisplayGamma_Entries * 4)))
+    if (!tables && !(tables = rv_alloc(self, 3 * DisplayGamma_Entries * 4)))
         return;
     uint32_t gain = dim_gain(percent);
     for (uint32_t i = 0; i < DisplayGamma_Entries; i++)
@@ -81,7 +81,7 @@ void dim_apply(unsigned percent)
                                tables + 2 * DisplayGamma_Entries);
     current = percent;
     if (!percent) {
-        api->free(self, tables);
+        rv_free(self, tables);
         tables = NULL;
     }
 }
@@ -93,5 +93,5 @@ uint32_t dim_init_gamma(uint32_t red, uint32_t green, uint32_t blue, const void 
         green = (uint32_t)(tables + DisplayGamma_Entries);
         blue = (uint32_t)(tables + 2 * DisplayGamma_Entries);
     }
-    return api->hook_next(next, red, green, blue, 0, 0, 0);
+    return rv_hook_next(next, red, green, blue, 0, 0, 0);
 }
