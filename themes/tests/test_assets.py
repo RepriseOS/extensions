@@ -23,7 +23,7 @@ from tools import extension_bitmaps_doc, extensions_catalog
 ROOT = Path(__file__).resolve().parents[1]
 THEME = (
     'schema = 1\nid = "test"\nname = "Test"\nversion = "1.0"\nauthor = "Tester"\n'
-    'license = "CC0-1.0"\nrepository = "https://example.com/test"\n'
+    'repository = "https://example.com/test"\n'
 )
 FLAT = (
     THEME
@@ -110,6 +110,25 @@ class EncodingTests(unittest.TestCase):
         self.assertEqual(
             (ROOT / "rvt" / "data" / "bitmap.py").read_bytes(), sdk.read_bytes()
         )
+
+    def test_credits_are_the_sdk_copy(self):
+        sdk = Path(os.environ.get("SDK", ROOT.parents[1] / "osos-lab" / "rvx-sdk"))
+        if not (sdk / "credits.py").is_file():
+            self.skipTest("set SDK to the RVX SDK checkout")
+        ours = ROOT / "rvt"
+        self.assertEqual(
+            (ours / "credits.py").read_bytes(), (sdk / "credits.py").read_bytes()
+        )
+        names = sorted(p.name for p in (sdk / "licences").glob("*.txt"))
+        self.assertEqual(
+            sorted(p.name for p in (ours / "licences").glob("*.txt")), names
+        )
+        for name in names:
+            with self.subTest(name):
+                self.assertEqual(
+                    (ours / "licences" / name).read_bytes(),
+                    (sdk / "licences" / name).read_bytes(),
+                )
 
     def test_committed_catalog_matches_the_build(self):
         built = ROOT.parent / "build" / "assets.json"
@@ -454,6 +473,7 @@ class CompileTests(unittest.TestCase):
 
     def theme(self, toml=THEME + "[light]\n", extensions=None, **files):
         (self.root / "theme.toml").write_text(toml)
+        (self.root / "credits.toml").write_text(fixtures.CREDITS)
         for appearance in ("light", "dark"):
             if (self.root / appearance).is_dir():
                 shutil.rmtree(self.root / appearance)
@@ -867,6 +887,7 @@ class CliTests(unittest.TestCase):
         png.parent.mkdir(parents=True)
         png.write_bytes(rgba_png(4, 1, bytes(range(16))))
         (folder / "theme.toml").write_text(THEME + "[light]\n")
+        (folder / "credits.toml").write_text(fixtures.CREDITS)
         status, _, err = self.run_cli("check", folder, "--catalog", self.catalog)
         self.assertEqual(status, 1)
         self.assertIn("pass --extension", err)

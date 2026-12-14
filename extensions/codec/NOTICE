@@ -1,0 +1,15 @@
+Copyright (C) RepriseOS contributors
+
+GPL-3.0-only. Provided as is, without warranty of any kind.
+
+Source: github.com/RepriseOS/extensions
+
+Contributors:
+lgreitis (Maintainer)
+paviro (Maintainer)
+
+Native codec playback by morgenman. Source: github.com/RepriseOS/repriseos/pull/110. Used for the parser, decoder and PCM conversion through Apple's player. GPL-3.0-only.
+
+lossless.svg by Cider Collective. Source: github.com/ciderapp/Cider, src/renderer/assets/lossless.svg. Used for the catalog icon. AGPL-3.0-only.
+
+The licence texts are in the LICENSE file.

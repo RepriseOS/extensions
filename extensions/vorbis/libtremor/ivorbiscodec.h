@@ -11,7 +11,7 @@
  *                                                                  *
  ********************************************************************
 
- Modified by the RevolaOS authors, 2026: vorbis_dsp_state holds its PCM
+ Modified by RepriseOS contributors, 2026: vorbis_dsp_state holds its PCM
  pointer arrays and malloc'd buffers.
 
  function: libvorbis codec headers
