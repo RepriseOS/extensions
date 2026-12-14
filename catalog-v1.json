@@ -212,7 +212,7 @@
       "id": "battery-percentage",
       "name": "Battery Percentage",
       "description": "Show the battery percentage in the status bar with an optional icon and % symbol.",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
@@ -225,14 +225,14 @@
       "tag_prefix": "battery-percentage/v",
       "details": "Shows the battery percentage in the status bar. Hide the battery icon, the % symbol or both in Settings. The text follows Light Mode, Dark Mode and custom themes.",
       "release": {
-        "tag": "battery-percentage/v0.1.0",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/battery-percentage%2Fv0.1.0",
-        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
-        "published_at": "2026-12-14T17:42:08Z"
+        "tag": "battery-percentage/v0.1.1",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/battery-percentage%2Fv0.1.1",
+        "commit": "4fb58923fc7a0771f7ed752980f1add5304b06a5",
+        "published_at": "2026-12-14T19:01:34Z"
       },
       "package": {
-        "url": "assets/battery-percentage/d91bc080cb107f364f5803bd95870360dcfcdf23d31236615b16488a58805954/battery-percentage.rvx",
-        "sha256": "d91bc080cb107f364f5803bd95870360dcfcdf23d31236615b16488a58805954",
+        "url": "assets/battery-percentage/8becddccc76bf2d26b0b069751a83d3916310857ea5cec0704cc1db964a4bb92/battery-percentage.rvx",
+        "sha256": "8becddccc76bf2d26b0b069751a83d3916310857ea5cec0704cc1db964a4bb92",
         "size": 8208
       },
       "stability": "beta",
@@ -243,7 +243,40 @@
         "width": 78,
         "height": 121
       },
-      "screenshots": [],
+      "screenshots": [
+        {
+          "url": "assets/battery-percentage/15210eefe356cd52ee2a96fef36ed1ae9e7b4f91d1fb150fc84f3cfcf6ca916b/appearance.png",
+          "sha256": "15210eefe356cd52ee2a96fef36ed1ae9e7b4f91d1fb150fc84f3cfcf6ca916b",
+          "size": 30352,
+          "width": 320,
+          "height": 240,
+          "alt": "Battery Display selected in the Appearance menu, with 20% beside the charging icon."
+        },
+        {
+          "url": "assets/battery-percentage/02bf843adfec52ebd94c5a7b04ba19c2ad964970abd0eb583d932781af70c89c/settings.png",
+          "sha256": "02bf843adfec52ebd94c5a7b04ba19c2ad964970abd0eb583d932781af70c89c",
+          "size": 8371,
+          "width": 320,
+          "height": 240,
+          "alt": "Battery Display with Show Battery Icon and Show % Symbol both on."
+        },
+        {
+          "url": "assets/battery-percentage/26e9cbe0741eea8038ddad9f663e150b73ffe6bcf60e4f836de8980a4af1dee8/percentage.png",
+          "sha256": "26e9cbe0741eea8038ddad9f663e150b73ffe6bcf60e4f836de8980a4af1dee8",
+          "size": 8002,
+          "width": 320,
+          "height": 240,
+          "alt": "The status bar shows 20% with the battery icon hidden."
+        },
+        {
+          "url": "assets/battery-percentage/3326397be34bb4084732de127c7263c7c1bb2a782141e31ee29c9574d7008a0f/sync.png",
+          "sha256": "3326397be34bb4084732de127c7263c7c1bb2a782141e31ee29c9574d7008a0f",
+          "size": 36404,
+          "width": 320,
+          "height": 240,
+          "alt": "The iPod shows 67% beside the battery icon while synchronizing."
+        }
+      ],
       "min_repriseos": "0.5.4"
     },
     {
