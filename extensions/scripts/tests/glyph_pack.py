@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
 """Check the packed Hebrew glyphs against every source glyph sample."""
 import struct
 import sys

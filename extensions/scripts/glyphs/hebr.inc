@@ -1,4 +1,4 @@
-/* Generated Hebrew glyph coverage from Noto Sans Hebrew (OFL-1.1). */
+/* Glyph coverage from NotoSansHebrew-Regular.ttf, tools/make_glyphs.py. */
 static const struct glyph glyphs[] = {
     {0x0591, 0, 0, 4, 4, 0, 0},
     {0x0592, 0, -16, 4, 16, 0, 16},

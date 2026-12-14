@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
 """Draw a script's grayscale glyphs from a TrueType font into glyphs/<script>.inc."""
 
 import argparse

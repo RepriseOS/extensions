@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
 """Run the host tests of Scripts: bidirectional order, glyph pack decoding and
 the scaled glyph rasterizer."""
 

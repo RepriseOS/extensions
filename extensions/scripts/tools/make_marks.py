@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
 """Write marks.inc: the combining marks (Mn, Mc, Me) of Python's Unicode
 database as ranges, each first << 8 | count - 1."""
 

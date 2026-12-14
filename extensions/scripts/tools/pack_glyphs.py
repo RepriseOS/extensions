@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
 """Pack a script's generated glyph include files into its glyph pack asset.
 
 Layout, little-endian: b"SGP1", then the regular face, a zero byte when the
