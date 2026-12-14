@@ -5,12 +5,15 @@
 #include <stddef.h>
 
 #define ASSET "apple"
-#define MAGIC 0x53415652u /* RVAS */
+#define MAGIC 0x32415652u /* RVA2 */
 
 /* The records and the names after them, as the asset stores them: one block
  * up to the first bank. */
 static uint8_t *head;
 static const struct language *list;
+static uint32_t total;
+/* The shown rows: indices into `list`. */
+static uint8_t shown[LANGUAGES_MAX];
 static uint32_t count;
 
 uint32_t languages_read(void)
@@ -30,11 +33,41 @@ uint32_t languages_read(void)
     }
     head = block;
     list = (const struct language *)(block + sizeof top);
-    count = top[1];
-    for (uint32_t i = 0; i < count; i++)
+    total = top[1];
+    for (uint32_t i = 0; i < total; i++)
         if (list[i].name >= top[2] || list[i].locale[7] || list[i].base[7] ||
             list[i].bytes > LANGUAGE_MAX_BYTES)
-            count = 0;
+            total = 0;
+    languages_show(NULL);
+    return count;
+}
+
+uint32_t languages_record(uint32_t index)
+{
+    return index < count ? shown[index] : UINT32_MAX;
+}
+
+const struct language *languages_record_get(uint32_t record)
+{
+    return record < total ? &list[record] : NULL;
+}
+
+void languages_script(const struct language *language, char code[5])
+{
+    for (int i = 0; i < 4; i++)
+        code[i] = language->script[i];
+    code[4] = 0;
+}
+
+uint32_t languages_show(int (*draws)(const char *script))
+{
+    count = 0;
+    for (uint32_t i = 0; i < total; i++) {
+        char code[5];
+        languages_script(&list[i], code);
+        if (!code[0] || (draws && draws(code)))
+            shown[count++] = (uint8_t)i;
+    }
     return count;
 }
 
@@ -45,12 +78,12 @@ uint32_t languages_count(void)
 
 const struct language *languages_get(uint32_t index)
 {
-    return index < count ? &list[index] : NULL;
+    return index < count ? &list[shown[index]] : NULL;
 }
 
 const char *languages_name(uint32_t index)
 {
-    return index < count ? (const char *)head + list[index].name : "";
+    return index < count ? (const char *)head + list[shown[index]].name : "";
 }
 
 static int same(const char *a, const char *b)
@@ -63,7 +96,7 @@ static int same(const char *a, const char *b)
 int languages_find(const char *locale)
 {
     for (uint32_t i = 0; i < count; i++)
-        if (same(list[i].locale, locale))
+        if (same(list[shown[i]].locale, locale))
             return (int)i;
     return -1;
 }
@@ -86,11 +119,12 @@ uint8_t *languages_select(uint32_t index, uint32_t *bytes, uint32_t before)
 {
     if (index >= count)
         return NULL;
-    uint32_t n = list[index].bytes, got;
+    const struct language *language = &list[shown[index]];
+    uint32_t n = language->bytes, got;
     uint8_t *block = Runtime_OperatorNew(before + n);
     if (!block)
         return NULL;
-    if (rv_asset_read(self, ASSET, list[index].offset, block + before, n, &got) != RV_OK ||
+    if (rv_asset_read(self, ASSET, language->offset, block + before, n, &got) != RV_OK ||
         got != n || !languages_valid(block + before, n)) {
         Runtime_OperatorDelete(block);
         return NULL;

@@ -20,12 +20,23 @@ struct language {
     uint32_t name;   /* offset of the endonym in the asset */
     uint32_t offset; /* of the pool */
     uint32_t bytes;
+    char script[4]; /* ISO 15924, all zero for a script Apple's fonts draw */
 };
 
 extern rv_extension_handle self;
 
-/* Reads the list of languages; their count, 0 without the asset. */
+/* Reads the list of languages and shows those without a script; their count,
+ * 0 without the asset. */
 uint32_t languages_read(void);
+/* Shows the languages without a script and those whose script `draws`
+ * accepts (NULL: none); their count. The indices below count shown rows. */
+uint32_t languages_show(int (*draws)(const char *script));
+/* The record behind shown row `index`, UINT32_MAX past the last. A record
+ * keeps its number when the shown rows change. */
+uint32_t languages_record(uint32_t index);
+const struct language *languages_record_get(uint32_t record);
+/* The script of `language` as a string, "" for none. */
+void languages_script(const struct language *language, char code[5]);
 /* Whether `bytes` at `b` hold a bank image of Str resources alone. */
 int languages_valid(const uint8_t *b, uint32_t bytes);
 uint32_t languages_count(void);
