@@ -1,30 +1,30 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* rv_limiter and rv_fade_run_limited on the host. */
+/* dsp_limiter and dsp_fade_run_limited on the host. */
 
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "rv_dsp.h"
+#include "dsp.h"
 
-enum { D = RV_LIMITER_FRAMES, FRAMES = 1 << 17 };
+enum { D = DSP_LIMITER_FRAMES, FRAMES = 1 << 17 };
 
 static int16_t out[FRAMES * 2];
 static int32_t wide[FRAMES * 2];
 
-static void limit(struct rv_limiter *limiter, uint32_t frames)
+static void limit(struct dsp_limiter *limiter, uint32_t frames)
 {
-    for (uint32_t done = 0; done < frames; done += RV_LIMITER_CHUNK_FRAMES)
-        rv_limiter_run(limiter, wide + done * 2, out + done * 2,
-                       RV_LIMITER_CHUNK_FRAMES);
+    for (uint32_t done = 0; done < frames; done += DSP_LIMITER_CHUNK_FRAMES)
+        dsp_limiter_run(limiter, wide + done * 2, out + done * 2,
+                        DSP_LIMITER_CHUNK_FRAMES);
 }
 
 /* Under full scale the output is the input, D frames late. */
 static void passes_unchanged(void)
 {
-    struct rv_limiter limiter = {0};
+    struct dsp_limiter limiter = {0};
     srand(1);
     for (uint32_t i = 0; i < 4096 * 2; i++)
         wide[i] = rand() % 65535 - 32767;
@@ -39,7 +39,7 @@ static void passes_unchanged(void)
  * eases down over the D frames before it and back up after. */
 static void scales_an_over(void)
 {
-    struct rv_limiter limiter = {0};
+    struct dsp_limiter limiter = {0};
     const uint32_t spike = 1000, frames = 1 << 17;
     for (uint32_t i = 0; i < frames; i++) {
         wide[i * 2] = i == spike ? 40000 : 10000;
@@ -71,7 +71,7 @@ static void check_bound(uint32_t frames)
     for (uint32_t i = D; i < frames; i++) {
         const int32_t *x = wide + (i - D) * 2;
         const int16_t *y = out + i * 2;
-        int32_t a = rv_limiter_input(x[0]), b = rv_limiter_input(x[1]);
+        int32_t a = dsp_limiter_input(x[0]), b = dsp_limiter_input(x[1]);
         int32_t peak = abs(a) > abs(b) ? abs(a) : abs(b);
         for (int c = 0; c < 2; c++) {
             assert(y[c] > -32768);
@@ -86,14 +86,14 @@ static void check_bound(uint32_t frames)
  * the release; a sawtooth to three times full scale; input past the clamp. */
 static void bounds_overs(void)
 {
-    struct rv_limiter limiter = {0};
+    struct dsp_limiter limiter = {0};
     srand(2);
     for (uint32_t i = 0; i < FRAMES * 2; i++)
-        wide[i] = (rand() % (2 * RV_LIMITER_INPUT + 1)) - RV_LIMITER_INPUT;
+        wide[i] = (rand() % (2 * DSP_LIMITER_INPUT + 1)) - DSP_LIMITER_INPUT;
     limit(&limiter, FRAMES);
     check_bound(FRAMES);
 
-    rv_limiter_rest(&limiter);
+    dsp_limiter_rest(&limiter);
     uint32_t i = 0;
     for (uint32_t gap = 1; gap <= 64 && i < FRAMES; gap++)
         for (int32_t level = 33000; level < 400000 && i < FRAMES; level += 9000)
@@ -145,7 +145,7 @@ static void fades(void)
     for (uint32_t i = 0; i < TOTAL * 2; i++)
         input[i] = (int16_t)(rand() % 40001 - 20000);
     for (unsigned int k = 0; k < 3; k++) {
-        struct rv_limiter limiter = {0};
+        struct dsp_limiter limiter = {0};
         struct rv_fade fade = {0};
         struct state fading = {changes[k][0], 0}, playing = {changes[k][0], 0};
         uint32_t lead = changes[k][1] && !changes[k][0] ? D : 0;
@@ -160,11 +160,11 @@ static void fades(void)
                 fading = playing;
                 playing.on = changes[k][1];
                 if (lead)
-                    rv_limiter_rest(&limiter);
+                    dsp_limiter_rest(&limiter);
                 rv_fade_start(&fade, lead);
             }
-            rv_fade_run_limited(&fade, &limiter, run, &playing, &fading,
-                                output + done * 2, size);
+            dsp_fade_run_limited(&fade, &limiter, run, &playing, &fading,
+                                 output + done * 2, size);
             if (done >= SWITCH && done + size < SWITCH + lead + RV_FADE_FRAMES)
                 assert(rv_fade_switching(&fade) == (changes[k][0] != changes[k][1]));
             done += size;
@@ -194,11 +194,11 @@ static void fades(void)
             }
     }
     /* Off with no fade runs once per call, not per chunk. */
-    struct rv_limiter limiter = {0};
+    struct dsp_limiter limiter = {0};
     struct rv_fade fade = {0};
     struct state off = {0, 0};
     int16_t buffer[512 * 2] = {0};
-    rv_fade_run_limited(&fade, &limiter, run, &off, &off, buffer, 512);
+    dsp_fade_run_limited(&fade, &limiter, run, &off, &off, buffer, 512);
     assert(off.calls == 1);
 }
 

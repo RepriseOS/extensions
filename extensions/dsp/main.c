@@ -6,10 +6,8 @@
 #include "rv_api.h"
 #include <stddef.h>
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *api,
-                                            rv_extension_handle self)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle self)
 {
-    (void)api;
     (void)self;
     return NULL;
 }

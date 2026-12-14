@@ -1,0 +1,6 @@
+custom_eq = "EQ tùy chỉnh"
+gain = "Độ khuếch đại"
+frequency = "Tần số"
+
+[type]
+label = "Loại"

@@ -1,0 +1,6 @@
+sleep_timer = "Sleep-Timer"
+minutes = "%lu Minuten"
+
+["@manifest"]
+name = "Sleep-Timer"
+description = "Stellt den Sleep-Timer im Kontextmenü von „Sie hören“ ein und zeigt die verbleibenden Minuten in „Sie hören“."

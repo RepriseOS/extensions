@@ -4,8 +4,8 @@
 
 The reference models follow Rockbox lib/rbcodec/dsp/crossfeed.c and
 dsp_filter.c (Copyright (C) 2006-2007 Thom Johansen, 2010 Bertrik Sikken, 2012
-Michael Sevakis). Modified by the RevolaOS authors, 2026. Rockbox is
-GPL-2.0-or-later; this version is GPL-3.0-only.
+Michael Sevakis). Modified by the RepriseOS and RevolaOS authors, 2026.
+Rockbox is GPL-2.0-or-later; this version is GPL-3.0-only.
 """
 
 import copy
@@ -275,7 +275,7 @@ def response_tests(dll):
         h = simple_response(hz)
         for amplitude, expected in (
             (max(abs(r) for _, r in out), abs(h)),
-            (max(abs(l) for l, _ in out), abs(1 - h)),
+            (max(abs(left) for left, _ in out), abs(1 - h)),
         ):
             got = 20 * math.log10(amplitude / 20000)
             assert abs(got - 20 * math.log10(expected)) < 0.1, (hz, got, expected)
@@ -436,7 +436,7 @@ def process_tests(dll):
 
     def expected(frames, rate):
         """One process call: a pending set is taken unless an on/off fade
-        lasts, a new rate takes it at once, then rv_fade_run_limited's blend."""
+        lasts, a new rate takes it at once, then dsp_fade_run_limited's blend."""
         pending = engine["pending"]
         if (pending is not None and not switching()) or rate != engine["new"].rate:
             take(pending if pending is not None else engine["new"].chosen, rate)

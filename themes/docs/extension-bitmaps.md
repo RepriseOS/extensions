@@ -1,0 +1,44 @@
+# Extension bitmaps
+
+The first-party extension bitmaps a theme can replace with
+`<appearance>/extensions/<id>/<asset>.png`, or `<appearance>/reprise/<asset>.png`
+for the core's (id `reprise`). See [Authoring](authoring.md#extension-bitmaps).
+Size is width x height in pixels, which the art must match. Menu marks a
+Settings icon, a 78 x 121 coverage mask drawn in the icon tint.
+
+The catalog and how to regenerate it are in
+[Catalog](catalog.md#extension-asset-catalog).
+
+Regenerate this page with `python3 tools/extension_bitmaps_doc.py`.
+
+| Id | Asset | Size | Format | Palette | Menu |
+|---|---|---|---|---|---|
+| `appearance` | `settings-accent` | 78x121 | mask8 | - | yes |
+| `appearance` | `settings-appearance` | 78x121 | mask8 | - | yes |
+| `appearance` | `settings-cover` | 78x121 | mask8 | - | yes |
+| `appearance` | `settings-covers` | 78x121 | mask8 | - | yes |
+| `appearance` | `settings-moon` | 78x121 | mask8 | - | yes |
+| `appearance` | `settings-theme` | 78x121 | mask8 | - | yes |
+| `balance` | `settings-balance` | 78x121 | mask8 | - | yes |
+| `bass-enhancement` | `settings-bass-enhancement` | 78x121 | mask8 | - | yes |
+| `channels` | `settings-channels` | 78x121 | mask8 | - | yes |
+| `compressor` | `settings-compressor` | 78x121 | mask8 | - | yes |
+| `crossfeed` | `settings-crossfeed` | 78x121 | mask8 | - | yes |
+| `equalizer` | `settings-eq` | 78x121 | mask8 | - | yes |
+| `extension-info` | `codecs` | 78x121 | mask8 | - | yes |
+| `extension-info` | `effects` | 78x121 | mask8 | - | yes |
+| `extension-info` | `extensions` | 78x121 | mask8 | - | yes |
+| `extension-info` | `libraries` | 78x121 | mask8 | - | yes |
+| `extension-info` | `media` | 78x121 | mask8 | - | yes |
+| `extension-info` | `other` | 78x121 | mask8 | - | yes |
+| `extension-info` | `system` | 78x121 | mask8 | - | yes |
+| `fatigue-reduction` | `settings-fatigue-reduction` | 78x121 | mask8 | - | yes |
+| `homebrew` | `apps` | 142x87 | bgra8888 | - | no |
+| `library-sorting` | `settings-sorting` | 78x121 | mask8 | - | yes |
+| `night-shift` | `settings-night-shift` | 78x121 | mask8 | - | yes |
+| `playback-log` | `settings-playback-log` | 78x121 | mask8 | - | yes |
+| `reprise` | `settings-info` | 78x121 | mask8 | - | yes |
+| `sleep-timer` | `moon` | 11x11 | mask8 | - | no |
+| `sound-menu` | `settings-sound` | 78x121 | mask8 | - | yes |
+| `surround` | `settings-surround` | 78x121 | mask8 | - | yes |
+| `usb-debug` | `settings-usb-debug` | 78x121 | mask8 | - | yes |

@@ -6,11 +6,13 @@ import json
 import os
 import re
 import struct
+import subprocess
 import sys
+import tempfile
 import tomllib
 from functools import cache, partial
 from pathlib import Path
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
@@ -18,13 +20,33 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(
     0, str(Path(os.environ.get("SDK", ROOT.parent / "osos-lab/rvx-sdk")).resolve())
 )
+import catalog_package
 import manifest
 import rvx
 
 VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", re.ASCII)
 REPO = re.compile(r"[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+")
 FIRST_PARTY = "RepriseOS/repriseos-extensions"
+CORE = "RepriseOS/repriseos"
+CORE_API = re.compile(
+    r"RVX_API_MAJOR = (\d+),.*?RVX_API = \(RVX_API_MAJOR << 16\) \| (\d+)", re.DOTALL
+)
 MIB = 1024 * 1024
+
+
+def required_libraries(doc):
+    """The required library ids. For SDKs older than RVX API 1.84, which have no
+    libraries(), the table is read here."""
+    if hasattr(manifest, "libraries"):
+        return manifest.libraries(doc)[0]
+    if "libraries" in doc:
+        required = doc["libraries"].get("required", [])
+        if not isinstance(required, list) or not all(
+            isinstance(i, str) for i in required
+        ):
+            raise ValueError("libraries.required is a list of extension ids")
+        return required
+    return manifest.requires(doc)
 
 
 def relative(value):
@@ -100,29 +122,112 @@ def newest(source):
     return candidates[max(candidates)] if candidates else None
 
 
+class HeldBack(Exception):
+    """A verified release whose RVX API no RepriseOS release provides yet."""
+
+    def __init__(self, message, entry):
+        super().__init__(message)
+        self.entry = entry
+
+
+@cache
+def core_releases():
+    result = []
+    for release in releases(CORE):
+        tag = release["tag_name"]
+        if not tag.startswith("v") or not VERSION.fullmatch(tag[1:]):
+            continue
+        # The core declares its API here; releases before RVX lack the file.
+        url = f"https://raw.githubusercontent.com/{CORE}/{quote(tag, safe='')}/payload/rvx/internal.h"
+        try:
+            header = read_url(url, MIB).decode()
+        except HTTPError as exc:
+            if exc.code == 404:
+                continue
+            raise
+        match = CORE_API.search(header)
+        if not match:
+            raise ValueError(f"RepriseOS {tag} declares no recognizable RVX API")
+        result.append((tag[1:], int(match[1]) << 16 | int(match[2])))
+    return sorted(result, key=lambda r: version_key(r[0]))
+
+
+def first_release(api):
+    return next(
+        (v for v, word in core_releases() if word >> 16 == api >> 16 and word >= api),
+        None,
+    )
+
+
+def require_release(identifier, entry):
+    """Raise min_repriseos to the first release whose core loads the entry.
+
+    Raises HeldBack when no release loads it yet.
+    """
+    core = first_release(manifest.api_word(entry["api"]))
+    if not core:
+        raise HeldBack(
+            f"{identifier} {entry['version']} waits for a RepriseOS release with RVX API {entry['api']}",
+            entry,
+        )
+    if version_key(core) > version_key(entry.get("min_repriseos", "0.0.0")):
+        entry["min_repriseos"] = core
+
+
 def required_text(value, name):
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"missing text for {name}")
     return value
 
 
+def package_metadata(document, package):
+    if len(package) < rvx.HEADER.size + 8:
+        raise ValueError("short package manifest")
+    magic, version = struct.unpack_from("<II", package, rvx.HEADER.size)
+    if magic != manifest.MAGIC or version not in (4, 5):
+        raise ValueError(
+            f"unsupported package manifest: {magic:08x}, version {version}"
+        )
+    if version == manifest.VERSION:
+        return catalog_package.verify(tomllib.loads(document.decode()), package)
+
+    sdk = Path(os.environ.get("SDK_V4", ROOT / ".sdk-v4/rvx-sdk")).resolve()
+    if not (sdk / "manifest.py").is_file():
+        raise ValueError(
+            "manifest v4 validation needs SDK_V4 pointing to the v0.5.1 rvx-sdk"
+        )
+    # SDK modules use the same import names, so keep the older SDK in its own process.
+    with tempfile.TemporaryDirectory() as temporary:
+        folder = Path(temporary)
+        manifest_path = folder / "manifest.toml"
+        package_path = folder / "extension.rvx"
+        manifest_path.write_bytes(document)
+        package_path.write_bytes(package)
+        result = subprocess.run(
+            [
+                sys.executable,
+                catalog_package.__file__,
+                str(manifest_path),
+                str(package_path),
+            ],
+            env=os.environ | {"SDK": str(sdk)},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    if result.returncode:
+        raise ValueError(result.stderr.strip())
+    return json.loads(result.stdout)
+
+
 def snapshot(identifier, source, version, read_file, package, release):
-    doc = tomllib.loads(read_file("manifest.toml").decode())
+    document = read_file("manifest.toml")
+    doc = tomllib.loads(document.decode())
     if doc["id"] != identifier or doc["version"] != version:
         raise ValueError("release tag, registered ID and manifest must agree")
     version_key(version)
-    compiled = manifest.compile_manifest(doc)
-    header, _ = rvx.unpack(package)
-    if (
-        header["manifest"] != len(compiled)
-        or package[rvx.HEADER.size : rvx.HEADER.size + len(compiled)] != compiled
-    ):
-        raise ValueError("package contains a different manifest")
-    if rvx.fnv1a(package[rvx.HEADER.size :]) != header["body_hash"]:
-        raise ValueError("package body checksum mismatch")
-    api = manifest.api_word(doc["api"])
-    if header["api"] >> 16 != api >> 16 or header["api"] < api:
-        raise ValueError("package and manifest API mismatch")
+    entry = package_metadata(document, package)
+    entry.setdefault("repository", f"https://github.com/{source['repo']}")
 
     listing = tomllib.loads(read_file("listing.toml").decode())
     allowed = {
@@ -158,12 +263,7 @@ def snapshot(identifier, source, version, read_file, package, release):
             raise ValueError(f"unsupported image dimensions: {filename}")
         return dict(asset(Path(filename).name, data), width=width, height=height)
 
-    entry = {field: doc[field] for field in manifest.TEXT_FIELDS}
     entry.update(
-        category=manifest.category(doc),
-        api=doc["api"],
-        requires=manifest.requires(doc),
-        firmware_id=f"{header['firmware']:08x}",
         repo=source["repo"],
         source_path=source.get("path", ""),
         tag_prefix=source.get("tag_prefix", "v"),
@@ -189,7 +289,7 @@ def snapshot(identifier, source, version, read_file, package, release):
             raise ValueError("models must be a list of iPod model names")
         entry["models"] = models
     icon = listing.get("icon") or next(
-        (a["file"] for a in doc.get("asset", []) if a.get("pane") == "icon"), None
+        (a["file"] for a in doc.get("asset", []) if a.get("kind") == "icon"), None
     )
     if icon:
         entry["icon"] = image(icon)
@@ -234,7 +334,7 @@ def remote(identifier, source, old):
         "commit": sha,
         "published_at": release["published_at"],
     }
-    return snapshot(
+    entry, files = snapshot(
         identifier,
         source,
         version,
@@ -242,6 +342,8 @@ def remote(identifier, source, old):
         package,
         info,
     )
+    require_release(identifier, entry)
+    return entry, files
 
 
 def preview(identifier, source, old, *, packages):
@@ -273,6 +375,11 @@ def published_entries(sources, index):
     return old
 
 
+def catalog_category(doc):
+    """The catalog's category: "library" for a library, else the manifest's."""
+    return "library" if manifest.is_library(doc) else manifest.category(doc)
+
+
 def unavailable_libraries(entry, entries):
     return [
         d for d in entry["requires"] if entries.get(d, {}).get("category") != "library"
@@ -285,6 +392,7 @@ def generate(sources, out, fetch):
     entries = dict(old)
     pending = {}
     errors = []
+    held = set()
     for identifier, source in sources.items():
         try:
             update = fetch(identifier, source, old.get(identifier))
@@ -293,8 +401,11 @@ def generate(sources, out, fetch):
                     old.get(identifier, {}).get("category") == "library"
                     and update[0]["category"] != "library"
                 ):
-                    raise ValueError("a published library must keep its category")
+                    raise ValueError("a published library must stay a library")
                 entries[identifier], pending[identifier] = update
+        except HeldBack as exc:
+            held.add(identifier)
+            print(exc, file=sys.stderr)
         except (
             ValueError,
             TypeError,
@@ -308,10 +419,33 @@ def generate(sources, out, fetch):
         ) as exc:
             errors.append(f"{identifier}: {exc}")
 
-    for identifier, entry in list(entries.items()):
-        missing = unavailable_libraries(entry, entries)
-        if missing:
-            errors.append(f"{identifier}: unavailable libraries {missing}")
+    # Entries published before releases were checked gain min_repriseos.
+    for identifier, entry in old.items():
+        if entry["release"]:
+            try:
+                require_release(identifier, entry)
+            except HeldBack:
+                print(
+                    f"{identifier} {entry['version']} stays listed without min_repriseos",
+                    file=sys.stderr,
+                )
+            except (ValueError, URLError, OSError) as exc:
+                errors.append(f"{identifier}: {exc}")
+
+    # Dropping a library can strand entries checked before it, so repeat.
+    changed = True
+    while changed:
+        changed = False
+        for identifier, entry in list(entries.items()):
+            missing = unavailable_libraries(entry, entries)
+            if not missing:
+                continue
+            changed = True
+            if held.issuperset(missing):
+                held.add(identifier)
+                print(f"{identifier} waits for libraries {missing}", file=sys.stderr)
+            else:
+                errors.append(f"{identifier}: unavailable libraries {missing}")
             pending.pop(identifier, None)
             previous = old.get(identifier)
             if previous and not unavailable_libraries(previous, entries):
@@ -359,7 +493,7 @@ def local_manifest(identifier, source):
     doc = tomllib.loads((folder / "manifest.toml").read_text())
     if doc["id"] != identifier or not (folder / "listing.toml").is_file():
         raise ValueError(f"{identifier}: expected matching local manifest and listing")
-    return {"category": manifest.category(doc), "requires": manifest.requires(doc)}
+    return {"category": catalog_category(doc), "requires": required_libraries(doc)}
 
 
 def review(sources, previous, body=None, index=None):
@@ -375,7 +509,11 @@ def review(sources, previous, body=None, index=None):
             continue
         if identifier not in previous and body is not None:
             submission_body(body, source["repo"])
-        release = remote(identifier, source, None)
+        try:
+            release = remote(identifier, source, None)
+        except HeldBack as exc:
+            print(exc)
+            release = exc.entry, {}
         if not release:
             raise ValueError(
                 f"{identifier}: publish a stable release before submitting"
@@ -385,9 +523,7 @@ def review(sources, previous, body=None, index=None):
             entries.get(identifier, {}).get("category") == "library"
             and entry["category"] != "library"
         ):
-            raise ValueError(
-                f"{identifier}: a published library must keep its category"
-            )
+            raise ValueError(f"{identifier}: a published library must stay a library")
         proposed[identifier] = entries[identifier] = entry
 
     for identifier, entry in proposed.items():
@@ -398,7 +534,11 @@ def review(sources, previous, body=None, index=None):
                 if dep not in local:
                     local[dep] = local_manifest(dep, sources[dep])
             elif dep not in entries:
-                release = remote(dep, sources[dep], None)
+                try:
+                    release = remote(dep, sources[dep], None)
+                except HeldBack as exc:
+                    print(exc)
+                    release = exc.entry, {}
                 if release:
                     entries[dep] = release[0]
         available = entries | local if identifier in local else entries

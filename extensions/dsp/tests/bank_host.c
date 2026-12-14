@@ -7,13 +7,13 @@
 
 static uint32_t irq_calls;
 
-static uint32_t irq_save(void)
+uint32_t rv_irq_save(void)
 {
     irq_calls++;
     return 0;
 }
 
-static void irq_restore(uint32_t state)
+void rv_irq_restore(uint32_t state)
 {
     (void)state;
     irq_calls++;
@@ -24,10 +24,7 @@ uint32_t test_irq_calls(void)
     return irq_calls;
 }
 
-static const struct rv_api api = {
-    .size = sizeof api, .irq_save = irq_save, .irq_restore = irq_restore};
-
-static struct bank bank = {.effect.api = &api};
+static struct bank bank = {0};
 
 void test_publish(const struct bank_set *set)
 {

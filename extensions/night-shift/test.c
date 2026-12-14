@@ -29,10 +29,11 @@ int RTC_ReadDateTime(struct DateTime *out)
     return 1;
 }
 
-void RTC_GetZoneOffsets(int16_t *zone_minutes, uint8_t *dst_minutes)
+int RTC_GetZoneOffsets(int16_t *zone_minutes, uint8_t *dst_minutes)
 {
     *zone_minutes = clock_zone;
     *dst_minutes = clock_dst;
+    return 1;
 }
 
 static uint8_t host_zones[TimeZone_Count * TimeZone_bytes];
@@ -41,8 +42,8 @@ static uint8_t host_preferences[PreferencesFile_time_zone_id + 4];
 static uint8_t host_browser[MediaBrowser_preferences + sizeof(void *)];
 static uint8_t host_app[App_browser + sizeof(void *)];
 void *App = host_app;
-#include "sun.c"
-#include "schedule.c"
+#include "../shared/sun.c"
+#include "../shared/schedule.c"
 #include "night_shift.c"
 
 static int allocations;
@@ -50,22 +51,22 @@ static uint32_t passed[3];
 
 enum { next_result = 3 };
 
-static void *allocate(rv_extension_handle ext, uint32_t bytes)
+void *rv_alloc(rv_extension_handle ext, uint32_t bytes)
 {
     (void)ext;
     allocations++;
     return calloc(1, bytes);
 }
 
-static void release(rv_extension_handle ext, void *ptr)
+void rv_free(rv_extension_handle ext, void *ptr)
 {
     (void)ext;
     allocations--;
     free(ptr);
 }
 
-static uint32_t next(const void *ctx, uint32_t a, uint32_t b, uint32_t c, uint32_t d,
-                     uint32_t e, uint32_t f)
+uint32_t rv_hook_next(const void *ctx, uint32_t a, uint32_t b, uint32_t c, uint32_t d,
+                      uint32_t e, uint32_t f)
 {
     (void)ctx;
     (void)d;
@@ -81,9 +82,7 @@ static void put16(uint8_t *dest, uint16_t value)
 {
     memcpy(dest, &value, sizeof value);
 }
-static const struct rv_api mock = {
-    .alloc = allocate, .free = release, .hook_next = next};
-const struct rv_api *api = &mock;
+
 rv_extension_handle self;
 
 /* Sunrise and sunset against NOAA's formula in double precision, in UTC. */
@@ -127,7 +126,7 @@ static void night_shift_contracts(void)
     /* On loads the warm tables; Off loads the identity ramp and frees them. */
     int out = allocations, loads = gamma_loads;
     night_shift_set(NIGHT_SHIFT_ON);
-    assert(!strcmp(night_shift_caption(), "Warm colors"));
+    assert(!strcmp(night_shift_caption(), "Warm Colors"));
     assert(gamma_loads == loads + 1 && allocations == out + 1);
     assert(gamma_loaded[0][255] == 1020 && gamma_loaded[1][255] == (1020 * 216) >> 8 &&
            gamma_loaded[2][255] == (1020 * 150) >> 8);
@@ -138,7 +137,7 @@ static void night_shift_contracts(void)
     night_shift_set(NIGHT_SHIFT_ON);
     assert(gamma_loads == loads + 1);
     night_shift_set(NIGHT_SHIFT_OFF);
-    assert(!strcmp(night_shift_caption(), "Standard colors"));
+    assert(!strcmp(night_shift_caption(), "Neutral Colors"));
     assert(gamma_loads == loads + 2 && allocations == out);
     assert(gamma_loaded[1][255] == 1020 && gamma_loaded[2][128] == 512);
     assert(night_shift_init_gamma(1, 2, 3, NULL) == next_result && passed[2] == 3);
@@ -146,7 +145,7 @@ static void night_shift_contracts(void)
     /* Auto without a known zone stays neutral and says so. */
     night_shift_set(NIGHT_SHIFT_AUTO);
     assert(gamma_loads == loads + 2);
-    assert(!strcmp(night_shift_caption(), "Set a time zone"));
+    assert(!strcmp(night_shift_caption(), "Set a Time Zone"));
     /* Berlin, 21 June, 23:00 CEST: an hour and a half after sunset. */
     put16(host_zones + 90 * TimeZone_bytes + TimeZone_zone_id, 0x1234);
     memcpy(host_app + App_browser, &(uint8_t *){host_browser}, sizeof(void *));
@@ -210,7 +209,7 @@ static void schedule_contracts(void)
     put16(host_preferences + PreferencesFile_time_zone_id, 0x7777);
     schedule_read(&s);
     assert(s.state == SCHEDULE_NO_ZONE && !schedule_night(&s));
-    assert(!strcmp(schedule_caption(), "Set a time zone"));
+    assert(!strcmp(schedule_caption(), "Set a Time Zone"));
     put16(host_preferences + PreferencesFile_time_zone_id, 0x1234);
     clock_now[DateTime_hour] = 23, clock_now[DateTime_minute] = 0;
 }

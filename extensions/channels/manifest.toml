@@ -1,0 +1,25 @@
+id = "channels"
+name = "Channels"
+description = "Narrow or widen the stereo image, or play mono, one channel in both ears, karaoke or swapped channels."
+version = "0.2.0"
+author = "RepriseOS contributors"
+note = "Ported from Rockbox"
+license = "GPL-3.0-only"
+repository = "https://github.com/RepriseOS/extensions"
+api = "2.12"
+stability = "beta"
+category = "effects"
+
+[[module]]
+name = "main"
+trigger = "always"
+
+[[module]]
+name = "editor"
+trigger = "screen"
+screens = ["editor"]
+
+[[asset]]
+name = "settings-channels"
+file = "assets/settings-channels.png"
+kind = "icon"

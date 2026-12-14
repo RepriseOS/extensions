@@ -1,0 +1,7 @@
+channels = "Channels"
+left_only = "Left Only"
+right_only = "Right Only"
+karaoke = "Karaoke"
+swap = "Swap"
+width = "Width"
+stereo_image = "Stereo image"

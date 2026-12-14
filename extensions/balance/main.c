@@ -11,17 +11,23 @@
 #include "rv_ui.h"
 #include "shared.h"
 
-static const struct rv_api *api;
 static rv_extension_handle self;
 
+static const char *label_text(const struct rv_context *ctx, uint32_t value)
+{
+    (void)ctx;
+    return balance_label(self, value);
+}
+
 static const struct rv_setting settings[] = {
-    RV_SETTING_LABELLED(KEY_BALANCE, "Balance", BALANCE_CENTRE, balance_labels),
+    RV_SETTING_LABELLED(KEY_BALANCE, RV_TEXT(balance), BALANCE_CENTRE, balance_labels,
+                        .label_text = label_text, .caption_text = label_text),
 };
 
 static void setting_changed(uint16_t key)
 {
     (void)key;
-    balance_publish((unsigned int)api->setting_get_int(self, KEY_BALANCE));
+    balance_publish((unsigned int)rv_setting_get_int(self, KEY_BALANCE));
 }
 
 /* The processed output before Apple submits it: (samples, frames, context).
@@ -32,7 +38,7 @@ static uint32_t on_output(uint32_t samples, uint32_t frames, uint32_t context,
     uint32_t rate;
     if (rv_audio_stereo16((const void *)context, frames, 0, UINT32_MAX, &rate))
         balance_process((int16_t *)samples, frames);
-    return api->hook_next(next, samples, frames, context, 0, 0, 0);
+    return rv_hook_next(next, samples, frames, context, 0, 0, 0);
 }
 
 static const struct rv_hook hooks[] = {
@@ -42,9 +48,11 @@ static const struct rv_hook hooks[] = {
 
 static const struct rv_menu_entry entries[] = {
     RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_VOLUME_LIMIT,
-                  RV_ROW_PUSH("Balance", "editor"),
-                  .pane = RV_PANE(.bitmap = RV_BITMAP("settings-balance")),
-                  .caption_setting = KEY_BALANCE),
+                  RV_ROW_PUSH(RV_TEXT(balance), "editor"),
+                  .pane = RV_PANE(.bitmap = RV_BITMAP("settings-balance"),
+                                  .caption_setting = KEY_BALANCE),
+                  .host = "sound-menu", .host_screen = "sound",
+                  .host_after = "volume-limit"),
 };
 
 static const struct rv_descriptor extension = {
@@ -55,11 +63,8 @@ static const struct rv_descriptor extension = {
     RV_ENTRIES(entries),
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    api = core;
     self = handle;
-    balance_start(core);
     return &extension;
 }

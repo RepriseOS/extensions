@@ -1,0 +1,58 @@
+# German, with Apple's terms where macOS and iOS have them.
+appearance = "Erscheinungsbild"
+customize_your_ipod = "iPod anpassen"
+theme = "Design"
+menu_covers = "Menücover"
+now_playing_cover = "Cover in „Sie hören“"
+theme_default = "Design-Standard"
+sunset_to_sunrise = "Sonnenuntergang bis Sonnenaufgang"
+classic = "Classic"
+set_a_time_zone = "Zeitzone festlegen"
+showing_themes = "64 angezeigt, weitere auf dem iPod"
+
+["@manifest"]
+name = "Erscheinungsbild"
+description = "Dunkelmodus, Akzentfarbe und Designs, die die Bildschirme umfärben und die Grafik ersetzen."
+
+[accent]
+label = "Akzentfarbe"
+blue = "Blau"
+teal = "Türkis"
+green = "Grün"
+yellow = "Gelb"
+orange = "Orange"
+red = "Rot"
+pink = "Rosa"
+purple = "Lila"
+graphite = "Graphit"
+
+[dark_mode]
+label = "Dunkelmodus"
+always_dark = "Immer dunkel"
+always_light = "Immer hell"
+theme_only_dark = "Design unterstützt nur den Dunkelmodus"
+theme_only_light = "Design unterstützt nur den hellen Modus"
+
+[covers]
+use_theme_default = "Design-Standard verwenden"
+in_main_and_music = "Cover in Haupt- und Musikmenü"
+icons_in_main_and_music = "Symbole in Haupt- und Musikmenü"
+offer = "Menücover kehren zurück, wenn die Mediathek geladen wird. „Neu laden“ stoppt die Wiedergabe und kehrt zum Hauptmenü zurück. Mit „Später“ wird neu geladen, sobald der iPod eine Minute ohne Wiedergabe im Hauptmenü ruht."
+offer_theme = "Dieses Design zeigt Menücover. Sie kehren zurück, wenn die Mediathek geladen wird. „Neu laden“ stoppt die Wiedergabe und kehrt zum Hauptmenü zurück. Mit „Später“ wird neu geladen, sobald der iPod eine Minute ohne Wiedergabe im Hauptmenü ruht."
+
+[np_cover]
+tilted = "Geneigt"
+flat = "Flach"
+tilted_with_reflection = "Geneigt mit Spiegelung"
+flat_cover = "Flaches Cover"
+
+[problem]
+not_enough_memory = "Nicht genug Arbeitsspeicher"
+restore_artwork = "Grafik nicht wiederhergestellt"
+change_accent = "Akzentfarbe nicht geändert"
+apply_theme = "Design nicht übernommen"
+load_theme = "Design nicht geladen"
+artwork_held = "Grafik von anderer Erweiterung belegt"
+theme_unavailable = "Design nicht verfügbar"
+load_dark_artwork = "Dunkle Grafik nicht geladen"
+load_classic = "Classic nicht geladen"

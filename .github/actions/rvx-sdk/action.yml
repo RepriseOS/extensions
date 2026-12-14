@@ -5,10 +5,19 @@ runs:
   steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
-        repository: lgreitis/osos-lab
-        ref: 4de51b2bb55e6d5e75a10b0005e5eefcc484b9b1
+        repository: RepriseOS/repriseos
+        ref: e8f5f4760dc66af1e3eaefe6a6b9780f625c532e
         path: .sdk
         sparse-checkout: rvx-sdk
         persist-credentials: false
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: RepriseOS/repriseos
+        ref: ecfc24c7bcbfbb956839710063ec37572f01bc36 # v0.5.1, manifest v4
+        path: .sdk-v4
+        sparse-checkout: rvx-sdk
+        persist-credentials: false
     - shell: bash
-      run: echo "SDK=$GITHUB_WORKSPACE/.sdk/rvx-sdk" >> "$GITHUB_ENV"
+      run: |
+        echo "SDK=$GITHUB_WORKSPACE/.sdk/rvx-sdk" >> "$GITHUB_ENV"
+        echo "SDK_V4=$GITHUB_WORKSPACE/.sdk-v4/rvx-sdk" >> "$GITHUB_ENV"

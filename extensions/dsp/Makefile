@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
-main_SOURCES := main.c limiter.c math.c filter.c
-# The cascade multiplies 32 by 32 to 64 bits per coefficient and sample: one
-# ARM instruction each, a library call each in Thumb.
-main_ARM_SOURCES := cascade.c
-include $(or $(SDK),$(error set SDK to an unpacked revola SDK))/rv.mk
+EXTRA_CFLAGS := -DDSP_ARM_CASCADE
+main_SOURCES := main.c math.c filter.c
+# ARM926 long multiplies and multiply-accumulates in the sample loops.
+main_ARM_SOURCES := cascade.c cascade_arm.S limiter.c
+include $(or $(SDK),$(error set SDK to an unpacked RVX SDK))/rv.mk

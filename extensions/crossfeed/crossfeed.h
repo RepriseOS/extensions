@@ -5,8 +5,6 @@
 
 #include <stdint.h>
 
-struct rv_api;
-
 enum { CROSSFEED_OFF, CROSSFEED_SIMPLE, CROSSFEED_CUSTOM };
 
 /* The Custom cross path at one sample rate: the direct gain and the first-order
@@ -41,7 +39,6 @@ void crossfeed_design(struct crossfeed_custom *out, unsigned int rate,
 /* crossfeed.c: `publish` leaves a set for the pump task from any task;
  * `process` runs the set that plays on `frames` interleaved stereo S16 frames in
  * place, on the pump task only. */
-void crossfeed_start(const struct rv_api *core);
 void crossfeed_publish(const struct crossfeed_set *set);
 void crossfeed_process(int16_t *samples, uint32_t frames, uint32_t rate);
 

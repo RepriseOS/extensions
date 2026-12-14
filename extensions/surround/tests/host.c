@@ -1,0 +1,25 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+
+/* The core exports the host tests give surround.c: interrupt masking that counts. */
+
+#include "surround.h"
+#include "rv_api.h"
+
+static uint32_t irq_calls;
+
+uint32_t rv_irq_save(void)
+{
+    irq_calls++;
+    return 0;
+}
+
+void rv_irq_restore(uint32_t state)
+{
+    (void)state;
+    irq_calls++;
+}
+
+uint32_t test_irq_calls(void)
+{
+    return irq_calls;
+}

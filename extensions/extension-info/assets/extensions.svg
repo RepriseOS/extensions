@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="78" height="121" viewBox="0 0 78 121" data-finish="stock-rim">
+  <rect width="78" height="121" fill="black"/>
+  <!-- Cupertino Icons U+F61D, MIT. See LICENSE.cupertino-icons. -->
+  <path fill="white" d="
+    M38.94 35.61 15.65 22.28Q16.11 21.94 16.92 21.36L34.42 11.27Q36.51 10 38.94 10Q41.38 10 43.46 11.27L61.08 21.36Q62 21.94 62.35 22.28Z
+    M37.32 64 36.86 63.77 17.39 52.76Q13.8 50.79 13.8 46.5V27.15Q13.8 26.34 14.03 25.18L37.32 38.51Z
+    M40.68 64V38.51L63.97 25.18Q64.2 26.34 64.2 27.15V46.5Q64.2 50.79 60.61 52.76L41.14 63.77Z"/>
+</svg>

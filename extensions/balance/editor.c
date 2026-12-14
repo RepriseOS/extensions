@@ -11,7 +11,6 @@
 #include "rv_ui.h"
 #include "shared.h"
 
-static const struct rv_api *api;
 static rv_extension_handle self;
 
 enum { DEPTHS = 1 }; /* the wheel edits the one value */
@@ -21,7 +20,7 @@ enum {
     FIELD_GAP = 12,    /* the baseline of the half disc to the field row */
     RADIUS = 110,
     TAG_RADIUS = RADIUS + 14, /* the L and R tags sit just outside the arc */
-    TAG_SCALE = 7,            /* a gain in Q15 shifted down to Q8 for the tag's place */
+    TAG_SCALE = 7, /* a gain in Q15 shifted down to Q8 for the place of a tag or edge */
     TAG_SIZE = 18,
 };
 
@@ -29,7 +28,7 @@ static struct rv_editor editor;
 
 static int position(void)
 {
-    return rv_clamp(api->setting_get_int(self, KEY_BALANCE), 0, BALANCE_STEPS - 1);
+    return rv_clamp(rv_setting_get_int(self, KEY_BALANCE), 0, BALANCE_STEPS - 1);
 }
 
 static int isqrt(int n)
@@ -61,26 +60,23 @@ static void tag_on_arm(const struct rv_canvas *c, int baseline, int gain, int le
     tag(c, left ? c->width / 2 - x : c->width / 2 + x, baseline - h, text);
 }
 
-/* One side of a curve on one row: a run from where it was on the row below to
- * where it is now, so a flat stretch stays joined. `left` mirrors it. */
-static void side(const struct rv_canvas *c, int y, int from, int to, int thickness,
-                 int left, uint8_t color)
+/* One edge of the lobe, from the listener at (cx, cy) out to the arc. It leans
+ * `w` pixels across for 256 up, negative to the left. Positions are in
+ * 1/16 px. The edge starts a pixel up. Its round end then stays above the
+ * baseline. */
+static void edge(const struct rv_canvas *c, int cx, int cy, int w)
 {
-    int centre = c->width / 2;
-    int near = from < to ? from : to;
-    int far = from > to ? from : to;
-    if (left)
-        rv_canvas_rect(c, centre - far - thickness + 1, y, far - near + thickness, 1,
-                       color);
-    else
-        rv_canvas_rect(c, centre + near, y, far - near + thickness, 1, color);
+    int length = isqrt(w * w + 65536);
+    rv_canvas_line(c, cx, cy - 16, cx + RADIUS * 16 * w / length,
+                   cy - RADIUS * 16 * 256 / length, 2, RV_CANVAS_ACCENT);
 }
 
-/* The half disc row by row: the arc and the 45-degree arms in the grid colour,
- * then the lobe. Each arm of the lobe sits at tan(angle) = that ear's gain
- * from the centre line, so the louder ear keeps the Stereo arm at 45 degrees
- * and the quieter ear's arm closes towards the centre line, down to it when
- * that ear is muted. */
+/* The half disc: the lobe washed row by row, the arc and the 45-degree arms
+ * over it in the grid colour, then the lobe's edges and rim in the accent.
+ * Each edge sits at tan(angle) = that ear's gain from the centre line. The
+ * louder ear keeps its edge on the 45-degree Stereo arm. The quieter ear's
+ * edge closes towards the centre line and reaches it when that ear is
+ * muted. */
 static void draw_image(const struct rv_canvas *c, int baseline, int index)
 {
     int centre = c->width / 2;
@@ -89,48 +85,46 @@ static void draw_image(const struct rv_canvas *c, int baseline, int index)
         right_gain = balance_gain((unsigned int)(BALANCE_CENTRE - index));
     else
         left_gain = balance_gain((unsigned int)(index - BALANCE_CENTRE));
-    rv_canvas_header(c, "Stereo image", NULL, 0);
-    int d_below = RADIUS, l_below = 0, r_below = 0;
+    rv_canvas_header(c, rv_text(self, RV_TEXT(stereo_image)), NULL, 0);
     for (int h = 1; h <= RADIUS; h++) {
-        int y = baseline - h;
         int d = isqrt(RADIUS * RADIUS - h * h);
-        side(c, y, d_below, d, 1, 1, RV_CANVAS_GRID);
-        side(c, y, d_below, d, 1, 0, RV_CANVAS_GRID);
         int l = h * left_gain >> 15, r = h * right_gain >> 15;
         if (l > d)
             l = d;
         if (r > d)
             r = d;
-        rv_canvas_rect(c, centre - l, y, l + r + 1, 1, RV_CANVAS_SELECTION);
-        if (h <= d) {
-            side(c, y, h, h, 1, 1, RV_CANVAS_GRID);
-            side(c, y, h, h, 1, 0, RV_CANVAS_GRID);
-        }
-        side(c, y, h == 1 ? l : l_below, l, 2, 1, RV_CANVAS_ACCENT);
-        side(c, y, h == 1 ? r : r_below, r, 2, 0, RV_CANVAS_ACCENT);
-        l_below = l;
-        r_below = r;
-        d_below = d;
+        rv_canvas_rect(c, centre - l, baseline - h, l + r + 1, 1,
+                       RV_CANVAS_ACCENT_WASH);
     }
-    rv_canvas_rect(c, centre - RADIUS, baseline, 2 * RADIUS + 1, 1, RV_CANVAS_GRID);
+    /* The listener sits at the centre of its pixel, in 1/16 px. An arm ends on
+     * the arc at 181/256 of the radius across and up. */
+    int cx = centre * 16 + 8, cy = baseline * 16 + 8, arm = RADIUS * 16 * 181 / 256;
+    rv_canvas_arc(c, cx, cy, RADIUS * 16, 1, 0, -1, 0, 1, RV_CANVAS_FILL);
+    rv_canvas_line(c, cx, cy, cx - arm, cy - arm, 1, RV_CANVAS_FILL);
+    rv_canvas_line(c, cx, cy, cx + arm, cy - arm, 1, RV_CANVAS_FILL);
+    int left_w = left_gain >> TAG_SCALE, right_w = right_gain >> TAG_SCALE;
+    edge(c, cx, cy, -left_w);
+    edge(c, cx, cy, right_w);
+    rv_canvas_arc(c, cx, cy, RADIUS * 16, right_w, -256, -left_w, -256, 2,
+                  RV_CANVAS_ACCENT);
+    rv_canvas_rect(c, centre - RADIUS, baseline, 2 * RADIUS + 1, 1, RV_CANVAS_FILL);
     tag_on_arm(c, baseline, left_gain, 1, "L");
     tag_on_arm(c, baseline, right_gain, 0, "R");
 }
 
 static void draw_field(const struct rv_canvas *c, int height)
 {
-    static const char *const title = "Balance";
-    const char *value = balance_labels[position()];
+    const char *title = rv_text(self, RV_TEXT(balance));
+    const char *value = balance_label(self, (uint32_t)position());
     uint8_t state = RV_CELL_EDITING;
     rv_canvas_fields(c, height - FIELD_HEIGHT, FIELD_HEIGHT, &title, &value, &state, 1);
 }
 
-static void draw(const struct rv_context *ctx, const struct rv_gfx *g, int width,
-                 int height)
+static void draw(const struct rv_context *ctx, int width, int height)
 {
     struct rv_canvas c;
     (void)ctx;
-    rv_canvas_begin(&c, g, width, height);
+    rv_canvas_begin(&c, width, height);
     draw_image(&c, height - FIELD_HEIGHT - FIELD_GAP, position());
     draw_field(&c, height);
 }
@@ -139,7 +133,7 @@ static void draw(const struct rv_context *ctx, const struct rv_gfx *g, int width
 static void set_position(int next)
 {
     if (next != position())
-        api->setting_set_int(self, KEY_BALANCE, next);
+        rv_setting_set_int(self, KEY_BALANCE, next);
 }
 
 static int input(const struct rv_context *ctx, const struct rv_input *input)
@@ -159,7 +153,7 @@ static int input(const struct rv_context *ctx, const struct rv_input *input)
     default:
         break;
     }
-    api->ui_invalidate(self);
+    rv_ui_invalidate(self, NULL);
     return 1;
 }
 
@@ -171,7 +165,7 @@ static void opened(const struct rv_context *ctx)
 }
 
 static const struct rv_screen screens[] = {
-    RV_SCREEN_CANVAS("editor", "Balance", draw, input,
+    RV_SCREEN_CANVAS("editor", RV_TEXT(balance), draw, input,
                      .transition = RV_TRANSITION_FROM_PANE, .opened = opened),
 };
 
@@ -180,10 +174,8 @@ static const struct rv_descriptor module = {
     RV_SCREENS(screens),
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    api = core;
     self = handle;
     return &module;
 }

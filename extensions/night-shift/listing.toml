@@ -1,9 +1,9 @@
-details = "Press Select on Night Shift in Settings to cycle through Auto, On and Off. Auto follows sunset and sunrise in the iPod’s time zone."
+details = "Night Shift in Settings opens a choice of Auto, On and Off; while the Appearance extension runs the row sits in its menu after Dark Mode. Auto follows sunset and sunrise in the iPod’s time zone."
 
 [[screenshots]]
 file = "screenshots/settings.png"
-alt = "Night Shift On. The Settings screen has a warm amber tint."
+alt = "Night Shift On. The Appearance screen has a warm amber tint."
 
 [[screenshots]]
 file = "screenshots/settings-off.png"
-alt = "Night Shift Off. The same Settings screen has its standard colors."
+alt = "Night Shift Off. The same Appearance screen has its neutral colors."

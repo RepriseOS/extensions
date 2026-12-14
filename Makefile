@@ -1,29 +1,64 @@
 # SPDX-License-Identifier: GPL-3.0-only
 SDK ?= ../osos-lab/rvx-sdk
 OUT ?= build
-extensions := balance crossfeed dsp night-light night-shift playback-log
+extensions := album-artists appearance balance bass-enhancement battery-percentage \
+              channels chapter-marks chapter-menu clicker-modes compressor \
+              cover-grid crossfeed dsp equalizer eu-volume-limit extension-info \
+              fast-seek fatigue-reduction file-info homebrew iap-auth-bypass \
+              languages library-sorting long-audio-fix night-light night-shift playback-log \
+              playback-queue progress-indicator sleep-timer sound-menu surround \
+              usb-debug
 
 .PHONY: all $(extensions)
-all: $(extensions)
+all: $(extensions) $(OUT)/assets.json
 
 $(extensions):
 	$(MAKE) -C extensions/$@ all SDK="$(abspath $(SDK))" OUT="$(abspath $(OUT))/.work/$@"
 	@mkdir -p "$(OUT)/Extensions"
 	cp "$(OUT)/.work/$@/$@.rvx" "$(OUT)/Extensions/$@.rvx"
 
+# The bitmap assets of the core and every extension, for the theme tooling
+# (themes/docs/catalog.md).
+$(OUT)/assets.json: $(extensions)
+	cat "$(abspath $(SDK))/assets.json" > $@
+	@for extension in $(extensions); do \
+	    $(PYTHON) "$(abspath $(SDK))/assets.py" extensions/$$extension/manifest.toml \
+	        "$(OUT)/Extensions/$$extension.rvx" >> $@ || exit 1; \
+	done
+
 .PHONY: check
 check:
+	$(PYTHON) extensions/album-artists/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/appearance/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/balance/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/bass-enhancement/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/battery-percentage/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/channels/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/compressor/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/chapter-marks/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/chapter-menu/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/cover-grid/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/crossfeed/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/dsp/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/equalizer/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/fatigue-reduction/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/file-info/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/library-sorting/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/surround/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/progress-indicator/tests/run.py "$(abspath $(SDK))"
 	@mkdir -p "$(OUT)"
 	$(CC) $(TEST_FLAGS) extensions/night-light/test.c -o "$(OUT)/test-night-light"
 	"$(OUT)/test-night-light"
-	$(CC) $(TEST_FLAGS) extensions/night-shift/test.c -o "$(OUT)/test-night-shift"
+	$(CC) $(TEST_FLAGS) $(call text_flags,night-shift) -Iextensions/shared \
+	    extensions/night-shift/test.c -o "$(OUT)/test-night-shift"
 	"$(OUT)/test-night-shift"
-	$(CC) $(TEST_FLAGS) extensions/playback-log/test.c -o "$(OUT)/test-playback-log"
+	$(CC) $(TEST_FLAGS) $(call text_flags,playback-log) extensions/playback-log/test.c \
+	    -o "$(OUT)/test-playback-log"
 	"$(OUT)/test-playback-log"
 
 PYTHON ?= python3
+# The text ids and an English rv_text for a host test (extensions/shared/testtext.py).
+text_flags = $$($(PYTHON) extensions/shared/testtext.py "$(abspath $(SDK))" \
+    extensions/$(1) "$(abspath $(OUT))/.text/$(1)")
 TEST_FLAGS := -std=c11 -I"$(abspath $(SDK))" -fsanitize=address,undefined \
               -fno-sanitize=alignment -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast

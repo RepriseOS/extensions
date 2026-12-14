@@ -1,11 +1,16 @@
 id = "night-shift"
 name = "Night Shift"
 description = "Warm the display manually or follow sunset and sunrise in the iPod's time zone."
-version = "0.1.2"
-author = "RepriseOS and RevolaOS contributors"
+version = "0.2.0"
+author = "RepriseOS contributors"
 license = "GPL-3.0-only"
-api = "1.81"
+repository = "https://github.com/RepriseOS/extensions"
+api = "2.12"
+stability = "beta"
 category = "system"
+
+[libraries]
+optional = ["reprise"]
 
 [[module]]
 name = "main"
@@ -14,4 +19,4 @@ trigger = "always"
 [[asset]]
 name = "settings-night-shift"
 file = "assets/settings-night-shift.png"
-pane = "icon"
+kind = "icon"

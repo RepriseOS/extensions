@@ -5,6 +5,7 @@ on:
     paths:
       - catalog/sources.toml
       - tools/catalog.py
+      - tools/catalog_package.py
       - .github/workflows/submission.yml
       - .github/actions/rvx-sdk/action.yml
 

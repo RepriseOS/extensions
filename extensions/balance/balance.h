@@ -5,8 +5,6 @@
 
 #include <stdint.h>
 
-struct rv_api;
-
 /* The setting is a position: BALANCE_CENTRE in the middle, BALANCE_DECIBELS
  * steps of a decibel to each side and one more that mutes the ear. */
 enum {
@@ -22,7 +20,6 @@ int32_t balance_gain(unsigned int steps);
 /* `publish` leaves the position for the pump task from any task; `process`
  * runs what plays on `frames` interleaved stereo S16 frames in place, on the
  * pump task only. */
-void balance_start(const struct rv_api *core);
 void balance_publish(unsigned int index);
 void balance_process(int16_t *samples, uint32_t frames);
 

@@ -2,4 +2,5 @@
 
 #include "modes.h"
 
-const char *const mode_labels[MODE_LABELS] = {"Off", "Simple", "Custom"};
+const rv_text_id mode_labels[MODE_LABELS] = {RV_TEXT_STOCK(off), RV_TEXT(simple),
+                                             RV_TEXT_STOCK(custom)};

@@ -4,9 +4,9 @@
  * the five values of the Custom cross path. One curve is the ear's own
  * channel, the other the channel fed across; in Custom the first is flat at
  * the direct gain and the second a shelf at the cross gain in the bass and the
- * attenuation above the cutoff, both lower by the precut. The wheel picks a
- * value, Select edits it, holding Select puts it back to its default and Menu
- * steps back out. Every change plays at once. */
+ * attenuation above the cutoff, both lower by the precut. The wheel picks Mode
+ * or, in Custom, a Custom value. Select edits it, holding Select puts it back
+ * to its default and Menu steps back out. Every change plays at once. */
 
 #include "labels.h"
 #include "rv_canvas.h"
@@ -14,13 +14,13 @@
 #include "rv_ui.h"
 #include "shared.h"
 
-static const struct rv_api *api;
-static rv_extension_handle self;
+rv_extension_handle self;
 
 enum { DEPTH_PARAMETER, DEPTH_EDIT, DEPTHS };
 
-static const char *const titles[PARAM_COUNT] = {"Mode",  "Precut", "Direct",
-                                                "Cross", "Highs",  "Cutoff"};
+static const rv_text_id title_ids[PARAM_COUNT] = {
+    RV_TEXT_STOCK(mode), RV_TEXT_STOCK(precut), RV_TEXT(direct),
+    RV_TEXT(cross),      RV_TEXT(highs),        RV_TEXT(cutoff)};
 static const uint8_t keys[PARAM_COUNT] = {KEY_MODE,  KEY_PRECUT, KEY_DIRECT,
                                           KEY_CROSS, KEY_HF,     KEY_CUTOFF};
 static const uint8_t counts[PARAM_COUNT] = {MODE_LABELS,  PRECUT_LABELS, DIRECT_LABELS,
@@ -36,8 +36,8 @@ enum {
     INLINE_TOP = 141, /* Mode | Precut, title left and value right */
     INLINE_HEIGHT = 27,
     INLINE_COUNT = PARAM_DIRECT,
-    CELL_TOP =
-        INLINE_TOP + INLINE_HEIGHT + 1, /* the cells run to the bottom of the canvas */
+    CELL_TOP = INLINE_TOP + INLINE_HEIGHT +
+        1, /* the cells run to the bottom of the canvas */
     CELL_COUNT = PARAM_COUNT - INLINE_COUNT,
 };
 
@@ -58,7 +58,7 @@ static struct {
 
 static int value(int parameter)
 {
-    return rv_clamp(api->setting_get_int(self, keys[parameter]), 0,
+    return rv_clamp(rv_setting_get_int(self, keys[parameter]), 0,
                     counts[parameter] - 1);
 }
 
@@ -86,14 +86,15 @@ static void draw_plot(const struct rv_canvas *c)
     static const char *const scale[] = {"0", "-12", "-24"};
     int off = value(PARAM_MODE) == CROSSFEED_OFF;
     int same_side = off || editor.parameter == PARAM_DIRECT;
-    uint8_t same_color = same_side ? RV_CANVAS_ACCENT : RV_CANVAS_INACTIVE;
-    uint8_t other_color = same_side ? RV_CANVAS_INACTIVE : RV_CANVAS_ACCENT;
-    const struct rv_canvas_legend legend[] = {{"Same side", same_color},
-                                              {"Other side", other_color}};
+    uint8_t same_color = same_side ? RV_CANVAS_ACCENT : RV_CANVAS_DIM;
+    uint8_t other_color = same_side ? RV_CANVAS_DIM : RV_CANVAS_ACCENT;
+    const struct rv_canvas_legend legend[] = {
+        {rv_text(self, RV_TEXT(same_side)), same_color},
+        {rv_text(self, RV_TEXT(other_side)), other_color}};
 
     rv_plot_ticks(c, &plot, ticks, 4, TICK_TOP, TICK_HEIGHT);
     rv_plot_grid(c, &plot, scale, 3);
-    rv_canvas_header(c, "Each ear hears", legend, 2);
+    rv_canvas_header(c, rv_text(self, RV_TEXT(each_ear_hears)), legend, 2);
     if (same_side) {
         if (!off)
             rv_plot_curve(c, &plot, editor.other, 2, other_color);
@@ -104,34 +105,50 @@ static void draw_plot(const struct rv_canvas *c)
     }
 }
 
-/* The Custom values read inactive while another mode plays; they still edit. */
+/* Simple's cross path, H = c2 z^-2 / (1 - (1 - c1) z^-1 + 2 c2 z^-2) from
+ * response.c, in Custom's terms. At 0 Hz H = c2 / (c1 + 2 c2), -12.3 dB at
+ * every rate. The ear's own channel 1 - H plays at -2.4 dB there. At 44.1 kHz,
+ * the plot's rate, H is 3 dB lower at 727 Hz. It keeps falling about 6 dB per
+ * octave, so Highs has no value. Simple has no precut. */
+static const char *const simple_values[PARAM_COUNT] = {NULL,       "0.0 dB", "-2.4 dB",
+                                                       "-12.3 dB", "-",      "730 Hz"};
+/* Off plays the own channel untouched and nothing across. */
+static const char *const off_values[PARAM_COUNT] = {NULL, "-", "0.0 dB", "-", "-", "-"};
+
+/* Outside Custom the Custom values read inactive and show what the mode plays.
+ * Custom shows the stored values. */
 static void draw_parameters(const struct rv_canvas *c)
 {
     char text[PARAM_COUNT][LABEL_BYTES];
     const char *values[PARAM_COUNT];
     uint8_t states[PARAM_COUNT];
-    int custom = value(PARAM_MODE) == CROSSFEED_CUSTOM;
+    int mode = value(PARAM_MODE);
     for (int parameter = 0; parameter < PARAM_COUNT; parameter++) {
         values[parameter] =
             crossfeed_label(parameter, value(parameter), text[parameter]);
         states[parameter] = parameter != editor.parameter      ? RV_CELL_IDLE
                             : editor.input.depth == DEPTH_EDIT ? RV_CELL_EDITING
                                                                : RV_CELL_SELECTED;
-        if (!custom && parameter != PARAM_MODE)
+        if (mode != CROSSFEED_CUSTOM && parameter != PARAM_MODE) {
+            values[parameter] = mode == CROSSFEED_SIMPLE ? simple_values[parameter]
+                                                         : off_values[parameter];
             states[parameter] |= RV_CELL_MUTED;
+        }
     }
+    const char *titles[PARAM_COUNT];
+    for (int i = 0; i < PARAM_COUNT; i++)
+        titles[i] = rv_text(self, title_ids[i]);
     rv_canvas_fields(c, INLINE_TOP, INLINE_HEIGHT, titles, values, states,
                      INLINE_COUNT);
     rv_canvas_cells(c, CELL_TOP, c->height - CELL_TOP, titles + INLINE_COUNT,
                     values + INLINE_COUNT, states + INLINE_COUNT, CELL_COUNT);
 }
 
-static void draw(const struct rv_context *ctx, const struct rv_gfx *g, int width,
-                 int height)
+static void draw(const struct rv_context *ctx, int width, int height)
 {
     struct rv_canvas c;
     (void)ctx;
-    rv_canvas_begin(&c, g, width, height);
+    rv_canvas_begin(&c, width, height);
     draw_plot(&c);
     draw_parameters(&c);
 }
@@ -139,7 +156,10 @@ static void draw(const struct rv_context *ctx, const struct rv_gfx *g, int width
 static void wheel(int delta)
 {
     if (editor.input.depth == DEPTH_PARAMETER) {
-        editor.parameter = rv_clamp(editor.parameter + delta, 0, PARAM_COUNT - 1);
+        /* The Custom values play only in Custom. The wheel stops at Mode in the
+         * other modes. */
+        int last = value(PARAM_MODE) == CROSSFEED_CUSTOM ? PARAM_COUNT - 1 : PARAM_MODE;
+        editor.parameter = rv_clamp(editor.parameter + delta, 0, last);
         return;
     }
     int previous = value(editor.parameter);
@@ -147,7 +167,7 @@ static void wheel(int delta)
     if (next == previous)
         return;
     /* Main republishes from setting_changed, so the change plays at once. */
-    api->setting_set_int(self, keys[editor.parameter], next);
+    rv_setting_set_int(self, keys[editor.parameter], next);
     compute_curve();
 }
 
@@ -157,7 +177,7 @@ static void reset(void)
     if (value(editor.parameter) == defaults[editor.parameter])
         return;
     /* Main republishes from setting_changed, so the change plays at once. */
-    api->setting_set_int(self, keys[editor.parameter], defaults[editor.parameter]);
+    rv_setting_set_int(self, keys[editor.parameter], defaults[editor.parameter]);
     compute_curve();
 }
 
@@ -178,7 +198,7 @@ static int input(const struct rv_context *ctx, const struct rv_input *input)
     default:
         break;
     }
-    api->ui_invalidate(self);
+    rv_ui_invalidate(self, NULL);
     return 1;
 }
 
@@ -191,7 +211,7 @@ static void opened(const struct rv_context *ctx)
 }
 
 static const struct rv_screen screens[] = {
-    RV_SCREEN_CANVAS("editor", "Crossfeed", draw, input,
+    RV_SCREEN_CANVAS("editor", RV_TEXT(crossfeed), draw, input,
                      .transition = RV_TRANSITION_FROM_PANE, .opened = opened),
 };
 
@@ -200,10 +220,8 @@ static const struct rv_descriptor module = {
     RV_SCREENS(screens),
 };
 
-const struct rv_descriptor *rv_module_entry(const struct rv_api *core,
-                                            rv_extension_handle handle)
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    api = core;
     self = handle;
     return &module;
 }

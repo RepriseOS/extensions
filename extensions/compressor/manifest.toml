@@ -1,0 +1,28 @@
+id = "compressor"
+name = "Compressor"
+description = "Turn loud passages down so quiet ones can be heard without touching the volume."
+version = "0.2.0"
+author = "RepriseOS contributors"
+note = "Ported from Rockbox"
+license = "GPL-3.0-only"
+repository = "https://github.com/RepriseOS/extensions"
+api = "2.12"
+stability = "beta"
+category = "effects"
+
+[libraries]
+required = ["dsp"]
+
+[[module]]
+name = "main"
+trigger = "always"
+
+[[module]]
+name = "editor"
+trigger = "screen"
+screens = ["editor"]
+
+[[asset]]
+name = "settings-compressor"
+file = "assets/settings-compressor.png"
+kind = "icon"

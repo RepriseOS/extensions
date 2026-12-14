@@ -26,7 +26,9 @@ struct osos_media_entry {
         } group;
     };
 
-    uint16_t groups, tracks;
+    /* The core widens the track count to this word and keeps the container
+     * count in the upper half of `flags`. */
+    uint32_t tracks;
 };
 
 struct osos_media_record {
@@ -167,6 +169,12 @@ static inline void osos_file_close(void *handle)
 {
     typedef int (*fn)(void *);
     ((fn)ADDR_File_CloseLegacyHandle)(handle);
+}
+
+static inline int osos_file_delete(const struct osos_path *path)
+{
+    typedef int (*fn)(const struct osos_path *);
+    return ((fn)ADDR_File_DeleteLegacyPath)(path);
 }
 
 static inline uint32_t osos_media_item_sample_rate(const struct osos_media_item *item)

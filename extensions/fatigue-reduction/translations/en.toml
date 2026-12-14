@@ -1,0 +1,5 @@
+fatigue_reduction = "Fatigue Reduction"
+weak = "Weak"
+moderate = "Moderate"
+strong = "Strong"
+response = "Response"

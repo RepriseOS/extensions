@@ -1,0 +1,299 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+
+#include "look.h"
+#include "ext.h"
+#include "osos-2.0.5.h"
+#include "assets.h"
+#include "dark_mode.h"
+#include "latch.h"
+#include "render.h"
+#include "rv_libc.h"
+#include "selection_bar.h"
+#include "services.h"
+#include "style.h"
+#include "theme.h"
+#include <stddef.h>
+
+struct look_state look_state;
+static int switcher_loaded; /* the switch module is held until finish releases it */
+static int busy;            /* a switch is writing settings */
+static int theming_off;     /* a restore failed: no theming until the next boot */
+static rv_text_id problem;  /* what the last switch could not do; 0 for nothing */
+static enum look_pane problem_at; /* the pane that shows it */
+static int
+    standing_in; /* Classic is on screen for a stored theme whose file is missing */
+
+/* The canvas roles handed to the core. */
+static rv_color canvas_roles[RV_COLOR_ROLE_COUNT];
+
+const struct look *look_active(void)
+{
+    return &look_state.active;
+}
+
+/* Whether the look has the other appearance to switch to. */
+static int look_dark_available(void)
+{
+    return !look_state.active.id[0] || look_state.active.appearances ==
+                                           (RVT_APPEARANCE_LIGHT | RVT_APPEARANCE_DARK);
+}
+
+const char *look_appearance_note(void)
+{
+    if (look_dark_available())
+        return NULL;
+    return rv_text(self, look_state.active.appearances == RVT_APPEARANCE_DARK
+                             ? RV_TEXT(dark_mode, theme_only_dark)
+                             : RV_TEXT(dark_mode, theme_only_light));
+}
+
+const char *look_problem(enum look_pane pane)
+{
+    return problem && problem_at == pane ? rv_text(self, problem) : NULL;
+}
+
+int look_busy(void)
+{
+    return busy;
+}
+
+int look_theming_off(void)
+{
+    return theming_off;
+}
+
+void look_volume_changed(void)
+{
+    const struct look *active = &look_state.active;
+    look_state.stock_checked = 0;
+    if (active->id[0] && !theme_file_matches(active->id, active->header_crc)) {
+        assets_drop();
+        assets_bind();
+    }
+}
+
+#define OPAQUE 0xff000000u
+
+static rv_color argb(const uint8_t *color)
+{
+    return OPAQUE | (uint32_t)color[0] << 16 | (uint32_t)color[1] << 8 | color[2];
+}
+
+static void apply_roles(void)
+{
+    uint8_t bar[3][4];
+    if (!style_not_stock()) {
+        rv_ui_set_colors(self, NULL);
+        return;
+    }
+    canvas_roles[RV_COLOR_BACKGROUND] = argb(style_color(RVT_ROLE_BACKGROUND));
+    canvas_roles[RV_COLOR_TEXT] = argb(style_color(RVT_ROLE_TEXT));
+    canvas_roles[RV_COLOR_HIGHLIGHT] = argb(style_color(RVT_ROLE_SELECTION));
+    canvas_roles[RV_COLOR_HIGHLIGHT_TEXT] = argb(style_color(RVT_ROLE_ON_ACCENT));
+    canvas_roles[RV_COLOR_DIM] = argb(style_color(RVT_ROLE_DIM));
+    canvas_roles[RV_COLOR_PARAGRAPH] = argb(style_color(RVT_ROLE_PARAGRAPH));
+    canvas_roles[RV_COLOR_ACCENT_TEXT] = argb(style_color(RVT_ROLE_ACCENT_TEXT));
+    canvas_roles[RV_COLOR_FILL] = argb(style_color(RVT_ROLE_FILL));
+    canvas_roles[RV_COLOR_SEPARATOR] = argb(style_color(RVT_ROLE_SEPARATOR));
+    canvas_roles[RV_COLOR_ACCENT_WASH] = argb(style_color(RVT_ROLE_ACCENT_WASH));
+    /* The bar the lists get: the look's stops, or the stock ones when the
+     * stock bar stays. The RAM renderer draws no bottom line. */
+    if (style_selection_bar(bar)) {
+        canvas_roles[RV_COLOR_SELECTION_TOP_LINE] = argb(bar[2]);
+        canvas_roles[RV_COLOR_SELECTION_START] = argb(bar[0]);
+        canvas_roles[RV_COLOR_SELECTION_END] =
+            canvas_roles[RV_COLOR_SELECTION_BOTTOM_LINE] = argb(bar[1]);
+    } else {
+        canvas_roles[RV_COLOR_SELECTION_TOP_LINE] = OPAQUE | SelectionBarColor_TopLine;
+        canvas_roles[RV_COLOR_SELECTION_START] =
+            OPAQUE | SelectionBarColor_GradientStart;
+        canvas_roles[RV_COLOR_SELECTION_END] = OPAQUE | SelectionBarColor_GradientEnd;
+        canvas_roles[RV_COLOR_SELECTION_BOTTOM_LINE] =
+            OPAQUE | SelectionBarColor_BottomLine;
+    }
+    rv_ui_set_colors(self, canvas_roles);
+}
+
+static uint32_t theme_setting(char id[RVT_ID_BYTES])
+{
+    memset(id, 0, RVT_ID_BYTES);
+    return rv_setting_read(self, KEY_THEME, id, RVT_ID_BYTES - 1);
+}
+
+/* Writes the settings to say what is on the screen; `asked` is the appearance
+ * the action wanted. Auto stays while the screen shows what it asked for. */
+static void settings_write_back(int asked)
+{
+    char id[RVT_ID_BYTES];
+    busy = 1;
+    theme_setting(id);
+    if (!standing_in && memcmp(id, look_state.active.id, RVT_ID_BYTES))
+        rv_setting_write(self, KEY_THEME, RV_SETTING_TYPE_STRING,
+                           look_state.active.id,
+                           (uint32_t)strlen(look_state.active.id));
+    if (asked != look_state.active.dark)
+        rv_setting_set_int(self, KEY_DARK,
+                             look_state.active.dark ? DARK_ON : DARK_OFF);
+    if ((unsigned)rv_setting_get_int(self, KEY_ACCENT) != look_state.active.accent)
+        rv_setting_set_int(self, KEY_ACCENT, (int32_t)look_state.active.accent);
+    busy = 0;
+}
+
+static const struct switch_service *switcher_load(void)
+{
+    switcher_loaded = rv_module_load(self, SWITCH_MODULE) == RV_OK;
+    return switcher_loaded ? rv_module_service(self, SWITCH_MODULE) : NULL;
+}
+
+static void switcher_unload(void)
+{
+    if (switcher_loaded)
+        rv_module_unload(self, SWITCH_MODULE);
+    switcher_loaded = 0;
+}
+
+/* After a switch or an accent change, `accent` saying which: the settings,
+ * the canvas colours, the draw hooks, the cached drawings and the screens
+ * follow what is there; the switch module is let go. */
+static void finish(enum switch_result result, int asked, int accent,
+                   enum look_pane pane)
+{
+    if (result != SWITCH_OK && !problem)
+        problem = result == SWITCH_RESTORE_FAILED ? RV_TEXT(problem, restore_artwork)
+                  : accent                        ? RV_TEXT(problem, change_accent)
+                  : result == SWITCH_RECOVERED    ? RV_TEXT(problem, apply_theme)
+                                                  : RV_TEXT(problem, load_theme);
+    if (problem)
+        problem_at = pane;
+    if (result == SWITCH_RESTORE_FAILED) {
+        theming_off = 1;
+        busy = 1;
+        rv_setting_set_int(self, KEY_AVAILABLE, 0);
+        busy = 0;
+    }
+    switcher_unload();
+    settings_write_back(asked);
+    apply_roles();
+    /* Binding again after an accent change makes the core decode the
+     * pictures on screen anew, so tinted extension bitmaps take the colour. */
+    if (!assets_bind() && !accent && !problem) {
+        problem = RV_TEXT(problem, artwork_held);
+        problem_at = PANE_THEME;
+    }
+    if (!render_bind(style_not_stock()) && !problem) {
+        problem = RV_TEXT(problem, not_enough_memory);
+        problem_at = pane;
+    }
+    selection_bar_apply();
+    rv_ui_refresh(self, "theme");
+    rv_ui_redraw(self);
+    latch_finish();
+}
+
+void look_switch(const char *id, int dark, unsigned accent, enum look_pane pane)
+{
+    struct look look;
+    struct pack_place pack = {0, 0};
+    struct rv_file *file = NULL;
+    const struct switch_service *switcher;
+    enum switch_result result = SWITCH_LOAD_FAILED;
+    enum look_pane at = pane;
+    int asked = dark;
+    memset(&look, 0, sizeof look);
+    if (!latch_begin()) {
+        /* Presses queued behind a switch change nothing; the settings follow the screen. */
+        settings_write_back(dark_mode_wanted());
+        return;
+    }
+    problem = 0;
+    standing_in = 0;
+    if (id[0]) {
+        enum theme_result opened = theme_open(id, dark, &file, &look, &pack);
+        if (opened == THEME_UNAVAILABLE) {
+            /* Classic in the same appearance and accent, the stored theme kept. */
+            problem = RV_TEXT(problem, theme_unavailable);
+            standing_in = 1;
+            id = "";
+        } else {
+            if (opened == THEME_NOT_IN_APPEARANCE &&
+                !memcmp(look.id, look_state.active.id, RVT_ID_BYTES) &&
+                look.dark == look_state.active.dark &&
+                accent == look_state.active.accent) {
+                /* The theme's one appearance is on the screen already: only
+                 * the settings have to say so. */
+                rv_file_close(self, file);
+                finish(SWITCH_OK, asked, 0, pane);
+                return;
+            }
+            dark = look.dark;
+        }
+    }
+    look.dark = dark;
+    look.accent = accent;
+    if (!id[0] &&
+        (!look_file_open(&look, &file) || !look_pack_place(file, &look, &pack))) {
+        problem =
+            dark ? RV_TEXT(problem, load_dark_artwork) : RV_TEXT(problem, load_classic);
+        if (dark)
+            at = PANE_DARK;
+    } else if (!(switcher = switcher_load())) {
+        problem = RV_TEXT(problem, not_enough_memory);
+    } else {
+        result = switcher->apply(file, &look, &pack);
+    }
+    if (file)
+        rv_file_close(self, file);
+    finish(result, asked, 0, at);
+}
+
+void look_select(const char *id)
+{
+    look_switch(id, dark_mode_wanted(),
+                (unsigned)rv_setting_get_int(self, KEY_ACCENT), PANE_THEME);
+}
+
+void look_accent(unsigned accent)
+{
+    const struct switch_service *switcher;
+    if (accent == look_state.active.accent)
+        return;
+    int asked = dark_mode_wanted();
+    /* No pack holds the colours while Classic light shows Apple's. A switch
+     * loads Classic's pack with the accent. Classic dark's pack art takes the
+     * accent's hue. A switch derives that art again before the hue. */
+    if (!style_loaded() || (style_dark() && !style_from_theme())) {
+        /* Classic standing in for a stored theme tries that theme again. */
+        char id[RVT_ID_BYTES];
+        if (standing_in)
+            theme_setting(id);
+        look_switch(standing_in ? id : look_state.active.id, asked, accent,
+                    PANE_ACCENT);
+        return;
+    }
+    if (!latch_begin()) {
+        settings_write_back(asked);
+        return;
+    }
+    problem = 0;
+    if (!(switcher = switcher_load())) {
+        problem = RV_TEXT(problem, not_enough_memory);
+        finish(SWITCH_LOAD_FAILED, asked, 1, PANE_ACCENT);
+        return;
+    }
+    finish(switcher->accent(accent), asked, 1, PANE_ACCENT);
+}
+
+void look_unload(void)
+{
+    const struct switch_service *switcher = switcher_load();
+    if (switcher)
+        switcher->restore_all();
+    switcher_unload();
+    assets_release();
+    assets_drop();
+    latch_unload();
+    render_bind(0);
+    selection_bar_restore();
+    rv_ui_set_colors(self, NULL);
+    rv_ui_redraw(self);
+}

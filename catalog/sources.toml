@@ -3,6 +3,11 @@ repo = "RepriseOS/repriseos-extensions"
 path = "extensions/balance"
 tag_prefix = "balance/v"
 
+[cover-grid]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/cover-grid"
+tag_prefix = "cover-grid/v"
+
 [crossfeed]
 repo = "RepriseOS/repriseos-extensions"
 path = "extensions/crossfeed"
@@ -12,6 +17,11 @@ tag_prefix = "crossfeed/v"
 repo = "RepriseOS/repriseos-extensions"
 path = "extensions/night-light"
 tag_prefix = "night-light/v"
+
+[appearance]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/appearance"
+tag_prefix = "appearance/v"
 
 [night-shift]
 repo = "RepriseOS/repriseos-extensions"
@@ -27,3 +37,135 @@ tag_prefix = "playback-log/v"
 repo = "RepriseOS/repriseos-extensions"
 path = "extensions/dsp"
 tag_prefix = "dsp/v"
+
+[album-artists]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/album-artists"
+tag_prefix = "album-artists/v"
+
+[file-info]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/file-info"
+tag_prefix = "file-info/v"
+
+[playback-queue]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/playback-queue"
+tag_prefix = "playback-queue/v"
+
+[equalizer]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/equalizer"
+tag_prefix = "equalizer/v"
+
+[clicker-modes]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/clicker-modes"
+tag_prefix = "clicker-modes/v"
+
+[iap-auth-bypass]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/iap-auth-bypass"
+tag_prefix = "iap-auth-bypass/v"
+
+[eu-volume-limit]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/eu-volume-limit"
+tag_prefix = "eu-volume-limit/v"
+
+[homebrew]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/homebrew"
+tag_prefix = "homebrew/v"
+
+[channels]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/channels"
+tag_prefix = "channels/v"
+
+[compressor]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/compressor"
+tag_prefix = "compressor/v"
+
+[surround]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/surround"
+tag_prefix = "surround/v"
+
+[bass-enhancement]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/bass-enhancement"
+tag_prefix = "bass-enhancement/v"
+
+[fatigue-reduction]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/fatigue-reduction"
+tag_prefix = "fatigue-reduction/v"
+
+[sound-menu]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/sound-menu"
+tag_prefix = "sound-menu/v"
+
+[fast-seek]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/fast-seek"
+tag_prefix = "fast-seek/v"
+
+[long-audio-fix]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/long-audio-fix"
+tag_prefix = "long-audio-fix/v"
+
+[sleep-timer]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/sleep-timer"
+tag_prefix = "sleep-timer/v"
+
+[chapter-menu]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/chapter-menu"
+tag_prefix = "chapter-menu/v"
+
+[chapter-marks]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/chapter-marks"
+tag_prefix = "chapter-marks/v"
+
+[progress-indicator]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/progress-indicator"
+tag_prefix = "progress-indicator/v"
+
+[library-sorting]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/library-sorting"
+tag_prefix = "library-sorting/v"
+
+
+[extension-info]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/extension-info"
+tag_prefix = "extension-info/v"
+
+[usb-debug]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/usb-debug"
+tag_prefix = "usb-debug/v"
+
+[languages]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/languages"
+tag_prefix = "languages/v"
+
+[battery-percentage]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/battery-percentage"
+tag_prefix = "battery-percentage/v"
+
+[lock-screen]
+repo = "DrRetroMod/lock-screen"
+
+[skip]
+repo = "matteosandrin/ipod-skip"

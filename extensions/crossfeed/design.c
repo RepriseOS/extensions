@@ -9,8 +9,9 @@
  * Follows Rockbox lib/rbcodec/dsp/dsp_filter.c filter_shelf_coefs
  * (Copyright (C) 2006-2007 Thom Johansen) and lib/rbcodec/dsp/crossfeed.c
  * crossfeed_custom_update_filter (Copyright (C) 2006 Thom Johansen, 2010
- * Bertrik Sikken, 2012 Michael Sevakis). Modified by the RevolaOS authors,
- * 2026. Rockbox is GPL-2.0-or-later; this version is GPL-3.0-only. */
+ * Bertrik Sikken, 2012 Michael Sevakis). Modified by the RepriseOS and
+ * RevolaOS authors, 2026. Rockbox is GPL-2.0-or-later; this version is
+ * GPL-3.0-only. */
 
 #include "crossfeed.h"
 #include "q31.h"
