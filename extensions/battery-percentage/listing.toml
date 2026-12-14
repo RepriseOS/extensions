@@ -1,2 +1,18 @@
 details = "Shows the battery percentage in the status bar. Hide the battery icon, the % symbol or both in Settings. The text follows Light Mode, Dark Mode and custom themes."
 icon = "assets/settings-battery-percentage.png"
+
+[[screenshots]]
+file = "screenshots/appearance.png"
+alt = "Battery Display selected in the Appearance menu, with 20% beside the charging icon."
+
+[[screenshots]]
+file = "screenshots/settings.png"
+alt = "Battery Display with Show Battery Icon and Show % Symbol both on."
+
+[[screenshots]]
+file = "screenshots/percentage.png"
+alt = "The status bar shows 20% with the battery icon hidden."
+
+[[screenshots]]
+file = "screenshots/sync.png"
+alt = "The iPod shows 67% beside the battery icon while synchronizing."
