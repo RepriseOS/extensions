@@ -60,9 +60,7 @@ class CatalogTests(unittest.TestCase):
                 for shot in entry["screenshots"]:
                     self.assertTrue(shot["alt"])
                     self.assertEqual(shot["width"], 320)
-                assets += entry["screenshots"]
-                if "icon" in entry:
-                    assets.append(entry["icon"])
+                assets += [entry["icon"], *entry["screenshots"]]
             for asset in assets:
                 data = (self.out / asset["url"]).read_bytes()
                 self.assertEqual(hashlib.sha256(data).hexdigest(), asset["sha256"])

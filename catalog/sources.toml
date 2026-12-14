@@ -194,16 +194,10 @@ repo = "RepriseOS/repriseos-extensions"
 path = "extensions/wavpack"
 tag_prefix = "wavpack/v"
 
-[rtl]
+[scripts]
 repo = "RepriseOS/repriseos-extensions"
-path = "extensions/rtl"
-tag_prefix = "rtl/v"
-
-
-[rightflow]
-repo = "RepriseOS/repriseos-extensions"
-path = "extensions/rightflow"
-tag_prefix = "rightflow/v"
+path = "extensions/scripts"
+tag_prefix = "scripts/v"
 
 [lock-screen]
 repo = "DrRetroMod/lock-screen"

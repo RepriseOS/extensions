@@ -39,5 +39,6 @@ This repository hosts the source for these RepriseOS extensions and accepts prop
 - [Opus](extensions/opus/) plays Ogg Opus files, mono and stereo, with seeking. It uses the included [Codec library](extensions/codec/).
 - [Vorbis](extensions/vorbis/) plays Ogg Vorbis files, mono and stereo, up to 48 kHz, with seeking. It uses the included [Codec library](extensions/codec/).
 - [WavPack](extensions/wavpack/) plays WavPack files up to 96 kHz, lossless, hybrid and float, mono and stereo, with seeking. It uses the included [Codec library](extensions/codec/).
+- [Scripts](extensions/scripts/) shows Hebrew in Apple's menus, song lists, Cover Flow, Now Playing and File Info, right to left. With Languages installed, Settings > Language offers Hebrew.
 
 To add your extension to the catalog, open a PR following the [submission guide](catalog/README.md). Later releases are picked up automatically.

@@ -85,8 +85,8 @@ Third-party work included or built upon:
   Artists, Appearance, Chapter Marks, Chapter Menu, Clicker Modes, Cover Grid,
   EU Volume Limit, Extension Info, Fast Seek, Fatigue Reduction, File Info,
   Homebrew, iAP Auth Bypass, Languages, Library Sorting, Long Audio Fix,
-  Night Shift, Playback Queue, Progress Indicator, Sleep Timer, Sound Menu
-  and USB Debug. MIT, see
+  Night Shift, Playback Queue, Progress Indicator, Scripts, Sleep Timer, Sound
+  Menu and USB Debug. MIT, see
   assets/LICENSE.cupertino-icons in each of these extensions.
 - The FLAC, Opus and Vorbis catalog icons adapt XiphWiki artwork for
   monochrome display (https://wiki.xiph.org/Logos, CC BY 3.0,
@@ -96,6 +96,20 @@ Third-party work included or built upon:
   background (https://www.wavpack.com/wavpacklogo.svg).
 - The Codec catalog icon adapts Cider's lossless.svg via Resono, with
   wider tips. AGPL-3.0, see extensions/codec/assets/LICENSE.lossless.txt.
+- SheenBidi 2.9.0 (https://github.com/Tehreer/SheenBidi), commit
+  83f77108a2873600283f6da4b326a2dca7a3a7a6, in
+  extensions/scripts/vendor/SheenBidi: Scripts' bidirectional order. Its
+  files keep their notices. Apache-2.0, see
+  extensions/scripts/assets/LICENSE.sheenbidi.
+- Noto Sans Hebrew 3.001 (https://github.com/notofonts/hebrew), release
+  NotoSansHebrew-v3.001, source revision
+  036f3206f67caac235cf8546a7751d3440771a7e: Scripts' Hebrew glyphs in
+  extensions/scripts/glyphs/ are drawn from its Regular and Bold fonts.
+  Copyright 2024 The Noto Project Authors. SIL Open Font License 1.1, see
+  extensions/scripts/assets/LICENSE.noto-sans-hebrew.
+- The Unicode Character Database 16.0 (https://www.unicode.org/ucd/): the
+  combining mark ranges in extensions/scripts/marks.inc. Unicode License v3,
+  https://www.unicode.org/license.txt.
 - The Classic theme's dark background, carried by the Appearance extension, is
   RepriseOS's themes/dark/background-dark-image.png by lgreitis (5ec8799).
   GPL-3.0-only.

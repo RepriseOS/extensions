@@ -8,15 +8,18 @@
  * the base, then English. The bank is registered with Apple's string service
  * unselected, so Apple's glyph preload builds its characters. rv_language_set
  * moves the core and every extension to the language's pools. Apple's own
- * row of a language with a regional variant shows its region. */
+ * row of a language with a regional variant shows its region. A language
+ * whose file names a script shows its row while the Scripts extension draws
+ * that script. */
 
 #include "languages.h"
+#include "../scripts/scripts.h"
 #include "../shared/glyphs.h"
+#include "service.h"
 #include "osos-2.0.5.h"
 #include "rv_api.h"
 #include "rv_sites.h"
 #include "rv_ui.h"
-#include "rtl.h"
 #include <stddef.h>
 
 #define APPLE_ROWS 21
@@ -27,16 +30,15 @@ rv_extension_handle self;
 
 /* The list holds Apple's relabelled rows first, then the added languages. */
 static uint32_t first;
-static int chosen = -1; /* the list index of the language in use */
+static int chosen = -1; /* the record of the language in use */
 static uint32_t chosen_code;
-static int hebrew_ui_requested;
 
 /* A language's bank and image in Apple's heap. Apple's static text views keep
  * pointers into the image they were built from, so a bank once used stays
  * until reboot, also after the unload, and a second choice reuses it. */
 struct kept {
     struct kept *next;
-    uint32_t index;
+    uint32_t record; /* of languages_record */
     uint8_t bank[RESOURCE_BANK_BYTES];
     uint8_t image[]; /* 4-aligned: the header above is a multiple of 4 */
 };
@@ -51,18 +53,6 @@ static void *service(void)
 static void *banks(void)
 {
     return (uint8_t *)service() + BankResourceService_banks;
-}
-
-static void prepare_hebrew_ui(uint32_t index)
-{
-    if (hebrew_ui_requested || index >= languages_count())
-        return;
-    const char *locale = languages_get(index)->locale;
-    if (locale[0] == 'h' && locale[1] == 'e' && locale[2] == '_' &&
-        rtl_prepare_hebrew_ui) {
-        hebrew_ui_requested = 1;
-        (rtl_prepare_hebrew_ui)();
-    }
 }
 
 /* Apple's four-character code of a locale, "de_DE" -> 'deDE'. 0 for en_US,
@@ -95,8 +85,9 @@ static uint32_t row_of(uint32_t code)
 /* The bank of language `index`, registered unselected under its code. */
 static int take(uint32_t index)
 {
+    uint32_t record = languages_record(index);
     struct kept *k = kept;
-    while (k && k->index != index)
+    while (k && k->record != record)
         k = k->next;
     if (!k) {
         uint32_t bytes;
@@ -104,7 +95,7 @@ static int take(uint32_t index)
         if (!k)
             return 0;
         ResourceBank_ConstructRom(k->bank, k->image, bytes);
-        k->index = index;
+        k->record = record;
         k->next = kept;
         kept = k;
     }
@@ -115,8 +106,7 @@ static int take(uint32_t index)
     chosen_code = code_of(languages_get(index)->locale);
     BankResourceService_RegisterBank(service(), chosen_code, k->bank, 0);
     bank = k->bank;
-    chosen = (int)index;
-    prepare_hebrew_ui(index);
+    chosen = (int)record;
     return 1;
 }
 
@@ -161,21 +151,8 @@ static void add_names(void *set)
 static uint32_t build_names(uint32_t preloader, uint32_t kind, uint32_t incremental,
                             const void *next)
 {
-    void *list = (void *)FontCache_Instance[2];
-    uint32_t count = list ? RV_FIELD(list, Array_count, uint32_t) : 0;
-    for (uint32_t i = 0; i < count; i++) {
-        void *entry = NULL;
-        if (!RV_METHOD(list, Array_get_method, int (*)(void *, int, void *))(list, (int)i, &entry) ||
-            !entry || RV_FIELD(entry, ScaledFontEntry_size, int16_t) > 80)
-            continue;
-        void *font = RV_FIELD(entry, ScaledFontEntry_font, void *);
-        if (!font || !RV_METHOD(font, Font_uses_glyph_set_method, int (*)(void *))(font))
-            continue;
-        RV_METHOD(font, Font_open_method, void (*)(void *))(font);
-        void *set = RV_METHOD(font, Font_glyph_set_method, void *(*)(void *))(font);
-        for (uint32_t n = 0; n < languages_count(); n++)
-            BitSet_AddUtf8(set, languages_name(n));
-    }
+    if (languages_count())
+        preload_glyphs((void *)preloader, incremental, NULL, add_names);
     return rv_hook_next(next, preloader, kind, incremental, 0, 0, 0);
 }
 
@@ -205,11 +182,8 @@ static int get_resource(void *svc, uint32_t type, uint32_t id, void **out, const
  * variant ships. The added rows show their endonyms. */
 static const char *row_name(void *model, uint32_t row, const void *next)
 {
-    if (row >= APPLE_ROWS) {
-        uint32_t index = first + row - APPLE_ROWS;
-        prepare_hebrew_ui(index);
-        return languages_name(index);
-    }
+    if (row >= APPLE_ROWS)
+        return languages_name(first + row - APPLE_ROWS);
     char locale[6] = "en_US";
     uint32_t code = RV_FIELD(apple_row(row), SettingsLanguage_code, uint32_t);
     if (code) {
@@ -219,11 +193,16 @@ static const char *row_name(void *model, uint32_t row, const void *next)
         locale[4] = (char)code;
     }
     int index = languages_find(locale);
-    if (index >= 0 && (uint32_t)index < first) {
-        prepare_hebrew_ui((uint32_t)index);
+    if (index >= 0 && (uint32_t)index < first)
         return languages_name((uint32_t)index);
-    }
     return (const char *)rv_hook_next(next, (uint32_t)model, row, 0, 0, 0, 0);
+}
+
+/* Whether the Scripts extension draws `script`. UI task. */
+static int draws(const char *script)
+{
+    const struct scripts_service *scripts = rv_extension_service(SCRIPTS_ID);
+    return scripts && scripts->supports(script);
 }
 
 /* A row is chosen: (model, row). An added row stores its base. Apple then
@@ -232,7 +211,10 @@ static uint32_t set_language(void *model, uint32_t row, const void *next)
 {
     if (row >= APPLE_ROWS) {
         uint32_t index = first + row - APPLE_ROWS;
-        if (index >= languages_count() || !take(index))
+        char script[5] = "";
+        if (index < languages_count())
+            languages_script(languages_get(index), script);
+        if (index >= languages_count() || (script[0] && !draws(script)) || !take(index))
             return 0;
         /* Before Apple's views read again. */
         preload_bank();
@@ -270,7 +252,8 @@ static void restore(void)
             reload();
         return;
     }
-    if (index == chosen || !take((uint32_t)index))
+    if ((index >= 0 && languages_record((uint32_t)index) == (uint32_t)chosen) ||
+        !take((uint32_t)index))
         return;
     /* Before the views read again: the date strings resolve their names
      * through the lookup. */
@@ -278,9 +261,23 @@ static void restore(void)
     reload();
 }
 
+static void bind_rows(void)
+{
+    rows.word =
+        0xe3a00000u | (APPLE_ROWS + languages_count() - first); /* mov r0, #rows */
+    rv_hook_bind(self, &rows);
+}
+
+/* After boot every extension runs: the rows of the scripts Scripts draws
+ * join the list before the saved language is looked up. */
 static void restore_later(void *arg)
 {
     (void)arg;
+    uint32_t before = languages_count();
+    if (languages_show(draws) != before) {
+        rv_hook_unbind(self, &rows);
+        bind_rows();
+    }
     restore();
 }
 
@@ -292,8 +289,7 @@ static void setting_changed(uint16_t key)
         languages_read();
         while (first < languages_count() && !languages_get(first)->bytes)
             first++;
-        rows.word = 0xe3a00000u | (APPLE_ROWS + languages_count() - first); /* mov r0, #rows */
-        rv_hook_bind(self, &rows);
+        bind_rows();
         /* At boot the extension loads inside Apple's preferences load, before
          * the string service and the views exist: the event loop restores. */
         rv_timer_start(self, 1, 0, restore_later, NULL);
@@ -315,11 +311,24 @@ static void unload(void)
     kept = NULL;
 }
 
+/* The chosen language's script, for Scripts. Any task. */
+static const char *chosen_script(void)
+{
+    static char script[5];
+    if (chosen < 0)
+        return "";
+    languages_script(languages_record_get((uint32_t)chosen), script);
+    return script;
+}
+
+static const struct languages_service languages_service = {chosen_script};
+
 static const struct rv_descriptor extension = {
     .size = sizeof extension,
     RV_HOOKS(hooks),
     .unload = unload,
     .setting_changed = setting_changed,
+    .service = &languages_service,
 };
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)

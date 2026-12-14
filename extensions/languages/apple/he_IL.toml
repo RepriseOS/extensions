@@ -3,6 +3,7 @@
 name = "עברית"
 locale = "he_IL"
 base = "en_US"
+script = "Hebr"
 
 [strings]
 dad00d6 = "מוזיקה"

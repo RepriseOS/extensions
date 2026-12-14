@@ -4,10 +4,10 @@ OUT ?= build
 extensions := album-artists appearance balance bass-enhancement battery-percentage \
               channels chapter-marks chapter-menu clicker-modes codec compressor \
               cover-grid crossfeed dsp equalizer eu-volume-limit extension-info \
-              fast-seek fatigue-reduction file-info flac folder-sync hires-wav \
-              homebrew iap-auth-bypass languages library-sorting long-audio-fix \
+              fast-seek fatigue-reduction file-info flac folder-sync hires-wav homebrew \
+              iap-auth-bypass languages library-sorting long-audio-fix \
               night-shift opus playback-log playback-queue progress-indicator \
-              rightflow rtl sleep-timer sound-menu surround usb-debug vorbis wavpack
+              scripts sleep-timer sound-menu surround usb-debug vorbis wavpack
 
 .PHONY: all $(extensions)
 all: $(extensions) $(OUT)/assets.json
@@ -47,7 +47,7 @@ check:
 	$(PYTHON) extensions/flac/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/folder-sync/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/library-sorting/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/rtl/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/scripts/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/surround/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/progress-indicator/tests/run.py "$(abspath $(SDK))"
 	@mkdir -p "$(OUT)"
