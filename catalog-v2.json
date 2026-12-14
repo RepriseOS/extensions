@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "revision": 2,
-  "generated_at": "2026-12-14T17:43:15+00:00",
+  "revision": 3,
+  "generated_at": "2026-12-14T17:44:33+00:00",
   "extensions": [
     {
       "id": "album-artists",
@@ -1883,6 +1883,73 @@
       ],
       "releases": [
         {
+          "version": "0.2.0",
+          "api": "2.12",
+          "firmware_id": "660eb6ff",
+          "requires": [
+            "dsp"
+          ],
+          "rvx": {
+            "sdk": "2.21",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 5920
+              },
+              {
+                "name": "editor",
+                "preload": "optional",
+                "image_bytes": 4892
+              }
+            ],
+            "imports": {
+              "cf237450": [
+                "95aa05e8"
+              ],
+              "dd5e607e": [
+                "0032da13",
+                "012eabb5",
+                "0a7528df",
+                "2156d82c",
+                "3a61cfc7",
+                "4c4f8a81",
+                "9246f0fc",
+                "b3eac393",
+                "bcd59e7e",
+                "c7748e4b",
+                "d103e5f9",
+                "ef0f43ed",
+                "fde7ac98"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/compressor/a8205f7997503fdc1aae0773376ad7c25c4be20d922bc5289a89968ef3947797/compressor.rvx",
+            "sha256": "a8205f7997503fdc1aae0773376ad7c25c4be20d922bc5289a89968ef3947797",
+            "size": 11932
+          },
+          "release": {
+            "tag": "compressor/v0.2.0",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/compressor%2Fv0.2.0",
+            "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+            "published_at": "2026-12-14T17:42:19Z"
+          },
+          "stability": "beta",
+          "note": "Ported from Rockbox",
+          "license": "GPL-3.0-only",
+          "category": "effects",
+          "prerelease": false,
+          "changelog": "",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
+        {
           "version": "0.1.6",
           "api": "2.5",
           "firmware_id": "660eb6ff",
@@ -3256,6 +3323,77 @@
       ],
       "releases": [
         {
+          "version": "0.2.0",
+          "api": "2.12",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.21",
+            "manifest_version": 5,
+            "optional": [
+              "reprise"
+            ],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 1440
+              },
+              {
+                "name": "browse",
+                "preload": "optional",
+                "image_bytes": 10156
+              }
+            ],
+            "imports": {
+              "b3f4a34d": [
+                "13243d1f",
+                "37f0bbbb",
+                "afcb7ecf",
+                "e9b77e21"
+              ],
+              "dd5e607e": [
+                "012eabb5",
+                "064ec7f3",
+                "0a7528df",
+                "0d019ecf",
+                "0f76bbaa",
+                "324c6417",
+                "56a35cb1",
+                "68d17b06",
+                "94daa54e",
+                "9d910ac9",
+                "bcd59e7e",
+                "cdda1282",
+                "d103e5f9",
+                "deb847df",
+                "e1bbacc0"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/extension-info/ad597d5a5deb52557fc5235d9558ce1a4e0008141cd14f0210a28e894613b16c/extension-info.rvx",
+            "sha256": "ad597d5a5deb52557fc5235d9558ce1a4e0008141cd14f0210a28e894613b16c",
+            "size": 25112
+          },
+          "release": {
+            "tag": "extension-info/v0.2.0",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/extension-info%2Fv0.2.0",
+            "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+            "published_at": "2026-12-14T17:42:25Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "system",
+          "prerelease": false,
+          "changelog": "",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
+        {
           "version": "0.1.1",
           "api": "2.6",
           "firmware_id": "660eb6ff",
@@ -3579,6 +3717,78 @@
       ],
       "releases": [
         {
+          "version": "0.2.0",
+          "api": "2.12",
+          "firmware_id": "660eb6ff",
+          "requires": [
+            "dsp"
+          ],
+          "rvx": {
+            "sdk": "2.21",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 2260
+              },
+              {
+                "name": "editor",
+                "preload": "optional",
+                "image_bytes": 4028
+              }
+            ],
+            "imports": {
+              "cf237450": [
+                "57af3036",
+                "6bf4d524",
+                "6e3658e0",
+                "95aa05e8",
+                "a1a9aa83",
+                "a8a1dc5f"
+              ],
+              "dd5e607e": [
+                "0032da13",
+                "012eabb5",
+                "0a7528df",
+                "2156d82c",
+                "3a61cfc7",
+                "4c4f8a81",
+                "9246f0fc",
+                "b3eac393",
+                "bcd59e7e",
+                "c7748e4b",
+                "d103e5f9",
+                "ef0f43ed",
+                "fde7ac98"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/fatigue-reduction/15717005b9678af975064a037273216c9d6005747d9eed856b7c0aca5a9e8e47/fatigue-reduction.rvx",
+            "sha256": "15717005b9678af975064a037273216c9d6005747d9eed856b7c0aca5a9e8e47",
+            "size": 8760
+          },
+          "release": {
+            "tag": "fatigue-reduction/v0.2.0",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/fatigue-reduction%2Fv0.2.0",
+            "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+            "published_at": "2026-12-14T17:42:17Z"
+          },
+          "stability": "beta",
+          "note": "Ported from Rockbox",
+          "license": "GPL-3.0-only",
+          "category": "effects",
+          "prerelease": false,
+          "changelog": "",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
+        {
           "version": "0.1.6",
           "api": "2.5",
           "firmware_id": "660eb6ff",
@@ -3759,6 +3969,52 @@
       ],
       "releases": [
         {
+          "version": "0.2.1",
+          "api": "2.12",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.21",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 4056
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "19eade07",
+                "56a35cb1",
+                "d103e5f9"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/file-info/082b2345b8f015dae678c3333cd1a16f1d51dac3bf2aaded195e322ef91cbe9a/file-info.rvx",
+            "sha256": "082b2345b8f015dae678c3333cd1a16f1d51dac3bf2aaded195e322ef91cbe9a",
+            "size": 6912
+          },
+          "release": {
+            "tag": "file-info/v0.2.1",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/file-info%2Fv0.2.1",
+            "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+            "published_at": "2026-12-14T17:42:14Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "media",
+          "prerelease": false,
+          "changelog": "",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
+        {
           "version": "0.1.6",
           "api": "2.5",
           "firmware_id": "660eb6ff",
@@ -3844,6 +4100,81 @@
           "category": "media",
           "prerelease": false,
           "changelog": "Built for RepriseOS RVX API 2.4.",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        }
+      ]
+    },
+    {
+      "id": "flac",
+      "name": "FLAC",
+      "description": "Play FLAC files: lossless, mono and stereo, up to 32-bit at 96 kHz, with seeking.",
+      "author": "RepriseOS contributors",
+      "repository": "https://github.com/RepriseOS/extensions",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/flac",
+      "tag_prefix": "flac/v",
+      "details": "Plays FLAC files from the Music library, mono and stereo, up to 32 bits at 96 kHz, with seeking. Files above 16 bits or 48 kHz are converted down to what the iPod plays, and files above 96 kHz are skipped. Needs the Codec library.",
+      "icon": {
+        "url": "assets/flac/637c0381c6e45d21ba884c8885b7053cbbf4a44b01b226d99c6f35382a417622/codecs.png",
+        "sha256": "637c0381c6e45d21ba884c8885b7053cbbf4a44b01b226d99c6f35382a417622",
+        "size": 1804,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [],
+      "releases": [
+        {
+          "version": "0.1.0",
+          "api": "2.12",
+          "firmware_id": "660eb6ff",
+          "requires": [
+            "codec"
+          ],
+          "rvx": {
+            "sdk": "2.21",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 60456
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "060ef388",
+                "f6572723"
+              ],
+              "dfcdf1b5": [
+                "3c4c6a55",
+                "967dbc36",
+                "b15e1cf6",
+                "f664bc9c"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/flac/3ba4ab194a7e2f66ae9195afec8b1790bd59d93fe7a491e9fbc51f80bb373817/flac.rvx",
+            "sha256": "3ba4ab194a7e2f66ae9195afec8b1790bd59d93fe7a491e9fbc51f80bb373817",
+            "size": 61632
+          },
+          "release": {
+            "tag": "flac/v0.1.0",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/flac%2Fv0.1.0",
+            "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+            "published_at": "2026-12-14T17:42:14Z"
+          },
+          "stability": "beta",
+          "note": "Ported from Rockbox",
+          "license": "GPL-3.0-only",
+          "category": "codecs",
+          "prerelease": false,
+          "changelog": "",
           "channel": "stable",
           "unavailable_libraries": [],
           "status": "available"
@@ -4370,6 +4701,81 @@
       ]
     },
     {
+      "id": "languages",
+      "name": "Languages",
+      "description": "Adds languages Apple lacks to Settings > Language.",
+      "author": "RepriseOS contributors",
+      "repository": "https://github.com/RepriseOS/extensions",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/languages",
+      "tag_prefix": "languages/v",
+      "details": "Adds rows to Settings > Language for languages Apple lacks, and for regional variants of Apple's languages. Apple's menus, the core and every extension show the chosen language where they have its texts. A text without a translation shows in the base language, then in English.",
+      "icon": {
+        "url": "assets/languages/1cf946484424826babbb232febc0107efd1fd9db8243faae264e56e31d216b71/settings-languages.png",
+        "sha256": "1cf946484424826babbb232febc0107efd1fd9db8243faae264e56e31d216b71",
+        "size": 2668,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [],
+      "releases": [
+        {
+          "version": "0.2.0",
+          "api": "2.16",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.21",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 3088
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "060ef388",
+                "121068df",
+                "16855ba6",
+                "17d9523b",
+                "19eade07",
+                "38658267",
+                "526b1e3e",
+                "76275515",
+                "c4a58768",
+                "c7748e4b",
+                "f6572723"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/languages/6cc066cb52065a7e87fc4dca073427920a56282cd0756f37430fe7435ea95e68/languages.rvx",
+            "sha256": "6cc066cb52065a7e87fc4dca073427920a56282cd0756f37430fe7435ea95e68",
+            "size": 21908
+          },
+          "release": {
+            "tag": "languages/v0.2.0",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/languages%2Fv0.2.0",
+            "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+            "published_at": "2026-12-14T17:42:21Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "system",
+          "prerelease": false,
+          "changelog": "",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        }
+      ]
+    },
+    {
       "id": "library-sorting",
       "name": "Library Sorting",
       "description": "Sort albums, songs, audiobooks, movies and music videos by name, artist, year or date added.",
@@ -4887,6 +5293,46 @@
       "screenshots": [],
       "releases": [
         {
+          "version": "0.2.0",
+          "api": "2.12",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.21",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 100
+              }
+            ],
+            "imports": {},
+            "exports": []
+          },
+          "package": {
+            "url": "assets/long-audio-fix/77903b1dcfebd2545683a01d48228287792665de7feb2d43e4872012f2b086b2/long-audio-fix.rvx",
+            "sha256": "77903b1dcfebd2545683a01d48228287792665de7feb2d43e4872012f2b086b2",
+            "size": 656
+          },
+          "release": {
+            "tag": "long-audio-fix/v0.2.0",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/long-audio-fix%2Fv0.2.0",
+            "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+            "published_at": "2026-12-14T17:42:27Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "media",
+          "prerelease": false,
+          "changelog": "",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
+        {
           "version": "0.1.6",
           "api": "2.5",
           "firmware_id": "660eb6ff",
@@ -5400,6 +5846,63 @@
       ],
       "releases": [
         {
+          "version": "0.4.0",
+          "api": "2.12",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.21",
+            "manifest_version": 5,
+            "optional": [
+              "reprise"
+            ],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 13968
+              }
+            ],
+            "imports": {
+              "b3f4a34d": [
+                "0ddaee5f"
+              ],
+              "dd5e607e": [
+                "16855ba6",
+                "17ea7559",
+                "19eade07",
+                "38658267",
+                "3a61cfc7",
+                "5d110650",
+                "c7748e4b",
+                "d103e5f9",
+                "f19099e7"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/playback-log/c1fc5db5e203c3c978bf7024f998211f34a34fdb5ec761200240320008da3c67/playback-log.rvx",
+            "sha256": "c1fc5db5e203c3c978bf7024f998211f34a34fdb5ec761200240320008da3c67",
+            "size": 14760
+          },
+          "release": {
+            "tag": "playback-log/v0.4.0",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/playback-log%2Fv0.4.0",
+            "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+            "published_at": "2026-12-14T17:42:41Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "media",
+          "prerelease": false,
+          "changelog": "",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
+        {
           "version": "0.3.0",
           "api": "2.5",
           "firmware_id": "660eb6ff",
@@ -5775,6 +6278,52 @@
       ],
       "releases": [
         {
+          "version": "0.2.0",
+          "api": "2.12",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.21",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 4480
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "060ef388",
+                "c7748e4b",
+                "f6572723"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/progress-indicator/3600571f5d42769a088963338a74ef5fb636cf5c70ff0628a263cf8f02974087/progress-indicator.rvx",
+            "sha256": "3600571f5d42769a088963338a74ef5fb636cf5c70ff0628a263cf8f02974087",
+            "size": 2320
+          },
+          "release": {
+            "tag": "progress-indicator/v0.2.0",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/progress-indicator%2Fv0.2.0",
+            "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+            "published_at": "2026-12-14T17:42:44Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "media",
+          "prerelease": false,
+          "changelog": "",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
+        {
           "version": "0.1.6",
           "api": "2.5",
           "firmware_id": "660eb6ff",
@@ -6011,6 +6560,53 @@
         }
       ],
       "releases": [
+        {
+          "version": "0.2.0",
+          "api": "2.12",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.21",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 1860
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "11a89d4c",
+                "5d110650",
+                "c4a58768",
+                "d103e5f9"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/sleep-timer/6c4effad497224fdaba4fdcdb126cae60991a2345078fa74784be00938cd2567/sleep-timer.rvx",
+            "sha256": "6c4effad497224fdaba4fdcdb126cae60991a2345078fa74784be00938cd2567",
+            "size": 3040
+          },
+          "release": {
+            "tag": "sleep-timer/v0.2.0",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/sleep-timer%2Fv0.2.0",
+            "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+            "published_at": "2026-12-14T17:43:04Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "media",
+          "prerelease": false,
+          "changelog": "",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
         {
           "version": "0.1.7",
           "api": "2.5",
@@ -6457,6 +7053,157 @@
           "stability": "beta",
           "license": "GPL-3.0-only",
           "category": "system",
+          "prerelease": false,
+          "changelog": "",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        }
+      ]
+    },
+    {
+      "id": "vorbis",
+      "name": "Vorbis",
+      "description": "Play Ogg Vorbis files, mono and stereo, with seeking.",
+      "author": "RepriseOS contributors",
+      "repository": "https://github.com/RepriseOS/extensions",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/vorbis",
+      "tag_prefix": "vorbis/v",
+      "details": "Plays Ogg Vorbis files named .ogg or .oga from the Music library, mono and stereo, up to 48 kHz, with seeking. Needs the Codec library.",
+      "icon": {
+        "url": "assets/vorbis/a3668f81031c30ee336e7fa58737810def8c54464c3a266f359418c9f4767ce1/codecs.png",
+        "sha256": "a3668f81031c30ee336e7fa58737810def8c54464c3a266f359418c9f4767ce1",
+        "size": 2154,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [],
+      "releases": [
+        {
+          "version": "0.1.0",
+          "api": "2.12",
+          "firmware_id": "660eb6ff",
+          "requires": [
+            "codec"
+          ],
+          "rvx": {
+            "sdk": "2.21",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 98224
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "060ef388",
+                "be53b797",
+                "f6572723"
+              ],
+              "dfcdf1b5": [
+                "0da98d9d",
+                "967dbc36",
+                "b15e1cf6",
+                "f664bc9c"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/vorbis/f286bd0297286902ae09931c22122d13e7ab8a92c840e04c68ebae9cb43b0db0/vorbis.rvx",
+            "sha256": "f286bd0297286902ae09931c22122d13e7ab8a92c840e04c68ebae9cb43b0db0",
+            "size": 100388
+          },
+          "release": {
+            "tag": "vorbis/v0.1.0",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/vorbis%2Fv0.1.0",
+            "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+            "published_at": "2026-12-14T17:43:28Z"
+          },
+          "stability": "beta",
+          "note": "Ported from Rockbox",
+          "license": "GPL-3.0-only",
+          "category": "codecs",
+          "prerelease": false,
+          "changelog": "",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        }
+      ]
+    },
+    {
+      "id": "wavpack",
+      "name": "WavPack",
+      "description": "Play WavPack files up to 96 kHz: lossless, hybrid and float, mono and stereo, with seeking. Fast and normal mode above 48 kHz, very high mode up to 16 bits.",
+      "author": "RepriseOS contributors",
+      "repository": "https://github.com/RepriseOS/extensions",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/wavpack",
+      "tag_prefix": "wavpack/v",
+      "details": "Plays WavPack files from the Music library, lossless, hybrid and float, mono and stereo, with seeking. Fast and normal mode files play up to 96 kHz, high mode files up to 48 kHz, and very high mode files up to 16 bits and 48 kHz. Files above 16 bits or 48 kHz are converted down to what the iPod plays. Needs the Codec library.",
+      "icon": {
+        "url": "assets/wavpack/2f99fbd2b0122cf0f95d86da3213e5ad5b834d69cb060bc2d2bd4dd2e583f071/codecs.png",
+        "sha256": "2f99fbd2b0122cf0f95d86da3213e5ad5b834d69cb060bc2d2bd4dd2e583f071",
+        "size": 2669,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [],
+      "releases": [
+        {
+          "version": "0.1.0",
+          "api": "2.12",
+          "firmware_id": "660eb6ff",
+          "requires": [
+            "codec"
+          ],
+          "rvx": {
+            "sdk": "2.21",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 20708
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "060ef388",
+                "f6572723"
+              ],
+              "dfcdf1b5": [
+                "0da98d9d",
+                "967dbc36",
+                "b15e1cf6",
+                "f664bc9c"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/wavpack/73ff7d7373878378569e5709a471702b115bf2c8fbfe81ee4f1dffe808ec0498/wavpack.rvx",
+            "sha256": "73ff7d7373878378569e5709a471702b115bf2c8fbfe81ee4f1dffe808ec0498",
+            "size": 22032
+          },
+          "release": {
+            "tag": "wavpack/v0.1.0",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/wavpack%2Fv0.1.0",
+            "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+            "published_at": "2026-12-14T17:43:35Z"
+          },
+          "stability": "beta",
+          "note": "Ported from Rockbox",
+          "license": "GPL-3.0-only",
+          "category": "codecs",
           "prerelease": false,
           "changelog": "",
           "channel": "stable",
