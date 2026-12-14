@@ -13,6 +13,7 @@ exports = [
     "codec_bind_sm1",
     "codec_unbind",
     "codec_read",
+    "codec_probe",
     "codec_file_size",
     "codec_sm1_pcm24",
 ]

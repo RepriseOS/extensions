@@ -1,0 +1,10 @@
+details = "On a FAT32 iPod, put songs in /Music, TV episodes in /TV Shows and M3U playlists in /Playlists. Eject your iPod or choose Settings > Folder Sync to import them. Requires firmware that supports playback outside iPod_Control. For additional formats, update the Codec library and enable the matching format extensions. Back up your library before testing."
+icon = "assets/settings-folder-sync.png"
+
+[[screenshots]]
+file = "screenshots/syncing.png"
+alt = "Folder Sync shows a progress bar with 2,904 of 6,000 songs parsed."
+
+[[screenshots]]
+file = "screenshots/settings.png"
+alt = "Folder Sync selected below About in Settings, with the folder icon and import description."

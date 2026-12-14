@@ -238,6 +238,12 @@ static void parser_delete(struct codec_stream *stream)
     rv_free(codec_self, stream);
 }
 
+void stream_finish_probe(struct codec_stream *stream, struct codec_format *out)
+{
+    *out = stream->format;
+    parser_delete(stream);
+}
+
 /* On the stream's first Fill. The file opened with the stream. The read
  * pass can reach the stream before MediaStream_Open has reserved its
  * blocks; the first Fill then waits here. */

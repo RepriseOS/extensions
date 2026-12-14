@@ -15,6 +15,7 @@ struct codec_stream *stream_create(const char *path);
  * otherwise it stays as it was, for the next codec or stream_free. */
 enum codec_open_result stream_start(struct codec_stream *stream, const struct codec *codec,
                                     int buffered_retry);
+void stream_finish_probe(struct codec_stream *stream, struct codec_format *out);
 /* A live parser that plays 1 ms of silence as 16-bit PCM: the placeholder
  * that keeps the look-ahead going past a refused file. */
 struct codec_stream *stream_create_silent(void);

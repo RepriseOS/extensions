@@ -34,6 +34,7 @@ Regenerate this page with `python3 tools/extension_bitmaps_doc.py`.
 | `extension-info` | `other` | 78x121 | mask8 | - | yes |
 | `extension-info` | `system` | 78x121 | mask8 | - | yes |
 | `fatigue-reduction` | `settings-fatigue-reduction` | 78x121 | mask8 | - | yes |
+| `folder-sync` | `settings-folder-sync` | 78x121 | mask8 | - | yes |
 | `homebrew` | `apps` | 142x87 | bgra8888 | - | no |
 | `library-sorting` | `settings-sorting` | 78x121 | mask8 | - | yes |
 | `night-shift` | `settings-night-shift` | 78x121 | mask8 | - | yes |

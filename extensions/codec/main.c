@@ -178,6 +178,20 @@ static enum codec_open_result open_codec(const char *path, struct codec_stream *
     return result;
 }
 
+int codec_probe(const char *path, struct codec_format *out)
+{
+    if (!out)
+        return claimed(path);
+
+    struct codec_stream *stream;
+    use();
+    enum codec_open_result result = open_codec(path, &stream);
+    if (result == CODEC_OPEN_STARTED)
+        stream_finish_probe(stream, out);
+    done();
+    return result == CODEC_OPEN_STARTED;
+}
+
 /* (factory, path, out_parser): hands over the parser the OpenStream filter
  * opened for this path. The stream's slot is already visible to the read
  * pass with no parser, so nothing here may wait. */

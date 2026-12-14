@@ -1,3 +1,8 @@
+[folder-sync]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/folder-sync"
+tag_prefix = "folder-sync/v"
+
 [balance]
 repo = "RepriseOS/repriseos-extensions"
 path = "extensions/balance"

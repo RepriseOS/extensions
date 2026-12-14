@@ -7,6 +7,11 @@ Files that carry an "Adapted from" or copyright header keep that header.
 Extensions derived from the RepriseOS core and related work:
 
 - Album Artists derives from Album Artists by lgreitis.
+- Folder Sync adapts libsync, audio_tags, tables and the filesystem bridge
+  from aurelian-th/ipod-things, source/firmware/extensions/foldersync at
+  d6ef4e41c2c008ff990f68e2c8e536ca7549e2b1 (GPL-3.0-only).
+  Its jpeg/ directory contains TJpgDec R0.03 (C) 2021 ChaN, distributed
+  under the license in jpeg/tjpgd.c.
 - File Info derives from File Info by lgreitis.
 - Playback Queue derives from Play Next and Play Last by lgreitis and
   brilliant-alien. Its Up Next screen derives from Up Next by Alex Ball.

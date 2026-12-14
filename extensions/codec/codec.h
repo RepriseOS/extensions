@@ -169,6 +169,10 @@ struct codec_sm1_decoder {
 
 void (codec_bind_sm1)(const struct codec *codec, const struct codec_sm1_decoder *decoder);
 
+/* Inspect a file with the currently bound framers without starting playback.
+ * With no output, only check whether a framer claims the path. */
+int (codec_probe)(const char *path, struct codec_format *out);
+
 /* Puts a codec in play, from the extension's entry. The library reads the
  * codec until codec_unbind. */
 void (codec_bind)(const struct codec *codec);

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="78" height="121" viewBox="0 0 78 121" data-finish="stock-rim">
+  <title>Folder Sync</title>
+  <rect width="78" height="121" fill="black"/>
+  <path fill="white" d="M8 25V19Q8 13 14 13H29Q32 13 34 15L38 19H64Q70 19 70 25Z"/>
+  <path fill="white" d="M8 28H70V57Q70 63 64 63H14Q8 63 8 57Z"/>
+  <path fill="black" d="M26 40C28 35 33 32 39 32C45 32 50 35 52 40L56 38L53 47L44 43L48 42C46 38 43 36 39 36C35 36 32 38 30 42Z"/>
+  <path fill="black" transform="rotate(180 39 45.5)" d="M26 40C28 35 33 32 39 32C45 32 50 35 52 40L56 38L53 47L44 43L48 42C46 38 43 36 39 36C35 36 32 38 30 42Z"/>
+</svg>
