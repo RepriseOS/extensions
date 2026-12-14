@@ -73,4 +73,4 @@ Every codec uses the included [Codec library](extensions/codec/).
 
 To add your extension to the catalog, open a PR following the [submission guide](catalog/README.md). Later releases are picked up automatically.
 
-Each extension's `NOTICE` and `LICENSE` come from its `credits.toml` through `make credits`.
+Each extension's `NOTICE` and `LICENSE` come from its `credits.toml` through `make credits`. A workflow adds contributors to `credits.toml` after each merge.
