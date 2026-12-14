@@ -1,6 +1,6 @@
 # Codec
 
-Based on [native codec playback](https://github.com/RepriseOS/repriseos/pull/110) by morgenman in RepriseOS.
+Based on [native codec playback](https://github.com/RepriseOS/repriseos/pull/110) by morgenman in RepriseOS. The SM1 programs are written for the [x17](https://github.com/manz/x17) assembler by Emmanuel Peralta (MIT).
 
 The library the format extensions share: FLAC, Hi-Res WAV/AIFF, Opus, Vorbis and WavPack. It loads while one of them is on.
 
