@@ -77,6 +77,10 @@ Third-party work included or built upon:
     - lib/rbcodec/codecs/libwavpack in extensions/wavpack/libwavpack: Conifer
       Software, BSD-3-Clause (see extensions/wavpack/libwavpack/LICENSE); its
       ARM routines by David Bryant, GPL-2.0-or-later.
+- x17 (https://github.com/manz/x17) by Emmanuel Peralta, MIT. The SM1
+  programs in extensions/codec/sm1 and extensions/flac/sm1 are written in its
+  assembly language. The build assembles them with x17. x17's documentation
+  describes the SM1 instructions and engine modes they use.
 - The Vietnamese in extensions/languages/apple/vi_VN.toml and in the
   extensions' translations/vi.toml files is based on RepriseOS pull request
   #37 by MeowIce (https://github.com/RepriseOS/repriseos/pull/37).
@@ -94,8 +98,9 @@ Third-party work included or built upon:
   Vorbis wordmark are omitted. Trademarks belong to their owners.
 - The WavPack catalog icon adapts Denisko's monochrome logo for a dark
   background (https://www.wavpack.com/wavpacklogo.svg).
-- The Codec catalog icon adapts Cider's lossless.svg via Resono, with
-  wider tips. AGPL-3.0, see extensions/codec/assets/LICENSE.lossless.txt.
+- The Codec catalog icon adapts Cider's lossless.svg
+  (https://github.com/ciderapp/Cider) via Resono, with wider tips. AGPL-3.0,
+  see extensions/codec/assets/LICENSE.lossless.txt.
 - SheenBidi 2.9.0 (https://github.com/Tehreer/SheenBidi), commit
   83f77108a2873600283f6da4b326a2dca7a3a7a6, in
   extensions/scripts/vendor/SheenBidi: Scripts' bidirectional order. Its
