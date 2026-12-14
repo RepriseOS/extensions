@@ -5,12 +5,12 @@
       "id": "album-artists",
       "name": "Album Artists",
       "description": "Browse the library by Album Artist, falling back to Artist, from Music or the Main Menu.",
-      "version": "0.1.7",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "media",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -18,15 +18,15 @@
       "tag_prefix": "album-artists/v",
       "details": "Choose Album Artists in Music to browse the library by Album Artist, with the Artist as the fallback. Settings > Music Menu and Settings > Main Menu show or hide the row.",
       "release": {
-        "tag": "album-artists/v0.1.7",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/album-artists%2Fv0.1.7",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:31:30Z"
+        "tag": "album-artists/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/album-artists%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:40:54Z"
       },
       "package": {
-        "url": "assets/album-artists/79f69a34d72f55798263274e0cf74276000a9d5ef70f2d4dea47071abfe37171/album-artists.rvx",
-        "sha256": "79f69a34d72f55798263274e0cf74276000a9d5ef70f2d4dea47071abfe37171",
-        "size": 9624
+        "url": "assets/album-artists/ccc9ceab4046b5b2c55615ca8ed0dfbf3f680e92524a0b0f3d47a74d5bed2d6b/album-artists.rvx",
+        "sha256": "ccc9ceab4046b5b2c55615ca8ed0dfbf3f680e92524a0b0f3d47a74d5bed2d6b",
+        "size": 10204
       },
       "stability": "beta",
       "icon": {
@@ -54,18 +54,18 @@
           "alt": "Daft Punk's Discovery and Random Access Memories albums with their artwork and song counts."
         }
       ],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "appearance",
       "name": "Appearance",
       "description": "Dark Mode, Accent and themes that recolour the screens and replace the artwork.",
-      "version": "0.1.7",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "system",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -73,15 +73,15 @@
       "tag_prefix": "appearance/v",
       "details": "Settings > Appearance, after Brightness, holds Theme, Accent, Dark Mode (Auto, On or Off), Menu Covers and Now Playing Cover. Classic's dark look is derived from the stock artwork on the iPod; other themes are .rvt files in /Reprise/Themes, built with the compiler in the extensions repository. The first load imports the core's former Dark Mode switch.",
       "release": {
-        "tag": "appearance/v0.1.7",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/appearance%2Fv0.1.7",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:31:31Z"
+        "tag": "appearance/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/appearance%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:42:05Z"
       },
       "package": {
-        "url": "assets/appearance/90fa04ac36f8544c7ad661212eac83ff0426631e61c96eaf8ac1bf52d8e9ee0e/appearance.rvx",
-        "sha256": "90fa04ac36f8544c7ad661212eac83ff0426631e61c96eaf8ac1bf52d8e9ee0e",
-        "size": 141328
+        "url": "assets/appearance/ea8ff2b2e549b3b51744268cf37ef7d0f44bddfc8912788975fd6967b20f7030/appearance.rvx",
+        "sha256": "ea8ff2b2e549b3b51744268cf37ef7d0f44bddfc8912788975fd6967b20f7030",
+        "size": 146372
       },
       "stability": "beta",
       "icon": {
@@ -109,18 +109,18 @@
           "alt": "The Settings menu in Classic dark: light text on a dark background with the blue accent."
         }
       ],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "balance",
       "name": "Balance",
       "description": "Shift the sound towards the left or right ear in decibel steps, or play one ear only.",
-      "version": "0.1.7",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "effects",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -128,15 +128,15 @@
       "tag_prefix": "balance/v",
       "details": "Adjust the stereo balance from Settings > Balance. Turn the wheel to move the sound left or right, or hold Select to return to center.",
       "release": {
-        "tag": "balance/v0.1.7",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/balance%2Fv0.1.7",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:31:31Z"
+        "tag": "balance/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/balance%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:41:38Z"
       },
       "package": {
-        "url": "assets/balance/8d15cfe7d85b8ae8805d2640390db9522ad2b3fe20d0227856439c33fed8a1c2/balance.rvx",
-        "sha256": "8d15cfe7d85b8ae8805d2640390db9522ad2b3fe20d0227856439c33fed8a1c2",
-        "size": 7924
+        "url": "assets/balance/5d77cda142420cfeae7773951b8a2ba1b58ffd76221efbaba49338cf55864508/balance.rvx",
+        "sha256": "5d77cda142420cfeae7773951b8a2ba1b58ffd76221efbaba49338cf55864508",
+        "size": 9308
       },
       "stability": "beta",
       "icon": {
@@ -156,18 +156,18 @@
           "alt": "Balance set one decibel to the right with the stereo image above it."
         }
       ],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "bass-enhancement",
       "name": "Bass Enhancement",
       "description": "Fuller bass and clearer mids from five fixed filters, scaled by a strength from 25 to 100 %, with the level held under full scale.",
-      "version": "0.1.6",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "effects",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [
         "dsp"
       ],
@@ -177,15 +177,15 @@
       "tag_prefix": "bass-enhancement/v",
       "details": "Open Settings > Bass Enhancement to fill out the bass and clear the mids with five fixed filters at a strength from 25 to 100 %. The plot shows the response.",
       "release": {
-        "tag": "bass-enhancement/v0.1.6",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/bass-enhancement%2Fv0.1.6",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:31:47Z"
+        "tag": "bass-enhancement/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/bass-enhancement%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:41:41Z"
       },
       "package": {
-        "url": "assets/bass-enhancement/3e249c3328382d905e61625aed7d0521e8b702aeda84ae3d5a3f40cda39e2ff1/bass-enhancement.rvx",
-        "sha256": "3e249c3328382d905e61625aed7d0521e8b702aeda84ae3d5a3f40cda39e2ff1",
-        "size": 10192
+        "url": "assets/bass-enhancement/2158ada4bc7a19180fe3914840473fc23e765d709a91a6a886d23bbb01ae66e6/bass-enhancement.rvx",
+        "sha256": "2158ada4bc7a19180fe3914840473fc23e765d709a91a6a886d23bbb01ae66e6",
+        "size": 12288
       },
       "stability": "beta",
       "note": "Based on Rockbox's bass enhancement",
@@ -206,18 +206,56 @@
           "alt": "The Bass Enhancement editor at 75 %, with the response plot above Strength and Precut."
         }
       ],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
+    },
+    {
+      "id": "battery-percentage",
+      "name": "Battery Percentage",
+      "description": "Show the battery percentage in the status bar with an optional icon and % symbol.",
+      "version": "0.1.0",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "repository": "https://github.com/RepriseOS/extensions",
+      "category": "system",
+      "api": "2.20",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/battery-percentage",
+      "tag_prefix": "battery-percentage/v",
+      "details": "Shows the battery percentage in the status bar. Hide the battery icon, the % symbol or both in Settings. The text follows Light Mode, Dark Mode and custom themes.",
+      "release": {
+        "tag": "battery-percentage/v0.1.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/battery-percentage%2Fv0.1.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:42:08Z"
+      },
+      "package": {
+        "url": "assets/battery-percentage/d91bc080cb107f364f5803bd95870360dcfcdf23d31236615b16488a58805954/battery-percentage.rvx",
+        "sha256": "d91bc080cb107f364f5803bd95870360dcfcdf23d31236615b16488a58805954",
+        "size": 8208
+      },
+      "stability": "beta",
+      "icon": {
+        "url": "assets/battery-percentage/6a4929df430ecb2301b78d0f9275b5ac49b2ee8b3a97ccb83e0be9b203ce066c/settings-battery-percentage.png",
+        "sha256": "6a4929df430ecb2301b78d0f9275b5ac49b2ee8b3a97ccb83e0be9b203ce066c",
+        "size": 1407,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [],
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "channels",
       "name": "Channels",
       "description": "Narrow or widen the stereo image, or play mono, one channel in both ears, karaoke or swapped channels.",
-      "version": "0.1.7",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "effects",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -225,15 +263,15 @@
       "tag_prefix": "channels/v",
       "details": "Open Settings > Channels to narrow or widen the stereo image, or play Mono, one channel in both ears, Karaoke or swapped channels.",
       "release": {
-        "tag": "channels/v0.1.7",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/channels%2Fv0.1.7",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:31:23Z"
+        "tag": "channels/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/channels%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:42:12Z"
       },
       "package": {
-        "url": "assets/channels/1f2910ecc0a2caa535a863460d516d2eb3bd4522f3c791beae872125cc82c0b7/channels.rvx",
-        "sha256": "1f2910ecc0a2caa535a863460d516d2eb3bd4522f3c791beae872125cc82c0b7",
-        "size": 9728
+        "url": "assets/channels/472d9ffae0a4e6295c5f2308863186151fb85b0c911cc433e713d4783d1a905f/channels.rvx",
+        "sha256": "472d9ffae0a4e6295c5f2308863186151fb85b0c911cc433e713d4783d1a905f",
+        "size": 9980
       },
       "stability": "beta",
       "note": "Ported from Rockbox",
@@ -254,18 +292,18 @@
           "alt": "The Channels editor with the stereo image plot above Mode and Width."
         }
       ],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "chapter-marks",
       "name": "Chapter Marks",
       "description": "Leave the chapter marks off the Now Playing bar when there are too many to tell apart.",
-      "version": "0.1.6",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "media",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -273,15 +311,15 @@
       "tag_prefix": "chapter-marks/v",
       "details": "Hides the chapter marks on the Now Playing progress bar once a track has so many that they blur into a band, about 55 or more. Tracks with fewer chapters keep the stock marks.",
       "release": {
-        "tag": "chapter-marks/v0.1.6",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/chapter-marks%2Fv0.1.6",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:31:50Z"
+        "tag": "chapter-marks/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/chapter-marks%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:41:36Z"
       },
       "package": {
-        "url": "assets/chapter-marks/9bf1ed78a8fe44e0158205cd727564aa2d402553593c71b18944473af9d8ed13/chapter-marks.rvx",
-        "sha256": "9bf1ed78a8fe44e0158205cd727564aa2d402553593c71b18944473af9d8ed13",
-        "size": 636
+        "url": "assets/chapter-marks/a636feabfb236ab15e5764aeaaab9f9457d79cb3498892f4488adb6a36344fcc/chapter-marks.rvx",
+        "sha256": "a636feabfb236ab15e5764aeaaab9f9457d79cb3498892f4488adb6a36344fcc",
+        "size": 768
       },
       "stability": "beta",
       "icon": {
@@ -309,18 +347,18 @@
           "alt": "The same episode with Chapter Marks: a plain progress bar."
         }
       ],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "chapter-menu",
       "name": "Chapter Menu",
       "description": "Browse the chapters of a podcast or iTunes U episode, or of the playing track, from its context menu and jump to one.",
-      "version": "0.1.6",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "media",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -328,15 +366,15 @@
       "tag_prefix": "chapter-menu/v",
       "details": "Hold Select on a podcast or iTunes U episode, or in Now Playing, and choose Chapters to see the chapter titles and start times. Choosing one plays from there.",
       "release": {
-        "tag": "chapter-menu/v0.1.6",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/chapter-menu%2Fv0.1.6",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:31:59Z"
+        "tag": "chapter-menu/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/chapter-menu%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:41:58Z"
       },
       "package": {
-        "url": "assets/chapter-menu/e0a848d80c905e3f39a48d8bb548759beee5a38ea6c49eada75491c2c8496f46/chapter-menu.rvx",
-        "sha256": "e0a848d80c905e3f39a48d8bb548759beee5a38ea6c49eada75491c2c8496f46",
-        "size": 2744
+        "url": "assets/chapter-menu/76357ae944886d5900cdeaaf6f100bcf1e36702db617b410a31711898b23ea81/chapter-menu.rvx",
+        "sha256": "76357ae944886d5900cdeaaf6f100bcf1e36702db617b410a31711898b23ea81",
+        "size": 3068
       },
       "stability": "beta",
       "icon": {
@@ -364,18 +402,18 @@
           "alt": "The Chapters list of an episode: Part 1 to Part 9 with their start times, Part 1 highlighted."
         }
       ],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "clicker-modes",
       "name": "Clicker Modes",
       "description": "Choose where the click wheel sound plays: the iPod's speaker, headphones, both or off.",
-      "version": "0.1.6",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "system",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -383,15 +421,15 @@
       "tag_prefix": "clicker-modes/v",
       "details": "Open Settings > Clicker and press Select to cycle Off, Speaker, Headphones and Both.",
       "release": {
-        "tag": "clicker-modes/v0.1.6",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/clicker-modes%2Fv0.1.6",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:31:42Z"
+        "tag": "clicker-modes/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/clicker-modes%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:41:41Z"
       },
       "package": {
-        "url": "assets/clicker-modes/510ae4b9335de80094ad74db0bcad981609ddfa72e6e1ad59334feb309aa8c24/clicker-modes.rvx",
-        "sha256": "510ae4b9335de80094ad74db0bcad981609ddfa72e6e1ad59334feb309aa8c24",
-        "size": 1048
+        "url": "assets/clicker-modes/32d19d372a6b72e186ae9c69f77f4db60e51e2504e0639cc05d30af3243796da/clicker-modes.rvx",
+        "sha256": "32d19d372a6b72e186ae9c69f77f4db60e51e2504e0639cc05d30af3243796da",
+        "size": 1180
       },
       "stability": "beta",
       "icon": {
@@ -411,18 +449,56 @@
           "alt": "Settings > Clicker set to Headphones, with the Headphones description in the preview pane."
         }
       ],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
+    },
+    {
+      "id": "codec",
+      "name": "Codec",
+      "description": "Plays the files of the format extensions through its own parser and decoder in Apple's player, the way Apple plays its own compressed formats.",
+      "version": "0.2.0",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "repository": "https://github.com/RepriseOS/extensions",
+      "category": "library",
+      "api": "2.18",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/codec",
+      "tag_prefix": "codec/v",
+      "details": "The library the FLAC, Hi-Res WAV/AIFF, Opus, Vorbis and WavPack extensions need. It plays their files through Apple's player, so seeking, the volume, the EQ and the audio extensions work as for any other track. It loads while one of those extensions is on.",
+      "release": {
+        "tag": "codec/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/codec%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:41:01Z"
+      },
+      "package": {
+        "url": "assets/codec/ffae44b39390ecd293277b6a63498e88ddf4df776212500f536c2a3073a34912/codec.rvx",
+        "sha256": "ffae44b39390ecd293277b6a63498e88ddf4df776212500f536c2a3073a34912",
+        "size": 46976
+      },
+      "stability": "beta",
+      "icon": {
+        "url": "assets/codec/bbbf1385df0598fac3c6fac785481e69e7a6fec0c9287a5714cf6fce642ef6b3/codec.png",
+        "sha256": "bbbf1385df0598fac3c6fac785481e69e7a6fec0c9287a5714cf6fce642ef6b3",
+        "size": 1963,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [],
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "compressor",
       "name": "Compressor",
       "description": "Turn loud passages down so quiet ones can be heard without touching the volume.",
-      "version": "0.1.6",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "effects",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [
         "dsp"
       ],
@@ -432,15 +508,15 @@
       "tag_prefix": "compressor/v",
       "details": "Open Settings > Compressor to turn loud passages down so quiet ones stay audible. Threshold, Ratio, Knee, Makeup, Attack and Release sit under the transfer curve.",
       "release": {
-        "tag": "compressor/v0.1.6",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/compressor%2Fv0.1.6",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:31:58Z"
+        "tag": "compressor/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/compressor%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:42:19Z"
       },
       "package": {
-        "url": "assets/compressor/eba5da37aa89d5f606bdc6ee9ef12ec0f5c4a02e81a9d3f123566ae64e21e759/compressor.rvx",
-        "sha256": "eba5da37aa89d5f606bdc6ee9ef12ec0f5c4a02e81a9d3f123566ae64e21e759",
-        "size": 11716
+        "url": "assets/compressor/a8205f7997503fdc1aae0773376ad7c25c4be20d922bc5289a89968ef3947797/compressor.rvx",
+        "sha256": "a8205f7997503fdc1aae0773376ad7c25c4be20d922bc5289a89968ef3947797",
+        "size": 11932
       },
       "stability": "beta",
       "note": "Ported from Rockbox",
@@ -461,18 +537,18 @@
           "alt": "The Compressor editor switched on, with the transfer curve above State, Threshold, Ratio, Knee, Makeup, Attack and Release."
         }
       ],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "cover-grid",
       "name": "Cover Grid",
       "description": "Browse albums as a grid of covers next to Cover Flow, in Music and on the main menu.",
-      "version": "0.1.6",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "media",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -480,15 +556,15 @@
       "tag_prefix": "cover-grid/v",
       "details": "Browse albums as a grid of covers from a Cover Grid row in Music after Cover Flow, and on the main menu once that row is switched on in Settings > Main Menu. Turn the wheel to move across the covers, press Select to open the album's songs.",
       "release": {
-        "tag": "cover-grid/v0.1.6",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/cover-grid%2Fv0.1.6",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:31:50Z"
+        "tag": "cover-grid/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/cover-grid%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:42:03Z"
       },
       "package": {
-        "url": "assets/cover-grid/7df902419805a6dcb49d082cc1be5d39f4631597de4373142ec3aa4e9dec499e/cover-grid.rvx",
-        "sha256": "7df902419805a6dcb49d082cc1be5d39f4631597de4373142ec3aa4e9dec499e",
-        "size": 8264
+        "url": "assets/cover-grid/f6eb72a3ec2981d8b11a531bd9187d89a744f9e28cd92093a2e447107ea54796/cover-grid.rvx",
+        "sha256": "f6eb72a3ec2981d8b11a531bd9187d89a744f9e28cd92093a2e447107ea54796",
+        "size": 8376
       },
       "stability": "beta",
       "icon": {
@@ -516,18 +592,18 @@
           "alt": "An album's songs opened from the grid, in Apple's Songs list."
         }
       ],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "crossfeed",
       "name": "Crossfeed",
       "description": "Blends a little of each channel into the other so hard-panned stereo is easier on headphones. A simple mode or a custom filter.",
-      "version": "0.1.7",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "effects",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [
         "dsp"
       ],
@@ -537,15 +613,15 @@
       "tag_prefix": "crossfeed/v",
       "details": "Open Settings > Crossfeed to blend the stereo channels for headphone listening. Choose Simple for a preset or Custom to adjust the filter and see its frequency response.",
       "release": {
-        "tag": "crossfeed/v0.1.7",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/crossfeed%2Fv0.1.7",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:31:36Z"
+        "tag": "crossfeed/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/crossfeed%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:41:56Z"
       },
       "package": {
-        "url": "assets/crossfeed/83acbc86356cee46a85723c124b129ef00e37cc0905b4a9bc445d63c9b2b0dbb/crossfeed.rvx",
-        "sha256": "83acbc86356cee46a85723c124b129ef00e37cc0905b4a9bc445d63c9b2b0dbb",
-        "size": 16944
+        "url": "assets/crossfeed/e115ae522af248b5fd75e9ab9271f4239f8055daecab2ae0e2153a1cd1de201e/crossfeed.rvx",
+        "sha256": "e115ae522af248b5fd75e9ab9271f4239f8055daecab2ae0e2153a1cd1de201e",
+        "size": 17184
       },
       "stability": "beta",
       "note": "Ported from Rockbox",
@@ -566,18 +642,18 @@
           "alt": "Crossfeed in Simple mode with the response graph for each ear."
         }
       ],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "dsp",
       "name": "DSP",
       "description": "Signal processing the audio effects share: the look-ahead limiter, filter designs, the biquad cascade and the maths behind them.",
-      "version": "0.1.8",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "library",
-      "api": "2.6",
+      "api": "2.12",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -585,31 +661,31 @@
       "tag_prefix": "dsp/v",
       "details": "Provides the filters and signal processing functions used by Crossfeed and other audio extensions.",
       "release": {
-        "tag": "dsp/v0.1.8",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/dsp%2Fv0.1.8",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:31:33Z"
+        "tag": "dsp/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/dsp%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:41:23Z"
       },
       "package": {
-        "url": "assets/dsp/4c201b7b74c1837c37e9b5c95de5d27ca6d040f13b4ad80b2db9963154e1d06a/dsp.rvx",
-        "sha256": "4c201b7b74c1837c37e9b5c95de5d27ca6d040f13b4ad80b2db9963154e1d06a",
-        "size": 10872
+        "url": "assets/dsp/38add4d3e288bb82145c2e764d542bcdb10e7bb5a1c60ac9f85866d094957683/dsp.rvx",
+        "sha256": "38add4d3e288bb82145c2e764d542bcdb10e7bb5a1c60ac9f85866d094957683",
+        "size": 11036
       },
       "stability": "beta",
       "note": "Partly adapted from RepriseOS",
       "screenshots": [],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "equalizer",
       "name": "Equalizer",
       "description": "Stop the EQ presets from distorting, and add a Custom preset with five bands you shape yourself.",
-      "version": "0.1.6",
+      "version": "0.2.1",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "effects",
-      "api": "2.5",
+      "api": "2.19",
       "requires": [
         "dsp"
       ],
@@ -619,15 +695,15 @@
       "tag_prefix": "equalizer/v",
       "details": "Choose Custom at the end of Settings > EQ, then open Settings > Edit EQ to shape its five bands. Every preset runs through the extension's own filter chain, which keeps loud passages from distorting.",
       "release": {
-        "tag": "equalizer/v0.1.6",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/equalizer%2Fv0.1.6",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:31:43Z"
+        "tag": "equalizer/v0.2.1",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/equalizer%2Fv0.2.1",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:41:57Z"
       },
       "package": {
-        "url": "assets/equalizer/a3c70a91b0f52789d8f96d90c0f0633f11d55a56d2a191ebf250ebc0168a163d/equalizer.rvx",
-        "sha256": "a3c70a91b0f52789d8f96d90c0f0633f11d55a56d2a191ebf250ebc0168a163d",
-        "size": 12296
+        "url": "assets/equalizer/def467cabba3246e937326033bc051a395f23de57e6986610822d98bf8b9c0a6/equalizer.rvx",
+        "sha256": "def467cabba3246e937326033bc051a395f23de57e6986610822d98bf8b9c0a6",
+        "size": 13424
       },
       "stability": "beta",
       "icon": {
@@ -647,18 +723,18 @@
           "alt": "The Custom EQ editor, opened from Settings > Edit EQ: the response curve above the five bands and their parameters."
         }
       ],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "eu-volume-limit",
       "name": "EU Volume Limit",
       "description": "Turns off the EU volume cap: 15% more volume with the limit switch off, no high-volume warning and no automatic lowering of the volume.",
-      "version": "0.1.6",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "media",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -666,15 +742,15 @@
       "tag_prefix": "eu-volume-limit/v",
       "details": "On an EU iPod, turn the EU Volume Limit switch in Settings > Volume Limit off for the full volume range, no high-volume warning and no automatic lowering. Other iPods are unchanged.",
       "release": {
-        "tag": "eu-volume-limit/v0.1.6",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/eu-volume-limit%2Fv0.1.6",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:31:40Z"
+        "tag": "eu-volume-limit/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/eu-volume-limit%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:41:17Z"
       },
       "package": {
-        "url": "assets/eu-volume-limit/3c91f8bb801cb2d70f85e31b49c7d598e03137763f9b6ca2406e4e8405668f6a/eu-volume-limit.rvx",
-        "sha256": "3c91f8bb801cb2d70f85e31b49c7d598e03137763f9b6ca2406e4e8405668f6a",
-        "size": 552
+        "url": "assets/eu-volume-limit/ec911a338f0a3423b333ffaf4a0659589cc7182a7ee4c3aa5ff60f2b8a8d5ef1/eu-volume-limit.rvx",
+        "sha256": "ec911a338f0a3423b333ffaf4a0659589cc7182a7ee4c3aa5ff60f2b8a8d5ef1",
+        "size": 736
       },
       "stability": "beta",
       "icon": {
@@ -685,18 +761,18 @@
         "height": 121
       },
       "screenshots": [],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "extension-info",
       "name": "Extension Info",
       "description": "List the installed extensions with their state and memory, the reason when one fails to start, and how the iPod's memory is used.",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "system",
-      "api": "2.6",
+      "api": "2.12",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -704,15 +780,15 @@
       "tag_prefix": "extension-info/v",
       "details": "Open Settings > Extensions to see every installed extension by category with its state and memory. An extension's page shows its version, description, the libraries it uses, the reason when it fails to start, its file and its memory. Files the core refused at boot are listed under Other with the reason. Usage shows how the iPod's memory is split between the library, the playback cache, the core and the extensions.",
       "release": {
-        "tag": "extension-info/v0.1.1",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/extension-info%2Fv0.1.1",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:31:36Z"
+        "tag": "extension-info/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/extension-info%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:42:25Z"
       },
       "package": {
-        "url": "assets/extension-info/0567851418abc05c56172b7fb204dab695576fa6fca8adf38f15007b8a2f0ed5/extension-info.rvx",
-        "sha256": "0567851418abc05c56172b7fb204dab695576fa6fca8adf38f15007b8a2f0ed5",
-        "size": 21168
+        "url": "assets/extension-info/ad597d5a5deb52557fc5235d9558ce1a4e0008141cd14f0210a28e894613b16c/extension-info.rvx",
+        "sha256": "ad597d5a5deb52557fc5235d9558ce1a4e0008141cd14f0210a28e894613b16c",
+        "size": 25112
       },
       "stability": "beta",
       "icon": {
@@ -748,18 +824,18 @@
           "alt": "Memory Usage: a bar of the memory used by the library and system, the playback cache, the core and the extensions, and the free memory."
         }
       ],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "fast-seek",
       "name": "Fast Seek",
       "description": "Seeking in long AAC and Apple Lossless files (audiobooks, podcasts) jumps straight to the target instead of stepping through every frame on the way.",
-      "version": "0.1.6",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "media",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -767,15 +843,15 @@
       "tag_prefix": "fast-seek/v",
       "details": "Seek, pick a chapter or resume in a long AAC or Apple Lossless file (M4A, M4B). Playback continues at the target right away instead of after a long pause. Nothing is added to the menus.",
       "release": {
-        "tag": "fast-seek/v0.1.6",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/fast-seek%2Fv0.1.6",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:31:43Z"
+        "tag": "fast-seek/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/fast-seek%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:41:57Z"
       },
       "package": {
-        "url": "assets/fast-seek/f2771cf691b288efdb8f487697d0cf5eb7bc3fcf11210bb234151b416545e42b/fast-seek.rvx",
-        "sha256": "f2771cf691b288efdb8f487697d0cf5eb7bc3fcf11210bb234151b416545e42b",
-        "size": 1392
+        "url": "assets/fast-seek/b7e699a20a9f4a50732f90aab6cf69eeac9d4a42105879f3b129cfc4d8a44184/fast-seek.rvx",
+        "sha256": "b7e699a20a9f4a50732f90aab6cf69eeac9d4a42105879f3b129cfc4d8a44184",
+        "size": 1584
       },
       "stability": "beta",
       "icon": {
@@ -786,18 +862,18 @@
         "height": 121
       },
       "screenshots": [],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "fatigue-reduction",
       "name": "Fatigue Reduction",
       "description": "Take the edge off the upper mids and treble with four fixed filters, in three strengths, for long listening.",
-      "version": "0.1.6",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "effects",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [
         "dsp"
       ],
@@ -807,15 +883,15 @@
       "tag_prefix": "fatigue-reduction/v",
       "details": "Open Settings > Fatigue Reduction to take the edge off the upper mids and treble in three strengths for long listening. The plot shows the response.",
       "release": {
-        "tag": "fatigue-reduction/v0.1.6",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/fatigue-reduction%2Fv0.1.6",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:31:33Z"
+        "tag": "fatigue-reduction/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/fatigue-reduction%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:42:17Z"
       },
       "package": {
-        "url": "assets/fatigue-reduction/1149211dfc41aed3bf1f977f288bc79fa39fb68d91f7c5c75ce6a64ee18cc478/fatigue-reduction.rvx",
-        "sha256": "1149211dfc41aed3bf1f977f288bc79fa39fb68d91f7c5c75ce6a64ee18cc478",
-        "size": 8672
+        "url": "assets/fatigue-reduction/15717005b9678af975064a037273216c9d6005747d9eed856b7c0aca5a9e8e47/fatigue-reduction.rvx",
+        "sha256": "15717005b9678af975064a037273216c9d6005747d9eed856b7c0aca5a9e8e47",
+        "size": 8760
       },
       "stability": "beta",
       "note": "Ported from Rockbox",
@@ -836,18 +912,18 @@
           "alt": "The Fatigue Reduction editor at Moderate, with the response plot above Strength."
         }
       ],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "file-info",
       "name": "File Info",
       "description": "Show a song, episode, audiobook or video's tags and file properties from its context menu.",
-      "version": "0.1.6",
+      "version": "0.2.1",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "media",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -855,15 +931,15 @@
       "tag_prefix": "file-info/v",
       "details": "Hold Select on a song, podcast or iTunes U episode, audiobook, movie, TV episode or video playlist entry, or in Now Playing, then choose File Info to see its tags and file properties.",
       "release": {
-        "tag": "file-info/v0.1.6",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/file-info%2Fv0.1.6",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:31:41Z"
+        "tag": "file-info/v0.2.1",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/file-info%2Fv0.2.1",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:42:14Z"
       },
       "package": {
-        "url": "assets/file-info/3e70a85931a4e2d1a2e03078467cec17feb0767a5493bddf5abcda91e41ee7a3/file-info.rvx",
-        "sha256": "3e70a85931a4e2d1a2e03078467cec17feb0767a5493bddf5abcda91e41ee7a3",
-        "size": 4640
+        "url": "assets/file-info/082b2345b8f015dae678c3333cd1a16f1d51dac3bf2aaded195e322ef91cbe9a/file-info.rvx",
+        "sha256": "082b2345b8f015dae678c3333cd1a16f1d51dac3bf2aaded195e322ef91cbe9a",
+        "size": 6912
       },
       "stability": "beta",
       "icon": {
@@ -891,18 +967,154 @@
           "alt": "File Info for Digital Love by Daft Punk: Title, Artist, Album, Year and Genre."
         }
       ],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
+    },
+    {
+      "id": "flac",
+      "name": "FLAC",
+      "description": "Play FLAC files: lossless, mono and stereo, up to 32-bit at 96 kHz, with seeking.",
+      "version": "0.1.0",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "repository": "https://github.com/RepriseOS/extensions",
+      "category": "codecs",
+      "api": "2.12",
+      "requires": [
+        "codec"
+      ],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/flac",
+      "tag_prefix": "flac/v",
+      "details": "Plays FLAC files from the Music library, mono and stereo, up to 32 bits at 96 kHz, with seeking. Files above 16 bits or 48 kHz are converted down to what the iPod plays, and files above 96 kHz are skipped. Needs the Codec library.",
+      "release": {
+        "tag": "flac/v0.1.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/flac%2Fv0.1.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:42:14Z"
+      },
+      "package": {
+        "url": "assets/flac/3ba4ab194a7e2f66ae9195afec8b1790bd59d93fe7a491e9fbc51f80bb373817/flac.rvx",
+        "sha256": "3ba4ab194a7e2f66ae9195afec8b1790bd59d93fe7a491e9fbc51f80bb373817",
+        "size": 61632
+      },
+      "stability": "beta",
+      "note": "Ported from Rockbox",
+      "icon": {
+        "url": "assets/flac/637c0381c6e45d21ba884c8885b7053cbbf4a44b01b226d99c6f35382a417622/codecs.png",
+        "sha256": "637c0381c6e45d21ba884c8885b7053cbbf4a44b01b226d99c6f35382a417622",
+        "size": 1804,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [],
+      "min_repriseos": "0.5.4"
+    },
+    {
+      "id": "folder-sync",
+      "name": "Folder Sync",
+      "description": "Import music, TV episodes and playlists.",
+      "version": "0.1.0",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "repository": "https://github.com/RepriseOS/repriseos-extensions",
+      "category": "media",
+      "api": "2.20",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/folder-sync",
+      "tag_prefix": "folder-sync/v",
+      "details": "On a FAT32 iPod, put songs in /Music, TV episodes in /TV Shows and M3U playlists in /Playlists. Eject your iPod or choose Settings > Folder Sync to import them. Requires firmware that supports playback outside iPod_Control. For additional formats, update the Codec library and enable the matching format extensions. Back up your library before testing.",
+      "release": {
+        "tag": "folder-sync/v0.1.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/folder-sync%2Fv0.1.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:41:36Z"
+      },
+      "package": {
+        "url": "assets/folder-sync/c5e97e449d1a50d68d4eb5bbca58cb449f5b0d4fe81157b4c721f453291f615d/folder-sync.rvx",
+        "sha256": "c5e97e449d1a50d68d4eb5bbca58cb449f5b0d4fe81157b4c721f453291f615d",
+        "size": 73952
+      },
+      "stability": "alpha",
+      "icon": {
+        "url": "assets/folder-sync/6818f51de5f4100c12658d982c3fe43f0ddd4e489862265ef702addbf8df78ff/settings-folder-sync.png",
+        "sha256": "6818f51de5f4100c12658d982c3fe43f0ddd4e489862265ef702addbf8df78ff",
+        "size": 1758,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [
+        {
+          "url": "assets/folder-sync/2ac70e6a4073be2ebe7eb969564038fb0aef7ddbf8778e49f2eb5b334878325f/syncing.png",
+          "sha256": "2ac70e6a4073be2ebe7eb969564038fb0aef7ddbf8778e49f2eb5b334878325f",
+          "size": 36447,
+          "width": 320,
+          "height": 240,
+          "alt": "Folder Sync shows a progress bar with 2,904 of 6,000 songs parsed."
+        },
+        {
+          "url": "assets/folder-sync/4cc04471cfab5f30a6f2627550acb76d778ce42c561380145e24af2e69e49ac2/settings.png",
+          "sha256": "4cc04471cfab5f30a6f2627550acb76d778ce42c561380145e24af2e69e49ac2",
+          "size": 31384,
+          "width": 320,
+          "height": 240,
+          "alt": "Folder Sync selected below About in Settings, with the folder icon and import description."
+        }
+      ],
+      "min_repriseos": "0.5.4"
+    },
+    {
+      "id": "hires-wav",
+      "name": "Hi-Res WAV/AIFF",
+      "description": "Play WAV and AIFF files up to 32-bit and 96 kHz, floats included, mono and stereo.",
+      "version": "0.1.0",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "repository": "https://github.com/RepriseOS/extensions",
+      "category": "codecs",
+      "api": "2.12",
+      "requires": [
+        "codec"
+      ],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/hires-wav",
+      "tag_prefix": "hires-wav/v",
+      "details": "Plays the WAV files Apple's player skips, AIFF files and AIFF-C files of the plain and float kinds: 24 and 32 bits, floats and 88.2 or 96 kHz, mono and stereo. They are converted down to the 16 bits at 48 kHz the iPod plays. Needs the Codec library.",
+      "release": {
+        "tag": "hires-wav/v0.1.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/hires-wav%2Fv0.1.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:41:55Z"
+      },
+      "package": {
+        "url": "assets/hires-wav/787048be70b9619bcc8d2e3f93204cc609464cae5a7d7b803bd5cf0752483e65/hires-wav.rvx",
+        "sha256": "787048be70b9619bcc8d2e3f93204cc609464cae5a7d7b803bd5cf0752483e65",
+        "size": 8884
+      },
+      "stability": "beta",
+      "icon": {
+        "url": "assets/hires-wav/0c013ebf5a9f91b92f5267aa241674c73a5518a96bd746cbd31f450e7c4258e4/codecs.png",
+        "sha256": "0c013ebf5a9f91b92f5267aa241674c73a5518a96bd746cbd31f450e7c4258e4",
+        "size": 2200,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [],
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "homebrew",
       "name": "Homebrew",
       "description": "Apps and games from /Reprise/Apps and /Reprise/Games under Extras, started without an Apple signature.",
-      "version": "0.1.6",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "system",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -910,15 +1122,15 @@
       "tag_prefix": "homebrew/v",
       "details": "In disk mode, copy a package folder to /Reprise/Games/<id>/ or /Reprise/Apps/<id>/. Games appear in Extras > Games beside the stock ones; Apps gets its own row under Extras. Manifests in those two folders skip Apple's signature check; games under iPod_Control keep it.",
       "release": {
-        "tag": "homebrew/v0.1.6",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/homebrew%2Fv0.1.6",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:32:28Z"
+        "tag": "homebrew/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/homebrew%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:41:53Z"
       },
       "package": {
-        "url": "assets/homebrew/dd0e33440b58e245d2e8ee2e6b9cd7f448f4d6158d66a92e7a4dd9f2c3e7c1b4/homebrew.rvx",
-        "sha256": "dd0e33440b58e245d2e8ee2e6b9cd7f448f4d6158d66a92e7a4dd9f2c3e7c1b4",
-        "size": 14724
+        "url": "assets/homebrew/560689a853729921cb38c37bb3c64559e8e6b1fca1b99fd3a79e21456dda2638/homebrew.rvx",
+        "sha256": "560689a853729921cb38c37bb3c64559e8e6b1fca1b99fd3a79e21456dda2638",
+        "size": 15448
       },
       "stability": "beta",
       "icon": {
@@ -954,18 +1166,18 @@
           "alt": "Extras > Games listing a homebrew game beside the stock games."
         }
       ],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "iap-auth-bypass",
       "name": "iAP Auth Bypass",
       "description": "Let accessories use authentication-gated iAP commands without an Apple authentication chip.",
-      "version": "0.1.6",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "system",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -973,15 +1185,15 @@
       "tag_prefix": "iap-auth-bypass/v",
       "details": "Enable the extension and connect an accessory without an Apple authentication chip; its authentication-gated iAP commands then work. Nothing is added to the menus.",
       "release": {
-        "tag": "iap-auth-bypass/v0.1.6",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/iap-auth-bypass%2Fv0.1.6",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:32:30Z"
+        "tag": "iap-auth-bypass/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/iap-auth-bypass%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:41:33Z"
       },
       "package": {
-        "url": "assets/iap-auth-bypass/6a76d2340b504c4421a0f3288160c833821ef5538d55589ad94ad2c5f0e03493/iap-auth-bypass.rvx",
-        "sha256": "6a76d2340b504c4421a0f3288160c833821ef5538d55589ad94ad2c5f0e03493",
-        "size": 464
+        "url": "assets/iap-auth-bypass/844076c5ca6d9603dae4ccfbe802ff924537be287dd50538ea5122e9b4c9afd3/iap-auth-bypass.rvx",
+        "sha256": "844076c5ca6d9603dae4ccfbe802ff924537be287dd50538ea5122e9b4c9afd3",
+        "size": 604
       },
       "stability": "beta",
       "icon": {
@@ -992,18 +1204,56 @@
         "height": 121
       },
       "screenshots": [],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
+    },
+    {
+      "id": "languages",
+      "name": "Languages",
+      "description": "Adds languages Apple lacks to Settings > Language.",
+      "version": "0.2.0",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "repository": "https://github.com/RepriseOS/extensions",
+      "category": "system",
+      "api": "2.16",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/languages",
+      "tag_prefix": "languages/v",
+      "details": "Adds rows to Settings > Language for languages Apple lacks, and for regional variants of Apple's languages. Apple's menus, the core and every extension show the chosen language where they have its texts. A text without a translation shows in the base language, then in English.",
+      "release": {
+        "tag": "languages/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/languages%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:42:21Z"
+      },
+      "package": {
+        "url": "assets/languages/6cc066cb52065a7e87fc4dca073427920a56282cd0756f37430fe7435ea95e68/languages.rvx",
+        "sha256": "6cc066cb52065a7e87fc4dca073427920a56282cd0756f37430fe7435ea95e68",
+        "size": 21908
+      },
+      "stability": "beta",
+      "icon": {
+        "url": "assets/languages/1cf946484424826babbb232febc0107efd1fd9db8243faae264e56e31d216b71/settings-languages.png",
+        "sha256": "1cf946484424826babbb232febc0107efd1fd9db8243faae264e56e31d216b71",
+        "size": 2668,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [],
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "library-sorting",
       "name": "Library Sorting",
       "description": "Sort albums, songs, audiobooks, movies and music videos by name, artist, year or date added.",
-      "version": "0.1.3",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "media",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -1011,15 +1261,15 @@
       "tag_prefix": "library-sorting/v",
       "details": "Open Settings > Sorting to choose the order of Cover Flow, the Albums list, an artist's albums, Songs, Audiobooks, Movies and Music Videos: by name, artist, album, year, newest first or last added. Playing from a list follows its order, and the jump labels and the quick scroll overlay follow it too.",
       "release": {
-        "tag": "library-sorting/v0.1.3",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/library-sorting%2Fv0.1.3",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:32:01Z"
+        "tag": "library-sorting/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/library-sorting%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:41:14Z"
       },
       "package": {
-        "url": "assets/library-sorting/cb404738293fe86a72aedb11dc886c9c7267189f8aded23a4d1214ff1416e1ed/library-sorting.rvx",
-        "sha256": "cb404738293fe86a72aedb11dc886c9c7267189f8aded23a4d1214ff1416e1ed",
-        "size": 11844
+        "url": "assets/library-sorting/9fb8a86dd4cbbe3ab83edd40a6d98d1d43e4ea70d00ec0c0d76269778e2d7e21/library-sorting.rvx",
+        "sha256": "9fb8a86dd4cbbe3ab83edd40a6d98d1d43e4ea70d00ec0c0d76269778e2d7e21",
+        "size": 12460
       },
       "stability": "beta",
       "icon": {
@@ -1055,7 +1305,7 @@
           "alt": "Songs sorted by artist: the four Umbra songs by Azaleh & Kori come before A Album 1 by The Chronos."
         }
       ],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "lock-screen",
@@ -1109,12 +1359,12 @@
       "id": "long-audio-fix",
       "name": "Long Audio Fix",
       "description": "AAC and Apple Lossless files longer than 13.5 hours (12.4 hours at 48 kHz) play to the end instead of stopping partway.",
-      "version": "0.1.6",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "media",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -1122,15 +1372,15 @@
       "tag_prefix": "long-audio-fix/v",
       "details": "Play an AAC or Apple Lossless file (M4A, M4B) longer than 13.5 hours. It plays to the end instead of stopping at 13:31:35. Nothing is added to the menus.",
       "release": {
-        "tag": "long-audio-fix/v0.1.6",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/long-audio-fix%2Fv0.1.6",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:32:22Z"
+        "tag": "long-audio-fix/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/long-audio-fix%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:42:27Z"
       },
       "package": {
-        "url": "assets/long-audio-fix/c1825c858424a54df38839bcbfd527abe7d8b8a47df9ee6da45fd5f0a043f217/long-audio-fix.rvx",
-        "sha256": "c1825c858424a54df38839bcbfd527abe7d8b8a47df9ee6da45fd5f0a043f217",
-        "size": 488
+        "url": "assets/long-audio-fix/77903b1dcfebd2545683a01d48228287792665de7feb2d43e4872012f2b086b2/long-audio-fix.rvx",
+        "sha256": "77903b1dcfebd2545683a01d48228287792665de7feb2d43e4872012f2b086b2",
+        "size": 656
       },
       "stability": "beta",
       "icon": {
@@ -1141,18 +1391,18 @@
         "height": 121
       },
       "screenshots": [],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "night-shift",
       "name": "Night Shift",
       "description": "Warm the display manually or follow sunset and sunrise in the iPod's time zone.",
-      "version": "0.1.10",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "system",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -1160,15 +1410,15 @@
       "tag_prefix": "night-shift/v",
       "details": "Night Shift in Settings opens a choice of Auto, On and Off; while the Appearance extension runs the row sits in its menu after Dark Mode. Auto follows sunset and sunrise in the iPod’s time zone.",
       "release": {
-        "tag": "night-shift/v0.1.10",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/night-shift%2Fv0.1.10",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:32:26Z"
+        "tag": "night-shift/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/night-shift%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:42:11Z"
       },
       "package": {
-        "url": "assets/night-shift/2fec0f63186f7b00315d6ea1f52994e941705b14fc364c212da14ac74b4d0387/night-shift.rvx",
-        "sha256": "2fec0f63186f7b00315d6ea1f52994e941705b14fc364c212da14ac74b4d0387",
-        "size": 6036
+        "url": "assets/night-shift/1145be1ecbe83b0b99c057788330908eb7f8d7e01a4f4516de2d662d7ceee2ee/night-shift.rvx",
+        "sha256": "1145be1ecbe83b0b99c057788330908eb7f8d7e01a4f4516de2d662d7ceee2ee",
+        "size": 6404
       },
       "stability": "beta",
       "icon": {
@@ -1196,18 +1446,59 @@
           "alt": "Night Shift Off. The same Appearance screen has its neutral colors."
         }
       ],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
+    },
+    {
+      "id": "opus",
+      "name": "Opus",
+      "description": "Play Ogg Opus files, mono and stereo, with seeking.",
+      "version": "0.1.0",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "repository": "https://github.com/RepriseOS/extensions",
+      "category": "codecs",
+      "api": "2.12",
+      "requires": [
+        "codec"
+      ],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/opus",
+      "tag_prefix": "opus/v",
+      "details": "Plays Ogg Opus files named .opus, .ogg or .oga from the Music library, mono and stereo, with seeking. Needs the Codec library.",
+      "release": {
+        "tag": "opus/v0.1.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/opus%2Fv0.1.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:41:57Z"
+      },
+      "package": {
+        "url": "assets/opus/8a5cd2ae6ea7d4c7f7bd27544962ba2e793ecd5d0ac8fa34bd519ddc93d2d2cb/opus.rvx",
+        "sha256": "8a5cd2ae6ea7d4c7f7bd27544962ba2e793ecd5d0ac8fa34bd519ddc93d2d2cb",
+        "size": 122160
+      },
+      "stability": "beta",
+      "note": "Ported from Rockbox",
+      "icon": {
+        "url": "assets/opus/a008fc52d0d9d29f9dc616c8938027eeb08c67fa29d272f3d5946b54743f2904/codecs.png",
+        "sha256": "a008fc52d0d9d29f9dc616c8938027eeb08c67fa29d272f3d5946b54743f2904",
+        "size": 1485,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [],
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "playback-log",
       "name": "Playback Log",
       "description": "Write a scrobbler log and detailed listening reports of what you play.",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "media",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -1215,15 +1506,15 @@
       "tag_prefix": "playback-log/v",
       "details": "Turn on Settings > Playback Log to record plays and skips in .scrobbler.log at the disk root. Format, File Type, Columns and Column Order in the same screen set up a detailed listening report as TSV or CSV with the columns you choose.",
       "release": {
-        "tag": "playback-log/v0.3.0",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/playback-log%2Fv0.3.0",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:32:36Z"
+        "tag": "playback-log/v0.4.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/playback-log%2Fv0.4.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:42:41Z"
       },
       "package": {
-        "url": "assets/playback-log/f4dd006c92ae8719e97330e2c88aab5462c32d817a6ac09754e668adec8f8fbc/playback-log.rvx",
-        "sha256": "f4dd006c92ae8719e97330e2c88aab5462c32d817a6ac09754e668adec8f8fbc",
-        "size": 14336
+        "url": "assets/playback-log/c1fc5db5e203c3c978bf7024f998211f34a34fdb5ec761200240320008da3c67/playback-log.rvx",
+        "sha256": "c1fc5db5e203c3c978bf7024f998211f34a34fdb5ec761200240320008da3c67",
+        "size": 14760
       },
       "stability": "beta",
       "icon": {
@@ -1243,18 +1534,18 @@
           "alt": "The Playback Log settings: Enabled is On, Format is Both and File Type is CSV, above Columns, Column Order, Podcasts and Audiobooks."
         }
       ],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "playback-queue",
       "name": "Playback Queue",
       "description": "Queue songs, albums, artists or podcast episodes with Play Next or Play Last. View and edit queued items at any time.",
-      "version": "0.1.6",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "media",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -1262,15 +1553,15 @@
       "tag_prefix": "playback-queue/v",
       "details": "Hold Select on a song, album, artist or podcast episode and choose Play Next or Play Last. Choose Up Next in Music, or from the Now Playing context menu, to reorder, remove or clear the upcoming items.",
       "release": {
-        "tag": "playback-queue/v0.1.6",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/playback-queue%2Fv0.1.6",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:32:19Z"
+        "tag": "playback-queue/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/playback-queue%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:44:41Z"
       },
       "package": {
-        "url": "assets/playback-queue/9ced1f51b04d846e378a72fbcffbf988b54b0dbf2d4eca6c108430889ecd84e8/playback-queue.rvx",
-        "sha256": "9ced1f51b04d846e378a72fbcffbf988b54b0dbf2d4eca6c108430889ecd84e8",
-        "size": 6996
+        "url": "assets/playback-queue/063ef5538c8955680fe17ec27b7b85ff5554a64f000cf7105dcfc0729c6f7639/playback-queue.rvx",
+        "sha256": "063ef5538c8955680fe17ec27b7b85ff5554a64f000cf7105dcfc0729c6f7639",
+        "size": 8104
       },
       "stability": "beta",
       "icon": {
@@ -1306,18 +1597,18 @@
           "alt": "The Clear Up Next question with its Clear and Cancel buttons."
         }
       ],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "progress-indicator",
       "name": "Progress Indicator",
       "description": "Show half-filled status circles for partially played podcasts and iTunes U items.",
-      "version": "0.1.6",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "media",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -1325,15 +1616,15 @@
       "tag_prefix": "progress-indicator/v",
       "details": "Podcast and iTunes U lists show a half-filled circle next to an item you have started but not finished; unplayed items keep the full dot and finished ones none. The circle follows the saved position, or the live one while the item plays.",
       "release": {
-        "tag": "progress-indicator/v0.1.6",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/progress-indicator%2Fv0.1.6",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:32:09Z"
+        "tag": "progress-indicator/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/progress-indicator%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:42:44Z"
       },
       "package": {
-        "url": "assets/progress-indicator/7aa0cd716ff71cb54ccbecd852dda809f6924985e1f74f47569c60ccf33b5f19/progress-indicator.rvx",
-        "sha256": "7aa0cd716ff71cb54ccbecd852dda809f6924985e1f74f47569c60ccf33b5f19",
-        "size": 2188
+        "url": "assets/progress-indicator/3600571f5d42769a088963338a74ef5fb636cf5c70ff0628a263cf8f02974087/progress-indicator.rvx",
+        "sha256": "3600571f5d42769a088963338a74ef5fb636cf5c70ff0628a263cf8f02974087",
+        "size": 2320
       },
       "stability": "beta",
       "icon": {
@@ -1353,7 +1644,45 @@
           "alt": "A podcast's episode list: a full dot before the unplayed episode, a half-filled circle before the partly played one and none before the finished one."
         }
       ],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
+    },
+    {
+      "id": "scripts",
+      "name": "Scripts",
+      "description": "Shows Hebrew in menus, song lists, Cover Flow, Now Playing and File Info.",
+      "version": "0.1.0",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "repository": "https://github.com/RepriseOS/extensions",
+      "category": "system",
+      "api": "2.21",
+      "requires": [],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/scripts",
+      "tag_prefix": "scripts/v",
+      "details": "Shows Hebrew in Apple's menus, song lists, Cover Flow, Now Playing and File Info. Mixed Hebrew and Latin text reads in the right order. With Languages installed, Settings > Language offers Hebrew.",
+      "release": {
+        "tag": "scripts/v0.1.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/scripts%2Fv0.1.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:44:03Z"
+      },
+      "package": {
+        "url": "assets/scripts/03a8c106348d02e9228021890e3e6f1644fbf4cec08b0f981eb5e296c460cf0c/scripts.rvx",
+        "sha256": "03a8c106348d02e9228021890e3e6f1644fbf4cec08b0f981eb5e296c460cf0c",
+        "size": 38952
+      },
+      "stability": "beta",
+      "icon": {
+        "url": "assets/scripts/67dc35603c66ef574966ef10947aa238a6821cabbd795f28aea8505f1be00d1b/settings-scripts.png",
+        "sha256": "67dc35603c66ef574966ef10947aa238a6821cabbd795f28aea8505f1be00d1b",
+        "size": 1471,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [],
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "skip",
@@ -1430,12 +1759,12 @@
       "id": "sleep-timer",
       "name": "Sleep Timer",
       "description": "Set Apple's sleep timer from the Now Playing context menu and see the minutes left in Now Playing.",
-      "version": "0.1.7",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "media",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -1443,15 +1772,15 @@
       "tag_prefix": "sleep-timer/v",
       "details": "Hold Select in Now Playing and choose Sleep Timer to set Apple's sleep timer without leaving the song. While it runs, Now Playing shows the minutes left before the shuffle icon.",
       "release": {
-        "tag": "sleep-timer/v0.1.7",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/sleep-timer%2Fv0.1.7",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:32:44Z"
+        "tag": "sleep-timer/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/sleep-timer%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:43:04Z"
       },
       "package": {
-        "url": "assets/sleep-timer/a471b86b03e6ff6c0acd23c6bf28cb12853d7e058d978752743e287a1b228e53/sleep-timer.rvx",
-        "sha256": "a471b86b03e6ff6c0acd23c6bf28cb12853d7e058d978752743e287a1b228e53",
-        "size": 2288
+        "url": "assets/sleep-timer/6c4effad497224fdaba4fdcdb126cae60991a2345078fa74784be00938cd2567/sleep-timer.rvx",
+        "sha256": "6c4effad497224fdaba4fdcdb126cae60991a2345078fa74784be00938cd2567",
+        "size": 3040
       },
       "stability": "beta",
       "icon": {
@@ -1487,18 +1816,18 @@
           "alt": "Now Playing with 30 and a moon in the top right, where the shuffle icon goes."
         }
       ],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "sound-menu",
       "name": "Sound Menu",
       "description": "A Sound menu in Settings with Apple's Volume Limit, EQ and Sound Check and the audio extensions' rows.",
-      "version": "0.1.6",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "system",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -1506,15 +1835,15 @@
       "tag_prefix": "sound-menu/v",
       "details": "Adds Settings > Sound with Apple's Volume Limit, EQ and Sound Check rows and the audio extensions' rows after them. Without the extension every row is back in Settings.",
       "release": {
-        "tag": "sound-menu/v0.1.6",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/sound-menu%2Fv0.1.6",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:32:31Z"
+        "tag": "sound-menu/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/sound-menu%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:43:45Z"
       },
       "package": {
-        "url": "assets/sound-menu/b79d970eddca16ddbec7ff8926be4a98d0c4e0e3cbe2a0832b45cf44647abd59/sound-menu.rvx",
-        "sha256": "b79d970eddca16ddbec7ff8926be4a98d0c4e0e3cbe2a0832b45cf44647abd59",
-        "size": 3448
+        "url": "assets/sound-menu/4fffe655724075df3e9f61d9ed22782539bebcdd56e4ed62a2064d2b4d481b76/sound-menu.rvx",
+        "sha256": "4fffe655724075df3e9f61d9ed22782539bebcdd56e4ed62a2064d2b4d481b76",
+        "size": 3776
       },
       "stability": "alpha",
       "icon": {
@@ -1534,18 +1863,18 @@
           "alt": "Settings > Sound with Volume Limit, Balance, EQ, Sound Check and the audio extensions' rows."
         }
       ],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "surround",
       "name": "Surround",
       "description": "A wider stage for headphones: the right channel arrives a few milliseconds late outside a band you keep in place, with the image recentred.",
-      "version": "0.1.6",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "effects",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [
         "dsp"
       ],
@@ -1555,15 +1884,15 @@
       "tag_prefix": "surround/v",
       "details": "Open Settings > Surround to widen the stage for headphones: the right channel arrives a few milliseconds late outside a band that stays in place. State, Delay and Mix sit under the plot, with Emphasis, Low, High and Side only below them.",
       "release": {
-        "tag": "surround/v0.1.6",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/surround%2Fv0.1.6",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:32:33Z"
+        "tag": "surround/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/surround%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:44:39Z"
       },
       "package": {
-        "url": "assets/surround/97bd0142cd2cc6d7578a05053cfaada8660b3c461aa88cf91523892becabe70d/surround.rvx",
-        "sha256": "97bd0142cd2cc6d7578a05053cfaada8660b3c461aa88cf91523892becabe70d",
-        "size": 15804
+        "url": "assets/surround/fa7cf0c47c5c7e71ad64ed5daaff316605e071bb1a6b0d70cdad5ddf24b076e6/surround.rvx",
+        "sha256": "fa7cf0c47c5c7e71ad64ed5daaff316605e071bb1a6b0d70cdad5ddf24b076e6",
+        "size": 16100
       },
       "stability": "beta",
       "note": "Based on Rockbox's Haas surround",
@@ -1584,18 +1913,18 @@
           "alt": "The Surround editor switched on, with the plot above State, Delay, Mix and the shape values."
         }
       ],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "usb-debug",
       "name": "USB Debug",
       "description": "Developer tool. Lets a computer inspect and control the iPod over USB while music plays. Turn on Debugging in its Settings menu.",
-      "version": "0.1.7",
+      "version": "0.2.0",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
       "category": "system",
-      "api": "2.5",
+      "api": "2.12",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "RepriseOS/repriseos-extensions",
@@ -1603,15 +1932,15 @@
       "tag_prefix": "usb-debug/v",
       "details": "A developer tool. Connect the iPod and run `reprise debug` from the RepriseOS host tools to read memory, take screenshots, press buttons and profile. Turn on Debugging in Settings > USB Debug first. While it is on, the iPod stays out of disk mode until you also turn on Disk Mode there.",
       "release": {
-        "tag": "usb-debug/v0.1.7",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/usb-debug%2Fv0.1.7",
-        "commit": "8fbd20860feeff44f79a586a5a79eb679bd5c0b4",
-        "published_at": "2026-12-08T18:32:19Z"
+        "tag": "usb-debug/v0.2.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/usb-debug%2Fv0.2.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:44:39Z"
       },
       "package": {
-        "url": "assets/usb-debug/55afa56dd6e6ceffae998f98f629bf81dbb17d2b72c52fa56a8b1c52081e19d9/usb-debug.rvx",
-        "sha256": "55afa56dd6e6ceffae998f98f629bf81dbb17d2b72c52fa56a8b1c52081e19d9",
-        "size": 10524
+        "url": "assets/usb-debug/532be6cc5bd5652193d995975154cca3c4d2f07676256bb439bd3603b2ead28b/usb-debug.rvx",
+        "sha256": "532be6cc5bd5652193d995975154cca3c4d2f07676256bb439bd3603b2ead28b",
+        "size": 10732
       },
       "stability": "beta",
       "icon": {
@@ -1622,7 +1951,89 @@
         "height": 121
       },
       "screenshots": [],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
+    },
+    {
+      "id": "vorbis",
+      "name": "Vorbis",
+      "description": "Play Ogg Vorbis files, mono and stereo, with seeking.",
+      "version": "0.1.0",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "repository": "https://github.com/RepriseOS/extensions",
+      "category": "codecs",
+      "api": "2.12",
+      "requires": [
+        "codec"
+      ],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/vorbis",
+      "tag_prefix": "vorbis/v",
+      "details": "Plays Ogg Vorbis files named .ogg or .oga from the Music library, mono and stereo, up to 48 kHz, with seeking. Needs the Codec library.",
+      "release": {
+        "tag": "vorbis/v0.1.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/vorbis%2Fv0.1.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:43:28Z"
+      },
+      "package": {
+        "url": "assets/vorbis/f286bd0297286902ae09931c22122d13e7ab8a92c840e04c68ebae9cb43b0db0/vorbis.rvx",
+        "sha256": "f286bd0297286902ae09931c22122d13e7ab8a92c840e04c68ebae9cb43b0db0",
+        "size": 100388
+      },
+      "stability": "beta",
+      "note": "Ported from Rockbox",
+      "icon": {
+        "url": "assets/vorbis/a3668f81031c30ee336e7fa58737810def8c54464c3a266f359418c9f4767ce1/codecs.png",
+        "sha256": "a3668f81031c30ee336e7fa58737810def8c54464c3a266f359418c9f4767ce1",
+        "size": 2154,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [],
+      "min_repriseos": "0.5.4"
+    },
+    {
+      "id": "wavpack",
+      "name": "WavPack",
+      "description": "Play WavPack files up to 96 kHz: lossless, hybrid and float, mono and stereo, with seeking. Fast and normal mode above 48 kHz, very high mode up to 16 bits.",
+      "version": "0.1.0",
+      "author": "RepriseOS contributors",
+      "license": "GPL-3.0-only",
+      "repository": "https://github.com/RepriseOS/extensions",
+      "category": "codecs",
+      "api": "2.12",
+      "requires": [
+        "codec"
+      ],
+      "firmware_id": "660eb6ff",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/wavpack",
+      "tag_prefix": "wavpack/v",
+      "details": "Plays WavPack files from the Music library, lossless, hybrid and float, mono and stereo, with seeking. Fast and normal mode files play up to 96 kHz, high mode files up to 48 kHz, and very high mode files up to 16 bits and 48 kHz. Files above 16 bits or 48 kHz are converted down to what the iPod plays. Needs the Codec library.",
+      "release": {
+        "tag": "wavpack/v0.1.0",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/wavpack%2Fv0.1.0",
+        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
+        "published_at": "2026-12-14T17:43:35Z"
+      },
+      "package": {
+        "url": "assets/wavpack/73ff7d7373878378569e5709a471702b115bf2c8fbfe81ee4f1dffe808ec0498/wavpack.rvx",
+        "sha256": "73ff7d7373878378569e5709a471702b115bf2c8fbfe81ee4f1dffe808ec0498",
+        "size": 22032
+      },
+      "stability": "beta",
+      "note": "Ported from Rockbox",
+      "icon": {
+        "url": "assets/wavpack/2f99fbd2b0122cf0f95d86da3213e5ad5b834d69cb060bc2d2bd4dd2e583f071/codecs.png",
+        "sha256": "2f99fbd2b0122cf0f95d86da3213e5ad5b834d69cb060bc2d2bd4dd2e583f071",
+        "size": 2669,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [],
+      "min_repriseos": "0.5.4"
     }
   ]
 }
