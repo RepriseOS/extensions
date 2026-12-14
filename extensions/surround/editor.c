@@ -18,8 +18,8 @@ rv_extension_handle self;
 enum { DEPTH_PARAMETER, DEPTH_EDIT, DEPTHS };
 
 static const rv_text_id title_ids[PARAM_COUNT] = {
-    RV_TEXT_STOCK(state), RV_TEXT(delay),      RV_TEXT(mix),      RV_TEXT(emphasis),
-    RV_TEXT_STOCK(low),   RV_TEXT_STOCK(high), RV_TEXT(side_only)};
+    RV_TEXT_STOCK(state), RV_TEXT(delay), RV_TEXT(mix),      RV_TEXT(emphasis),
+    RV_TEXT(low),         RV_TEXT(high),  RV_TEXT(side_only)};
 static const uint8_t keys[PARAM_COUNT] = {
     KEY_ON, KEY_DELAY, KEY_MIX, KEY_EMPHASIS, KEY_LOW, KEY_HIGH, KEY_SIDE_ONLY};
 static const uint8_t counts[PARAM_COUNT] = {ON_LABELS,       DELAY_LABELS, MIX_LABELS,
