@@ -17,6 +17,8 @@ jobs:
   refresh:
     if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-24.04
+    env:
+      CATALOG_PUBLIC_KEY: ${{ vars.CATALOG_PUBLIC_KEY }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/rvx-sdk
@@ -36,19 +38,35 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
+          out="$RUNNER_TEMP/published"
+          args=()
+          if [[ -e "$out/catalog-v2.json" || -e "$out/catalog-v2.json.sig" ]]; then
+            python3 tools/catalog_sign.py verify "$out"
+          elif [[ -z "$CATALOG_PUBLIC_KEY" ]]; then
+            echo "::notice::Set CATALOG_PUBLIC_KEY and CATALOG_SIGNING_KEY to enable v2"
+            args+=(--v1-only)
+          fi
           status=0
-          python3 tools/catalog.py sync --out "$RUNNER_TEMP/published" || status=$?
+          python3 tools/catalog.py sync --out "$out" "${args[@]}" || status=$?
           case "$status" in
             0) ;;
             2) echo "rejected=true" >> "$GITHUB_OUTPUT" ;;
             *) exit "$status" ;;
           esac
+      - name: Sign and verify catalog v2
+        if: env.CATALOG_PUBLIC_KEY != ''
+        env:
+          CATALOG_SIGNING_KEY: ${{ secrets.CATALOG_SIGNING_KEY }}
+        run: python3 tools/catalog_sign.py sign "$RUNNER_TEMP/published"
       - name: Publish changed entries
         id: publish
         working-directory: ${{ runner.temp }}/published
         run: |
           test -f catalog-v1.json
           git add -- catalog-v1.json
+          if [[ -n "$CATALOG_PUBLIC_KEY" ]]; then
+            git add -- catalog-v2.json catalog-v2.json.sig
+          fi
           if [[ -d assets ]]; then git add -- assets; fi
           if ! git diff --cached --quiet; then
             git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'chore: refresh extension catalog'

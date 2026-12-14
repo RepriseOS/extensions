@@ -1,0 +1,10 @@
+# Optional, reviewed exceptions to the metadata extracted from published RVXs.
+# [example]
+# deprecated = "Use its successor instead."
+# replacement = "successor"
+# [example.releases."1.2.3"]
+# channel = "beta"
+# conflicts = ["other"]
+# exclude_repriseos = ["0.5.1"]
+# minimum_versions = { dsp = "0.1.8" }
+# withdrawn = "Crashes on startup."

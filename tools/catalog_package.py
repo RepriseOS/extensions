@@ -14,9 +14,39 @@ import manifest
 import rvx
 
 
+def module_metadata(doc, package, entries, compiled):
+    modules = []
+    imports = {}
+    exports = set()
+    classes = rvx.manifest_module_classes(compiled)
+    for i, preload in enumerate(classes):
+        entry = entries[i]
+        end = entry["offset"] + entry["stored"]
+        start_exports = end - rvx.EXPORT.size * entry["exports"]
+        start_imports = start_exports - rvx.IMPORT.size * entry["imports"]
+        for _, library, name in rvx.IMPORT.iter_unpack(
+            package[start_imports:start_exports]
+        ):
+            imports.setdefault(f"{library:08x}", set()).add(f"{name:08x}")
+        for name, _ in rvx.EXPORT.iter_unpack(package[start_exports:end]):
+            exports.add(f"{name:08x}")
+        modules.append(
+            {
+                "name": doc["module"][i]["name"],
+                "preload": manifest.PRELOAD[preload],
+                "image_bytes": entry["text"] + entry["data"] + entry["bss"],
+            }
+        )
+    return {
+        "modules": modules,
+        "imports": {k: sorted(v) for k, v in sorted(imports.items())},
+        "exports": sorted(exports),
+    }
+
+
 def verify(doc, package):
     compiled = manifest.compile_manifest(doc)
-    header, _ = rvx.unpack(package)
+    header, entries = rvx.unpack(package)
     if (
         header["manifest"] != len(compiled)
         or package[rvx.HEADER.size : rvx.HEADER.size + len(compiled)] != compiled
@@ -28,6 +58,10 @@ def verify(doc, package):
     if header["api"] >> 16 != api >> 16 or header["api"] < api:
         raise ValueError("package and manifest API mismatch")
 
+    if hasattr(manifest, "libraries"):
+        required, optional = manifest.libraries(doc)
+    else:
+        required, optional = manifest.requires(doc), []
     category = manifest.category(doc)
     if hasattr(manifest, "is_library") and manifest.is_library(doc):
         category = "library"
@@ -35,7 +69,14 @@ def verify(doc, package):
     entry.update(
         category=category,
         api=doc["api"],
-        requires=manifest.libraries(doc)[0],
+        requires=required,
+        rvx={
+            "sdk": f"{header['api'] >> 16}.{header['api'] & 0xFFFF}",
+            "manifest_version": manifest.VERSION,
+            "optional": optional,
+            "content": manifest.content_folders(doc),
+            **module_metadata(doc, package, entries, compiled),
+        },
         firmware_id=f"{header['firmware']:08x}",
     )
     return entry

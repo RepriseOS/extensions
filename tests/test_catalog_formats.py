@@ -86,6 +86,8 @@ api = "{api}"
                 self.assertEqual(entry["id"], "example")
                 self.assertEqual(entry["firmware_id"], "660eb6ff")
                 self.assertEqual(entry["category"], "system")
+                self.assertEqual(entry["rvx"]["manifest_version"], version)
+                self.assertEqual(entry["rvx"]["sdk"], entry["api"])
                 self.assertEqual(entry["package"]["size"], len(package))
                 self.assertEqual(
                     entry["repository"],
@@ -94,6 +96,18 @@ api = "{api}"
                     else "https://example.com/issues",
                 )
                 self.assertEqual(entry["requires"], ["dsp"] if version == 4 else [])
+
+    def test_api1_uses_original_required_library_format(self):
+        sdk = Path(os.environ.get("SDK_API1", catalog.ROOT / ".sdk-api1/rvx-sdk"))
+        document = self.fixtures[4][0].replace(b'api = "2.4"', b'api = "1.82"')
+        document = document.replace(b"[libraries]\nrequired =", b"requires =")
+        package = subprocess.check_output(
+            [sys.executable, "-c", BUILD_PACKAGE, str(sdk)], input=document
+        )
+        entry = self.snapshot(document, package)
+        self.assertEqual(entry["requires"], ["dsp"])
+        self.assertEqual(entry["rvx"]["optional"], [])
+        self.assertEqual(entry["rvx"]["sdk"], "1.82")
 
     def test_both_formats_reject_different_tagged_manifest(self):
         for version, (document, package) in self.fixtures.items():

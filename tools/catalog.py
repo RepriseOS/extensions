@@ -21,10 +21,11 @@ sys.path.insert(
     0, str(Path(os.environ.get("SDK", ROOT.parent / "osos-lab/rvx-sdk")).resolve())
 )
 import catalog_package
+import catalog_v2
 import manifest
 import rvx
+from catalog_v2 import VERSION, version_key
 
-VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", re.ASCII)
 REPO = re.compile(r"[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+")
 FIRST_PARTY = "RepriseOS/repriseos-extensions"
 CORE = "RepriseOS/repriseos"
@@ -95,30 +96,30 @@ def api_json(repo, path):
 
 
 @cache
-def releases(repo):
+def all_releases(repo):
     result = []
     page = 1
     while True:
         batch = api_json(repo, f"releases?per_page=100&page={page}")
-        result.extend(r for r in batch if not r["draft"] and not r["prerelease"])
+        result.extend(r for r in batch if not r["draft"])
         if len(batch) < 100:
             return result
         page += 1
 
 
-def version_key(version):
-    if not isinstance(version, str) or not VERSION.fullmatch(version):
-        raise ValueError(f"expected a stable x.y.z version: {version!r}")
-    return tuple(map(int, version.split(".")))
+def releases(repo):
+    return [r for r in all_releases(repo) if not r["prerelease"]]
 
 
-def newest(source):
+def newest(source, rules=None):
     prefix = source.get("tag_prefix", "v")
     candidates = {}
     for release in releases(source["repo"]):
         tag = release["tag_name"]
         if tag.startswith(prefix) and VERSION.fullmatch(tag[len(prefix) :]):
-            candidates[version_key(tag[len(prefix) :])] = release
+            version = tag[len(prefix) :]
+            if catalog_v2.legacy_allowed((rules or {}).get(version, {})):
+                candidates[version_key(version)] = release
     return candidates[max(candidates)] if candidates else None
 
 
@@ -191,10 +192,13 @@ def package_metadata(document, package):
     if version == manifest.VERSION:
         return catalog_package.verify(tomllib.loads(document.decode()), package)
 
-    sdk = Path(os.environ.get("SDK_V4", ROOT / ".sdk-v4/rvx-sdk")).resolve()
+    api1 = struct.unpack_from("<I", package, 8)[0] >> 16 == 1
+    variable = "SDK_API1" if api1 else "SDK_V4"
+    folder = ".sdk-api1" if api1 else ".sdk-v4"
+    sdk = Path(os.environ.get(variable, ROOT / folder / "rvx-sdk")).resolve()
     if not (sdk / "manifest.py").is_file():
         raise ValueError(
-            "manifest v4 validation needs SDK_V4 pointing to the v0.5.1 rvx-sdk"
+            f"manifest v4 validation needs {variable} pointing to the pinned rvx-sdk"
         )
     # SDK modules use the same import names, so keep the older SDK in its own process.
     with tempfile.TemporaryDirectory() as temporary:
@@ -300,14 +304,23 @@ def snapshot(identifier, source, version, read_file, package, release):
     return entry, files
 
 
-def remote(identifier, source, old):
-    release = newest(source)
+def remote(identifier, source, old, *, rules=None):
+    policies = (rules or {}).get(identifier, {}).get("releases", {})
+    release = newest(source, policies)
     if not release:
         return None
     tag = release["tag_name"]
     version = tag[len(source.get("tag_prefix", "v")) :]
     if old and version_key(version) <= version_key(old["version"]):
         return None
+    entry, files = download_release(identifier, source, release)
+    require_release(identifier, entry)
+    return entry, files
+
+
+def download_release(identifier, source, release):
+    tag = release["tag_name"]
+    version = tag[len(source.get("tag_prefix", "v")) :]
     repo = source["repo"]
     escaped_tag = quote(tag, safe="")
     filename = identifier + ".rvx"
@@ -334,7 +347,12 @@ def remote(identifier, source, old):
         "commit": sha,
         "published_at": release["published_at"],
     }
-    entry, files = snapshot(
+    if len(package) != assets[0]["size"]:
+        raise ValueError(f"{tag} has a different size from its release asset")
+    digest = assets[0].get("digest")
+    if digest and digest != "sha256:" + hashlib.sha256(package).hexdigest():
+        raise ValueError(f"{tag} has a different checksum from its release asset")
+    return snapshot(
         identifier,
         source,
         version,
@@ -342,8 +360,6 @@ def remote(identifier, source, old):
         package,
         info,
     )
-    require_release(identifier, entry)
-    return entry, files
 
 
 def preview(identifier, source, old, *, packages):
@@ -386,9 +402,26 @@ def unavailable_libraries(entry, entries):
     ]
 
 
-def generate(sources, out, fetch):
+FETCH_ERRORS = (
+    ValueError,
+    TypeError,
+    KeyError,
+    IndexError,
+    AttributeError,
+    OverflowError,
+    struct.error,
+    URLError,
+    OSError,
+)
+
+
+def generate(sources, out, fetch, rules=None):
     index = out / "catalog-v1.json"
     old = published_entries(sources, index)
+    for identifier, entry in list(old.items()):
+        policies = (rules or {}).get(identifier, {}).get("releases", {})
+        if not catalog_v2.legacy_allowed(policies.get(entry["version"], {})):
+            del old[identifier]
     entries = dict(old)
     pending = {}
     errors = []
@@ -402,21 +435,12 @@ def generate(sources, out, fetch):
                     and update[0]["category"] != "library"
                 ):
                     raise ValueError("a published library must stay a library")
-                entries[identifier], pending[identifier] = update
+                entry, pending[identifier] = update
+                entries[identifier] = {k: v for k, v in entry.items() if k != "rvx"}
         except HeldBack as exc:
             held.add(identifier)
             print(exc, file=sys.stderr)
-        except (
-            ValueError,
-            TypeError,
-            KeyError,
-            IndexError,
-            AttributeError,
-            OverflowError,
-            struct.error,
-            URLError,
-            OSError,
-        ) as exc:
+        except FETCH_ERRORS as exc:
             errors.append(f"{identifier}: {exc}")
 
     # Entries published before releases were checked gain min_repriseos.
@@ -454,15 +478,112 @@ def generate(sources, out, fetch):
                 del entries[identifier]
 
     for files in pending.values():
-        for name, data in files.items():
-            path = out / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
+        catalog_v2.write_assets(out, files)
     out.mkdir(parents=True, exist_ok=True)
     catalog = {"schema_version": 1, "extensions": [entries[k] for k in sorted(entries)]}
     tmp = index.with_suffix(".tmp")
     tmp.write_text(json.dumps(catalog, indent=2, ensure_ascii=False) + "\n")
     tmp.replace(index)
+    return errors
+
+
+def history_candidates(source):
+    prefix = source.get("tag_prefix", "v")
+    for release in all_releases(source["repo"]):
+        tag = release["tag_name"]
+        version = tag[len(prefix) :]
+        if tag.startswith(prefix) and VERSION.fullmatch(version):
+            yield version, release
+
+
+def generate_v2(sources, out, rules, packages=None):
+    out.mkdir(parents=True, exist_ok=True)
+    index = out / catalog_v2.INDEX
+    previous = json.loads(index.read_text()) if index.exists() else {}
+    if index.exists() and previous.get("schema_version") != 2:
+        raise ValueError("unsupported catalog history")
+    history = {}
+    legacy = {}
+    if packages is None:
+        history = published_entries(sources, index)
+        legacy = published_entries(sources, out / "catalog-v1.json")
+    entries = {}
+    errors = []
+    for identifier, source in sources.items():
+        listing = dict(history.get(identifier, {}))
+        records = {r["version"]: r for r in listing.pop("releases", [])}
+        prior = legacy.get(identifier)
+        candidates = [(None, {})]
+        if packages is None:
+            try:
+                candidates = list(history_candidates(source))
+            except FETCH_ERRORS as exc:
+                errors.append(f"{identifier}: {exc}")
+                candidates = []
+
+        for version, release in candidates:
+            saved = records.get(version)
+            if saved and saved["prerelease"] == release["prerelease"]:
+                saved["changelog"] = release.get("body") or ""
+                continue
+            try:
+                if packages is None:
+                    entry, files = download_release(identifier, source, release)
+                else:
+                    entry, files = preview(identifier, source, None, packages=packages)
+                new_listing, record = catalog_v2.split(entry, release)
+                # A promoted prerelease or a v1 migration must keep its original bytes.
+                for original in (saved, prior):
+                    if (
+                        original
+                        and original["version"] == version
+                        and original["package"]["sha256"] != entry["package"]["sha256"]
+                    ):
+                        raise ValueError(
+                            "published package changed without a version bump"
+                        )
+                if records and any(
+                    (r["category"] == "library") != (record["category"] == "library")
+                    for r in records.values()
+                ):
+                    raise ValueError("a library and an extension cannot share an ID")
+                if not records or version_key(record["version"]) >= max(
+                    map(version_key, records)
+                ):
+                    listing = new_listing
+                records[record["version"]] = record
+                catalog_v2.write_assets(out, files)
+            except FETCH_ERRORS as exc:
+                detail = f"{identifier} {version or 'preview'}: {exc}"
+                # A malformed tag predating the approved listing must not fail every refresh.
+                if (
+                    prior
+                    and isinstance(exc, ValueError)
+                    and version_key(version) < version_key(prior["version"])
+                ):
+                    print(f"Skipping historical release {detail}", file=sys.stderr)
+                else:
+                    errors.append(detail)
+        if records:
+            entries[identifier] = catalog_v2.assemble(
+                listing, records, rules.get(identifier, {})
+            )
+
+    # Never bootstrap a signed index missing a package that v1 already offers.
+    for identifier, old in legacy.items():
+        records = entries.get(identifier, {}).get("releases", [])
+        if not any(
+            r["version"] == old["version"]
+            and r["package"]["sha256"] == old["package"]["sha256"]
+            for r in records
+        ):
+            raise ValueError(
+                f"{identifier} {old['version']}: cannot verify the v1 package in v2"
+            )
+
+    catalog_v2.check_libraries(entries, rvx.fnv1a)
+    catalog_v2.verify_assets(out, entries)
+    catalog_v2.publish(out, previous, entries)
     return errors
 
 
@@ -555,12 +676,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["preview", "sync", "review"])
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--v1-only", action="store_true")
     parser.add_argument("--packages", type=Path, default=ROOT / "build/Extensions")
     parser.add_argument("--base-registry", type=Path)
     parser.add_argument("--pr-event", type=Path)
     parser.add_argument("--published-index", type=Path)
     args = parser.parse_args()
     sources = registry(ROOT / "catalog/sources.toml")
+    rules = catalog_v2.policy(ROOT / "catalog/policy.toml", sources)
     if args.mode == "review":
         previous = registry(args.base_registry) if args.base_registry else {}
         body = None
@@ -570,14 +693,18 @@ def main():
             )
         review(sources, previous, body, args.published_index)
         return 0
-    fetch = remote
+    fetch = partial(remote, rules=rules)
     if args.mode == "preview":
         sources = {k: v for k, v in sources.items() if v["repo"] == FIRST_PARTY}
 
         fetch = partial(preview, packages=args.packages)
 
     default_out = "catalog" if args.mode == "preview" else "published"
-    errors = generate(sources, args.out or ROOT / "build" / default_out, fetch)
+    out = args.out or ROOT / "build" / default_out
+    errors = generate(sources, out, fetch, rules)
+    if not args.v1_only:
+        packages = args.packages if args.mode == "preview" else None
+        errors.extend(generate_v2(sources, out, rules, packages))
     for error in errors:
         print(error, file=sys.stderr)
     return 2 if errors else 0

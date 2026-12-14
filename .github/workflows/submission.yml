@@ -4,8 +4,8 @@ on:
     types: [opened, synchronize, reopened, edited]
     paths:
       - catalog/sources.toml
-      - tools/catalog.py
-      - tools/catalog_package.py
+      - catalog/policy.toml
+      - tools/catalog*.py
       - .github/workflows/submission.yml
       - .github/actions/rvx-sdk/action.yml
 

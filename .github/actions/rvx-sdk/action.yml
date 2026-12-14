@@ -17,7 +17,15 @@ runs:
         path: .sdk-v4
         sparse-checkout: rvx-sdk
         persist-credentials: false
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: RepriseOS/repriseos
+        ref: 7bc1918ddbf6f011ae6f8566e7979f30e55eca98 # SDK 1.82, original v4 libraries
+        path: .sdk-api1
+        sparse-checkout: rvx-sdk
+        persist-credentials: false
     - shell: bash
       run: |
         echo "SDK=$GITHUB_WORKSPACE/.sdk/rvx-sdk" >> "$GITHUB_ENV"
+        echo "SDK_API1=$GITHUB_WORKSPACE/.sdk-api1/rvx-sdk" >> "$GITHUB_ENV"
         echo "SDK_V4=$GITHUB_WORKSPACE/.sdk-v4/rvx-sdk" >> "$GITHUB_ENV"
