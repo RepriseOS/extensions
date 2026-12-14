@@ -394,8 +394,8 @@ static const struct rv_menu_entry entries[] = {
 };
 
 static const struct rv_setting settings[] = {
-    RV_SETTING_BOOL(KEY_IN_MUSIC, RV_TEXT(up_next_in_music), 1),
-    RV_SETTING_BOOL(KEY_IN_MAIN, RV_TEXT(up_next_in_main_menu), 0),
+    RV_SETTING_BOOL(KEY_IN_MUSIC, 0, 1),
+    RV_SETTING_BOOL(KEY_IN_MAIN, 0, 0),
 };
 
 /* The old core's built-in Up Next row in its menu visibility record. */

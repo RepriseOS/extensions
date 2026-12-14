@@ -59,7 +59,7 @@ static const struct rv_setting settings[] = {
                       menu_covers_labels, .captions = menu_covers_captions),
     RV_SETTING_CHOICE(KEY_NOW_PLAYING_COVER, RV_TEXT(now_playing_cover), NP_COVER_THEME,
                       now_playing_cover_labels, .captions = now_playing_cover_captions),
-    RV_SETTING_BOOL(KEY_AVAILABLE, RV_TEXT(appearance), 1),
+    RV_SETTING_BOOL(KEY_AVAILABLE, 0, 1),
 };
 
 static struct rv_timer *timer; /* the minute tick while Dark Mode is on Auto */
