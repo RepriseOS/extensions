@@ -62,8 +62,13 @@ int battery_estimator_step(struct battery_estimator *est, uint32_t raw_adc,
 int battery_percent_from_gauge(int plug_visible, uint32_t cached_level, int low_override,
                                uint32_t fallback_fraction);
 
-/* Formats `percent` (0..100) as "N%" into `out`. Writes "" for invalid values. */
-void battery_percent_format(int percent, char out[8]);
+/* Formats 0..100 with an optional % suffix. Invalid values produce empty text. */
+void battery_percent_format(int percent, int show_symbol, char out[8]);
+
+/* Convert black-on-white BGRA to coverage. edges holds count + 1 x positions.
+ * Return the ink height, or zero to retry if any glyph is missing. */
+int battery_glyph_mask(const uint8_t *bgra, uint8_t *mask, int width, int height,
+                       const uint8_t *edges, unsigned count, int *top);
 
 /* Computes the baseline Y inside a `view_h`-tall box so ink of height `ink_h`
  * whose top sits `cap_above` pixels above the baseline is vertically centred. */

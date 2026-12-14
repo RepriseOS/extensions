@@ -200,18 +200,39 @@ static void test_gauge_mapping(void)
 static void test_format(void)
 {
     char buf[8];
-    battery_percent_format(100, buf);
-    assert(strcmp(buf, "100%") == 0);
-    battery_percent_format(73, buf);
-    assert(strcmp(buf, "73%") == 0);
-    battery_percent_format(5, buf);
-    assert(strcmp(buf, "5%") == 0);
-    battery_percent_format(0, buf);
-    assert(strcmp(buf, "0%") == 0);
-    battery_percent_format(-1, buf);
-    assert(strcmp(buf, "") == 0);
-    battery_percent_format(101, buf);
-    assert(strcmp(buf, "") == 0);
+    for (int symbol = 0; symbol <= 1; symbol++) {
+        battery_percent_format(100, symbol, buf);
+        assert(strcmp(buf, symbol ? "100%" : "100") == 0);
+        battery_percent_format(73, symbol, buf);
+        assert(strcmp(buf, symbol ? "73%" : "73") == 0);
+        battery_percent_format(5, symbol, buf);
+        assert(strcmp(buf, symbol ? "5%" : "5") == 0);
+        battery_percent_format(0, symbol, buf);
+        assert(strcmp(buf, symbol ? "0%" : "0") == 0);
+        battery_percent_format(-1, symbol, buf);
+        assert(strcmp(buf, "") == 0);
+        battery_percent_format(101, symbol, buf);
+        assert(strcmp(buf, "") == 0);
+    }
+}
+
+static void test_glyph_mask(void)
+{
+    uint8_t pixels[4 * 3 * 4], mask[4 * 3];
+    const uint8_t edges[] = {0, 2, 4};
+    int top;
+    memset(pixels, 255, sizeof pixels);
+
+    /* A partial preload must not leave the second glyph blank for all of sync. */
+    pixels[4 * 4 + 2] = 0;
+    assert(!battery_glyph_mask(pixels, mask, 4, 3, edges, 2, &top));
+    pixels[11 * 4 + 2] = 127;
+    assert(battery_glyph_mask(pixels, mask, 4, 3, edges, 2, &top) == 2);
+    assert(top == 1);
+    assert(mask[0] == 0 && mask[4] == 255 && mask[11] == 128);
+
+    assert(!battery_glyph_mask(pixels, mask, 4, 3, edges, 0, &top));
+    assert(!battery_glyph_mask(pixels, mask, 3, 3, edges, 2, &top));
 }
 
 static void test_baseline_and_clip(void)
@@ -276,6 +297,7 @@ int main(void)
     test_estimator_charging_and_transitions();
     test_gauge_mapping();
     test_format();
+    test_glyph_mask();
     test_baseline_and_clip();
     test_dark_bar_color();
     return 0;

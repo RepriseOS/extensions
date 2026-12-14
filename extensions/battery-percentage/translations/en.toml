@@ -1,0 +1,4 @@
+battery_display = "Battery Display"
+customize_display = "Customize the battery display."
+show_icon = "Show Battery Icon"
+show_symbol = "Show % Symbol"

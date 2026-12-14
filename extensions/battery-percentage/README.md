@@ -1,8 +1,10 @@
 # Battery Percentage
 
-Shows the battery charge percentage beside the status bar battery icon.
+In **Settings > Appearance > Battery Display**, toggle **Show Battery Icon** and
+**Show % Symbol** independently. Both default to On. Without Appearance,
+**Battery Display** is directly under **Settings**.
 
-The status bar's battery view widens to hold the percentage and the battery icon
-together, so the playback and hold icons and the screen title move left with it.
-Text colours follow Light Mode, Dark Mode and custom themes on both light and
-dark status bars.
+The status bar adjusts to the space used. The same display settings
+apply while syncing.
+
+Appearance integration adapted from [Soupla's Battery Percentage](https://github.com/RepriseOS/extensions/pull/65).

@@ -1,6 +1,6 @@
 id = "battery-percentage"
 name = "Battery Percentage"
-description = "Show the battery charge percentage beside the status bar battery icon."
+description = "Show the battery percentage in the status bar with an optional icon and % symbol."
 version = "0.1.0"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
@@ -12,3 +12,8 @@ category = "system"
 [[module]]
 name = "main"
 trigger = "always"
+
+[[asset]]
+name = "settings-battery-percentage"
+file = "assets/settings-battery-percentage.png"
+kind = "icon"

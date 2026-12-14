@@ -1,2 +1,2 @@
-details = "Shows the battery percentage beside the battery icon in the status bar, shifting the playback and hold icons left to make room. The text follows Light Mode, Dark Mode and custom themes."
+details = "Shows the battery percentage in the status bar. Hide the battery icon, the % symbol or both in Settings. The text follows Light Mode, Dark Mode and custom themes."
 icon = "assets/settings-battery-percentage.png"

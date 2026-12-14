@@ -4,21 +4,19 @@
  *
  * Every status bar template holds a PowerStatusView (`psts`) anchored to the
  * right edge of the bar, with PlayStatus, Lock and the screen title chained to
- * its left edge. Widening PowerStatusView to hold the percentage beside the
- * right-aligned battery bitmap automatically shifts those icons and shrinks the
- * title bounds without overlapping them.
+ * its left edge. Sizing it to the label and optional icon lets Apple position
+ * the other views.
  *
- * Rather than reusing Apple's coarse 16-bucket gauge, we sample the PCF50635
- * 10-bit battery ADC directly, smooth millivolts with a ~60 s EMA (reset on
- * charger state transitions and gated on high-load reads), interpolate over
- * calibrated iPod Classic discharge and charge curves, and apply monotonic
- * hysteresis so the 1% readout stays steady under transient load. */
+ * The estimator smooths PCF50635 ADC readings with a ~60 s EMA, resets on
+ * charger transitions and skips high-load reads. It interpolates the iPod
+ * Classic charge and discharge curves and applies hysteresis. */
 
 #include "osos-2.0.5.h"
 #include "percent.h"
 #include "../shared/glyphs.h"
 #include "rv_api.h"
 #include "rv_libc.h"
+#include "rv_menus.h"
 #include "rv_sites.h"
 #include "rv_ui.h"
 #include <stddef.h>
@@ -29,17 +27,49 @@ enum {
     CHARGE_UI_CHARGING = 1,
     CHARGE_UI_FULL = 3,
     POLL_MS = 2000,
-    PROBE_W = 48,
-    PROBE_H = 24,
-    PROBE_BASELINE = 18,
+    PROBE_W = 96,
+    PROBE_H = 16,
+    PROBE_BASELINE = 13,
+    KEY_SHOW_ICON = 1,
+    KEY_SHOW_SYMBOL,
 };
 
 static rv_extension_handle self;
 static struct rv_timer *poll_timer;
 static int stopping;
 
+static int show_icon = 1;
+static int show_symbol = 1;
+
+static const struct rv_setting settings[] = {
+    RV_SETTING_BOOL(KEY_SHOW_ICON, RV_TEXT(show_icon), 1),
+    RV_SETTING_BOOL(KEY_SHOW_SYMBOL, RV_TEXT(show_symbol), 1),
+};
+
+static const struct rv_row rows[] = {
+    RV_ROW_SETTING(RV_TEXT(show_icon), KEY_SHOW_ICON),
+    RV_ROW_SETTING(RV_TEXT(show_symbol), KEY_SHOW_SYMBOL),
+};
+
+static const struct rv_screen screens[] = {
+    RV_SCREEN_LIST("battery-percentage", RV_TEXT(battery_display), rows,
+                   .layout = RV_LAYOUT_FULL),
+};
+
+/* Appearance integration adapted from Soupla's Battery Percentage (PR #65). */
+static const struct rv_menu_entry entries[] = {
+    RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_LEGAL,
+                  RV_ROW_PUSH(RV_TEXT(battery_display), "battery-percentage"),
+                  .host = "appearance", .host_screen = "appearance",
+                  .host_after = "now-playing-cover",
+                  .pane = RV_PANE(.caption = RV_TEXT(customize_display),
+                                  .bitmap = RV_BITMAP("settings-battery-percentage"))),
+};
+
 static uint32_t font[2];
-static uint8_t font_ready;
+static const char glyphs[] = "0123456789%";
+static uint8_t glyph_x[sizeof glyphs];
+static _Alignas(4) uint8_t glyph_mask[BMap_payload + PROBE_W * PROBE_H];
 static int ink_h;
 static int cap_above;
 
@@ -62,59 +92,82 @@ static void put_u32(uint8_t *p, uint32_t v)
     p[3] = (uint8_t)(v >> 24);
 }
 
-/* Renders "08%" once into a small scratch bitmap to find the exact pixel bounds
- * of digit ink relative to the baseline so the percentage centres vertically
- * with the 13 px battery icon. */
-static void probe_ink_metrics(void)
+static void init_bitmap(uint8_t *b, uint16_t format, int depth)
 {
+    int stride = PROBE_W * depth / 8;
+    memset(b, 0, BMap_payload);
+    put_u16(b + BMap_format, format);
+    put_u16(b + BMap_stride, stride);
+    b[BMap_depth] = depth;
+    put_u32(b + BMap_bounds + 8, PROBE_H);
+    put_u32(b + BMap_bounds + 12, PROBE_W);
+    put_u32(b + BMap_payload_bytes, stride * PROBE_H);
+}
+
+/* Disk mode closes Apple's fonts. Keep each glyph's coverage and advance so
+ * changes in charge can still be drawn with the current theme colour. */
+static int cache_glyphs(void)
+{
+    if (ink_h)
+        return 1;
+    if (!font[0])
+        return 0;
+
+    uint32_t gc[GraphicsContext_bytes / 4];
+    GraphicsContext_ConstructDefault(gc);
+    GraphicsContext_SetFont(gc, font);
+    int width = 0;
+    for (unsigned i = 0; glyphs[i]; i++) {
+        char ch[] = {glyphs[i], 0};
+        int advance = GraphicsContext_MeasureUtf8(gc, ch);
+        if (advance <= 0 || advance > PROBE_W - width) {
+            GraphicsContext_Destroy(gc);
+            return 0;
+        }
+        width += advance;
+        glyph_x[i + 1] = width;
+    }
+    GraphicsContext_Destroy(gc);
+
     const uint32_t payload = PROBE_W * PROBE_H * 4u;
     uint8_t *scratch = rv_alloc(self, BMap_payload + payload);
     if (!scratch)
-        return;
-    memset(scratch, 0, BMap_payload);
-    put_u16(scratch + BMap_format, BMapFormat_BGRA8888);
-    put_u16(scratch + BMap_stride, PROBE_W * 4u);
-    scratch[BMap_depth] = 32;
-    put_u32(scratch + BMap_bounds + 8, PROBE_H);
-    put_u32(scratch + BMap_bounds + 12, PROBE_W);
-    put_u32(scratch + BMap_payload_bytes, payload);
+        return 0;
+    init_bitmap(scratch, BMapFormat_BGRA8888, 32);
     uint8_t *pixels = scratch + BMap_payload;
     memset(pixels, 0xff, payload);
 
-    uint32_t bmp[Bitmap_bytes / 4], gc[GraphicsContext_bytes / 4];
+    uint32_t bmp[Bitmap_bytes / 4];
     Bitmap_Construct(bmp);
     GraphicsContext_InitFromBitmapResource(gc, bmp, scratch);
     static const uint8_t black[4] = {0, 0, 0, 0xff};
     GraphicsContext_SetFont(gc, font);
     GraphicsContext_SetColor(gc, black);
     GraphicsContext_SetDrawMode(gc, GraphicsDrawMode_Text);
-    GraphicsContext_SetTextPen(gc, 2, PROBE_BASELINE);
-    GraphicsContext_DrawUtf8(gc, "08%");
+    for (unsigned i = 0; glyphs[i]; i++) {
+        char ch[] = {glyphs[i], 0};
+        GraphicsContext_SetTextPen(gc, glyph_x[i], PROBE_BASELINE);
+        GraphicsContext_DrawUtf8(gc, ch);
+    }
     GraphicsContext_Destroy(gc);
     Bitmap_Destroy(bmp);
 
-    int top = PROBE_H, bottom = -1;
-    for (int y = 0; y < PROBE_H; y++) {
-        for (int x = 0; x < PROBE_W; x++) {
-            uint8_t c = (uint8_t)(0xffu - pixels[(y * PROBE_W + x) * 4 + 2]);
-            if (c >= 32u) {
-                if (y < top)
-                    top = y;
-                if (y > bottom)
-                    bottom = y;
-            }
-        }
-    }
+    init_bitmap(glyph_mask, BMapFormat_Mask8, 8);
+    int top;
+    int height = battery_glyph_mask(pixels, glyph_mask + BMap_payload, PROBE_W, PROBE_H,
+                                    glyph_x, sizeof glyphs - 1, &top);
     rv_free(self, scratch);
-    if (bottom >= top) {
-        ink_h = bottom - top + 1;
-        cap_above = PROBE_BASELINE - top;
-    }
+    if (!height)
+        return 0;
+
+    cap_above = PROBE_BASELINE - top;
+    ink_h = height;
+    return 1;
 }
 
 static void add_digits(void *set)
 {
-    BitSet_AddUtf8(set, "0123456789%");
+    BitSet_AddUtf8(set, glyphs);
 }
 
 /* Let Apple build the glyphs. Status bar callbacks can run during preload. */
@@ -123,39 +176,37 @@ static uint32_t preload_digits(uint32_t preloader, uint32_t kind, uint32_t incre
 {
     if (!font[0])
         Font_Construct(font, "Helvetica", FONT_SIZE, 1);
-    if (font[0])
+    if (font[0] && !ink_h)
         preload_glyphs((void *)preloader, incremental, (void *)font[0], add_digits);
     return rv_hook_next(next, preloader, kind, incremental, 0, 0, 0);
 }
 
-static int ensure_font(void)
+/* A null destination measures the same glyphs that will be drawn. */
+static int layout_text(void *dst, int baseline)
 {
-    if (font_ready)
-        return 1;
-    if (!font[0])
-        return 0;
-    uint32_t gc[GraphicsContext_bytes / 4];
-    GraphicsContext_ConstructDefault(gc);
-    GraphicsContext_SetFont(gc, font);
-    int pct_w = GraphicsContext_MeasureUtf8(gc, "%");
-    GraphicsContext_Destroy(gc);
-    if (pct_w <= 0)
-        return 0;
-    font_ready = 1;
-    probe_ink_metrics();
-    return 1;
-}
+    uint32_t bmp[Bitmap_bytes / 4], src[GraphicsContext_bytes / 4];
+    if (dst) {
+        Bitmap_Construct(bmp);
+        GraphicsContext_InitFromBitmapResource(src, bmp, glyph_mask);
+    }
 
-static int measure_text(const char *text)
-{
-    if (!text || !text[0] || !ensure_font())
-        return 0;
-    uint32_t gc[GraphicsContext_bytes / 4];
-    GraphicsContext_ConstructDefault(gc);
-    GraphicsContext_SetFont(gc, font);
-    int w = GraphicsContext_MeasureUtf8(gc, text);
-    GraphicsContext_Destroy(gc);
-    return w > 0 ? w : 0;
+    int x = 0;
+    int y = baseline - PROBE_BASELINE;
+    for (const char *p = cached_text; *p; p++) {
+        int i = *p == '%' ? 10 : *p - '0';
+        int w = glyph_x[i + 1] - glyph_x[i];
+        if (dst) {
+            int32_t from[] = {0, glyph_x[i], PROBE_H, glyph_x[i + 1]};
+            int32_t to[] = {y, x, y + PROBE_H, x + w};
+            GraphicsContext_CopyRect(dst, src, from, to, 255, 0);
+        }
+        x += w;
+    }
+    if (dst) {
+        GraphicsContext_Destroy(src);
+        Bitmap_Destroy(bmp);
+    }
+    return x;
 }
 
 static int instance_plug_visible(void *view)
@@ -226,13 +277,14 @@ static int update_cached_percent(void *hint_view, int force_sample)
     int prev_pct = cached_percent;
     int prev_w = cached_text_w;
     cached_percent = pct;
-    battery_percent_format(pct, cached_text);
-    cached_text_w = measure_text(cached_text);
+    battery_percent_format(pct, show_symbol, cached_text);
+    cached_text_w = 0;
+    if (pct >= 0 && cache_glyphs())
+        cached_text_w = layout_text(NULL, 0);
     return pct != prev_pct || cached_text_w != prev_w;
 }
 
-/* Mirrors CompositeView_FitChildren, adding space for the percentage text when
- * at least one battery icon child is visible. */
+/* Keep the stock children's visibility intact for charge state detection. */
 static void fit_view(void *view)
 {
     int32_t count = RV_FIELD(view, View_child_count, int32_t);
@@ -268,8 +320,12 @@ static void fit_view(void *view)
     }
     int icon_h = have ? (max_b - min_t) : 0;
     int icon_w = have ? (max_r - min_l) : 0;
-    int extra_w = (icon_w > 0 && cached_text_w > 0) ? (cached_text_w + BATTERY_ICON_GAP) : 0;
-    int want_w = icon_w + extra_w;
+    int want_w = icon_w;
+    if (icon_w > 0 && cached_text_w > 0) {
+        want_w = cached_text_w;
+        if (show_icon)
+            want_w += icon_w + BATTERY_ICON_GAP;
+    }
     int want_h = icon_h;
 
     const int32_t *vb = (const int32_t *)((const uint8_t *)view + View_bounds);
@@ -341,29 +397,30 @@ static uint32_t on_notify_hook(uintptr_t view_addr, const void *next)
 static uint32_t draw_hook(uintptr_t view_addr, uintptr_t draw_arg, uintptr_t clip_addr,
                           const void *next)
 {
-    uint32_t result = rv_hook_next(next, view_addr, draw_arg, clip_addr, 0, 0, 0);
-    if (stopping)
-        return result;
     void *view = (void *)view_addr;
-    if (!View_IsVisible(view))
-        return result;
+    if (stopping || !View_IsVisible(view))
+        return rv_hook_next(next, view_addr, draw_arg, clip_addr, 0, 0, 0);
     if (cached_percent == -2 || (cached_percent >= 0 && cached_text_w <= 0))
         update_cached_percent(view, 0);
-    if (!cached_text[0] || cached_text_w <= 0)
-        return result;
+
+    if (cached_text_w <= 0)
+        return rv_hook_next(next, view_addr, draw_arg, clip_addr, 0, 0, 0);
+
+    uint32_t result = 0;
+    if (show_icon)
+        result = rv_hook_next(next, view_addr, draw_arg, clip_addr, 0, 0, 0);
 
     const int32_t *vb = (const int32_t *)((const uint8_t *)view + View_bounds);
     int view_h = vb[2] - vb[0];
     int view_w = vb[3] - vb[1];
     /* Guard against drawing over the battery bitmap if not widened yet. */
-    if (view_h <= 0 || view_w < cached_text_w + BATTERY_ICON_GAP + 10) {
+    int min_w = cached_text_w + (show_icon ? BATTERY_ICON_GAP + 10 : 0);
+    if (view_h <= 0 || view_w < min_w) {
         if (view_h > 0)
             fit_view(view);
         return result;
     }
 
-    if (!ensure_font())
-        return result;
     uint32_t gc[GraphicsContext_bytes / 4];
     GraphicsContext_ConstructDefault(gc);
     View_BindGraphicsContext(view, gc);
@@ -382,11 +439,9 @@ static uint32_t draw_hook(uintptr_t view_addr, uintptr_t draw_arg, uintptr_t cli
     uint8_t rgba[4] = {(uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c,
                        (uint8_t)(c >> 24)};
     int baseline = battery_percent_baseline(view_h, ink_h, cap_above);
-    GraphicsContext_SetFont(gc, font);
     GraphicsContext_SetColor(gc, rgba);
     GraphicsContext_SetDrawMode(gc, GraphicsDrawMode_Text);
-    GraphicsContext_SetTextPen(gc, 0, baseline);
-    GraphicsContext_DrawUtf8(gc, cached_text);
+    layout_text(gc, baseline);
     GraphicsContext_Destroy(gc);
     return result;
 }
@@ -402,13 +457,20 @@ static void poll_tick(void *arg)
 
 static void setting_changed(uint16_t key)
 {
-    if (key != RV_SETTING_KEY_ALL || stopping)
+    if (stopping)
         return;
+    if (key != RV_SETTING_KEY_ALL && key != KEY_SHOW_ICON && key != KEY_SHOW_SYMBOL)
+        return;
+
+    show_icon = rv_setting_get_int(self, KEY_SHOW_ICON);
+    show_symbol = rv_setting_get_int(self, KEY_SHOW_SYMBOL);
+    cached_text_w = 0;
+
     if (!poll_timer)
         poll_timer = rv_timer_start(self, POLL_MS, 1, poll_tick, NULL);
     int32_t count = RV_FIELD(PowerStatusView_Instances, PtrArray_count, int32_t);
     if (count > 0) {
-        update_cached_percent(NULL, 1);
+        update_cached_percent(NULL, key == RV_SETTING_KEY_ALL);
         refresh_all_views();
     }
 }
@@ -430,6 +492,9 @@ static const struct rv_hook hooks[] = {
 static const struct rv_descriptor descriptor = {
     .size = sizeof descriptor,
     RV_HOOKS(hooks),
+    RV_SETTINGS(settings),
+    RV_SCREENS(screens),
+    RV_ENTRIES(entries),
     .setting_changed = setting_changed,
     .unload = unload,
 };

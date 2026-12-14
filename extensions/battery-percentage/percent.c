@@ -254,7 +254,7 @@ int battery_percent_from_gauge(int plug_visible, uint32_t cached_level, int low_
     return (int)((level * 100u + BATTERY_GAUGE_MAX / 2u) / BATTERY_GAUGE_MAX);
 }
 
-void battery_percent_format(int percent, char out[8])
+void battery_percent_format(int percent, int show_symbol, char out[8])
 {
     unsigned pos = 0;
     if (percent < 0 || percent > 100) {
@@ -271,8 +271,41 @@ void battery_percent_format(int percent, char out[8])
     } else {
         out[pos++] = (char)('0' + percent);
     }
-    out[pos++] = '%';
+    if (show_symbol)
+        out[pos++] = '%';
     out[pos] = '\0';
+}
+
+int battery_glyph_mask(const uint8_t *bgra, uint8_t *mask, int width, int height,
+                       const uint8_t *edges, unsigned count, int *top)
+{
+    if (!count)
+        return 0;
+
+    int first = height, last = -1;
+    for (unsigned i = 0; i < count; i++) {
+        if (edges[i + 1] > width)
+            return 0;
+
+        int has_ink = 0;
+        for (int y = 0; y < height; y++) {
+            for (int x = edges[i]; x < edges[i + 1]; x++) {
+                int pos = y * width + x;
+                mask[pos] = 255 - bgra[pos * 4 + 2];
+                if (mask[pos] < 32)
+                    continue;
+                has_ink = 1;
+                if (y < first)
+                    first = y;
+                if (y > last)
+                    last = y;
+            }
+        }
+        if (!has_ink)
+            return 0;
+    }
+    *top = first;
+    return last - first + 1;
 }
 
 int battery_percent_baseline(int view_h, int ink_h, int cap_above)
