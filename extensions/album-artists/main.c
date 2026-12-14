@@ -100,8 +100,8 @@ static const struct rv_menu_entry entries[] = {
 };
 
 static const struct rv_setting settings[] = {
-    RV_SETTING_BOOL(KEY_IN_MUSIC, RV_TEXT(album_artists_in_music), 1),
-    RV_SETTING_BOOL(KEY_IN_MAIN, RV_TEXT(album_artists_in_main_menu), 0),
+    RV_SETTING_BOOL(KEY_IN_MUSIC, 0, 1),
+    RV_SETTING_BOOL(KEY_IN_MAIN, 0, 0),
 };
 
 static const struct album_artists_service service = {fields_read, browser_album_key,

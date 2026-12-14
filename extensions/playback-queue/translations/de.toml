@@ -6,8 +6,6 @@ clear_up_next = "Als Nächstes leeren"
 no_upcoming_items = "Keine weiteren Titel"
 remove = "Entfernen"
 file_info = "Dateiinformationen"
-up_next_in_music = "Als Nächstes in Musik"
-up_next_in_main_menu = "Als Nächstes im Hauptmenü"
 
 ["@manifest"]
 name = "Wiedergabe-Warteschlange"
