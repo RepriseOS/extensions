@@ -36,7 +36,7 @@ def make_glyphs(font_path, weight, repertoire):
         glyphs.append((cp, left, top, width, height, round(font.getlength(char)), len(pixels)))
         pixels.extend((pixel + 8) // 17 for pixel in mask)
 
-    prefix = "bold_" if weight == 700 else ""
+    prefix = "bold_" if weight >= 600 else ""
     yield f"/* Glyph coverage from {Path(font_path).name}, tools/make_glyphs.py. */"
     yield f"static const struct glyph {prefix}glyphs[] = {{"
     for cp, *metrics in glyphs:
@@ -53,7 +53,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("font", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--weight", type=int, choices=(400, 700), default=400)
+    parser.add_argument("--weight", type=int, choices=(400, 600, 700), default=400)
     parser.add_argument("--script", choices=sorted(REPERTOIRES), default="hebr")
     args = parser.parse_args()
     lines = make_glyphs(args.font, args.weight, REPERTOIRES[args.script])

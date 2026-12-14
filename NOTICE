@@ -104,7 +104,7 @@ Third-party work included or built upon:
 - Noto Sans Hebrew 3.001 (https://github.com/notofonts/hebrew), release
   NotoSansHebrew-v3.001, source revision
   036f3206f67caac235cf8546a7751d3440771a7e: Scripts' Hebrew glyphs in
-  extensions/scripts/glyphs/ are drawn from its Regular and Bold fonts.
+  extensions/scripts/glyphs/ are drawn from its Regular and SemiBold fonts.
   Copyright 2024 The Noto Project Authors. SIL Open Font License 1.1, see
   extensions/scripts/assets/LICENSE.noto-sans-hebrew.
 - The Unicode Character Database 16.0 (https://www.unicode.org/ucd/): the
