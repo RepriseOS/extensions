@@ -1,0 +1,87 @@
+name: Refresh RVX SDK
+on:
+  schedule:
+    - cron: '37 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: refresh-rvx-sdk
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.repository == 'RepriseOS/extensions' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Check RVX SDK revision
+        id: pin
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_dir="$RUNNER_TEMP/firmware"
+          git clone --quiet --filter=blob:none --single-branch --branch main --no-checkout \
+            https://github.com/RepriseOS/repriseos.git "$source_dir"
+          paths=(rvx-sdk dependencies.lock)
+          current=$(sed -nE 's/^ +ref: ([a-f0-9]{40})$/\1/p' .github/actions/rvx-sdk/action.yml)
+          [[ "$current" =~ ^[0-9a-f]{40}$ ]]
+          git -C "$source_dir" merge-base --is-ancestor "$current" HEAD
+          if git -C "$source_dir" diff --quiet "$current" HEAD -- "${paths[@]}"; then
+            exit 0
+          fi
+          next=$(git -C "$source_dir" log -1 --first-parent --format=%H -- "${paths[@]}")
+          [[ "$next" =~ ^[0-9a-f]{40}$ ]]
+          git -C "$source_dir" merge-base --is-ancestor "$current" "$next"
+          sed -i "s/ref: $current\$/ref: $next/" .github/actions/rvx-sdk/action.yml
+          grep -q "ref: $next$" .github/actions/rvx-sdk/action.yml
+          git diff --check
+          echo "revision=$next" >> "$GITHUB_OUTPUT"
+      - name: Maintain one update PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ steps.pin.outputs.revision }}
+          BRANCH: automation/rvx-sdk
+        shell: bash
+        run: |
+          set -euo pipefail
+          pr=$(gh pr list --base main --head "$BRANCH" --state open --json number,isCrossRepository \
+            --jq '.[] | select(.isCrossRepository == false) | .number')
+          if [[ -z "$REVISION" ]]; then
+            if [[ -n "$pr" ]]; then gh pr close "$pr"; fi
+            exit 0
+          fi
+
+          title='chore: update RVX SDK'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- .github/actions/rvx-sdk/action.yml
+          parents=(-p HEAD)
+          previous="refs/remotes/origin/$BRANCH"
+          if git show-ref --verify --quiet "$previous"; then
+            if git diff --cached --quiet "$previous" && [[ -n "$pr" ]]; then exit 0; fi
+            # Keep previous automation commits as parents so every push is fast-forward.
+            if ! git merge-base --is-ancestor "$previous" HEAD; then
+              if [[ $(git log -1 --format=%ae "$previous") != '41898282+github-actions[bot]@users.noreply.github.com' ]]; then
+                echo "::error::Manual changes on $BRANCH. Please review."
+                exit 1
+              fi
+              parents=(-p HEAD -p "$previous")
+            fi
+          fi
+          tree=$(git write-tree)
+          commit=$(git commit-tree "$tree" "${parents[@]}" -m "$title" -m "RepriseOS/repriseos@$REVISION")
+          git push origin "$commit:refs/heads/$BRANCH"
+          if [[ -z "$pr" ]]; then
+            gh pr create --base main --head "$BRANCH" --title "$title" \
+              --body 'Tracks RVX SDK changes on RepriseOS/repriseos main. The latest commit identifies the upstream revision.'
+          fi
+          gh workflow run extensions.yml --ref "$BRANCH"
