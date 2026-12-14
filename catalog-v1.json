@@ -1047,7 +1047,7 @@
       "id": "folder-sync",
       "name": "Folder Sync",
       "description": "Import music, TV episodes and playlists.",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/repriseos-extensions",
@@ -1058,17 +1058,17 @@
       "repo": "RepriseOS/repriseos-extensions",
       "source_path": "extensions/folder-sync",
       "tag_prefix": "folder-sync/v",
-      "details": "On a FAT32 iPod, put songs in /Music, TV episodes in /TV Shows and M3U playlists in /Playlists. Eject your iPod or choose Settings > Folder Sync to import them. Requires firmware that supports playback outside iPod_Control. For additional formats, update the Codec library and enable the matching format extensions. Back up your library before testing.",
+      "details": "On a FAT32 or HFS+ iPod, put songs in /Music, TV episodes in /TV Shows and M3U playlists in /Playlists. Eject your iPod or choose Settings > Folder Sync to import them. Requires firmware that supports playback outside iPod_Control. For additional formats, update the Codec library and enable the matching format extensions. Back up your library before testing.",
       "release": {
-        "tag": "folder-sync/v0.1.0",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/folder-sync%2Fv0.1.0",
-        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
-        "published_at": "2026-12-14T17:41:36Z"
+        "tag": "folder-sync/v0.1.1",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/folder-sync%2Fv0.1.1",
+        "commit": "e2387965671f7d7303f2d5deca940c1b13ca29fc",
+        "published_at": "2026-12-14T19:15:06Z"
       },
       "package": {
-        "url": "assets/folder-sync/c5e97e449d1a50d68d4eb5bbca58cb449f5b0d4fe81157b4c721f453291f615d/folder-sync.rvx",
-        "sha256": "c5e97e449d1a50d68d4eb5bbca58cb449f5b0d4fe81157b4c721f453291f615d",
-        "size": 73952
+        "url": "assets/folder-sync/f5155a07f18252f800b5f078cd02507cbc893d90da2fe2b1a7fc31f1f75f4bb7/folder-sync.rvx",
+        "sha256": "f5155a07f18252f800b5f078cd02507cbc893d90da2fe2b1a7fc31f1f75f4bb7",
+        "size": 74348
       },
       "stability": "alpha",
       "icon": {
