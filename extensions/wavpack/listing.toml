@@ -1,0 +1,3 @@
+details = "Plays WavPack files from the Music library, lossless, hybrid and float, mono and stereo, with seeking. Fast and normal mode files play up to 96 kHz, high mode files up to 48 kHz, and very high mode files up to 16 bits and 48 kHz. Files above 16 bits or 48 kHz are converted down to what the iPod plays. Needs the Codec library."
+
+icon = "assets/codecs.png"

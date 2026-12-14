@@ -1,0 +1,59 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; lo and hi are unsigned 16-bit halves in s1 and s2. Split the exact
+; product at bit 16. Only the low 16 bits of the two cross products matter.
+.macro random_byte_c(c_lo) {
+        ldi s5, #0x660d
+        x18.mpy s3, s4, s1, s5
+        ldi s6, #16
+        alu s7, s6, s3, #6
+        ldi s6, #255
+        x18.and s7, s7, s6
+        ldi s6, #-8
+        alu s4, s6, s4, #6
+        alu s7, s7, s4, #14
+        x18.and s3, s3, s15
+        alu s3, s3, c_lo, #14
+        ldi s6, #16
+        alu s4, s6, s3, #6
+        alu s7, s7, s4, #14
+        x18.mpy s4, s6, s2, s5
+        ldi s5, #25
+        x18.mpy s2, s6, s1, s5
+        alu s2, s2, s4, #14
+        alu s2, s2, s7, #14
+        ldi s5, #0x3c6e
+        alu s2, s2, s5, #14
+        x18.and s2, s2, s15
+        x18.and s1, s3, s15
+        ldi s5, #8
+        alu s7, s5, s2, #6
+}
+.macro random_byte() {
+        ldi s5, #0x660d
+        x18.mpy s3, s4, s1, s5
+        ldi s6, #16
+        alu s7, s6, s3, #6
+        ldi s6, #255
+        x18.and s7, s7, s6
+        ldi s6, #-8
+        alu s4, s6, s4, #6
+        alu s7, s7, s4, #14
+        x18.and s3, s3, s15
+        ldi s6, #-3233
+        x18.and s6, s6, s15
+        alu s3, s3, s6, #14
+        ldi s6, #16
+        alu s4, s6, s3, #6
+        alu s7, s7, s4, #14
+        x18.mpy s4, s6, s2, s5
+        ldi s5, #25
+        x18.mpy s2, s6, s1, s5
+        alu s2, s2, s4, #14
+        alu s2, s2, s7, #14
+        ldi s5, #0x3c6e
+        alu s2, s2, s5, #14
+        x18.and s2, s2, s15
+        x18.and s1, s3, s15
+        ldi s5, #8
+        alu s7, s5, s2, #6
+}

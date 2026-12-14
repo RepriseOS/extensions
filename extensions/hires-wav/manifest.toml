@@ -1,0 +1,17 @@
+id = "hires-wav"
+name = "Hi-Res WAV/AIFF"
+description = "Play WAV and AIFF files up to 32-bit and 96 kHz, floats included, mono and stereo."
+version = "0.1.0"
+author = "RepriseOS contributors"
+license = "GPL-3.0-only"
+repository = "https://github.com/RepriseOS/extensions"
+api = "2.12"
+stability = "beta"
+category = "codecs"
+
+[libraries]
+required = ["codec"]
+
+[[module]]
+name = "main"
+trigger = "always"

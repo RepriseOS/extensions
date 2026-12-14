@@ -1,0 +1,3 @@
+details = "Plays the WAV files Apple's player skips, AIFF files and AIFF-C files of the plain and float kinds: 24 and 32 bits, floats and 88.2 or 96 kHz, mono and stereo. They are converted down to the 16 bits at 48 kHz the iPod plays. Needs the Codec library."
+
+icon = "assets/codecs.png"

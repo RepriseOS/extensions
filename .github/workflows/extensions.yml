@@ -18,6 +18,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/rvx-sdk
+      - uses: manz/x17@a0a01fa4c9cb46eb2deee7ea82c097997bfb81a1
       - name: Read pinned Rockbox revision
         id: rockbox
         run: echo "sha=$(jq -r .rockbox.commit .sdk/dependencies.lock)" >> "$GITHUB_OUTPUT"

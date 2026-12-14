@@ -1,0 +1,932 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; Mode 3 uses a single stereo slot. The ARM packet is big-endian u16
+; sample count, format byte, reserved byte, RNG low/high u16, then interleaved samples.
+; Modes 0/1 carry BE/LE S24, 32 carries LE S16, and 64..94 carry LE
+; S32 with the fractional shift in bits 0..3 and TPDF enabled by bit 4.
+.mode 3
+.pass init
+        ldi s3, #0
+        lde e6, #0
+        x17.sty e6, #3, #0
+        ldi s3, #1
+        lde e6, #1
+        x17.sty e6, #3, #0
+        ldi s3, #0x2000
+        lde e6, #2
+        x17.sty e6, #3, #0
+        ldi s3, #0
+        lde e6, #3
+        x17.sty e6, #3, #0
+        ldi s3, #16
+        lde e6, #4
+        x17.sty e6, #3, #0
+        ldi s3, #0
+        lde e6, #5
+        x17.sty e6, #3, #0
+        lde e6, #6
+        x17.sty e6, #3, #0
+        lde e6, #0x2150
+        x17.sty e6, #3, #0
+        x17.halt
+.pass decoder
+.macro nop() {
+        alu s0, s0, s0, #0
+}
+.macro byte(dst) {
+        x16.getb #7, #7
+        x02.asrc dst, A15
+        alu dst, dst, s14, #16
+}
+.macro load(dst, adr) {
+        lde e6, #adr
+        ldy dst, e6
+}
+.macro store(src, adr) {
+        lde e6, #adr
+        x17.sty e6, #(src & 7), #(src >> 3)
+}
+.const FIR_MODE = 0x2000
+.const FIR_FLAGS = 0x2001
+.const FIR_EVEN = 0x2002
+.const FIR_ODD = 0x2003
+.const FIR_REM = 0x2004
+.const FIR_SEEDL = 0x2005
+.const FIR_SEEDH = 0x2006
+.const FIR_OUTP = 0x2007
+.const FIR_TAP = 0x2008
+.const FIR_DITHER = 0x2009
+.const FIR_BE = 0x200a
+.const LODD = 8
+.const RODD = 72
+.const LEVEN = 136
+.const REVEN = 152
+.const RCENT = 169
+.macro xindex(index) {
+        ldi s13, #2
+        alu s13, index, s13, #16
+        x17.mve e6, s13
+        x19.a3 s0, R7, e6, #25, #2, #0
+        x12.aset #4, R7
+}
+.macro xindex_off(reg) {
+        x17.mve e6, reg
+        x19.a3 s0, R7, e6, #25, #2, #0
+        x12.aset #4, R7
+}
+.macro xreset_e6() {
+        x19.a3 s0, R7, e6, #25, #2, #0
+        x12.aset #4, R7
+}
+.macro xindex_lit(imm_minus_2) {
+        lde e6, #imm_minus_2
+        x19.a3 s0, R7, e6, #25, #2, #0
+        x12.aset #4, R7
+}
+.macro xwrite(n) {
+        x02.vs s0, A8, A8, A0, A8, s0, s0, s0, s0, #1, #0, #0, s0, s0, #0, #0, #(n & 7), #(n >> 3), #0, R0
+}
+.macro tap16(c) {
+        ldi s3, #c
+        x03.tapa s12, #8, s3, s5, s7, #2, R6
+}
+.macro dot16(tap_reg) {
+        xindex_off(tap_reg)
+        x03.tap0a s12, #8, s0, s5, s7, #2, R6
+        tap16(-2)
+        tap16(7)
+        tap16(-19)
+        tap16(42)
+        tap16(-80)
+        tap16(141)
+        tap16(-232)
+        tap16(363)
+        tap16(-549)
+        tap16(807)
+        tap16(-1167)
+        tap16(1680)
+        tap16(-2457)
+        tap16(3783)
+        tap16(-6714)
+        tap16(20780)
+        tap16(20780)
+        tap16(-6714)
+        tap16(3783)
+        tap16(-2457)
+        tap16(1680)
+        tap16(-1167)
+        tap16(807)
+        tap16(-549)
+        tap16(363)
+        tap16(-232)
+        tap16(141)
+        tap16(-80)
+        tap16(42)
+        tap16(-19)
+        tap16(7)
+        tap16(-2)
+}
+.macro read_le24(dst) {
+        byte(dst)
+        byte(s5)
+        byte(s6)
+        ldi s4, #-8
+        alu s5, s4, s5, #6
+        ldi s4, #-16
+        alu s6, s4, s6, #6
+        alu dst, dst, s5, #14
+        alu dst, dst, s6, #14
+}
+.macro read_be24(dst) {
+        byte(s6)
+        byte(s5)
+        byte(dst)
+        ldi s4, #-8
+        alu s5, s4, s5, #6
+        ldi s4, #-16
+        alu s6, s4, s6, #6
+        alu dst, dst, s5, #14
+        alu dst, dst, s6, #14
+}
+.macro q16_finish_dither_core() {
+        ldi s6, #9
+        alu s12, s6, s9, #6
+        alu s4, s14, s5, #6
+        alu s12, s12, s4, #14
+        ldi s6, #511
+        x18.and s9, s9, s6
+        ldi s6, #16
+        alu s7, s6, s7, #8
+        alu s9, s9, s7, #14
+        x18.and s4, s5, s14
+        ldi s6, #-8
+        alu s4, s6, s4, #6
+        alu s9, s9, s4, #14
+        random_byte_c(s8)
+        alu s7, s7, s7, #14
+        alu s9, s9, s7, #14
+        random_byte_c(s8)
+        alu s7, s7, s7, #14
+        alu s9, s9, s7, #16
+        ldi s3, #257
+        alu s9, s9, s3, #14
+        ldi s6, #9
+        alu s9, s6, s9, #6
+        alu s3, s12, s9, #14
+        ldi s6, #-8
+        alu s3, s6, s3, #7
+        ldi s6, #8
+        alu s3, s6, s3, #6
+}
+.macro q16_finish_dither() {
+        q16_finish_dither_core()
+        x17.sty e7, #3, #0
+        x18.eagu e7, e7, #2
+}
+.macro q16_finish_nodither_core() {
+        ldi s6, #9
+        alu s12, s6, s9, #6
+        alu s4, s14, s5, #6
+        alu s12, s12, s4, #14
+        ldi s6, #511
+        x18.and s9, s9, s6
+        ldi s6, #16
+        alu s7, s6, s7, #8
+        alu s9, s9, s7, #14
+        x18.and s4, s5, s14
+        ldi s6, #-8
+        alu s4, s6, s4, #6
+        alu s9, s9, s4, #14
+        ldi s3, #257
+        alu s9, s9, s3, #14
+        ldi s6, #9
+        alu s9, s6, s9, #6
+        alu s3, s12, s9, #14
+        ldi s6, #-8
+        alu s3, s6, s3, #7
+        ldi s6, #8
+        alu s3, s6, s3, #6
+}
+.macro q16_finish_nodither() {
+        q16_finish_nodither_core()
+        x17.sty e7, #3, #0
+        x18.eagu e7, e7, #2
+}
+.include "dither.sm"
+dsp_entry:
+        ldi s0, #0
+        load(s12, 0x2150)
+        ptst p3, s0, #31, #11
+        jmp #2, #3, enabled
+        nop()
+        nop()
+        ldi s12, #1
+        ldi s14, #4
+        ld0e.sen #0, #3
+        ldi s3, #1
+        store(3, 0x2150)
+enabled:
+        ldi s14, #1
+        ; Logical mask 0x00ffff, constructed without a sign-extended immediate.
+        ldi s15, #0x100
+        x18.mpy s3, s4, s15, s15
+        alu s15, s3, s14, #16
+        byte(s9)
+        ldi s6, #-8
+        alu s9, s6, s9, #6
+        byte(s3)
+        alu s9, s9, s3, #14
+        alu s4, s9, s0, #14
+        ptst p3, s0, #29, #11
+        jmp #3, #3, empty
+        nop()
+        nop()
+        ldi s4, #1024
+        alu s4, s4, s9, #16
+        ptst p3, s0, #13, #11
+        jmp #3, #3, empty
+        nop()
+        nop()
+        alu s3, s9, s0, #14
+        store(3, 6)
+        byte(s8)
+        byte(s3)
+        alu s4, s3, s0, #14
+        ptst p3, s0, #29, #11
+        jmp #2, #3, fir_entry
+        nop()
+        nop()
+        ; Each packet supplies its initial RNG state (seeks and track changes).
+        byte(s1)
+        alu s1, s6, s1, #6
+        byte(s3)
+        alu s1, s1, s3, #14
+        byte(s2)
+        alu s2, s6, s2, #6
+        byte(s3)
+        alu s2, s2, s3, #14
+        lde e7, #0x80
+        ; Dispatch once per packet: 32 (packed S16), 0/1 (BE/LE S24), 64..94 (wide S32).
+        ldi s4, #32
+        alu s4, s8, s4, #16
+        ptst p3, s0, #29, #11
+        jmp #3, #3, packed_loop
+        nop()
+        nop()
+        ptst p3, s0, #13, #11
+        jmp #2, #3, wide_setup
+        nop()
+        nop()
+        ; S24 BE (s8 == 0) or LE (s8 == 1). Keep 0xf35f in s8 and 128 in s13.
+        alu s4, s8, s0, #14
+        ldi s8, #-3233
+        x18.and s8, s8, s15
+        ptst p3, s0, #29, #11
+        jmp #3, #3, be24_loop
+        ldi s13, #128
+        nop()
+
+le24_loop:
+        byte(s12)
+        byte(s11)
+        byte(s10)
+        ; Separate signed high 16 and unsigned low 8 to avoid Q23 overflow.
+        ldi s6, #-16
+        alu s10, s6, s10, #6
+        ldi s6, #8
+        alu s10, s6, s10, #6
+        alu s10, s10, s11, #14
+        random_byte_c(s8)
+        alu s12, s12, s7, #14
+        random_byte_c(s8)
+        alu s12, s12, s7, #16
+        alu s12, s12, s13, #14
+        ldi s6, #8
+        alu s12, s6, s12, #6
+        alu s3, s10, s12, #14
+        ldi s6, #-8
+        alu s3, s6, s3, #7
+        ldi s6, #8
+        alu s3, s6, s3, #6
+        alu s9, s9, s14, #16
+        alu s4, s9, s0, #14
+        ptst p3, s0, #29, #11
+        jmp #2, #3, le24_loop
+        x17.sty e7, #3, #0
+        x18.eagu e7, e7, #2
+        jmp #1, #0, ready
+        nop()
+        nop()
+
+be24_loop:
+        byte(s10)
+        byte(s11)
+        byte(s12)
+        ldi s6, #-16
+        alu s10, s6, s10, #6
+        ldi s6, #8
+        alu s10, s6, s10, #6
+        alu s10, s10, s11, #14
+        random_byte_c(s8)
+        alu s12, s12, s7, #14
+        random_byte_c(s8)
+        alu s12, s12, s7, #16
+        alu s12, s12, s13, #14
+        ldi s6, #8
+        alu s12, s6, s12, #6
+        alu s3, s10, s12, #14
+        ldi s6, #-8
+        alu s3, s6, s3, #7
+        ldi s6, #8
+        alu s3, s6, s3, #6
+        alu s9, s9, s14, #16
+        alu s4, s9, s0, #14
+        ptst p3, s0, #29, #11
+        jmp #2, #3, be24_loop
+        x17.sty e7, #3, #0
+        x18.eagu e7, e7, #2
+        jmp #1, #0, ready
+        nop()
+        nop()
+
+packed_loop:
+        byte(s12)
+        byte(s3)
+        ldi s6, #-8
+        alu s3, s6, s3, #6
+        alu s3, s3, s12, #14
+        alu s9, s9, s14, #16
+        alu s4, s9, s0, #14
+        ptst p3, s0, #29, #11
+        jmp #2, #3, packed_loop
+        x17.sty e7, #3, #0
+        x18.eagu e7, e7, #2
+        jmp #1, #0, ready
+        nop()
+        nop()
+
+wide_setup:
+        ldi s4, #15
+        x18.and s13, s8, s4
+        ldi s4, #16
+        x18.and s4, s8, s4
+        ; s8 = shift - 16 (negative left-shift amount), kept constant per packet.
+        ldi s6, #16
+        alu s8, s13, s6, #16
+        alu s4, s4, s0, #14
+        ptst p3, s0, #29, #11
+        jmp #3, #3, wide_nodither_setup
+        nop()
+        nop()
+wide_dither_loop:
+        byte(s12)
+        byte(s3)
+        ldi s6, #-8
+        alu s3, s6, s3, #6
+        alu s12, s12, s3, #14
+        byte(s11)
+        byte(s10)
+        ldi s6, #-16
+        alu s10, s6, s10, #6
+        ldi s6, #8
+        alu s10, s6, s10, #6
+        alu s10, s10, s11, #14
+        alu s10, s8, s10, #7
+        ldi s6, #-6
+        alu s10, s6, s10, #7
+        ldi s6, #6
+        alu s10, s6, s10, #6
+        random_byte()
+        alu s6, s0, s8, #16
+        alu s7, s6, s2, #6
+        alu s12, s12, s7, #14
+        random_byte()
+        alu s6, s0, s8, #16
+        alu s7, s6, s2, #6
+        alu s12, s12, s7, #16
+        alu s6, s0, s13, #16
+        alu s3, s6, s14, #6
+        alu s3, s14, s3, #6
+        alu s12, s12, s3, #14
+        alu s12, s13, s12, #6
+        alu s3, s10, s12, #14
+        ldi s6, #-8
+        alu s3, s6, s3, #7
+        ldi s6, #8
+        alu s3, s6, s3, #6
+        alu s9, s9, s14, #16
+        alu s4, s9, s0, #14
+        ptst p3, s0, #29, #11
+        jmp #2, #3, wide_dither_loop
+        x17.sty e7, #3, #0
+        x18.eagu e7, e7, #2
+        jmp #1, #0, ready
+        nop()
+        nop()
+
+wide_nodither_setup:
+        ; s1 and s2 are unused without dither; keep round bias in s1.
+        alu s6, s0, s13, #16
+        alu s1, s6, s14, #6
+        alu s1, s14, s1, #6
+wide_nodither_loop:
+        byte(s12)
+        byte(s3)
+        ldi s6, #-8
+        alu s3, s6, s3, #6
+        alu s12, s12, s3, #14
+        byte(s11)
+        byte(s10)
+        ldi s6, #-16
+        alu s10, s6, s10, #6
+        ldi s6, #8
+        alu s10, s6, s10, #6
+        alu s10, s10, s11, #14
+        alu s10, s8, s10, #7
+        ldi s6, #-6
+        alu s10, s6, s10, #7
+        ldi s6, #6
+        alu s10, s6, s10, #6
+        alu s12, s12, s1, #14
+        alu s12, s13, s12, #6
+        alu s3, s10, s12, #14
+        ldi s6, #-8
+        alu s3, s6, s3, #7
+        ldi s6, #8
+        alu s3, s6, s3, #6
+        alu s9, s9, s14, #16
+        alu s4, s9, s0, #14
+        ptst p3, s0, #29, #11
+        jmp #2, #3, wide_nodither_loop
+        x17.sty e7, #3, #0
+        x18.eagu e7, e7, #2
+        jmp #1, #0, ready
+        nop()
+        nop()
+
+empty:
+        ldi s3, #0
+        store(3, 6)
+ready:
+        ldi s3, #1
+        store(3, 5)
+        load(s3, 0xfd94)
+        x18.or s3, s3, s14
+        store(3, 0xfd94)
+        ldi s3, #0
+        store(3, 0xfd95)
+        store(3, 0xfd80)
+        x17.halt
+
+; Half-band 2x FIR path (flags != 0): s8 = mode (0=BE24+dither, 1=LE24+dither,
+; 16=BE24, 17=LE24), s3 = flags (bit 0 = FIR, bit 1 = reset+prime 15 pairs), s9 = 2*out_frames.
+fir_entry:
+        store(3, FIR_FLAGS)
+        alu s3, s8, s0, #14
+        store(3, FIR_MODE)
+        ldi s6, #1
+        alu s9, s6, s9, #6
+        store(9, FIR_REM)
+        ; Read 4-byte PRNG seed into FIR_SEEDL / FIR_SEEDH.
+        ldi s6, #-8
+        byte(s1)
+        alu s1, s6, s1, #6
+        byte(s3)
+        alu s1, s1, s3, #14
+        byte(s2)
+        alu s2, s6, s2, #6
+        byte(s3)
+        alu s2, s2, s3, #14
+        store(1, FIR_SEEDL)
+        store(2, FIR_SEEDH)
+        rimm R6, #1
+        ; Decode endianness (bit 0 == 0 => BE) and dither (bit 4 == 0 => dither).
+        ldi s3, #1
+        x18.and s4, s8, s3
+        alu s4, s3, s4, #16
+        store(4, FIR_BE)
+        ldi s4, #16
+        x18.and s4, s8, s4
+        alu s4, s4, s0, #14
+        ldi s3, #0
+        ptst p3, s0, #29, #11
+        jmp #2, #3, fir_nodither_set
+        nop()
+        nop()
+        ldi s3, #1
+fir_nodither_set:
+        store(3, FIR_DITHER)
+        load(s4, FIR_FLAGS)
+        ldi s5, #2
+        x18.and s4, s4, s5
+        ptst p3, s0, #29, #11
+        jmp #3, #3, fir_start_dispatch
+        nop()
+        nop()
+        ; Reset X odd/even rings (indices 8..169 = 162 words) and prime 15 pairs.
+        ldi s5, #8
+        ldi s3, #0
+fir_zero_ring:
+        xindex(s5)
+        xwrite(3)
+        alu s5, s5, s14, #14
+        ldi s6, #170
+        alu s4, s5, s6, #16
+        ptst p3, s0, #13, #11
+        jmp #3, #3, fir_zero_ring
+        nop()
+        nop()
+        ldi s10, #0
+        ldi s11, #0
+        store(10, FIR_EVEN)
+        store(11, FIR_ODD)
+        load(s4, FIR_FLAGS)
+        ldi s6, #2
+        alu s9, s6, s4, #8
+        ldi s6, #15
+        alu s9, s9, s6, #14
+fir_prime_loop:
+        load(s4, FIR_BE)
+        ptst p3, s0, #29, #11
+        jmp #2, #3, fir_prime_be
+        nop()
+        nop()
+        read_le24(s3)
+        ldi s6, #(LEVEN - 2)
+        alu s6, s6, s10, #14
+        xindex_off(s6)
+        xwrite(3)
+        read_le24(s3)
+        ldi s6, #(REVEN - 2)
+        alu s6, s6, s10, #14
+        xindex_off(s6)
+        xwrite(3)
+        read_le24(s3)
+        ldi s6, #(LODD - 2)
+        alu s6, s6, s11, #14
+        xindex_off(s6)
+        xwrite(3)
+        ldi s4, #32
+        alu s6, s6, s4, #14
+        xindex_off(s6)
+        xwrite(3)
+        read_le24(s3)
+        jmp #1, #0, fir_prime_write_rodd
+        nop()
+        nop()
+fir_prime_be:
+        read_be24(s3)
+        ldi s6, #(LEVEN - 2)
+        alu s6, s6, s10, #14
+        xindex_off(s6)
+        xwrite(3)
+        read_be24(s3)
+        ldi s6, #(REVEN - 2)
+        alu s6, s6, s10, #14
+        xindex_off(s6)
+        xwrite(3)
+        read_be24(s3)
+        ldi s6, #(LODD - 2)
+        alu s6, s6, s11, #14
+        xindex_off(s6)
+        xwrite(3)
+        ldi s4, #32
+        alu s6, s6, s4, #14
+        xindex_off(s6)
+        xwrite(3)
+        read_be24(s3)
+fir_prime_write_rodd:
+        ldi s6, #(RODD - 2)
+        alu s6, s6, s11, #14
+        xindex_off(s6)
+        xwrite(3)
+        ldi s4, #32
+        alu s6, s6, s4, #14
+        xindex_off(s6)
+        xwrite(3)
+        alu s11, s11, s14, #14
+        ldi s6, #31
+        x18.and s11, s11, s6
+        alu s10, s10, s14, #14
+        ldi s6, #15
+        alu s4, s10, s6, #16
+        ptst p3, s0, #29, #11
+        jmp #2, #3, fir_prime_ewrap
+        nop()
+        nop()
+        ldi s10, #0
+fir_prime_ewrap:
+        alu s9, s9, s14, #16
+        alu s4, s9, s0, #14
+        ptst p3, s0, #29, #11
+        jmp #2, #3, fir_prime_loop
+        nop()
+        nop()
+        store(10, FIR_EVEN)
+        store(11, FIR_ODD)
+
+fir_start_dispatch:
+        load(s13, FIR_REM)
+        alu s4, s13, s0, #14
+        ptst p3, s0, #29, #11
+        jmp #3, #3, ready
+        nop()
+        nop()
+        load(s1, FIR_SEEDL)
+        load(s2, FIR_SEEDH)
+        x18.and s1, s1, s15
+        x18.and s2, s2, s15
+        ldi s8, #-3233
+        x18.and s8, s8, s15
+        load(s10, FIR_EVEN)
+        load(s11, FIR_ODD)
+        lde e7, #0x80
+        load(s4, FIR_BE)
+        ptst p3, s0, #29, #11
+        jmp #2, #3, fir_be_dispatch
+        nop()
+        nop()
+        load(s4, FIR_DITHER)
+        ptst p3, s0, #29, #11
+        jmp #3, #3, fir_le24_nodither_loop
+        nop()
+        nop()
+
+fir_le24_dither_loop:
+        read_le24(s3)
+        ldi s6, #(LEVEN - 2)
+        alu s6, s6, s10, #14
+        xindex_off(s6)
+        x03.xrd s9, #2, #0
+        xreset_e6()
+        xwrite(3)
+        read_le24(s3)
+        ldi s6, #(REVEN - 2)
+        alu s6, s6, s10, #14
+        xindex_off(s6)
+        x03.xrd s7, #2, #0
+        xreset_e6()
+        xwrite(3)
+        xindex_lit(RCENT - 2)
+        xwrite(7)
+        alu s10, s10, s14, #14
+        ldi s6, #15
+        alu s4, s10, s6, #16
+        ptst p3, s0, #29, #11
+        jmp #2, #3, fir_ld_ewrap
+        nop()
+        nop()
+        ldi s10, #0
+fir_ld_ewrap:
+        read_le24(s3)
+        ldi s6, #(LODD - 2)
+        alu s6, s6, s11, #14
+        xindex_off(s6)
+        xwrite(3)
+        ldi s4, #32
+        alu s6, s6, s4, #14
+        xindex_off(s6)
+        xwrite(3)
+        read_le24(s3)
+        ldi s6, #(RODD - 2)
+        alu s6, s6, s11, #14
+        xindex_off(s6)
+        xwrite(3)
+        ldi s4, #32
+        alu s6, s6, s4, #14
+        xindex_off(s6)
+        xwrite(3)
+        ldi s6, #(LODD - 1)
+        alu s6, s6, s11, #14
+        dot16(s6)
+        q16_finish_dither()
+        xindex_lit(RCENT - 2)
+        x03.xrd s9, #2, #0
+        ldi s6, #(RODD - 1)
+        alu s6, s6, s11, #14
+        alu s11, s11, s14, #14
+        ldi s4, #31
+        x18.and s11, s11, s4
+        dot16(s6)
+        q16_finish_dither_core()
+        alu s13, s13, s14, #16
+        alu s4, s13, s0, #14
+        ptst p3, s0, #29, #11
+        jmp #2, #3, fir_le24_dither_loop
+        x17.sty e7, #3, #0
+        x18.eagu e7, e7, #2
+fir_save_state_exit:
+        store(10, FIR_EVEN)
+        store(11, FIR_ODD)
+        store(1, FIR_SEEDL)
+        store(2, FIR_SEEDH)
+        jmp #1, #0, ready
+        nop()
+        nop()
+
+fir_le24_nodither_loop:
+        read_le24(s3)
+        ldi s6, #(LEVEN - 2)
+        alu s6, s6, s10, #14
+        xindex_off(s6)
+        x03.xrd s9, #2, #0
+        xreset_e6()
+        xwrite(3)
+        read_le24(s3)
+        ldi s6, #(REVEN - 2)
+        alu s6, s6, s10, #14
+        xindex_off(s6)
+        x03.xrd s7, #2, #0
+        xreset_e6()
+        xwrite(3)
+        xindex_lit(RCENT - 2)
+        xwrite(7)
+        alu s10, s10, s14, #14
+        ldi s6, #15
+        alu s4, s10, s6, #16
+        ptst p3, s0, #29, #11
+        jmp #2, #3, fir_ln_ewrap
+        nop()
+        nop()
+        ldi s10, #0
+fir_ln_ewrap:
+        read_le24(s3)
+        ldi s6, #(LODD - 2)
+        alu s6, s6, s11, #14
+        xindex_off(s6)
+        xwrite(3)
+        ldi s4, #32
+        alu s6, s6, s4, #14
+        xindex_off(s6)
+        xwrite(3)
+        read_le24(s3)
+        ldi s6, #(RODD - 2)
+        alu s6, s6, s11, #14
+        xindex_off(s6)
+        xwrite(3)
+        ldi s4, #32
+        alu s6, s6, s4, #14
+        xindex_off(s6)
+        xwrite(3)
+        ldi s6, #(LODD - 1)
+        alu s6, s6, s11, #14
+        dot16(s6)
+        q16_finish_nodither()
+        xindex_lit(RCENT - 2)
+        x03.xrd s9, #2, #0
+        ldi s6, #(RODD - 1)
+        alu s6, s6, s11, #14
+        alu s11, s11, s14, #14
+        ldi s4, #31
+        x18.and s11, s11, s4
+        dot16(s6)
+        q16_finish_nodither_core()
+        alu s13, s13, s14, #16
+        alu s4, s13, s0, #14
+        ptst p3, s0, #29, #11
+        jmp #2, #3, fir_le24_nodither_loop
+        x17.sty e7, #3, #0
+        x18.eagu e7, e7, #2
+        jmp #1, #0, fir_save_state_exit
+        nop()
+        nop()
+
+fir_be_dispatch:
+        load(s4, FIR_DITHER)
+        ptst p3, s0, #29, #11
+        jmp #3, #3, fir_be24_nodither_loop
+        nop()
+        nop()
+
+fir_be24_dither_loop:
+        read_be24(s3)
+        ldi s6, #(LEVEN - 2)
+        alu s6, s6, s10, #14
+        xindex_off(s6)
+        x03.xrd s9, #2, #0
+        xreset_e6()
+        xwrite(3)
+        read_be24(s3)
+        ldi s6, #(REVEN - 2)
+        alu s6, s6, s10, #14
+        xindex_off(s6)
+        x03.xrd s7, #2, #0
+        xreset_e6()
+        xwrite(3)
+        xindex_lit(RCENT - 2)
+        xwrite(7)
+        alu s10, s10, s14, #14
+        ldi s6, #15
+        alu s4, s10, s6, #16
+        ptst p3, s0, #29, #11
+        jmp #2, #3, fir_bd_ewrap
+        nop()
+        nop()
+        ldi s10, #0
+fir_bd_ewrap:
+        read_be24(s3)
+        ldi s6, #(LODD - 2)
+        alu s6, s6, s11, #14
+        xindex_off(s6)
+        xwrite(3)
+        ldi s4, #32
+        alu s6, s6, s4, #14
+        xindex_off(s6)
+        xwrite(3)
+        read_be24(s3)
+        ldi s6, #(RODD - 2)
+        alu s6, s6, s11, #14
+        xindex_off(s6)
+        xwrite(3)
+        ldi s4, #32
+        alu s6, s6, s4, #14
+        xindex_off(s6)
+        xwrite(3)
+        ldi s6, #(LODD - 1)
+        alu s6, s6, s11, #14
+        dot16(s6)
+        q16_finish_dither()
+        xindex_lit(RCENT - 2)
+        x03.xrd s9, #2, #0
+        ldi s6, #(RODD - 1)
+        alu s6, s6, s11, #14
+        alu s11, s11, s14, #14
+        ldi s4, #31
+        x18.and s11, s11, s4
+        dot16(s6)
+        q16_finish_dither_core()
+        alu s13, s13, s14, #16
+        alu s4, s13, s0, #14
+        ptst p3, s0, #29, #11
+        jmp #2, #3, fir_be24_dither_loop
+        x17.sty e7, #3, #0
+        x18.eagu e7, e7, #2
+        jmp #1, #0, fir_save_state_exit
+        nop()
+        nop()
+
+fir_be24_nodither_loop:
+        read_be24(s3)
+        ldi s6, #(LEVEN - 2)
+        alu s6, s6, s10, #14
+        xindex_off(s6)
+        x03.xrd s9, #2, #0
+        xreset_e6()
+        xwrite(3)
+        read_be24(s3)
+        ldi s6, #(REVEN - 2)
+        alu s6, s6, s10, #14
+        xindex_off(s6)
+        x03.xrd s7, #2, #0
+        xreset_e6()
+        xwrite(3)
+        xindex_lit(RCENT - 2)
+        xwrite(7)
+        alu s10, s10, s14, #14
+        ldi s6, #15
+        alu s4, s10, s6, #16
+        ptst p3, s0, #29, #11
+        jmp #2, #3, fir_bn_ewrap
+        nop()
+        nop()
+        ldi s10, #0
+fir_bn_ewrap:
+        read_be24(s3)
+        ldi s6, #(LODD - 2)
+        alu s6, s6, s11, #14
+        xindex_off(s6)
+        xwrite(3)
+        ldi s4, #32
+        alu s6, s6, s4, #14
+        xindex_off(s6)
+        xwrite(3)
+        read_be24(s3)
+        ldi s6, #(RODD - 2)
+        alu s6, s6, s11, #14
+        xindex_off(s6)
+        xwrite(3)
+        ldi s4, #32
+        alu s6, s6, s4, #14
+        xindex_off(s6)
+        xwrite(3)
+        ldi s6, #(LODD - 1)
+        alu s6, s6, s11, #14
+        dot16(s6)
+        q16_finish_nodither()
+        xindex_lit(RCENT - 2)
+        x03.xrd s9, #2, #0
+        ldi s6, #(RODD - 1)
+        alu s6, s6, s11, #14
+        alu s11, s11, s14, #14
+        ldi s4, #31
+        x18.and s11, s11, s4
+        dot16(s6)
+        q16_finish_nodither_core()
+        alu s13, s13, s14, #16
+        alu s4, s13, s0, #14
+        ptst p3, s0, #29, #11
+        jmp #2, #3, fir_be24_nodither_loop
+        x17.sty e7, #3, #0
+        x18.eagu e7, e7, #2
+        jmp #1, #0, fir_save_state_exit
+        nop()
+        nop()

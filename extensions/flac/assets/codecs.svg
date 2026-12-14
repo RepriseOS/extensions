@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="78" height="121" viewBox="0 0 78 121" data-finish="fine-bevel">
+  <title>FLAC</title>
+  <rect width="78" height="121" fill="black"/>
+  <g fill="white" transform="translate(5.5 22.5) scale(.253)">
+    <g id="flac">
+      <path d="M68.16,101.772L68.059,50.383L57.504,50.587L61.568,32.691L67.944,32.602C67.944,32.602 65.771,2.822 100.41,4.378L105.024,23.618C94.391,23.102 87.174,23.938 88.582,32.283L99.639,32.136L99.37,50.615L88.486,50.766L88.625,100.033L68.16,101.772Z" style="fill:white;"/>
+      <path d="M249.115,54.162L259.866,38.563C251.808,32.829 243.752,30.046 235.698,30.082C227.768,30.116 219.496,31.8 211.669,38.829C203.843,45.857 199.397,55.643 199.132,68.92C198.821,84.499 214.958,103.795 233.301,103.612C250.044,103.446 259.547,95.166 259.547,95.166L248.588,78.611C244.026,88.349 221,85.405 219.527,67.718C217.988,49.227 241.281,44.851 249.115,54.162Z" style="fill:white;"/>
+      <path d="M110.979,8.595L110.788,102.155L131.33,99.968L130.7,6.169L110.979,8.595Z" style="fill:white;"/>
+      <path d="M167.028,69.457C172.025,69.457 176.082,73.414 176.082,78.287C176.082,83.161 172.025,87.118 167.028,87.118C162.032,87.118 157.975,83.161 157.975,78.287C157.975,73.414 162.032,69.457 167.028,69.457ZM151.173,31.889L148.531,49.886C163.631,47.124 175.803,46.729 176.335,54.162L176.474,61.106C163.506,51.045 138.719,55.295 138.34,81.3C137.992,105.091 168.096,108.584 177.142,96.595L177.397,102.155L194.75,101.39C195.054,85.854 196.148,59.852 195.653,53.046C194.087,31.556 176.517,27.688 151.173,31.889Z" style="fill:white;"/>
+    </g>
+    <g id="Left">
+      <g transform="matrix(1,0,0,1.03119,0,-0.59529)">
+        <rect x="4.204" y="19.086" width="8.377" height="11.3" style="fill:white;"/>
+      </g>
+      <g transform="matrix(1,0,0,1.03119,0,15.4047)">
+        <rect x="4.204" y="19.086" width="8.377" height="11.3" style="fill:white;"/>
+      </g>
+      <g transform="matrix(1,0,0,1.03119,13,15.4047)">
+        <rect x="4.204" y="19.086" width="8.377" height="11.3" style="fill:white;"/>
+      </g>
+      <g transform="matrix(1,0,0,1.03119,26,15.4047)">
+        <rect x="4.204" y="19.086" width="8.377" height="11.3" style="fill:white;"/>
+      </g>
+      <g transform="matrix(1,0,0,1.03119,0,31.4047)">
+        <rect x="4.204" y="19.086" width="8.377" height="11.3" style="fill:white;"/>
+      </g>
+      <g transform="matrix(1,0,0,1.03119,13,31.4047)">
+        <rect x="4.204" y="19.086" width="8.377" height="11.3" style="fill:white;"/>
+      </g>
+      <g transform="matrix(1,0,0,1.03119,26,31.4047)">
+        <rect x="4.204" y="19.086" width="8.377" height="11.3" style="fill:white;"/>
+      </g>
+      <g transform="matrix(1,0,0,1.03119,0,47.4047)">
+        <rect x="4.204" y="19.086" width="8.377" height="11.3" style="fill:white;"/>
+      </g>
+      <g transform="matrix(1,0,0,1.03119,0,63.4047)">
+        <rect x="4.204" y="19.086" width="8.377" height="11.3" style="fill:white;"/>
+      </g>
+      <g transform="matrix(1,0,0,1.03119,13,63.4047)">
+        <rect x="4.204" y="19.086" width="8.377" height="11.3" style="fill:white;"/>
+      </g>
+      <g transform="matrix(1,0,0,1.03119,26,63.4047)">
+        <rect x="4.204" y="19.086" width="8.377" height="11.3" style="fill:white;"/>
+      </g>
+      <g transform="matrix(1,0,0,1.03119,39,63.4047)">
+        <rect x="4.204" y="19.086" width="8.377" height="11.3" style="fill:white;"/>
+      </g>
+      <g transform="matrix(1,0,0,1.03119,39,79.4047)">
+        <rect x="4.204" y="19.086" width="8.377" height="11.3" style="fill:white;"/>
+      </g>
+      <g transform="matrix(1,0,0,1.03119,26,79.4047)">
+        <rect x="4.204" y="19.086" width="8.377" height="11.3" style="fill:white;"/>
+      </g>
+      <g transform="matrix(1,0,0,1.03119,13,79.4047)">
+        <rect x="4.204" y="19.086" width="8.377" height="11.3" style="fill:white;"/>
+      </g>
+      <g transform="matrix(1,0,0,1.03119,0,79.4047)">
+        <rect x="4.204" y="19.086" width="8.377" height="11.3" style="fill:white;"/>
+      </g>
+      <g transform="matrix(1,0,0,1.03119,0,95.4047)">
+        <rect x="4.204" y="19.086" width="8.377" height="11.3" style="fill:white;"/>
+      </g>
+      <g transform="matrix(1,0,0,1.03119,13,95.4047)">
+        <rect x="4.204" y="19.086" width="8.377" height="11.3" style="fill:white;"/>
+      </g>
+      <g transform="matrix(1,0,0,1.03119,26,95.4047)">
+        <rect x="4.204" y="19.086" width="8.377" height="11.3" style="fill:white;"/>
+      </g>
+      <g transform="matrix(1,0,0,1.03119,39,95.4047)">
+        <rect x="4.204" y="19.086" width="8.377" height="11.3" style="fill:white;"/>
+      </g>
+      <g transform="matrix(1,0,0,1.03119,13,47.4047)">
+        <rect x="4.204" y="19.086" width="8.377" height="11.3" style="fill:white;"/>
+      </g>
+      <g transform="matrix(1,0,0,1.03119,26,47.4047)">
+        <rect x="4.204" y="19.086" width="8.377" height="11.3" style="fill:white;"/>
+      </g>
+      <g transform="matrix(1,0,0,1.03119,39,47.4047)">
+        <rect x="4.204" y="19.086" width="8.377" height="11.3" style="fill:white;"/>
+      </g>
+      <g transform="matrix(1,0,0,1.03119,0,-16.3624)">
+        <rect x="4.204" y="19.086" width="8.377" height="11.3" style="fill:white;"/>
+      </g>
+      <g transform="matrix(1,0,0,1.03119,26.6004,-0.59529)">
+        <rect x="4.204" y="19.086" width="8.377" height="11.3" style="fill:white;"/>
+      </g>
+    </g>
+  </g>
+</svg>

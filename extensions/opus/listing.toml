@@ -1,0 +1,3 @@
+details = "Plays Ogg Opus files named .opus, .ogg or .oga from the Music library, mono and stereo, with seeking. Needs the Codec library."
+
+icon = "assets/codecs.png"
