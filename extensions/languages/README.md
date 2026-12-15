@@ -2,6 +2,8 @@
 
 Adds rows to Settings > Language for languages Apple lacks, and for regional variants of Apple's languages. Each language is one file, `apple/<tag>.toml`.
 
+Various Artists shows in full under a compilation in Apple's languages. The Japanese text shows its 々.
+
 Choosing a row stores the language's base, one of Apple's languages, as Apple's language setting. Apple's date formats follow the base, with the file's month and day names. Apple's menus and screens show the file's strings. A string the file lacks shows in the base language, then in English. The core and every extension switch to their `<tag>.toml` files.
 
 | | |

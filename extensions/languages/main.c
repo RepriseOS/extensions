@@ -10,7 +10,7 @@
  * moves the core and every extension to the language's pools. Apple's own
  * row of a language with a regional variant shows its region. A language
  * whose file names a script shows its row while the Scripts extension draws
- * that script. */
+ * that script. Various Artists draws in full in Apple's languages. */
 
 #include "languages.h"
 #include "../scripts/scripts.h"
@@ -147,13 +147,139 @@ static void add_names(void *set)
         BitSet_AddUtf8(set, languages_name(n));
 }
 
-/* The row names live outside the string banks. Include them in Apple's pass. */
-static uint32_t build_names(uint32_t preloader, uint32_t kind, uint32_t incremental,
+/* The next character of UTF-8 `text`; UINT32_MAX for a broken sequence.
+ * Glyph sets end at U+FFFF. */
+static const char *next_char(const char *text, uint32_t *c)
+{
+    uint8_t lead = (uint8_t)*text++;
+    *c = UINT32_MAX;
+    if (lead < 0x80) {
+        *c = lead;
+        return text;
+    }
+    if (lead < 0xc0 || lead >= 0xf8)
+        return text;
+    int extra = lead < 0xe0 ? 1 : lead < 0xf0 ? 2 : 3;
+    uint32_t value = lead & (0x3fu >> extra);
+    for (; extra; extra--, text++) {
+        if (((uint8_t)*text & 0xc0) != 0x80)
+            return text;
+        value = value << 6 | ((uint8_t)*text & 0x3f);
+    }
+    *c = value;
+    return text;
+}
+
+/* Font_built_glyph_method: the glyph index of a character a strike holds,
+ * else 0. Text drawing draws only such glyphs: the font's, else a fallback
+ * font's. */
+static int built(void *font, uint32_t c)
+{
+    return RV_METHOD(font, Font_built_glyph_method, uint32_t (*)(void *, uint32_t))(font, c) != 0;
+}
+
+/* The font at `index` of `list`. The scaled fonts' list holds entries. The
+ * fallback fonts' list holds the fonts. */
+static void *font_at(void *list, uint32_t index, int scaled)
+{
+    void *item = NULL;
+    if (!RV_METHOD(list, Array_get_method, int (*)(void *, int, void *))(list, (int)index, &item) ||
+        !item)
+        return NULL;
+    return scaled ? RV_FIELD(item, ScaledFontEntry_font, void *) : item;
+}
+
+/* Whether any font has c built. FontCache_GetOpenFonts holds the fallback
+ * fonts text drawing has opened: CJK16 and CJK11. Each joins on its first
+ * fallback lookup. */
+static int built_anywhere(uint32_t c)
+{
+    void *lists[2] = {(void *)FontCache_Instance[2], FontCache_GetOpenFonts()};
+    for (int l = 0; l < 2; l++)
+        for (uint32_t i = 0; lists[l] && i < RV_FIELD(lists[l], Array_count, uint32_t); i++) {
+            void *font = font_at(lists[l], i, l == 0);
+            if (font && built(font, c))
+                return 1;
+        }
+    return 0;
+}
+
+enum { MISSING_MAX = 32 };
+
+/* Apple's lists show Various Artists for a compilation. Apple adds its
+ * characters to no glyph set. Its characters draw only when another string
+ * put them in a set. The 々 of the Japanese text is in no other string. After
+ * each glyph pass, each language switch and boot, every scaled font's set
+ * gets the characters of the language's text that no font has built. Each
+ * font builds them as an append strike. A character a scaled font lacks goes
+ * to a fallback font. */
+static void build_various_artists(void)
+{
+    void *list = (void *)FontCache_Instance[2];
+    const char *text = ResourceService_GetString(service(), RES_MediaLists_VariousArtists_String);
+    if (!list || !text)
+        return;
+    uint32_t missing[MISSING_MAX];
+    uint32_t count = 0;
+    while (*text && count < MISSING_MAX) {
+        uint32_t c;
+        text = next_char(text, &c);
+        if (c > 0xffff || built_anywhere(c))
+            continue;
+        uint32_t m = 0;
+        while (m < count && missing[m] != c)
+            m++;
+        if (m == count)
+            missing[count++] = c;
+    }
+    if (!count)
+        return;
+    for (uint32_t i = 0; i < RV_FIELD(list, Array_count, uint32_t); i++) {
+        void *font = font_at(list, i, 1);
+        if (!font || !RV_METHOD(font, Font_uses_glyph_set_method, int (*)(void *))(font) ||
+            !RV_METHOD(font, Font_open_method, int (*)(void *))(font))
+            continue;
+        void *set = RV_METHOD(font, Font_glyph_set_method, void *(*)(void *))(font);
+        if (!set)
+            continue;
+        for (uint32_t m = 0; m < count; m++)
+            BitSet_Set(set, missing[m], 1);
+        uint32_t ignored = 0;
+        RV_METHOD(font, Font_build_glyphs_method, int (*)(void *, uint32_t, uint32_t *))(
+            font, GlyphStrikeKind_Append, &ignored);
+    }
+    FontCache_BuildAllGlyphs(GlyphStrikeKind_Append);
+}
+
+static int build_armed;
+
+/* UI task. The build waits for a running pass to end. A build during a pass
+ * would take the characters the pass has collected into the append strike. */
+static void build_later(void *arg)
+{
+    if (arg)
+        build_armed = 0;
+    if (build_armed)
+        return;
+    void *model = UI_GetSelectionModel();
+    if (model && !SelectionModel_GlyphsReady(model)) {
+        build_armed = rv_timer_start(self, 250, 0, build_later, (void *)1) != NULL;
+        return;
+    }
+    build_various_artists();
+}
+
+/* The row names live outside the string banks. Include them in Apple's
+ * pass. Various Artists builds after each finished pass. */
+static uint32_t build_texts(uint32_t preloader, uint32_t kind, uint32_t incremental,
                             const void *next)
 {
     if (languages_count())
         preload_glyphs((void *)preloader, incremental, NULL, add_names);
-    return rv_hook_next(next, preloader, kind, incremental, 0, 0, 0);
+    uint32_t done = rv_hook_next(next, preloader, kind, incremental, 0, 0, 0);
+    if (done)
+        build_various_artists();
+    return done;
 }
 
 static void save(const char *locale)
@@ -220,13 +346,13 @@ static uint32_t set_language(void *model, uint32_t row, const void *next)
         preload_bank();
         save(languages_get(index)->locale);
         row = row_of(code_of(languages_get(index)->base));
-        return rv_hook_next(next, (uint32_t)model, row, 0, 0, 0, 0);
-    }
-    if (chosen >= 0) {
+    } else if (chosen >= 0) {
         save("");
         drop();
     }
-    return rv_hook_next(next, (uint32_t)model, row, 0, 0, 0, 0);
+    uint32_t result = rv_hook_next(next, (uint32_t)model, row, 0, 0, 0, 0);
+    build_later(NULL);
+    return result;
 }
 
 static struct rv_hook rows = RV_HOOK_WORD(RV_SITE_SettingsModel_LanguageCount_word, 0);
@@ -234,7 +360,7 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_REPLACE(RV_SITE_SettingsModel_GetLanguageName_call, row_name),
     RV_HOOK_FILTER(RV_SITE_LanguageResourceService_GetResource_slot, get_resource),
     RV_HOOK_REPLACE(RV_SITE_SettingsModel_SetLanguage_entry, set_language),
-    RV_HOOK_FILTER(RV_SITE_UI_PreloadScreenGlyphs_BuildNormal_call, build_names),
+    RV_HOOK_FILTER(RV_SITE_UI_PreloadScreenGlyphs_BuildNormal_call, build_texts),
 };
 
 /* The saved language, while Apple's preference is its base. */
@@ -248,8 +374,10 @@ static void restore(void)
         Preferences_GetLanguage() != RV_FIELD(apple_row(base), SettingsLanguage_preference, uint32_t)) {
         int was = chosen >= 0;
         drop();
-        if (was)
+        if (was) {
             reload();
+            build_later(NULL);
+        }
         return;
     }
     if ((index >= 0 && languages_record((uint32_t)index) == (uint32_t)chosen) ||
@@ -279,6 +407,8 @@ static void restore_later(void *arg)
         bind_rows();
     }
     restore();
+    /* Apple's boot pass ends before Apple selects the language bank. */
+    build_later(NULL);
 }
 
 static void setting_changed(uint16_t key)
