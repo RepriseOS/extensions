@@ -252,11 +252,21 @@ static uint32_t set_language(void *model, uint32_t row, const void *next)
     return result;
 }
 
+/* At boot the glyph pass and restore_later can both run in English.
+ * Apple has selected the saved bank here, before the views reload. */
+static uint32_t apply_language(const void *next)
+{
+    uint32_t result = rv_hook_next(next, 0, 0, 0, 0, 0, 0);
+    build_later(NULL);
+    return result;
+}
+
 static struct rv_hook rows = RV_HOOK_WORD(RV_SITE_SettingsModel_LanguageCount_word, 0);
 static const struct rv_hook hooks[] = {
     RV_HOOK_REPLACE(RV_SITE_SettingsModel_GetLanguageName_call, row_name),
     RV_HOOK_FILTER(RV_SITE_LanguageResourceService_GetResource_slot, get_resource),
     RV_HOOK_REPLACE(RV_SITE_SettingsModel_SetLanguage_entry, set_language),
+    RV_HOOK_FILTER(RV_SITE_SettingsModel_ApplyLanguage_Stored_call, apply_language),
     RV_HOOK_FILTER(RV_SITE_UI_PreloadScreenGlyphs_BuildNormal_call, build_texts),
 };
 
@@ -304,7 +314,7 @@ static void restore_later(void *arg)
         bind_rows();
     }
     restore();
-    /* Apple's boot pass ends before Apple selects the language bank. */
+    /* Also cover enabling Languages after Apple has applied the language. */
     build_later(NULL);
 }
 
