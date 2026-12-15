@@ -1,0 +1,19 @@
+id = "music-recap"
+name = "Music Recap"
+description = "Explore your music and listening stats every December."
+version = "0.2.1"
+author = "RepriseOS contributors"
+license = "GPL-3.0-only"
+repository = "https://github.com/RepriseOS/repriseos-extensions"
+api = "2.12"
+stability = "beta"
+category = "media"
+
+[[module]]
+name = "main"
+trigger = "always"
+
+[[asset]]
+name = "settings-music-recap"
+file = "assets/settings-music-recap.png"
+kind = "icon"

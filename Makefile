@@ -6,7 +6,7 @@ extensions := album-artists appearance balance bass-enhancement battery-percenta
               cover-grid crossfeed dsp equalizer eu-volume-limit extension-info \
               fast-seek fatigue-reduction file-info flac folder-sync hires-wav homebrew \
               iap-auth-bypass languages library-sorting long-audio-fix \
-              night-shift opus playback-log playback-queue progress-indicator \
+              music-recap night-shift opus playback-log playback-queue progress-indicator \
               scripts sleep-timer sound-menu surround usb-debug vorbis wavpack
 
 .PHONY: all $(extensions)
@@ -47,6 +47,7 @@ check:
 	$(PYTHON) extensions/flac/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/folder-sync/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/library-sorting/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/music-recap/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/scripts/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/surround/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/progress-indicator/tests/run.py "$(abspath $(SDK))"

@@ -23,6 +23,11 @@ repo = "RepriseOS/repriseos-extensions"
 path = "extensions/appearance"
 tag_prefix = "appearance/v"
 
+[music-recap]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/music-recap"
+tag_prefix = "music-recap/v"
+
 [night-shift]
 repo = "RepriseOS/repriseos-extensions"
 path = "extensions/night-shift"

@@ -31,6 +31,7 @@ Every effect except Balance and Channels uses the included [DSP library](extensi
 | [Folder Sync](extensions/folder-sync/) | Imports songs, TV episodes and M3U playlists from `/Music`, `/TV Shows` and `/Playlists` on FAT32 and HFS+ iPods. It needs firmware that plays files outside `iPod_Control`. |
 | [Library Sorting](extensions/library-sorting/) | Adds Settings > Sorting to order Cover Flow, the album lists, Songs, Audiobooks, Movies and Music Videos by name, artist, album, year or last added. |
 | [Long Audio Fix](extensions/long-audio-fix/) | Plays AAC and Apple Lossless files longer than 13.5 hours to the end. |
+| [Music Recap](extensions/music-recap/) | Appears on the main menu in December and plays songs from your library as you browse your listening stats. |
 | [Playback Log](extensions/playback-log/) | Records listening history for scrobbling and optional detailed reports. |
 | [Playback Queue](extensions/playback-queue/) | Adds Play Next, Play Last and an Up Next screen to edit the queue. |
 | [Progress Indicator](extensions/progress-indicator/) | Shows a half-filled status circle for partially played podcasts and iTunes U items. |
