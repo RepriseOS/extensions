@@ -65,7 +65,7 @@ static int load(int script)
         return 1;
     if (!outlines_load(self, script))
         return 0;
-    if (!labels) {
+    if (!labels && scripts[script].rtl) {
         labels = rv_alloc(self, sizeof *labels);
         if (labels)
             memset(labels, 0, sizeof *labels);
@@ -242,21 +242,25 @@ static struct marquee_draw *rtl_marquee;
 
 /* Apple lays out the reordered string. Its renderer draws the shortened
  * string with the view's styling. */
-static const char *fit_right(void *graphics, char *display, int width)
+static const char *fit_right(void *graphics, char *display, int width, int ellipsis)
 {
     /* draw_text already measured the full string and found overflow. */
-    if (GraphicsContext_MeasureUtf8(graphics, "…") > width)
+    if (ellipsis && GraphicsContext_MeasureUtf8(graphics, "…") > width)
         return "";
 
     size_t remaining = strlen(display);
+    size_t prefix = ellipsis ? 3 : 0;
     char *start = display;
     do {
-        char *suffix = (char *)bidi_skip_cluster(start, remaining);
-        remaining -= suffix - start;
-        start = suffix;
-        memcpy(start - 3, "…", 3);
-    } while (remaining && GraphicsContext_MeasureUtf8(graphics, start - 3) > width);
-    return start - 3;
+        size_t skipped = bidi_skip_cluster(start, remaining) - start;
+        remaining -= skipped;
+        start += skipped;
+        /* draw_text reserves three bytes before the visual string. */
+        display = start - prefix;
+        if (prefix)
+            memcpy(display, "…", prefix);
+    } while (remaining && GraphicsContext_MeasureUtf8(graphics, display) > width);
+    return display;
 }
 
 static uint32_t draw_text(uint32_t view, uint32_t text, uint32_t style,
@@ -281,19 +285,11 @@ static uint32_t draw_text(uint32_t view, uint32_t text, uint32_t style,
     if (width <= 0 || GraphicsContext_MeasureUtf8(graphics, display) <= width)
         return rv_hook_next(next, view, (uintptr_t)display, style, 0, 0, 0);
 
-    if (native[TextView_align] == TextAlign_Center || rtl_marquee) {
-        size_t remaining = strlen(display);
-        do {
-            const char *suffix = bidi_skip_cluster(display, remaining);
-            remaining -= suffix - display;
-            display = suffix;
-        } while (remaining && GraphicsContext_MeasureUtf8(graphics, display) > width);
-        if (native[TextView_align] == TextAlign_Center)
-            return rv_hook_next(next, view, (uintptr_t)display, style, 0, 0, 0);
-    } else {
-        display = fit_right(graphics, visual + 3, width);
-    }
     uint8_t alignment = native[TextView_align];
+    int ellipsis = alignment != TextAlign_Center && !rtl_marquee;
+    display = fit_right(graphics, visual + 3, width, ellipsis);
+    if (alignment == TextAlign_Center)
+        return rv_hook_next(next, view, (uintptr_t)display, style, 0, 0, 0);
     native[TextView_align] = TextAlign_Right;
     uint32_t result = rv_hook_next(next, view, (uintptr_t)display, style, 0, 0, 0);
     native[TextView_align] = alignment;
@@ -463,8 +459,8 @@ static const struct rv_descriptor descriptor = {
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     self = handle;
-    /* The timer runs after boot. A Hebrew string drawn before the chosen
-     * language is known arms it again. */
+    /* The timer runs after boot. Seeing a supported script before the
+     * chosen language is known arms it again. */
     arm(1);
     return &descriptor;
 }

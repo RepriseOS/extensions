@@ -11,12 +11,14 @@ The Languages extension shows a language whose file names a script, such as Hebr
 | | |
 |---|---|
 | Default | on |
-| Memory | 32,084 bytes for the module image. Once Hebrew is selected or displayed, 4,871 bytes for outlines and up to 784 bytes for reordered labels, excluding allocator overhead. Apple's glyph cache grows with the characters shown. |
+| Memory | 32,076 bytes for the module image. Once Hebrew is selected or displayed, 4,871 bytes for outlines and up to 784 bytes for reordered labels, excluding allocator overhead. Apple's glyph cache grows with the characters shown. |
 | Settings | none |
 
 The label cache keeps up to three reordered strings of at most 127 bytes each, alongside their original text. Scripts adds only characters it has seen and keeps the outlines until reboot.
 
 ## Adding a script
+
+Setting the RTL flag enables bidirectional ordering and the shared label cache. Lines whose first strong character is RTL also use left-side truncation and the mirrored marquee fade. Scripts that change letter forms based on their neighbors need separate shaping support.
 
 1. List the script's characters under its lowercase code in `REPERTOIRES` in `tools/make_outlines.py`.
 2. With fontTools installed, run `python3 tools/make_outlines.py FONT glyphs/<code>.outlines --script <code>` from this directory. Hebrew uses Noto Sans Hebrew Regular 3.001. Record the font in `NOTICE` and include its licence in `assets/`.
