@@ -4,17 +4,17 @@ Draws the scripts Apple's fonts lack in Apple's menus, song lists, Cover Flow, N
 
 Scripts draws Hebrew. Apple's FreeType rasterizer draws Noto Sans Hebrew Regular outlines at each font's requested size. Scripts thickens the same outlines for bold text.
 
-Hebrew reads right to left. A line that mixes Hebrew with Latin text or numbers follows the Unicode bidirectional algorithm. A title that starts in Hebrew and runs too long is cut at its end, on the left. Its marquee scrolls from the right.
+Hebrew reads right to left. A line that mixes Hebrew with Latin text or numbers follows the Unicode bidirectional algorithm. A title that starts in Hebrew and runs too long is cut at its end, on the left. Static rows show the ellipsis on the left. A scrolling title starts at the right edge, fades on the left and moves right to show the rest. Cover Flow keeps centered captions.
 
 The Languages extension shows a language whose file names a script, such as Hebrew's `script = "Hebr"`, while Scripts draws that script.
 
 | | |
 |---|---|
 | Default | on |
-| Memory | 31,244 bytes for the module image and 4,871 bytes for Hebrew outlines once Hebrew is selected or displayed. Apple's glyph cache grows with the characters shown. |
+| Memory | 32,084 bytes for the module image. Once Hebrew is selected or displayed, 4,871 bytes for outlines and up to 784 bytes for reordered labels, excluding allocator overhead. Apple's glyph cache grows with the characters shown. |
 | Settings | none |
 
-On the Hebrew main menu in the iPod Classic emulator, the extension held 36,832 bytes including the module, outlines and runtime allocations. Apple's glyph cache is separate. Scripts adds only characters it has seen and keeps the outlines until reboot.
+The label cache keeps up to three reordered strings of at most 127 bytes each, alongside their original text. Scripts adds only characters it has seen and keeps the outlines until reboot.
 
 ## Adding a script
 

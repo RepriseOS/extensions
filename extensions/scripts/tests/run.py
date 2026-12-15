@@ -23,6 +23,7 @@ cc = [
     str(sdk),
 ]
 tests = {
+    "test_marquee": [],
     "test_bidi": [
         "-DSB_CONFIG_UNITY",
         "-I",
@@ -42,6 +43,6 @@ with tempfile.TemporaryDirectory() as work:
             check=True,
         )
         arguments = (
-            [] if name == "test_bidi" else [str(root / "glyphs" / "hebr.outlines")]
+            [] if name in ("test_bidi", "test_marquee") else [str(root / "glyphs" / "hebr.outlines")]
         )
         subprocess.run([str(executable), *arguments], check=True)
