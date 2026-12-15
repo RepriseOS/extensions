@@ -1,152 +1,213 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* The scaled rasterizer and metrics of font_glyphs.c on the host, with the
- * Hebrew glyphs read from the generated include files. */
+/* font_glyphs.c on the host: the Hebrew outlines at Apple's font sizes, drawn
+ * by a stand-in for FreeType's smooth rasterizer that marks each point. */
 
 #include <assert.h>
-#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "font_glyphs.c"
-#include "glyphs/hebr.inc"
-#include "glyphs/hebr-bold.inc"
+#include "outlines.c"
 
-static const struct glyph dot = {0x0590, 0, 0, 3, 3, 3, 0};
+enum { FIRST = 0x0590, STRIDE = 80 };
 
-enum { GLYPH_COUNT = sizeof(glyphs) / sizeof(*glyphs), FIRST = 0x0590, SPAN = 0x70 };
+static uint8_t asset[1 << 16];
+static uint32_t asset_bytes;
 
-const struct glyph *glyph_pack_lookup(int script, uint32_t codepoint, int bold)
+void *(rv_asset_load)(rv_extension_handle self, const char *name, uint32_t *bytes)
 {
-    assert(script == 0);
-    if (codepoint == dot.codepoint && !bold)
-        return &dot;
-    const struct glyph *atlas = bold ? bold_glyphs : glyphs;
-    for (unsigned i = 0; i < GLYPH_COUNT; ++i)
-        if (atlas[i].codepoint == codepoint)
-            return &atlas[i];
-    return NULL;
+    (void)self;
+    (void)name;
+    uint8_t *copy = malloc(asset_bytes);
+    memcpy(copy, asset, asset_bytes);
+    *bytes = asset_bytes;
+    return copy;
 }
 
-int glyph_pack_unpack(int script, const struct glyph *glyph, int bold, uint8_t *out,
-                      unsigned capacity)
+void(rv_free)(rv_extension_handle self, void *block)
 {
-    unsigned count = (unsigned)glyph->width * glyph->height;
-    if (count > capacity)
-        return 0;
-    if (glyph == &dot) {
-        static const uint8_t pixels[9] = {0, 0, 0, 0, 15, 0, 0, 0, 0};
-        memcpy(out, pixels, sizeof(pixels));
-        return 1;
-    }
-    memcpy(out, (bold ? bold_glyph_pixels : glyph_pixels) + glyph->pixels, count);
-    return 1;
+    (void)self;
+    free(block);
 }
 
 uint32_t rv_hook_next(const void *next, uint32_t a, uint32_t b, uint32_t c, uint32_t d,
                       uint32_t e, uint32_t f)
 {
+    (void)next, (void)a, (void)b, (void)c, (void)d, (void)e, (void)f;
     return 0;
 }
 
-struct fake_size {
+static int raster_calls;
+
+/* Checks what gray_raster_render reads and marks the pixel of each point. */
+static int fake_raster_render(void *raster_object,
+                              const struct ft_raster_params *params)
+{
+    assert(raster_object == (void *)&raster_calls);
+    assert(params->flags == RASTER_FLAG_AA && !params->user);
+    const struct ft_outline *o = params->source;
+    const struct ft_bitmap *b = params->target;
+    assert(o->n_contours > 0 && o->contours[o->n_contours - 1] + 1 == o->n_points);
+    for (int i = 0; i < o->n_points; ++i) {
+        int32_t x = o->points[i].x, y = o->points[i].y;
+        assert(x >= 0 && x <= b->width * 64 && y >= 0 && y <= b->rows * 64);
+        int col = x >> 6 < b->width ? x >> 6 : b->width - 1;
+        int row = b->rows - 1 - (y >> 6 < b->rows ? y >> 6 : b->rows - 1);
+        b->buffer[row * b->pitch + col] = 255;
+    }
+    raster_calls++;
+    return 0;
+}
+
+/* The renderer's raster and its render sit 4 bytes apart, too close for host
+ * pointers, so the test sets find_raster's result itself. */
+void *FontScaler_Engine;
+
+void *FT_Get_Module(void *library, const char *name)
+{
+    (void)library;
+    (void)name;
+    return NULL;
+}
+
+static struct {
     uint8_t padding[FT_Size_x_ppem];
     uint16_t ppem[2];
-};
+} size;
 
-static uint8_t font[ScalableFont_size + sizeof(void *)];
+static uint8_t font[ScalableFont_vres + 4];
 
-static void set_font(struct fake_size *size, int16_t ascent, int16_t descent, int bold)
+static void put32(unsigned offset, uint32_t value)
+{
+    memcpy(font + offset, &value, 4);
+}
+
+/* A Helvetica font of `tenths` of a point at 163 dpi, as Apple opens it. */
+static void set_font(unsigned tenths, int16_t ascent, int16_t descent, int bold)
 {
     memset(font, 0, sizeof font);
     memcpy(font + Font_ascent, &ascent, 2);
     memcpy(font + Font_descent, &descent, 2);
     font[Font_style] = bold ? FONT_STYLE_BOLD : 0;
-    memcpy(font + ScalableFont_size, &size, sizeof size);
+    void *size_pointer = &size;
+    memcpy(font + ScalableFont_size, &size_pointer, sizeof size_pointer);
+    uint32_t char_size = (tenths << 6) / 10;
+    put32(ScalableFont_char_width, char_size);
+    put32(ScalableFont_char_height, char_size);
+    put32(ScalableFont_hres, 163);
+    put32(ScalableFont_vres, 163);
+    size.ppem[0] = size.ppem[1] = (uint16_t)(((char_size * 163 + 36) / 72 + 32) >> 6);
 }
 
-static uint32_t render(uint32_t index, uint8_t *out, unsigned stride)
+static int in_repertoire(uint32_t cp)
 {
-    return font_glyph_render(font, index, out, stride) == 1;
+    return (cp >= 0x0591 && cp <= 0x05c7) || (cp >= 0x05d0 && cp <= 0x05ea) ||
+           (cp >= 0x05f0 && cp <= 0x05f4);
 }
 
-static void check_atlas(unsigned ppem, int ascent, int descent, int bold)
+/* The metrics hook's work, without its 32-bit addresses. */
+static struct metrics metrics_of(uint32_t index)
 {
-    enum { STRIDE = 33 };
+    struct outline outline;
+    struct box box;
+    struct metrics m;
+    assert(load(font, index, &outline, &box));
+    fill_metrics(font, &outline, &box, &m);
+    return m;
+}
 
-    for (unsigned i = 0; i < GLYPH_COUNT; ++i) {
-        const struct glyph *glyph = bold ? &bold_glyphs[i] : &glyphs[i];
-        struct metrics metrics;
-        assert(calculate_metrics(font, glyph, &metrics));
-        assert(metrics.width == (glyph->width * ppem + 9) / 18);
-        assert(metrics.height == (glyph->height * ppem + 9) / 18);
-        assert(metrics.advance == (int)(glyph->advance * ppem + 9) / 18);
-        int nominal_top = (-(glyph->top * (int)ppem) + (glyph->top > 0 ? -9 : 9)) / 18;
-        assert(metrics.top <= ascent && (int)metrics.height - metrics.top <= descent);
-        if (nominal_top <= ascent && (int)metrics.height - nominal_top <= descent)
-            assert(metrics.top == nominal_top);
-        else
-            assert(metrics.top == ascent ||
-                   (int)metrics.height - metrics.top == descent);
-        assert(metrics.width < STRIDE && metrics.height < STRIDE);
+static void check_size(unsigned tenths, int16_t ascent, int16_t descent, int bold)
+{
+    set_font(tenths, ascent, descent, bold);
+    for (uint32_t cp = scripts[0].first; cp <= scripts[0].last; ++cp) {
+        uint32_t index = font_glyph_index(font, cp);
+        assert(!index == !in_repertoire(cp));
+        if (!index)
+            continue;
+        assert(index == 0x6000 + cp - FIRST);
+        struct metrics m = metrics_of(index);
+        assert(m.width && m.height && m.width < STRIDE);
+        if ((int)m.height <= ascent + descent)
+            assert(m.top <= ascent && (int)m.height - m.top <= descent);
+        if (cp >= 0x05d0 && cp <= 0x05ea)
+            assert(m.advance > 0);
 
         uint8_t pixels[STRIDE * STRIDE];
-        memset(pixels, 0x55, sizeof(pixels));
-        uint32_t index = font_glyph_index(font, glyph->codepoint);
-        assert(index == 0x6000 + (bold ? SPAN : 0) + glyph->codepoint - FIRST);
-        assert(render(index, pixels, STRIDE));
-        unsigned ink = 0;
-        for (unsigned row = 0; row < metrics.height; ++row) {
-            for (unsigned col = 0; col < metrics.width; ++col)
-                ink += pixels[row * STRIDE + col];
-            assert(pixels[row * STRIDE + metrics.width] == 0x55);
+        memset(pixels, 0x55, sizeof pixels);
+        int drawn = font_glyph_render(font, index, pixels, STRIDE);
+        if ((int)m.height > ascent + descent + 1) {
+            assert(drawn == 0);
+            continue;
         }
-        assert(ink && pixels[metrics.height * STRIDE] == 0x55);
+        assert(drawn == 1);
+        unsigned ink = 0;
+        for (unsigned row = 0; row < m.height; ++row) {
+            for (unsigned col = 0; col < m.width; ++col) {
+                uint8_t pixel = pixels[row * STRIDE + col];
+                assert(pixel == 0 || pixel == 255);
+                ink += pixel;
+            }
+            assert(pixels[row * STRIDE + m.width] == 0x55);
+        }
+        assert(ink && pixels[m.height * STRIDE] == 0x55);
     }
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
-    assert(sizeof(bold_glyphs) / sizeof(*bold_glyphs) == GLYPH_COUNT);
-    for (unsigned i = 0; i < GLYPH_COUNT; ++i)
-        assert(glyphs[i].codepoint == bold_glyphs[i].codepoint);
-    assert(scripts[0].first == FIRST && scripts[0].last - scripts[0].first + 1 == SPAN);
+    assert(argc == 2);
+    FILE *file = fopen(argv[1], "rb");
+    assert(file);
+    asset_bytes = (uint32_t)fread(asset, 1, sizeof asset, file);
+    fclose(file);
 
-    struct fake_size size = {.ppem = {13, 13}};
-    set_font(&size, 11, 4, 0);
-    uint32_t index = font_glyph_index(font, dot.codepoint);
-    assert(index == 0x6000);
-    uint8_t output[9] = {0, 0, 0x55, 0, 0, 0x55, 0x55, 0x55, 0x55};
-    assert(render(index, output, 3));
-    assert(output[0] == 28 && output[1] == 28 && output[3] == 28 && output[4] == 28);
-    assert(output[2] == 0x55 && output[5] == 0x55 && output[6] == 0x55);
-    assert(!render(index, output, 1));
+    /* Before the outlines load, Hebrew has no index. */
+    set_font(58, 11, 3, 0);
+    assert(!font_glyph_index(font, 0x05d0));
+    assert(outlines_load(NULL, 0));
+    raster = &raster_calls;
+    raster_render = fake_raster_render;
 
-    size.ppem[0] = size.ppem[1] = 18;
-    assert(render(index, output, 3));
-    for (unsigned i = 0; i < sizeof(output); ++i)
-        assert(output[i] == (i == 4 ? 255 : 0));
-
-    /* A closed font has no metrics. */
-    int32_t closed = -1;
-    memcpy(font + ScalableFont_file_slot, &closed, 4);
-    assert(!render(index, output, 3));
-    /* An index outside the packs goes to Apple's method. */
-    assert(font_glyph_render(font, 0x5fff, output, 3) == -1);
-    assert(!font_glyph_index(font, 'A'));
-
-    const struct {
-        unsigned ppem;
-        int16_t ascent, descent;
-    } sizes[] = {
-        {13, 11, 4}, {16, 13, 4}, {17, 14, 4}, {18, 15, 4}, {20, 16, 5},
-    };
-
-    for (unsigned i = 0; i < sizeof(sizes) / sizeof(sizes[0]); ++i) {
-        size.ppem[0] = size.ppem[1] = sizes[i].ppem;
-        set_font(&size, sizes[i].ascent, sizes[i].descent, 0);
-        check_atlas(sizes[i].ppem, sizes[i].ascent, sizes[i].descent, 0);
-        set_font(&size, sizes[i].ascent, sizes[i].descent, 1);
-        check_atlas(sizes[i].ppem, sizes[i].ascent, sizes[i].descent, 1);
+    /* Apple's Helvetica sizes, from 3.9 to 21.3 points. */
+    const unsigned sizes[] = {39, 58, 77, 94, 130, 151, 213};
+    for (unsigned i = 0; i < sizeof sizes / sizeof *sizes; ++i) {
+        int16_t px = (int16_t)(sizes[i] * 163 / 720);
+        check_size(sizes[i], (int16_t)(px * 3 / 4 + 1), (int16_t)(px / 4 + 1), 0);
+        check_size(sizes[i], (int16_t)(px * 3 / 4 + 1), (int16_t)(px / 4 + 1), 1);
     }
+    assert(raster_calls);
+
+    /* Bold is wider by its strength, 1.2 pixels here, plus the rounding of
+     * both edges. Its advance grows by the strength. */
+    uint32_t alef = font_glyph_index(font, 0x05d0);
+    set_font(130, 23, 7, 0);
+    struct metrics regular = metrics_of(alef);
+    set_font(130, 23, 7, 1);
+    struct metrics bold = metrics_of(alef);
+    assert(bold.width >= regular.width && bold.width <= regular.width + 3);
+    assert(bold.advance >= regular.advance && bold.advance <= regular.advance + 1);
+
+    for (int weight = 0; weight <= 1; ++weight) {
+        set_font(130, 23, 7, weight);
+        struct metrics sheva = metrics_of(font_glyph_index(font, 0x05b0));
+        assert(!sheva.advance && sheva.left < 0);
+    }
+
+    /* A mark above the line box moves down into it. */
+    set_font(58, 9, 3, 0);
+    struct metrics mark = metrics_of(font_glyph_index(font, 0x05a1));
+    assert(mark.top <= 9);
+
+    /* A stride narrower than the glyph, a closed font and an index outside
+     * the scripts draw nothing of Scripts'. */
+    uint8_t pixels[STRIDE * STRIDE];
+    set_font(58, 11, 3, 0);
+    assert(font_glyph_render(font, alef, pixels, 1) == 0);
+    put32(ScalableFont_file_slot, (uint32_t)-1);
+    assert(font_glyph_render(font, alef, pixels, STRIDE) == 0);
+    assert(font_glyph_render(font, 0x5fff, pixels, STRIDE) == -1);
+    assert(!font_glyph_index(font, 'A'));
     return 0;
 }

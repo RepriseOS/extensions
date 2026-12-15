@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* The scripts Scripts draws. Each has a glyph pack asset, read when text in
+/* The scripts Scripts draws. Each has an outlines asset, read when text in
  * the script first shows, and a range of glyph indices past those of Apple's
- * scalable fonts. The bold glyphs follow the regular ones. */
+ * scalable fonts, one for each codepoint. */
 
 #pragma once
 
@@ -16,7 +16,8 @@ struct script {
     const char *asset;
 };
 
-enum { SCRIPT_COUNT = 1 };
+/* SCRIPT_MAX_SPAN holds every script's codepoint range, a multiple of 8. */
+enum { SCRIPT_COUNT = 1, SCRIPT_MAX_SPAN = 0x70 };
 
 extern const struct script scripts[SCRIPT_COUNT];
 
