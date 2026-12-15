@@ -107,10 +107,14 @@ Third-party work included or built upon:
   extensions/scripts/vendor/SheenBidi: Scripts' bidirectional order. Its
   files keep their notices. Apache-2.0, see
   extensions/scripts/assets/LICENSE.sheenbidi.
+- FreeType 2.13.3 (https://freetype.org/), src/base/ftoutln.c.
+  Scripts adapts FT_Outline_EmboldenXY for clockwise TrueType outlines.
+  Copyright (C) 1996-2024 David Turner, Robert Wilhelm, and Werner Lemberg.
+  GPL-2.0-or-later, used here under GPL-3.0-only. See COPYING.
 - Noto Sans Hebrew 3.001 (https://github.com/notofonts/hebrew), release
   NotoSansHebrew-v3.001, source revision
-  036f3206f67caac235cf8546a7751d3440771a7e: Scripts' Hebrew glyphs in
-  extensions/scripts/glyphs/ are drawn from its Regular and SemiBold fonts.
+  036f3206f67caac235cf8546a7751d3440771a7e: Scripts' Hebrew outlines in
+  extensions/scripts/glyphs/ come from its Regular font.
   Copyright 2022 The Noto Project Authors. SIL Open Font License 1.1, see
   extensions/scripts/assets/LICENSE.noto-sans-hebrew.
 - The Unicode Character Database 16.0 (https://www.unicode.org/ucd/): the

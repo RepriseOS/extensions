@@ -13,9 +13,10 @@ category = "system"
 name = "main"
 trigger = "always"
 
-# One pack per script of script_table.c, read when its text first shows.
+# The outlines of each script of script_table.c, read when its text first
+# shows. Noto Sans Hebrew data, under the SIL Open Font License 1.1.
 [[asset]]
-name = "glyphs-hebr"
-file = "build/glyphs-hebr.pack"
+name = "outlines-hebr"
+file = "glyphs/hebr.outlines"
 preload = "never"
 compress = false

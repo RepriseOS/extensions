@@ -5,7 +5,7 @@
 /* Apple 2.0.5 uses 16-bit glyph indices. Its four scalable faces end below
  * 0x4300. */
 const struct script scripts[SCRIPT_COUNT] = {
-    {{'H', 'e', 'b', 'r'}, 0x0590, 0x05ff, 0x6000, 1, "glyphs-hebr"},
+    {{'H', 'e', 'b', 'r'}, 0x0590, 0x05ff, 0x6000, 1, "outlines-hebr"},
 };
 
 int script_of(uint32_t codepoint)

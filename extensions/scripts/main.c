@@ -1,18 +1,19 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 /* Scripts: text in scripts Apple's fonts lack. Apple's scalable fonts take a
- * missing character's glyph from the script's pack. Text holding a
- * right-to-left script is drawn in visual order, cut at its start when it
- * overflows, and scrolls from the right in a marquee. A script's pack is read
- * when its text first shows, or when Languages' chosen language uses it, and
- * Apple's glyph pass then builds its characters. */
+ * missing character's glyph from the script's outlines, drawn at the font's
+ * size. Text holding a right-to-left script is drawn in visual order, cut at
+ * its start when it overflows, and scrolls from the right in a marquee. A
+ * script's outlines are read when its text first shows, or when Languages'
+ * chosen language uses it. Apple's glyph pass then builds the characters
+ * that have shown. */
 
 #include "../languages/service.h"
 #include "../shared/glyphs.h"
 #include "bidi.h"
 #include "font_glyphs.h"
-#include "glyph_pack.h"
 #include "osos-2.0.5.h"
+#include "outlines.h"
 #include "rv_api.h"
 #include "rv_libc.h"
 #include "rv_sites.h"
@@ -30,11 +31,10 @@ enum {
 
 static rv_extension_handle self;
 static uint8_t wanted[SCRIPT_COUNT]; /* text in the script has shown */
-static int wanted_count;
-/* A loaded pack whose characters wait for their strikes. */
+/* The characters that have shown, a bit each from the script's first. */
+static uint8_t seen[SCRIPT_COUNT][SCRIPT_MAX_SPAN / 8];
+/* Loaded outlines whose shown characters wait for their strikes. */
 static uint8_t stale[SCRIPT_COUNT];
-/* The pack's characters as UTF-8, for Apple's glyph sets. */
-static char *characters[SCRIPT_COUNT];
 static int timer_armed;
 static uint32_t polls;
 
@@ -49,44 +49,33 @@ void bidi_free(void *block)
         rv_free(self, block);
 }
 
-static char *put_utf8(char *out, uint32_t cp)
+static int has_shown(int script, uint32_t cp)
 {
-    if (cp < 0x800) {
-        *out++ = (char)(0xc0 | cp >> 6);
-    } else {
-        *out++ = (char)(0xe0 | cp >> 12);
-        *out++ = (char)(0x80 | (cp >> 6 & 0x3f));
-    }
-    *out++ = (char)(0x80 | (cp & 0x3f));
-    return out;
+    uint32_t bit = cp - scripts[script].first;
+    return seen[script][bit >> 3] >> (bit & 7) & 1;
 }
 
-/* 1 when the pack and its characters are in memory. */
+/* 1 when the script's outlines are in memory. */
 static int load(int script)
 {
-    if (characters[script])
+    if (outlines_loaded(script))
         return 1;
-    if (!glyph_pack_load(self, script))
+    if (!outlines_load(self, script))
         return 0;
-    const struct script *s = &scripts[script];
-    char *text = rv_alloc(self, (s->last - s->first + 1u) * 3 + 1);
-    if (!text)
-        return 0;
-    char *at = text;
-    for (uint32_t cp = s->first; cp <= s->last; cp++)
-        if (glyph_pack_lookup(script, cp, 0))
-            at = put_utf8(at, cp);
-    *at = 0;
-    characters[script] = text;
     stale[script] = 1;
     return 1;
 }
 
+/* Adds the characters that have shown and have a glyph. */
 static void add_characters(void *set)
 {
-    for (int s = 0; s < SCRIPT_COUNT; s++)
-        if (characters[s])
-            BitSet_AddUtf8(set, characters[s]);
+    for (int s = 0; s < SCRIPT_COUNT; s++) {
+        if (!outlines_loaded(s))
+            continue;
+        for (uint32_t cp = scripts[s].first; cp <= scripts[s].last; cp++)
+            if (has_shown(s, cp) && outlines_glyph(s, cp) >= 0)
+                BitSet_Set(set, cp, 1);
+    }
 }
 
 static void load_wanted(void *arg);
@@ -105,7 +94,6 @@ static void want(int script)
     if (script < 0 || wanted[script] || !arm(1))
         return;
     wanted[script] = 1;
-    wanted_count++;
 }
 
 /* The chosen language's script, when Languages runs. UI task: the service
@@ -153,7 +141,7 @@ static void append_glyphs(void)
     FontCache_BuildAllGlyphs(GlyphStrikeKind_Append);
 }
 
-/* UI task. Reads the wanted packs, then builds their characters once
+/* UI task. Reads the wanted outlines, then builds their characters once
  * Apple's glyph pass is done. */
 static void load_wanted(void *arg)
 {
@@ -163,10 +151,8 @@ static void load_wanted(void *arg)
     int rebuild = 0;
     for (int s = 0; s < SCRIPT_COUNT; s++) {
         /* A full heap leaves the script unwanted, for the next string to retry. */
-        if (wanted[s] && !load(s)) {
+        if (wanted[s] && !load(s))
             wanted[s] = 0;
-            wanted_count--;
-        }
         rebuild |= stale[s];
     }
     if (!rebuild)
@@ -190,16 +176,36 @@ static uint32_t build_glyphs(uint32_t preloader, uint32_t kind, uint32_t increme
 {
     int any = 0;
     for (int s = 0; s < SCRIPT_COUNT; s++)
-        any |= characters[s] != NULL;
+        any |= outlines_loaded(s);
     if (any)
         preload_glyphs((void *)preloader, incremental, NULL, add_characters);
     return rv_hook_next(next, preloader, kind, incremental, 0, 0, 0);
 }
 
-/* Text in a script whose pack is unread: read it after the draw unwinds. */
+/* A character of a script: once the draw unwinds, the script's outlines are
+ * read, and a character that shows for the first time gets its glyphs. */
+static void see(uint32_t cp)
+{
+    int s = script_of(cp);
+    if (s < 0)
+        return;
+    want(s);
+    if (has_shown(s, cp)) {
+        if (stale[s])
+            arm(1); /* Retry if the timer could not be allocated. */
+        return;
+    }
+    uint32_t bit = cp - scripts[s].first;
+    seen[s][bit >> 3] |= (uint8_t)(1u << (bit & 7));
+    if (outlines_loaded(s)) {
+        stale[s] = 1;
+        arm(1);
+    }
+}
+
 static void observe(const char *text)
 {
-    if (!text || wanted_count == SCRIPT_COUNT)
+    if (!text)
         return;
     for (size_t i = 0; i < FIELD_BYTES && text[i]; i++) {
         unsigned lead = (unsigned char)text[i];
@@ -215,7 +221,7 @@ static void observe(const char *text)
             cp = cp << 6 | (byte & 0x3f);
         }
         if (n == width)
-            want(script_of(cp));
+            see(cp);
     }
 }
 
