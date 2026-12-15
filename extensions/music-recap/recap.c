@@ -182,8 +182,8 @@ static void favourite(struct scan *s, struct recap *r, int combined)
         FORMAT(p->line1, "%u plays each.", n);
         COPY(p->line2, "You can have two favourites.");
     } else if (top.months) {
-        FORMAT(p->line1, "%u months away.", top.months);
-        COPY(p->line2, "Still number one.");
+        FORMAT(p->line2, "Last played %u month%s ago.", top.months,
+               top.months == 1 ? "" : "s");
     } else if (n >= 500)
         COPY(p->line2, "Does it still surprise you?");
     else if (n >= 100)
@@ -319,12 +319,8 @@ static void library_pages(struct scan *s, struct recap *r, uint64_t skip_id,
         _Static_assert((YEAR_LIMIT - FIRST_YEAR) / 10 <=
                            3 + sizeof numbers / sizeof *numbers,
                        "Missing decade count");
-        if (count <= 10)
-            FORMAT(p->line1, "%s decades. One pocket.", numbers[count - 4]);
-        else {
-            FORMAT(p->line1, "%s decades.", numbers[count - 4]);
-            COPY(p->line2, "One pocket.");
-        }
+        FORMAT(p->line1, "%s decades of music.", numbers[count - 4]);
+        COPY(p->line2, "This one won.");
     } else if (s->today.year >= start + 29) {
         COPY(p->line1, "Those songs have aged well.");
         COPY(p->line2, "You kept them, after all.");

@@ -274,21 +274,31 @@ for date, line in [
     )
 for date in [(2026, 6, 16), (2027, 1, 1), None]:
     check(library(song(plays=30), song(plays=5, date=date)), absent=["FORGOTTEN"])
+for month, gap in [(11, "1 month"), (8, "4 months")]:
+    check(
+        library(song(plays=127, date=(2026, month, 15))),
+        [f"MOST PLAYED SONG | Sun | 127 plays. | Last played {gap} ago."],
+    )
 check(
     library(song(plays=70, date=(2026, 6, 1)), song("Old", 50, date=(2026, 5, 1))),
-    ["Still number one.", "FORGOTTEN FAVOURITE | Old", "Remember this one?"],
+    [
+        "70 plays. | Last played 6 months ago.",
+        "FORGOTTEN FAVOURITE | Old",
+        "Remember this one?",
+    ],
 )
 check(library(song(plays=10, year=1980), song(plays=10, year=2004)), ["1980s & 2000s"])
 check(library(song(plays=20, year=1991), song(plays=10, year=2004)), ["heart in 1991"])
-for count, line in [
-    (4, "Four decades. One pocket."),
-    (5, "Five decades. One pocket."),
-    (10, "Ten decades. One pocket."),
-    (11, "Eleven decades. | One pocket."),
-    (23, "Twenty-three decades. | One pocket."),
+for count, word in [
+    (4, "Four"),
+    (5, "Five"),
+    (10, "Ten"),
+    (11, "Eleven"),
+    (23, "Twenty-three"),
 ]:
     check(
-        library(*[song(plays=i + 4, year=1800 + i * 10) for i in range(count)]), [line]
+        library(*[song(plays=count + 4 - i, year=2020 - i * 10) for i in range(count)]),
+        [f"YOUR FAVOURITE DECADE | 2020s | {word} decades of music. | This one won."],
     )
 full = check(
     library(
