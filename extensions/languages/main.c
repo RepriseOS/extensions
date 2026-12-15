@@ -10,9 +10,10 @@
  * moves the core and every extension to the language's pools. Apple's own
  * row of a language with a regional variant shows its region. A language
  * whose file names a script shows its row while the Scripts extension draws
- * that script. */
+ * that script. Various Artists draws in full in Apple's languages. */
 
 #include "languages.h"
+#include "runtime_glyphs.h"
 #include "../scripts/scripts.h"
 #include "../shared/glyphs.h"
 #include "service.h"
@@ -147,13 +148,35 @@ static void add_names(void *set)
         BitSet_AddUtf8(set, languages_name(n));
 }
 
-/* The row names live outside the string banks. Include them in Apple's pass. */
-static uint32_t build_names(uint32_t preloader, uint32_t kind, uint32_t incremental,
+static int build_armed;
+
+/* UI task. The build waits for a running pass to end. A build during a pass
+ * would take the characters the pass has collected into the append strike. */
+static void build_later(void *arg)
+{
+    if (arg)
+        build_armed = 0;
+    if (build_armed)
+        return;
+    void *model = UI_GetSelectionModel();
+    if (model && !SelectionModel_GlyphsReady(model)) {
+        build_armed = rv_timer_start(self, 250, 0, build_later, (void *)1) != NULL;
+        return;
+    }
+    build_runtime_glyphs();
+}
+
+/* The row names live outside the string banks. Include them in Apple's
+ * pass. Build runtime strings after each finished pass. */
+static uint32_t build_texts(uint32_t preloader, uint32_t kind, uint32_t incremental,
                             const void *next)
 {
     if (languages_count())
         preload_glyphs((void *)preloader, incremental, NULL, add_names);
-    return rv_hook_next(next, preloader, kind, incremental, 0, 0, 0);
+    uint32_t done = rv_hook_next(next, preloader, kind, incremental, 0, 0, 0);
+    if (done)
+        build_runtime_glyphs();
+    return done;
 }
 
 static void save(const char *locale)
@@ -220,13 +243,22 @@ static uint32_t set_language(void *model, uint32_t row, const void *next)
         preload_bank();
         save(languages_get(index)->locale);
         row = row_of(code_of(languages_get(index)->base));
-        return rv_hook_next(next, (uint32_t)model, row, 0, 0, 0, 0);
-    }
-    if (chosen >= 0) {
+    } else if (chosen >= 0) {
         save("");
         drop();
     }
-    return rv_hook_next(next, (uint32_t)model, row, 0, 0, 0, 0);
+    uint32_t result = rv_hook_next(next, (uint32_t)model, row, 0, 0, 0, 0);
+    build_later(NULL);
+    return result;
+}
+
+/* At boot the glyph pass and restore_later can both run in English.
+ * Apple has selected the saved bank here, before the views reload. */
+static uint32_t apply_language(const void *next)
+{
+    uint32_t result = rv_hook_next(next, 0, 0, 0, 0, 0, 0);
+    build_later(NULL);
+    return result;
 }
 
 static struct rv_hook rows = RV_HOOK_WORD(RV_SITE_SettingsModel_LanguageCount_word, 0);
@@ -234,7 +266,8 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_REPLACE(RV_SITE_SettingsModel_GetLanguageName_call, row_name),
     RV_HOOK_FILTER(RV_SITE_LanguageResourceService_GetResource_slot, get_resource),
     RV_HOOK_REPLACE(RV_SITE_SettingsModel_SetLanguage_entry, set_language),
-    RV_HOOK_FILTER(RV_SITE_UI_PreloadScreenGlyphs_BuildNormal_call, build_names),
+    RV_HOOK_FILTER(RV_SITE_SettingsModel_ApplyLanguage_Stored_call, apply_language),
+    RV_HOOK_FILTER(RV_SITE_UI_PreloadScreenGlyphs_BuildNormal_call, build_texts),
 };
 
 /* The saved language, while Apple's preference is its base. */
@@ -248,8 +281,10 @@ static void restore(void)
         Preferences_GetLanguage() != RV_FIELD(apple_row(base), SettingsLanguage_preference, uint32_t)) {
         int was = chosen >= 0;
         drop();
-        if (was)
+        if (was) {
             reload();
+            build_later(NULL);
+        }
         return;
     }
     if ((index >= 0 && languages_record((uint32_t)index) == (uint32_t)chosen) ||
@@ -279,6 +314,8 @@ static void restore_later(void *arg)
         bind_rows();
     }
     restore();
+    /* Also cover enabling Languages after Apple has applied the language. */
+    build_later(NULL);
 }
 
 static void setting_changed(uint16_t key)
