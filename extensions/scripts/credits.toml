@@ -15,9 +15,17 @@ license_file = "assets/LICENSE.sheenbidi"
 name = "Noto Sans Hebrew"
 by = "The Noto Project Authors"
 source = "github.com/notofonts/hebrew, NotoSansHebrew-v3.001"
-used_for = "the Hebrew glyphs, drawn from its Regular and SemiBold fonts"
+used_for = "the Hebrew outlines in glyphs/hebr.outlines, converted from the Regular font"
 license = "OFL-1.1"
 license_file = "assets/LICENSE.noto-sans-hebrew"
+
+[[part]]
+name = "FreeType"
+by = "David Turner, Robert Wilhelm, and Werner Lemberg"
+source = "freetype.org, 2.13.3, src/base/ftoutln.c"
+used_for = "the adaptation of FT_Outline_EmboldenXY in font_glyphs.c for bold Hebrew text"
+license = "GPL-2.0-or-later"
+copyright = ["1996-2024 David Turner, Robert Wilhelm, and Werner Lemberg"]
 
 [[part]]
 name = "Unicode Character Database 16.0"
