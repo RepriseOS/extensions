@@ -14,7 +14,7 @@ from rvt.compiler import compile_theme
 
 THEME = (
     'schema = 1\nid = "test"\nname = "Test"\nversion = "1.0"\nauthor = "Tester"\n'
-    'license = "CC0-1.0"\nrepository = "https://example.com/test"\n'
+    'repository = "https://example.com/test"\n'
 )
 
 ART = rgba_png(4, 2, bytes((10, 10, 10, 255)) * 8)
@@ -32,6 +32,7 @@ class ThemeTests(unittest.TestCase):
 
     def compile(self, toml, **files):
         (self.root / "theme.toml").write_text(THEME + toml)
+        (self.root / "credits.toml").write_text(fixtures.CREDITS)
         for appearance in ("light", "dark"):
             if (self.root / appearance).is_dir():
                 shutil.rmtree(self.root / appearance)
@@ -371,6 +372,7 @@ class ThemeTests(unittest.TestCase):
     def test_template_compiles(self):
         text = theme.template("mine", "Mine")
         (self.root / "theme.toml").write_text(text)
+        (self.root / "credits.toml").write_text(theme.credits_template())
         build = compile_theme(self.catalog, self.root)
         self.assertEqual(sorted(self.pack(build)), sorted(self.pack(build, "dark")))
         self.assertEqual(build.warnings, [])

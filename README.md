@@ -72,3 +72,5 @@ Every codec uses the included [Codec library](extensions/codec/).
 | [DSP](extensions/dsp/) | Holds the filters and signal processing the audio effects share. |
 
 To add your extension to the catalog, open a PR following the [submission guide](catalog/README.md). Later releases are picked up automatically.
+
+Each extension's `NOTICE` and `LICENSE` come from its `credits.toml` through `make credits`.

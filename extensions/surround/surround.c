@@ -8,7 +8,7 @@
  * image, and the mix blends the result with the original.
  *
  * Based on Rockbox lib/rbcodec/dsp/surround.c (Copyright (C) 2014 by Chiwen
- * Chang). Modified by the RepriseOS and RevolaOS authors, 2026. Rockbox is
+ * Chang). Modified by RepriseOS contributors, 2026. Rockbox is
  * GPL-2.0-or-later; this version is GPL-3.0-only.
  *
  * The UI task leaves a set with interrupts masked and moves the generation;
