@@ -3,6 +3,7 @@
 /* Incremental folder import and Classic iTunesDB writer. */
 #include "libsync.h"
 #include "covers.h"
+#include "reader.h"
 #include "tables.h"
 
 #ifdef __arm__
@@ -21,11 +22,12 @@
 #define M4V_TYPE    0x4d345620u     /* 'M4V ', the TV episodes under /TV Shows */
 #define MT_TVSHOW   0x40            /* mhit media type */
 #define MAXFILES    32768
+#define MAX_DB_SIZE (128u << 20)
 #define MAXDE       16384           /* entries on the scan stack: one folder and its ancestors */
 #define FCHUNK      512
 #define MAXDEPTH    32
 #define PATHMAX     1024
-#define TAGLIM      (1 << 20)       /* read tags from the first 1 MiB */
+#define TAGLIM (1 << 20) /* maximum scratch for individual tag blocks */
 #define MHIT_DEFLEN 0x270
 
 /* Only this marker paired with an import root authorizes changes to a track. */
@@ -34,7 +36,8 @@
 #define LS_F_FNTITLE  1             /* title taken from the file name */
 #define LS_F_NOALBUM  2
 #define LS_F_NOARTIST 4
-#define LS_F_NO_COVER 8            /* checked this source, no usable JPEG */
+#define LS_F_NO_COVER 8
+#define LS_F_ART_CHECKED 16 /* retry misses cached by the old tag reader once */
 
 void ls_qsort(void *base, size_t n, size_t size,
               int (*cmp)(const void *, const void *))
@@ -448,8 +451,7 @@ static int key_is(const uint8_t *k, int kn, const char *name)
     return i == kn && !name[i];
 }
 
-/* As flacsync.py read_flac(): STREAMINFO and the first Vorbis comment of each tag, from the
-   metadata blocks that end within the first 1 MB. */
+/* Follow block lengths across large pictures without buffering their payload. */
 static int read_flac(const char *path, uint32_t *sr, uint64_t *ns, struct tags *t)
 {
     uint8_t h[4], si[18];
@@ -459,7 +461,7 @@ static int read_flac(const char *path, uint32_t *sr, uint64_t *ns, struct tags *
     if (fd < 0)
         return -1;
     fsz = ls_fsize(fd);
-    lim = fsz < TAGLIM ? fsz : TAGLIM;
+    lim = fsz;
     if (ls_read(fd, h, 4) != 4) { ls_close(fd); return -1; }
     if (!LS_MEMCMP(h, "ID3", 3)) {
         uint8_t id3[6];
@@ -471,12 +473,14 @@ static int read_flac(const char *path, uint32_t *sr, uint64_t *ns, struct tags *
         p += 4;
     }
     if (LS_MEMCMP(h, "fLaC", 4)) { ls_close(fd); return -1; }
-    while (p + 4 <= lim) {
+    for (unsigned block = 0; block < 4096 && p <= lim - 4; block++) {
         long l;
         if (ls_seek(fd, p) != p || ls_read(fd, h, 4) != 4) break;
         l = (long)h[1] << 16 | h[2] << 8 | h[3];
+        if (l > lim - p - 4)
+            break;
         if ((h[0] & 0x7f) == 0) {
-            if (p + 4 + 18 <= lim && ls_read(fd, si, 18) == 18) {
+            if (l >= 18 && ls_read(fd, si, 18) == 18) {
                 uint64_t x = 0;
                 int i;
                 for (i = 10; i < 18; i++) x = x << 8 | si[i];
@@ -484,9 +488,9 @@ static int read_flac(const char *path, uint32_t *sr, uint64_t *ns, struct tags *
                 *ns = x & ((1ULL << 36) - 1);
                 got = 1;
             }
-        } else if ((h[0] & 0x7f) == 6 && l <= fsz - p - 4) {
+        } else if ((h[0] & 0x7f) == 6) {
             flac_picture(fd, p + 4, l);
-        } else if ((h[0] & 0x7f) == 4 && p + 4 + l <= lim && !vc && l >= 8 && l <= (long)tagbuf_cap) {
+        } else if ((h[0] & 0x7f) == 4 && !vc && l >= 8 && l <= (long)tagbuf_cap) {
             /* Only the first comment block is read. */
             vc = 1;
             if (ls_read(fd, tagbuf, l) == l) {
@@ -549,21 +553,34 @@ static int first_chars(const uint8_t *s, int n, int chars)
 }
 
 /* ---------------- the database ---------------- */
-struct sec { uint32_t type; const uint8_t *h; uint32_t hl; const uint8_t *b; uint32_t bl; };
-struct trk {
-    uint8_t *h; uint32_t hl;            /* mhit header */
-    const uint8_t *m; uint32_t ml, nm;  /* its mhods */
-    int used;
-    int ours;                           /* see is_ours */
-    uint32_t oo;                        /* where build_db wrote it */
+struct sec {
+    uint32_t type, offset, hl, body, bl, list, count;
 };
-struct alb { const uint8_t *p; uint32_t len, id; const uint8_t *k[2]; uint32_t kn[2];  };
+struct trk {
+    uint8_t *h; /* writable header for imported tracks */
+    const uint8_t *m;
+    const uint8_t *counts;
+    uint32_t hl, ml, nm, offset;
+    uint32_t id, album;
+    uint8_t dbid[8];
+    int used, ours;
+};
+
+_Static_assert(sizeof(struct trk) <= 64, "ls_qsort element size");
+
+struct alb {
+    const uint8_t *p;
+    uint32_t offset, len, id;
+    const uint8_t *k[2];
+    uint32_t kn[2];
+};
 struct fent { const char *path; uint32_t size, mtime; int old; int renamed; int video; int ord; struct cover *cover; uint8_t *row; };   /* ord: 1-based place among its folder's files */
 typedef struct ls_dirent de_t;
 struct fchunk { struct fchunk *next; int n; struct fent e[FCHUNK]; };
 
 static const struct ls_opts *OP;
-static uint8_t *DB; static uint32_t DBN;
+static struct reader source;
+static uint8_t DB[0x6c];
 static struct sec S[16]; static int NS;
 static struct trk *OT; static int NOT;          /* tracks as read */
 static struct trk *T; static int NT;            /* tracks as written */
@@ -613,91 +630,196 @@ static int is_ours(const uint8_t *h, const uint8_t *m, uint32_t ml)
            (root_matches(s, n, ":music:") || root_matches(s, n, ":tv shows:"));
 }
 
-static int parse_db(void)
+static const uint8_t *db_at(uint32_t pos, uint32_t n)
 {
-    uint32_t o = g32(DB + 4);
-    NS = 0; NOT = 0;
-    if (DBN < 0x100 || LS_MEMCMP(DB, "mhbd", 4) || o < 0x6c || o > DBN || g32(DB + 8) != DBN)
-        return fail("iTunesDB header not understood");
-    while (o < DBN) {
-        uint32_t hl, tl;
-        if (o + 16 > DBN || LS_MEMCMP(DB + o, "mhsd", 4) || NS == 16) return fail("iTunesDB section not understood");
-        hl = g32(DB + o + 4); tl = g32(DB + o + 8);
-        if (hl < 16 || tl < hl || tl > DBN - o) return fail("iTunesDB section size bad");
-        S[NS].type = g32(DB + o + 12);
-        S[NS].h = DB + o; S[NS].hl = hl;
-        S[NS].b = DB + o + hl; S[NS].bl = tl - hl;
-        NS++;
-        o += tl;
-    }
-    ALS = -1;
-    for (int i = 0; i < NS; i++) {
-        const uint8_t *b = S[i].b;
-        uint32_t bl = S[i].bl, n, p;
-        if (S[i].type == 2 || S[i].type == 3) {
-            if (bl < 12 || LS_MEMCMP(b, "mhlp", 4)) return fail("invalid playlist list");
-            uint32_t pos = g32(b + 4), lists = g32(b + 8);
-            if (pos < 12 || pos > bl) return fail("invalid playlist offset");
-            for (uint32_t j = 0; j < lists; j++) {
-                if (bl - pos < 40 || LS_MEMCMP(b + pos, "mhyp", 4)) return fail("invalid playlist");
-                uint32_t head = g32(b + pos + 4), size = g32(b + pos + 8);
-                if (head < 40 || size < head || size > bl - pos ||
-                    g32(b + pos + 16) > (size - head) / 28) return fail("invalid playlist size");
-                pos += size;
-            }
-        }
-        if (S[i].type != 1 && S[i].type != 4) continue;
-        if (bl < 12) return fail("iTunesDB list bad");
-        n = g32(b + 8); p = g32(b + 4);
-        if (p < 12 || p > bl || n > (bl - p) / 32) return fail("invalid list count");
-        if (S[i].type == 4) {
-            if (LS_MEMCMP(b, "mhla", 4) || ALS >= 0) return fail("iTunesDB album list bad");
-            ALS = i;
-            continue;
-        }
-        {
-            if (LS_MEMCMP(b, "mhlt", 4) || NOT) return fail("iTunesDB track list bad");
-            NEW(OT, (n + 1) * sizeof *OT);
-            for (uint32_t k = 0; k < n; k++) {
-                uint32_t hl, tl;
-                if (p + 16 > bl || LS_MEMCMP(b + p, "mhit", 4)) return fail("iTunesDB track bad");
-                hl = g32(b + p + 4); tl = g32(b + p + 8);
-                if (hl < 0x170 || tl < hl || tl > bl - p) return fail("iTunesDB track size bad");
-                OT[k].h = (uint8_t *)(b + p); OT[k].hl = hl;
-                OT[k].m = b + p + hl; OT[k].ml = tl - hl; OT[k].nm = g32(b + p + 12);
-                OT[k].used = 0;
-                OT[k].ours = is_ours(OT[k].h, OT[k].m, OT[k].ml);
-                p += tl;
-            }
-            NOT = (int)n;
-        }
-    }
-    tmpl_hl = NOT ? OT[0].hl : MHIT_DEFLEN;
-    if (!OT) return fail("missing track list");
-    if (tmpl_hl < LS_MARK + 16) return fail("iTunesDB track header too short");
+    const uint8_t *p = window_at(&source, pos, n);
+    if (!p)
+        fail("cannot read iTunesDB");
+    return p;
+}
+
+static int db_copy(uint32_t pos, void *dest, uint32_t n)
+{
+    if (!read_range(&source, pos, dest, n))
+        return fail("cannot read iTunesDB");
     return 0;
 }
 
-/* Album table sized for the albums present plus one per file (called after the scan). */
+/* Keep only fields needed by the current pass. Unknown metadata stays on disk. */
+static int disk_strings(uint32_t pos, uint32_t bytes, const uint32_t *types, int count,
+                        const uint8_t **strings, uint32_t *lengths, int temp)
+{
+    LS_MEMSET(strings, 0, count * sizeof *strings);
+    LS_MEMSET(lengths, 0, count * sizeof *lengths);
+    while (bytes >= 40) {
+        const uint8_t *h = db_at(pos, 40);
+        if (!h)
+            return -1;
+        uint32_t len = g32(h + 8), type = g32(h + 12), n = g32(h + 28);
+        if (len < 24 || len > bytes)
+            break;
+        for (int i = 0; i < count; i++) {
+            if (types[i] != type || strings[i] || len < 40 || n > len - 40 || (n & 1))
+                continue;
+            uint8_t *value = temp ? tmem(n + 2) : amem(n + 2);
+            if (!value)
+                return fail("out of memory");
+            if (db_copy(pos + 40, value, n) < 0)
+                return -1;
+            strings[i] = value;
+            lengths[i] = n;
+            if (count == 1)
+                return 0;
+        }
+        pos += len;
+        bytes -= len;
+    }
+    return 0;
+}
+
+static int location(const struct trk *t, const uint8_t **s, uint32_t *n)
+{
+    if (t->h)
+        return mhod_find(t->m, t->ml, 2, s, n);
+    const uint32_t type = 2;
+    if (disk_strings(t->offset + t->hl, t->ml, &type, 1, s, n, 1) < 0)
+        return -1;
+    return *s != NULL;
+}
+
+static int parse_db(void)
+{
+    if (db_copy(0, DB, sizeof DB) < 0)
+        return -1;
+    uint32_t o = g32(DB + 4);
+    NS = NOT = 0;
+    ALS = -1;
+    int tracks = -1;
+    if (LS_MEMCMP(DB, "mhbd", 4) || o < sizeof DB || o > source.size ||
+        g32(DB + 8) != source.size)
+        return fail("iTunesDB header not understood");
+
+    while (o < source.size) {
+        const uint8_t *h = db_at(o, 16);
+        if (!h || LS_MEMCMP(h, "mhsd", 4) || NS == 16)
+            return fail("iTunesDB section not understood");
+        uint32_t hl = g32(h + 4), tl = g32(h + 8), type = g32(h + 12);
+        if (hl < 16 || tl < hl || tl > source.size - o)
+            return fail("iTunesDB section size bad");
+        struct sec *sec = &S[NS];
+        *sec = (struct sec){type, o, hl, o + hl, tl - hl, 0, 0};
+        o += tl;
+        int idx = NS++;
+        if (type < 1 || type > 4)
+            continue;
+
+        const uint8_t *b = db_at(sec->body, 12);
+        if (!b || sec->bl < 12)
+            return fail("iTunesDB list bad");
+        sec->list = g32(b + 4);
+        sec->count = g32(b + 8);
+        if (sec->list < 12 || sec->list > sec->bl ||
+            sec->count > (sec->bl - sec->list) / 32)
+            return fail("invalid list count");
+        if (type == 1) {
+            if (LS_MEMCMP(b, "mhlt", 4) || tracks >= 0)
+                return fail("iTunesDB track list bad");
+            tracks = idx;
+        } else if (type == 4) {
+            if (LS_MEMCMP(b, "mhla", 4) || ALS >= 0)
+                return fail("iTunesDB album list bad");
+            ALS = idx;
+        } else {
+            if (LS_MEMCMP(b, "mhlp", 4))
+                return fail("invalid playlist list");
+            uint32_t pos = sec->body + sec->list;
+            for (uint32_t j = 0; j < sec->count; j++) {
+                const uint8_t *pl = db_at(pos, 40);
+                if (!pl || LS_MEMCMP(pl, "mhyp", 4))
+                    return fail("invalid playlist");
+                uint32_t head = g32(pl + 4), size = g32(pl + 8);
+                if (head < 40 || size < head || size > o - pos ||
+                    g32(pl + 16) > (size - head) / 28)
+                    return fail("invalid playlist size");
+                pos += size;
+            }
+        }
+    }
+    if (tracks < 0)
+        return fail("missing track list");
+    struct sec *sec = &S[tracks];
+    NOT = sec->count;
+    tmpl_hl = MHIT_DEFLEN;
+    uint32_t pos = sec->body + sec->list;
+    if ((uint32_t)NOT > (sec->bl - sec->list) / 0x170)
+        return fail("invalid track count");
+    NEW(OT, (NOT + 1) * sizeof *OT);
+    LS_MEMSET(OT, 0, (NOT + 1) * sizeof *OT);
+    for (int k = 0; k < NOT; k++) {
+        const uint8_t *h = db_at(pos, 0x170);
+        if (!h || LS_MEMCMP(h, "mhit", 4))
+            return fail("iTunesDB track bad");
+        uint32_t hl = g32(h + 4), tl = g32(h + 8);
+        if (hl < 0x170 || tl < hl || tl > sec->body + sec->bl - pos)
+            return fail("iTunesDB track size bad");
+        if (!k)
+            tmpl_hl = hl;
+        struct trk *t = &OT[k];
+        t->offset = pos;
+        t->hl = hl;
+        t->ml = tl - hl;
+        t->nm = g32(h + 12);
+        t->id = g32(h + 16);
+        t->album = g32(h + 0x120);
+        LS_MEMCPY(t->dbid, h + 0x70, 8);
+        if (hl >= LS_MARK + 16) {
+            const uint8_t *mark = db_at(pos + LS_MARK, 4);
+            if (!mark)
+                return -1;
+            if (!LS_MEMCMP(mark, "RFS1", 4)) {
+                size_t saved = m_used;
+                uint8_t *row;
+                NEW(row, tl);
+                if (db_copy(pos, row, tl) < 0)
+                    return -1;
+                if (is_ours(row, row + hl, tl - hl)) {
+                    t->h = row;
+                    t->m = row + hl;
+                    t->ours = 1;
+                } else
+                    m_used = saved;
+            }
+        }
+        pos += tl;
+    }
+    return 0;
+}
+
 static int load_albums(void)
 {
-    const uint8_t *b;
-    uint32_t bl, n, p;
     NAL = 0;
-    if (ALS < 0) { CAPAL = NF + 1; NEW(AL, CAPAL * sizeof *AL); return 0; }
-    b = S[ALS].b; bl = S[ALS].bl; n = g32(b + 8); p = g32(b + 4);
-    CAPAL = (int)n + NF + 1;
+    CAPAL = NF + 1;
+    if (ALS >= 0)
+        CAPAL += S[ALS].count;
     NEW(AL, CAPAL * sizeof *AL);
-    for (uint32_t k = 0; k < n; k++) {
-        uint32_t hl, tl;
-        if (p + 32 > bl || LS_MEMCMP(b + p, "mhia", 4)) return fail("iTunesDB album bad");
-        hl = g32(b + p + 4); tl = g32(b + p + 8);
-        if (hl < 32 || tl < hl || tl > bl - p) return fail("iTunesDB album size bad");
-        AL[NAL].p = b + p; AL[NAL].len = tl; AL[NAL].id = g32(b + p + 16);
-        mhod_find(b + p + hl, tl - hl, 200, &AL[NAL].k[0], &AL[NAL].kn[0]);
-        mhod_find(b + p + hl, tl - hl, 201, &AL[NAL].k[1], &AL[NAL].kn[1]);
-        NAL++;
-        p += tl;
+    if (ALS < 0)
+        return 0;
+
+    const struct sec *sec = &S[ALS];
+    uint32_t pos = sec->body + sec->list;
+    const uint32_t types[] = {200, 201};
+    for (uint32_t k = 0; k < sec->count; k++) {
+        const uint8_t *h = db_at(pos, 32);
+        if (!h || LS_MEMCMP(h, "mhia", 4))
+            return fail("iTunesDB album bad");
+        uint32_t hl = g32(h + 4), tl = g32(h + 8);
+        if (hl < 32 || tl < hl || tl > sec->body + sec->bl - pos)
+            return fail("iTunesDB album size bad");
+        struct alb *a = &AL[NAL++];
+        *a = (struct alb){.offset = pos, .len = tl, .id = g32(h + 16)};
+        if (disk_strings(pos + hl, tl - hl, types, 2, a->k, a->kn, 0) < 0)
+            return -1;
+        pos += tl;
     }
     return 0;
 }
@@ -807,7 +929,12 @@ static int scan(int rl, int depth)
                     !key_is((const uint8_t *)name, LS_STRLEN(name), "COVER.JPEG") &&
                     !key_is((const uint8_t *)name, LS_STRLEN(name), "FOLDER.JPG") &&
                     !key_is((const uint8_t *)name, LS_STRLEN(name), "FRONT.JPG") &&
-                    !key_is((const uint8_t *)name, LS_STRLEN(name), "ALBUMART.JPG")) continue;
+                    !key_is((const uint8_t *)name, LS_STRLEN(name), "ALBUMART.JPG") &&
+                    !key_is((const uint8_t *)name, LS_STRLEN(name), "COVER.PNG") &&
+                    !key_is((const uint8_t *)name, LS_STRLEN(name), "FOLDER.PNG") &&
+                    !key_is((const uint8_t *)name, LS_STRLEN(name), "FRONT.PNG") &&
+                    !key_is((const uint8_t *)name, LS_STRLEN(name), "ALBUMART.PNG"))
+                    continue;
                 char *path;
                 size_t len = rl + 2 + LS_STRLEN(name);
                 NEW(path, len);
@@ -864,6 +991,8 @@ static int match_files(void)
     uint8_t *u16;
     struct { uint16_t *k; int n; } *K;
     size_t tsave = t_used;
+    if (!NF)
+        return 0;
     while (cap < 2 * (uint32_t)NOT + 2) cap <<= 1;
     mask = cap - 1;
     TNEW(tab, cap * sizeof *tab);
@@ -872,8 +1001,16 @@ static int match_files(void)
     for (i = 0; i < NOT; i++) {
         const uint8_t *s; uint32_t n;
         K[i].k = 0; K[i].n = 0;
-        if (!mhod_find(OT[i].m, OT[i].ml, 2, &s, &n)) continue;
-        TNEW(K[i].k, n + 2);
+        int found = location(&OT[i], &s, &n);
+        if (found < 0)
+            return -1;
+        if (!found)
+            continue;
+        if (OT[i].h) {
+            TNEW(K[i].k, n + 2);
+        } else {
+            K[i].k = (uint16_t *)s;
+        }
         K[i].n = loc_key(s, n, K[i].k);
         for (uint32_t h = key_hash(K[i].k, K[i].n) & mask; ; h = (h + 1) & mask)
             if (tab[h] < 0) { tab[h] = i; break; }
@@ -1354,6 +1491,8 @@ static int make_video(const struct fent *f, uint32_t id, const struct trk *old)
     q = put_mhod(q, 2, (const uint8_t *)f->path, (int)LS_STRLEN(f->path), 1);
     p32(h + 8, (uint32_t)(q - h));
     p32(h + 12, 7);
+    *t = (struct trk){.id = g32(h + 16), .album = g32(h + 0x120)};
+    LS_MEMCPY(t->dbid, h + 0x70, 8);
     t->h = h; t->hl = hl; t->m = h + hl; t->ml = (uint32_t)(q - h) - hl; t->nm = 7; t->used = 1; t->ours = 1;
     NT++;
     return 1;
@@ -1363,7 +1502,7 @@ static int needs_art(const struct fent *f, const struct trk *old)
 {
     if (!f->cover) return 0;
     if (f->cover->stamp != g32(old->h + LS_MARK + 12)) return 1;
-    return !g32(old->h + 0x160) && !(g16(old->h + LS_MARK + 6) & LS_F_NO_COVER);
+    return !g32(old->h + 0x160) && !(g16(old->h + LS_MARK + 6) & LS_F_ART_CHECKED);
 }
 
 static void embedded_cover(const struct fent *f, const struct audio_info *ai)
@@ -1507,6 +1646,8 @@ static int make_track(const struct fent *f, uint32_t id, const struct trk *old)
     q = put_mhod(q, 2, (const uint8_t *)f->path, (int)LS_STRLEN(f->path), 1); n++;
     p32(h + 8, (uint32_t)(q - h));
     p32(h + 12, n);
+    *t = (struct trk){.id = g32(h + 16), .album = g32(h + 0x120)};
+    LS_MEMCPY(t->dbid, h + 0x70, 8);
     t->h = h; t->hl = hl; t->m = h + hl; t->ml = (uint32_t)(q - h) - hl; t->nm = n; t->used = 1; t->ours = 1;
     NT++;
     return 1;
@@ -1515,42 +1656,70 @@ static int make_track(const struct fent *f, uint32_t id, const struct trk *old)
 /* ---------------- Play Counts ---------------- */
 /* Merges the iPod's Play Counts file (one entry per track, in iTunesDB order) into the
    tracks, as libgpod does. Runs before the track order changes. */
+static uint32_t count_stride;
+
+static void apply_counts(uint8_t *h, const uint8_t *e)
+{
+    uint32_t pc = g32(e), lp = g32(e + 4), bm = g32(e + 8);
+    if (count_stride >= 16)
+        h[0x1f] = (uint8_t)g32(e + 12);
+    if (lp)
+        p32(h + 0x58, lp);
+    if (bm)
+        p32(h + 0x6c, bm);
+    p32(h + 0x50, g32(h + 0x50) + pc);
+    p32(h + 0x54, g32(h + 0x54) + pc);
+    if (pc)
+        h[0xb2] = 1;
+    if (count_stride >= 0x1c) {
+        p32(h + 0x9c, g32(h + 0x9c) + g32(e + 20));
+        if (g32(e + 24))
+            p32(h + 0xa0, g32(e + 24));
+    }
+}
+
 static int merge_playcounts(const char *path)
 {
     int fd = ls_open_r(path);
-    long n;
-    uint8_t *b;
-    uint32_t hl, el, cnt;
-    size_t tsave = t_used;
     if (fd == LS_MISSING) return 0;
     if (fd < 0) return -1;
-    n = ls_fsize(fd);
-    if (n < 16 || n > 8 * 1024 * 1024 || !(b = tmem(n)) || ls_read(fd, b, n) != n) { ls_close(fd); t_used = tsave; return -1; }
-    ls_close(fd);
-    hl = g32(b + 4); el = g32(b + 8); cnt = g32(b + 12);
-    if (LS_MEMCMP(b, "mhdp", 4) || hl < 16 || el < 12 || cnt != (uint32_t)NOT || hl > (uint32_t)n ||
-        (uint64_t)hl + (uint64_t)cnt * el > (uint64_t)n) {
-        t_used = tsave;
+    long n = ls_fsize(fd);
+    uint8_t header[16];
+    int ok = n >= 16 && n <= 8 * 1024 * 1024 && ls_read(fd, header, 16) == 16;
+    if (!ok || LS_MEMCMP(header, "mhdp", 4)) {
+        ls_close(fd);
         return -1;
     }
+
+    uint32_t hl = g32(header + 4), cnt = g32(header + 12);
+    count_stride = g32(header + 8);
+    uint32_t keep = count_stride < 28 ? count_stride : 28;
+    if (hl < 16 || keep < 12 || cnt != (uint32_t)NOT ||
+        (uint64_t)hl + (uint64_t)cnt * count_stride > (uint64_t)n) {
+        ls_close(fd);
+        return -1;
+    }
+    source.valid = 0;
+    struct reader counts = {.fd = fd, .size = n, .data = source.data};
     for (uint32_t i = 0; i < cnt; i++) {
-        const uint8_t *e = b + hl + i * el;
-        uint8_t *h = OT[i].h;
-        uint32_t pc = g32(e), lp = g32(e + 4), bm = g32(e + 8);
-        if (OT[i].hl < 0xb4) continue;
-        if (el >= 16) h[0x1f] = (uint8_t)g32(e + 12);
-        if (lp) p32(h + 0x58, lp);
-        if (bm) p32(h + 0x6c, bm);
-        p32(h + 0x50, g32(h + 0x50) + pc);
-        p32(h + 0x54, g32(h + 0x54) + pc);
-        if (pc) h[0xb2] = 1;
-        if (el >= 0x1c) {
-            p32(h + 0x9c, g32(h + 0x9c) + g32(e + 20));
-            if (g32(e + 24)) p32(h + 0xa0, g32(e + 24));
+        const uint8_t *e = window_at(&counts, hl + i * count_stride, keep);
+        if (!e) {
+            ls_close(fd);
+            return -1;
+        }
+        if (OT[i].h)
+            apply_counts(OT[i].h, e);
+        else {
+            uint8_t *copy = amem(keep);
+            if (!copy) {
+                ls_close(fd);
+                return fail("out of memory");
+            }
+            LS_MEMCPY(copy, e, keep);
+            OT[i].counts = copy;
         }
     }
-    t_used = tsave;
-    return 1;
+    return ls_close(fd) ? -1 : 1;
 }
 
 /* ---------------- writing (streaming 3-pass: measure, hash58, buffered write) ---------------- */
@@ -1664,6 +1833,35 @@ static void ofix32(uint32_t at, uint32_t v)
     FIX[NFIX].off = at;
     FIX[NFIX].val = v;
     NFIX++;
+}
+
+static void copy_db(uint32_t pos, uint32_t bytes)
+{
+    if (o_mode == O_MEASURE) {
+        oput(NULL, bytes);
+        return;
+    }
+    while (bytes && !OERR) {
+        const uint8_t *p = db_at(pos, 1);
+        if (!p) {
+            OERR = 1;
+            return;
+        }
+        uint32_t part = source.base + source.valid - pos;
+        if (part > bytes)
+            part = bytes;
+        oput(p, part);
+        pos += part;
+        bytes -= part;
+    }
+}
+
+static void put_album(const struct alb *a)
+{
+    if (a->p)
+        oput(a->p, a->len);
+    else
+        copy_db(a->offset, a->len);
 }
 
 struct key { const uint8_t *s[6]; uint32_t n[6]; uint32_t cd, tn; };
@@ -1783,7 +1981,9 @@ static int put_index(int si, int st, uint32_t *ix)
     return 0;
 }
 
-struct mip { uint32_t id, pos; const uint8_t *p; uint32_t len; };
+struct mip {
+    uint32_t id, pos, len, iid;
+};
 static struct mip *MP;
 static int mip_cmp(const void *a, const void *b)
 {
@@ -1791,179 +1991,192 @@ static int mip_cmp(const void *a, const void *b)
     if (x->id != y->id) return x->id < y->id ? -1 : 1;
     return (x->pos > y->pos) - (x->pos < y->pos);
 }
-/* As flacsync.py mk_master(): new sort indexes and one playlist item per track. A track reuses
-   the old item with its id, else one copied from the first old item. */
-static int put_master(const uint8_t *pl, uint32_t pll, uint32_t *ix)
+
+struct playlist {
+    uint32_t pos, len, hl, metadata, items;
+    uint8_t header[40];
+};
+
+static int read_playlist(struct playlist *pl, uint32_t pos, uint32_t end)
 {
-    uint32_t hl = g32(pl + 4), nmh = g32(pl + 12), nit = g32(pl + 16), o = hl, start = ON, kept = 0, i;
-    static const int SORTS[] = { 3, 5, 4, 7, 0x12, 0x23, 0x24, 0x1d, 0x1e, 0x1f };
-    struct mip *mp;
-    uint8_t tmpl_buf[0x78];
-    const uint8_t *tmpl;
-    uint32_t tl;
-    if (hl < 0x14 || hl > pll) return fail("master playlist bad");
-    oput(pl, hl);
-    for (i = 0; i < nmh; i++) {
-        uint32_t l;
-        if (o + 16 > pll || (l = g32(pl + o + 8)) < 16 || l > pll - o) return fail("master playlist bad");
-        if (g32(pl + o + 12) != 52 && g32(pl + o + 12) != 53) { oput(pl + o, l); kept++; }
-        o += l;
+    if (end - pos < 40 || db_copy(pos, pl->header, 40) < 0)
+        return fail("playlist bad");
+    pl->pos = pos;
+    pl->len = g32(pl->header + 8);
+    pl->hl = g32(pl->header + 4);
+    pl->metadata = g32(pl->header + 12);
+    pl->items = g32(pl->header + 16);
+    if (pl->hl < 40 || pl->hl > pl->len || pl->len > end - pos ||
+        pl->metadata > (pl->len - pl->hl) / 16 || pl->items > (pl->len - pl->hl) / 28)
+        return fail("playlist size bad");
+    return 0;
+}
+
+static const uint8_t *child(uint32_t pos, uint32_t end, uint32_t min)
+{
+    if (pos > end || end - pos < min)
+        return NULL;
+    const uint8_t *h = db_at(pos, min);
+    if (!h || g32(h + 8) < min || g32(h + 8) > end - pos)
+        return NULL;
+    return h;
+}
+
+static int playlist_limits(uint32_t *max_items)
+{
+    *max_items = item_base = 0;
+    for (int s = 0; s < NS; s++) {
+        if (S[s].type != 2 && S[s].type != 3)
+            continue;
+        uint32_t pos = S[s].body + S[s].list;
+        for (uint32_t i = 0; i < S[s].count; i++) {
+            struct playlist pl;
+            if (read_playlist(&pl, pos, S[s].body + S[s].bl) < 0)
+                return -1;
+            if (pl.header[20] == 1 && pl.items > *max_items)
+                *max_items = pl.items;
+            uint32_t off = pos + pl.hl;
+            pos += pl.len;
+            for (uint32_t k = 0; k < pl.metadata + pl.items; k++) {
+                int item = k >= pl.metadata;
+                const uint8_t *h = child(off, pos, item ? 28 : 16);
+                if (!h || (item && LS_MEMCMP(h, "mhip", 4)))
+                    return fail("playlist item bad");
+                if (item && g32(h + 20) > item_base)
+                    item_base = g32(h + 20);
+                off += g32(h + 8);
+            }
+        }
     }
-    for (i = 0; i < sizeof SORTS / sizeof SORTS[0]; i++) put_index((int)i, SORTS[i], ix);
-    if (o_mode == O_MEASURE) o_nj_have = 1;
-    mp = MP;
-    for (i = 0; i < nit; i++) {
-        uint32_t l;
-        if (o + 28 > pll || (l = g32(pl + o + 8)) < 28 || l > pll - o) return fail("playlist item bad");
-        mp[i].id = g32(pl + o + 24); mp[i].pos = i; mp[i].p = pl + o; mp[i].len = l;
-        o += l;
+    return 0;
+}
+
+static int put_desktop_playlist(const struct playlist *pl)
+{
+    uint32_t start = pl->pos, pos = start + pl->hl, end = start + pl->len;
+    for (uint32_t i = 0; i < pl->metadata + pl->items; i++) {
+        int item = i >= pl->metadata;
+        const uint8_t *h = child(pos, end, item ? 28 : 16);
+        if (!h)
+            return fail("playlist item bad");
+        uint32_t len = g32(h + 8);
+        if (item && !g32(h + 20)) {
+            if (next_item == UINT32_MAX) return fail("playlist item IDs exhausted");
+            copy_db(start, pos + 20 - start);
+            oput32(++next_item);
+            start = pos + 24;
+        }
+        pos += len;
     }
-    tmpl = NULL;
-    tl = 0;
-    if (nit) {
-        tmpl = mp[0].p;
-        tl = mp[0].len;
+    copy_db(start, end - start);
+    return 0;
+}
+
+/* Reuse the master's first item layout when inserting a track. */
+static struct mip pattern;
+
+static int put_item(const struct mip *item, const struct trk *track, uint32_t iid)
+{
+    uint8_t local[120];
+    size_t saved = t_used;
+    uint8_t *buf = local;
+    uint32_t len = item->len;
+    if (len) {
+        if (len > sizeof local) {
+            TNEW(buf, len);
+        }
+        if (db_copy(item->pos, buf, len) < 0)
+            return -1;
+    } else {
+        len = sizeof local;
+        LS_MEMSET(buf, 0, len);
+        LS_MEMCPY(buf, "mhip", 4);
+        p32(buf + 4, 76);
+        p32(buf + 8, len);
+        p32(buf + 12, 1);
+        p32(buf + 28, mac_time(OP->now));
+        LS_MEMCPY(buf + 76, "mhod", 4);
+        p32(buf + 80, 24);
+        p32(buf + 84, 44);
+        p32(buf + 88, 100);
     }
-    if (!tmpl || tl < 0x34 || g32(tmpl + 4) + 28 > tl) {
-        /* no usable item to copy (e.g. bare mhip without child mhod 100): use Finder's layout */
-        LS_MEMSET(tmpl_buf, 0, sizeof tmpl_buf);
-        LS_MEMCPY(tmpl_buf, "mhip", 4);
-        p32(tmpl_buf + 4, 0x4c); p32(tmpl_buf + 8, 0x78); p32(tmpl_buf + 12, 1);
-        p32(tmpl_buf + 0x1c, mac_time(OP->now));
-        LS_MEMCPY(tmpl_buf + 0x4c, "mhod", 4);
-        p32(tmpl_buf + 0x50, 0x18); p32(tmpl_buf + 0x54, 0x2c); p32(tmpl_buf + 0x58, 100);
-        tmpl = tmpl_buf; tl = sizeof tmpl_buf;
+    p32(buf + 20, iid);
+    if (track) {
+        p32(buf + 24, track->id);
+        LS_MEMCPY(buf + 44, track->dbid, 8);
     }
-    ls_qsort(mp, nit, sizeof *mp, mip_cmp);
-    /* Playlist item ids (mhip +20 and the mhod inside) must be unique in the whole database,
-       or the OS drops those tracks from its lists. Repair duplicate or zero item ids from
-       third-party databases while keeping unique existing ids intact. */
-    uint32_t max_seen_iid = 0;
+    if (g32(buf + 4) <= len - 28)
+        p32(buf + g32(buf + 4) + 24, iid);
+    oput(buf, len);
+    t_used = saved;
+    return 0;
+}
+
+static int put_master(const struct playlist *pl, uint32_t *ix)
+{
+    static const int sorts[] = {3, 5, 4, 7, 0x12, 0x23, 0x24, 0x1d, 0x1e, 0x1f};
+    uint32_t pos = pl->pos + pl->hl, end = pl->pos + pl->len, start = ON, kept = 0;
+    copy_db(pl->pos, pl->hl);
+    for (uint32_t i = 0; i < pl->metadata; i++) {
+        const uint8_t *h = child(pos, end, 16);
+        if (!h)
+            return fail("master playlist bad");
+        uint32_t len = g32(h + 8), type = g32(h + 12);
+        if (type != 52 && type != 53) {
+            copy_db(pos, len);
+            kept++;
+        }
+        pos += len;
+    }
+    for (int i = 0; i < 10; i++)
+        put_index(i, sorts[i], ix);
+    if (o_mode == O_MEASURE)
+        o_nj_have = 1;
+
+    pattern = (struct mip){0};
+    for (uint32_t i = 0; i < pl->items; i++) {
+        const uint8_t *h = child(pos, end, 28);
+        if (!h)
+            return fail("playlist item bad");
+        uint32_t len = g32(h + 8);
+        MP[i] = (struct mip){g32(h + 24), pos, len, g32(h + 20)};
+        if (!i && len >= 52 && g32(h + 4) >= 28 && g32(h + 4) <= len - 28)
+            pattern = MP[i];
+        pos += len;
+    }
+
+    ls_qsort(MP, pl->items, sizeof *MP, mip_cmp);
+    uint32_t cursor = 0, max_seen = 0;
     for (int t = 0; t < NT; t++) {
-        uint32_t id = g32(T[t].h + 16);
-        int lo = 0, hi = (int)nit - 1, found = -1;
-        while (lo <= hi) {                    /* last item with this id, as a dict keeps it */
-            int mid = (lo + hi) / 2;
-            if (mp[mid].id <= id) { if (mp[mid].id == id) found = mid; lo = mid + 1; }
-            else hi = mid - 1;
-        }
-        if (found >= 0) {
-            const uint8_t *src = mp[found].p;
-            uint32_t len = mp[found].len;
-            uint32_t iid = g32(src + 20);
-            int dup = (iid == 0);
-            if (!dup && iid <= max_seen_iid) {
-                for (int prev = 0; prev < t && !dup; prev++)
-                    if (ix[prev] == iid) dup = 1;
-            }
-            if (dup) {
-                iid = ++next_item;
-                if (o_mode == O_MEASURE) {
-                    oput(NULL, len);
-                } else {
-                    uint8_t sbuf[512];
-                    uint8_t *buf = sbuf;
-                    size_t tsave = t_used;
-                    if (len > sizeof sbuf) {
-                        buf = tmem(len);
-                        if (!buf) { OERR = 1; return fail("out of memory"); }
-                    }
-                    LS_MEMCPY(buf, src, len);
-                    p32(buf + 20, iid);
-                    if (len >= g32(buf + 4) + 28)
-                        p32(buf + g32(buf + 4) + 24, iid);
-                    oput(buf, len);
-                    t_used = tsave;
+        while (cursor < pl->items && MP[cursor].id <= T[t].id)
+            cursor++;
+        const struct mip *old = cursor ? &MP[cursor - 1] : NULL;
+        int found = old && old->id == T[t].id;
+        uint32_t iid = found ? old->iid : 0;
+        if (iid && iid <= max_seen) {
+            for (int j = 0; j < t; j++)
+                if (ix[j] == iid) {
+                    iid = 0;
+                    break;
                 }
-            } else {
-                oput(src, len);
-            }
-            if (iid > max_seen_iid) max_seen_iid = iid;
-            ix[t] = iid;
-        } else {
-            next_item++;
-            if (o_mode == O_MEASURE) {
-                oput(NULL, tl);
-            } else {
-                uint8_t sbuf[512];
-                uint8_t *buf = sbuf;
-                size_t tsave = t_used;
-                if (tl > sizeof sbuf) {
-                    buf = tmem(tl);
-                    if (!buf) { OERR = 1; return fail("out of memory"); }
-                }
-                LS_MEMCPY(buf, tmpl, tl);
-                p32(buf + 20, next_item);
-                p32(buf + 24, id);
-                LS_MEMCPY(buf + 0x2c, T[t].h + 0x70, 8);
-                p32(buf + g32(buf + 4) + 24, next_item);
-                oput(buf, tl);
-                t_used = tsave;
-            }
-            if (next_item > max_seen_iid) max_seen_iid = next_item;
-            ix[t] = next_item;
         }
+        if (iid)
+            copy_db(old->pos, old->len);
+        else {
+            if (next_item == UINT32_MAX)
+                return fail("playlist item IDs exhausted");
+            iid = ++next_item;
+            if (put_item(found ? old : &pattern, found ? NULL : &T[t], iid) < 0)
+                return -1;
+        }
+        if (iid > max_seen)
+            max_seen = iid;
+        ix[t] = iid;
     }
     ofix32(start + 8, ON - start);
     ofix32(start + 12, kept + 16);
     ofix32(start + 16, NT);
     return 0;
-}
-
-/* Desktop writers can leave every item ID at zero. Keep the playlist's
- * order, including its type-100 position records, when filling those IDs. */
-static int put_desktop_playlist(const uint8_t *pl, uint32_t len)
-{
-    uint32_t pos = g32(pl + 4), start = 0;
-    uint32_t metadata = g32(pl + 12), items = g32(pl + 16);
-    for (uint32_t i = 0; i < metadata; i++) {
-        if (len - pos < 12) return fail("playlist metadata bad");
-        uint32_t size = g32(pl + pos + 8);
-        if (size < 12 || size > len - pos) return fail("playlist metadata bad");
-        pos += size;
-    }
-    for (uint32_t i = 0; i < items; i++) {
-        if (len - pos < 28 || LS_MEMCMP(pl + pos, "mhip", 4)) return fail("playlist item bad");
-        uint32_t size = g32(pl + pos + 8);
-        if (size < 28 || size > len - pos) return fail("playlist item bad");
-        if (!g32(pl + pos + 20)) {
-            if (next_item == UINT32_MAX) return fail("playlist item IDs exhausted");
-            oput(pl + start, pos + 20 - start);
-            oput32(++next_item);
-            start = pos + 24;
-        }
-        pos += size;
-    }
-    oput(pl + start, len - start);
-    return 0;
-}
-
-/* Largest item count of any master playlist (sizes put_master's work), and the highest item id
-   in any playlist (new items are numbered above it). */
-static uint32_t max_master_items(void)
-{
-    uint32_t m = 0;
-    item_base = 0;
-    for (int s = 0; s < NS; s++) {
-        const uint8_t *b = S[s].b;
-        uint32_t o, n;
-        if ((S[s].type != 2 && S[s].type != 3) || S[s].bl < 12) continue;
-        o = g32(b + 4); n = g32(b + 8);
-        for (uint32_t i = 0; i < n && o + 24 <= S[s].bl; i++) {
-            uint32_t l = g32(b + o + 8), hl = g32(b + o + 4), nmh = g32(b + o + 12), nit = g32(b + o + 16), q;
-            if (l < 24 || l > S[s].bl - o) break;
-            if (b[o + 20] == 1 && nit > m) m = nit;
-            q = o + hl;
-            for (uint32_t k = 0; k < nmh + nit && q + 24 <= o + l; k++) {
-                uint32_t ml = g32(b + q + 8);
-                if (ml < 24 || ml > o + l - q) break;
-                if (k >= nmh && !LS_MEMCMP(b + q, "mhip", 4) && g32(b + q + 20) > item_base) item_base = g32(b + q + 20);
-                q += ml;
-            }
-            o += l;
-        }
-    }
-    return m;
 }
 
 /* ---------------- playlists: the .m3u files in /Playlists ---------------- */
@@ -1973,8 +2186,17 @@ static uint32_t max_master_items(void)
  * name). Paths may start with /<HDD0> and may use backslashes. Tracks are matched by location. */
 #define PL_TAG   0x52465331u
 #define MAXPL    64
-#define PLBUF    (256 * 1024)
-struct plf { const char *path; const char *name; int nameln; uint32_t mtime, size; uint64_t id; int seen, ntix; uint16_t *tix; };
+#define PLBUF (256 * 1024)
+
+struct plf {
+    const char *path;
+    const char *name;
+    int nameln;
+    uint32_t mtime, size;
+    uint64_t id;
+    int seen, ntix;
+    uint32_t *tix;
+};
 static struct plf PL[MAXPL]; static int NPL, pl_changed, pl_missing;
 
 static uint64_t pl_id(const char *path)
@@ -2027,37 +2249,49 @@ static int pl_scan(void)
     return 0;
 }
 /* Sets pl_changed if our playlists in the database differ from the files. */
-static void pl_check(void)
+static int pl_check(void)
 {
-    int ours = 0, i;
     for (int s = 0; s < NS; s++) {
-        const uint8_t *b = S[s].b;
-        uint32_t hl, n, o;
-        if (S[s].type != 3 || S[s].bl < 12) continue;
-        hl = g32(b + 4); n = g32(b + 8); o = hl;
-        for (uint32_t k = 0; k < n && o + 0x28 <= S[s].bl; k++) {
-            uint32_t l = g32(b + o + 8);
-            if (l < 0x28 || l > S[s].bl - o) break;
-            if (b[o + 20] != 1 && g32(b + o + 0x20) == PL_TAG) {
-                uint64_t id = g64(b + o + 0x1c);
-                int found = 0;
-                ours++;
-                for (i = 0; i < NPL; i++)
-                    if (PL[i].id == id) { found = 1; if (g32(b + o + 0x18) == mac_time(PL[i].mtime)) PL[i].seen = 1; }
-                if (!found) pl_changed = 1;
+        if (S[s].type != 3)
+            continue;
+        uint32_t pos = S[s].body + S[s].list;
+        for (uint32_t k = 0; k < S[s].count; k++) {
+            struct playlist pl;
+            if (read_playlist(&pl, pos, S[s].body + S[s].bl) < 0)
+                return -1;
+            pos += pl.len;
+            if (pl.header[20] == 1 || g32(pl.header + 32) != PL_TAG)
+                continue;
+            uint64_t id = g64(pl.header + 28);
+            int found = 0;
+            for (int i = 0; i < NPL; i++) {
+                if (PL[i].id != id)
+                    continue;
+                found = 1;
+                if (g32(pl.header + 24) == mac_time(PL[i].mtime))
+                    PL[i].seen = 1;
             }
-            o += l;
+            if (!found)
+                pl_changed = 1;
         }
     }
-    for (i = 0; i < NPL; i++) if (!PL[i].seen) pl_changed = 1;
-    (void)ours;
+    for (int i = 0; i < NPL; i++)
+        if (!PL[i].seen)
+            pl_changed = 1;
+    return 0;
 }
 /* Resolves each playlist line to a track index (T must be final). */
 static int pl_resolve(void)
 {
     uint32_t cap = 64, mask, *tab;
-    struct { uint16_t *k; int n; } *K;
-    uint16_t *kb, *tix_tmp;
+
+    struct {
+        uint16_t *k;
+        int n;
+    } *K;
+
+    uint16_t *kb;
+    uint32_t *tix_tmp;
     uint8_t *u16, *buf;
     size_t tsave = t_used;
     if (!NPL) return 0;
@@ -2069,8 +2303,16 @@ static int pl_resolve(void)
     for (int t = 0; t < NT; t++) {
         const uint8_t *s; uint32_t n;
         K[t].k = 0; K[t].n = 0;
-        if (!mhod_find(T[t].m, T[t].ml, 2, &s, &n)) continue;
-        TNEW(K[t].k, n + 2);
+        int found = location(&T[t], &s, &n);
+        if (found < 0)
+            return -1;
+        if (!found)
+            continue;
+        if (T[t].h) {
+            TNEW(K[t].k, n + 2);
+        } else {
+            K[t].k = (uint16_t *)s;
+        }
         K[t].n = loc_key(s, n, K[t].k);
         for (uint32_t h = key_hash(K[t].k, K[t].n) & mask; ; h = (h + 1) & mask)
             if (tab[h] == 0xffffffffu) { tab[h] = (uint32_t)t; break; }
@@ -2112,7 +2354,11 @@ static int pl_resolve(void)
             kn = loc_key(u16, u8to16((const uint8_t *)path, len, u16, 1), kb);
             for (uint32_t h = key_hash(kb, kn) & mask; tab[h] != 0xffffffffu; h = (h + 1) & mask) {
                 int t = (int)tab[h];
-                if (K[t].n == kn && !LS_MEMCMP(K[t].k, kb, kn * 2)) { if (PL[i].ntix < 4096) tix_tmp[PL[i].ntix++] = (uint16_t)t; break; }
+                if (K[t].n == kn && !LS_MEMCMP(K[t].k, kb, kn * 2)) {
+                    if (PL[i].ntix < 4096)
+                        tix_tmp[PL[i].ntix++] = (uint32_t)t;
+                    break;
+                }
             }
             p = e + 1;
         }
@@ -2125,81 +2371,42 @@ static int pl_resolve(void)
     return 0;
 }
 /* Writes one of our playlists, using the master's item layout. */
-static int put_playlist(const uint8_t *master, uint32_t ml, const struct plf *pl)
+static int put_playlist(const struct playlist *master, const struct plf *pl)
 {
-    uint32_t hl = g32(master + 4), nmh = g32(master + 12), nit = g32(master + 16), o = hl, start = ON;
-    uint8_t namebuf[40 + 2 * 256];
-    const uint8_t *tmpl = 0;
-    uint32_t tl = 0, n16, npl_mhod = 1;
-    uint8_t tmpl_buf[0x78];
-    if (hl < 0x28 || hl > ml) return fail("master playlist bad");
-    if (o_mode == O_MEASURE) {
-        oput(NULL, hl);
-    } else {
-        uint8_t hbuf[0x28];
-        LS_MEMCPY(hbuf, master, 0x28);
-        hbuf[0x14] = 0; p32(hbuf + 0x0c, 1); p32(hbuf + 0x10, pl->ntix); p32(hbuf + 0x18, mac_time(pl->mtime));
-        p32(hbuf + 0x1c, (uint32_t)pl->id); p32(hbuf + 0x20, (uint32_t)(pl->id >> 32));
-        oput(hbuf, 0x28);
-        if (hl > 0x28) oput(master + 0x28, hl - 0x28);
-    }
-    n16 = u8to16((const uint8_t *)pl->name, pl->nameln > 255 ? 255 : pl->nameln, NULL, 0);
-    if (o_mode == O_MEASURE) {
-        oput(NULL, 40 + n16);
-    } else {
-        put_mhod(namebuf, 1, (const uint8_t *)pl->name, pl->nameln > 255 ? 255 : pl->nameln, 0);
-        oput(namebuf, 40 + n16);
-    }
-    for (uint32_t i = 0; i < nmh; i++) {
-        uint32_t l;
-        if (o + 16 > ml || (l = g32(master + o + 8)) < 16 || l > ml - o) return fail("master playlist bad");
-        if (g32(master + o + 12) == 100 || g32(master + o + 12) == 102) {
-            oput(master + o, l);
-            npl_mhod++;
+    uint32_t pos = master->pos + master->hl, start = ON, kept = 1;
+    uint8_t namebuf[40 + 2 * 256], header[40];
+    LS_MEMCPY(header, master->header, sizeof header);
+    header[20] = 0;
+    p32(header + 16, pl->ntix);
+    p32(header + 24, mac_time(pl->mtime));
+    p32(header + 28, (uint32_t)pl->id);
+    p32(header + 32, (uint32_t)(pl->id >> 32));
+    oput(header, sizeof header);
+    copy_db(master->pos + 40, master->hl - 40);
+    uint8_t *end = put_mhod(namebuf, 1, (const uint8_t *)pl->name,
+                            pl->nameln > 255 ? 255 : pl->nameln, 0);
+    oput(namebuf, end - namebuf);
+    for (uint32_t i = 0; i < master->metadata; i++) {
+        const uint8_t *h = child(pos, master->pos + master->len, 16);
+        if (!h)
+            return fail("master playlist bad");
+        uint32_t len = g32(h + 8), type = g32(h + 12);
+        if (type == 100 || type == 102) {
+            copy_db(pos, len);
+            kept++;
         }
-        o += l;
-    }
-    for (uint32_t i = 0; i < nit; i++) {
-        uint32_t l;
-        if (o + 28 > ml || (l = g32(master + o + 8)) < 28 || l > ml - o) return fail("playlist item bad");
-        if (!tmpl) { tmpl = master + o; tl = l; }
-        o += l;
-    }
-    if (!tmpl || tl < 0x34 || g32(tmpl + 4) + 28 > tl) {
-        LS_MEMSET(tmpl_buf, 0, sizeof tmpl_buf);
-        LS_MEMCPY(tmpl_buf, "mhip", 4);
-        p32(tmpl_buf + 4, 0x4c); p32(tmpl_buf + 8, 0x78); p32(tmpl_buf + 12, 1);
-        p32(tmpl_buf + 0x1c, mac_time(OP->now));
-        LS_MEMCPY(tmpl_buf + 0x4c, "mhod", 4);
-        p32(tmpl_buf + 0x50, 0x18); p32(tmpl_buf + 0x54, 0x2c); p32(tmpl_buf + 0x58, 100);
-        tmpl = tmpl_buf; tl = sizeof tmpl_buf;
+        pos += len;
     }
     for (int k = 0; k < pl->ntix; k++) {
-        uint32_t gid = ++next_item, id = g32(T[pl->tix[k]].h + 16);
-        if (o_mode == O_MEASURE) {
-            oput(NULL, tl);
-        } else {
-            uint8_t sbuf[512];
-            uint8_t *buf = sbuf;
-            size_t tsave = t_used;
-            if (tl > sizeof sbuf) {
-                buf = tmem(tl);
-                if (!buf) { OERR = 1; return fail("out of memory"); }
-            }
-            LS_MEMCPY(buf, tmpl, tl);
-            p32(buf + 0x14, gid);
-            p32(buf + 0x18, id);
-            LS_MEMCPY(buf + 0x2c, T[pl->tix[k]].h + 0x70, 8);
-            p32(buf + g32(buf + 4) + 24, gid);
-            oput(buf, tl);
-            t_used = tsave;
-        }
+        if (next_item == UINT32_MAX)
+            return fail("playlist item IDs exhausted");
+        if (put_item(&pattern, &T[pl->tix[k]], ++next_item) < 0)
+            return -1;
     }
     ofix32(start + 8, ON - start);
-    ofix32(start + 12, npl_mhod);
+    ofix32(start + 12, kept);
     return 0;
 }
-
 
 /* ---------------- verifying an image ---------------- */
 /* Checks the rules the OS relies on before a new image replaces the old database: lengths,
@@ -2436,7 +2643,7 @@ int ls_verify(const uint8_t *db, uint32_t len, const uint8_t fwid[8], int marker
 
 static int trk_id_cmp(const void *a, const void *b)
 {
-    uint32_t x = g32(((const struct trk *)a)->h + 16), y = g32(((const struct trk *)b)->h + 16);
+    uint32_t x = ((const struct trk *)a)->id, y = ((const struct trk *)b)->id;
     return (x > y) - (x < y);
 }
 struct aid_map { uint32_t id; int idx; };
@@ -2463,23 +2670,33 @@ static int emit_db_body(uint32_t *ix, const uint8_t *al_used)
         oput(mh0, 0x6c);
         if (mhbd_hl >= 0xa0) {
             /* Classic uses HASH58. An optional HASH72 covers the old image only. */
-            oput(DB + 0x6c, 6);
+            copy_db(0x6c, 6);
             oput(NULL, 46);
-            oput(DB + 0xa0, mhbd_hl - 0xa0);
+            copy_db(0xa0, mhbd_hl - 0xa0);
         } else if (mhbd_hl > 0x6c) {
-            oput(DB + 0x6c, mhbd_hl - 0x6c);
+            copy_db(0x6c, mhbd_hl - 0x6c);
         }
     }
     for (int s = 0; s < NS; s++) {
         uint32_t start = ON;
-        const uint8_t *b = S[s].b;
-        oput(S[s].h, S[s].hl);
+        copy_db(S[s].offset, S[s].hl);
         if (S[s].type == 1) {
             oput("mhlt", 4); oput32(92); oput32(NT); oput(NULL, 80);
             for (int t = 0; t < NT; t++) {
-                T[t].oo = ON;
                 if (o_mode == O_MEASURE) {
                     oput(NULL, T[t].hl + T[t].ml);
+                } else if (!T[t].h) {
+                    uint32_t pos = T[t].offset, bytes = T[t].hl + T[t].ml;
+                    if (T[t].counts) {
+                        uint8_t prefix[0xb4];
+                        if (db_copy(pos, prefix, sizeof prefix) < 0)
+                            return -1;
+                        apply_counts(prefix, T[t].counts);
+                        oput(prefix, sizeof prefix);
+                        pos += sizeof prefix;
+                        bytes -= sizeof prefix;
+                    }
+                    copy_db(pos, bytes);
                 } else {
                     uint8_t h16[16];
                     LS_MEMCPY(h16, T[t].h, 16);
@@ -2492,34 +2709,44 @@ static int emit_db_body(uint32_t *ix, const uint8_t *al_used)
             }
         } else if (S[s].type == 4) {
             uint32_t lstart = ON, n = 0;
-            oput(b, g32(b + 4));
+            copy_db(S[s].body, S[s].list);
             for (int a = 0; a < NAL; a++) {
-                if (al_used[a]) { oput(AL[a].p, AL[a].len); n++; }
+                if (al_used[a]) {
+                    put_album(&AL[a]);
+                    n++;
+                }
             }
             ofix32(lstart + 8, n);
         } else if (S[s].type == 2 || S[s].type == 3) {
-            uint32_t hl = g32(b + 4), n = g32(b + 8), o = hl, kept = 0, lstart = ON;
-            const uint8_t *master = 0;
-            uint32_t master_len = 0;
-            if (hl > S[s].bl) return fail("playlist list bad");
-            next_item = item_base;      /* both playlist sections number new items the same way */
-            oput(b, hl);
-            for (uint32_t i = 0; i < n; i++) {
-                uint32_t l;
-                if (o + 24 > S[s].bl || (l = g32(b + o + 8)) < 24 || l > S[s].bl - o) return fail("playlist bad");
-                if (b[o + 20] == 1) { if (put_master(b + o, l, ix) < 0) return -1; master = b + o; master_len = l; kept++; }
-                else if (l >= 0x28 && g32(b + o + 0x20) == PL_TAG) { /* ours from last time: rebuilt below */ }
-                else {
-                    if (put_desktop_playlist(b + o, l) < 0) return -1;
+            uint32_t pos = S[s].body + S[s].list, kept = 0, lstart = ON;
+            struct playlist master = {0};
+            next_item = item_base;
+            copy_db(S[s].body, S[s].list);
+            for (uint32_t i = 0; i < S[s].count; i++) {
+                struct playlist pl;
+                if (read_playlist(&pl, pos, S[s].body + S[s].bl) < 0)
+                    return -1;
+                pos += pl.len;
+                if (pl.header[20] == 1) {
+                    if (put_master(&pl, ix) < 0)
+                        return -1;
+                    master = pl;
+                } else if (g32(pl.header + 32) == PL_TAG)
+                    continue;
+                else if (put_desktop_playlist(&pl) < 0)
+                    return -1;
+                kept++;
+            }
+            if (master.len) {
+                for (int i = 0; i < NPL; i++) {
+                    if (put_playlist(&master, &PL[i]) < 0)
+                        return -1;
                     kept++;
                 }
-                o += l;
             }
-            if (master)
-                for (int i = 0; i < NPL; i++) { if (put_playlist(master, master_len, &PL[i]) < 0) return -1; kept++; }
             ofix32(lstart + 8, kept);
         } else {
-            oput(b, S[s].bl);
+            copy_db(S[s].body, S[s].bl);
         }
         ofix32(start + 8, ON - start);
         if (OERR) return -1;
@@ -2530,7 +2757,10 @@ static int emit_db_body(uint32_t *ix, const uint8_t *al_used)
         lstart = ON;
         oput("mhla", 4); oput32(0x5c); oput32(0); oput(NULL, 0x5c - 12);
         for (int a = 0; a < NAL; a++) {
-            if (al_used[a]) { oput(AL[a].p, AL[a].len); n++; }
+            if (al_used[a]) {
+                put_album(&AL[a]);
+                n++;
+            }
         }
         ofix32(lstart + 8, n);
         ofix32(start + 8, ON - start);
@@ -2540,8 +2770,12 @@ static int emit_db_body(uint32_t *ix, const uint8_t *al_used)
     return OERR ? -1 : 0;
 }
 
-static int verify_stream(const char *path, uint32_t expected_len, const uint8_t *fwid)
+/* A positive result requests one buffered retry before reporting a mismatch. */
+static int verify_stream(const char *path, uint32_t expected_len, const uint8_t *fwid,
+                         uint8_t *image, uint32_t chunk)
 {
+    if (flush_for_readback())
+        return fail("verify: flush failed");
     int fd = ls_open_r(path);
     uint32_t pos = 0, hl = 0, o;
     uint8_t file_hash[20];
@@ -2554,7 +2788,8 @@ static int verify_stream(const char *path, uint32_t expected_len, const uint8_t 
     h58_init(&vh, OP->fwid);
     while (pos < expected_len) {
         uint32_t want = expected_len - pos;
-        if (want > o_wcap) want = o_wcap;
+        if (want > chunk)
+            want = chunk;
         long got = ls_read(fd, o_wbuf, (long)want);
         if (got <= 0) { ls_close(fd); return fail("verify: short read"); }
         if (pos == 0) {
@@ -2570,11 +2805,19 @@ static int verify_stream(const char *path, uint32_t expected_len, const uint8_t 
             LS_MEMCPY(file_hash, o_wbuf + 0x58, 20);
         }
         h58_upd(&vh, pos, o_wbuf, (uint32_t)got);
+        if (image)
+            LS_MEMCPY(image + pos, o_wbuf, (size_t)got);
         pos += (uint32_t)got;
     }
     uint8_t calc[20];
     h58_fin(&vh, calc);
-    if (LS_MEMCMP(calc, o_hash, 20)) { ls_close(fd); return fail("verify: data mismatch"); }
+    if (LS_MEMCMP(calc, o_hash, 20)) {
+        ls_close(fd);
+        /* Reopen from the start using buffered sub-sector reads once. */
+        if (chunk > RETRY_BYTES)
+            return 1;
+        return fail("verify: data mismatch");
+    }
     if (fwid) {
         if (LS_MEMCMP(calc, file_hash, 20)) { ls_close(fd); return fail("verify: signature"); }
     } else if (!is_zero20(file_hash)) {
@@ -2609,7 +2852,10 @@ static int build_db(const char *out_path)
 
     TNEW(KY, (NT + 1) * sizeof *KY);
     TNEW(ix, (NT + 1) * sizeof *ix);
-    TNEW(MP, (max_master_items() + 1) * sizeof *MP);
+    uint32_t max_items;
+    if (playlist_limits(&max_items) < 0)
+        return -1;
+    TNEW(MP, (max_items + 1) * sizeof *MP);
     TNEW(FIX, MAXFIX * sizeof *FIX);
     TNEW(al_used, (NAL + 1) * sizeof *al_used);
     LS_MEMSET(al_used, 0, (size_t)(NAL + 1));
@@ -2621,7 +2867,7 @@ static int build_db(const char *out_path)
         for (int a = 0; a < NAL; a++) { am[a].id = AL[a].id; am[a].idx = a; }
         ls_qsort(am, (size_t)NAL, sizeof *am, aid_map_cmp);
         for (int t = 0; t < NT; t++) {
-            uint32_t aid = g32(T[t].h + 0x120);
+            uint32_t aid = T[t].album;
             int lo = 0, hi = NAL;
             while (lo < hi) {
                 int mid = (lo + hi) / 2;
@@ -2634,10 +2880,20 @@ static int build_db(const char *out_path)
 
     for (int t = 0; t < NT; t++) {
         static const uint32_t types[6] = { 1, 3, 4, 5, 12, 22 };
-        for (int j = 0; j < 6; j++)
-            mhod_find(T[t].m, T[t].ml, types[j], &KY[t].s[j], &KY[t].n[j]);
-        KY[t].cd = g32(T[t].h + 0x5c);
-        KY[t].tn = g32(T[t].h + 0x2c);
+        const uint8_t *h = T[t].h;
+        if (h) {
+            for (int j = 0; j < 6; j++)
+                mhod_find(T[t].m, T[t].ml, types[j], &KY[t].s[j], &KY[t].n[j]);
+        } else {
+            h = db_at(T[t].offset, 0x60);
+            if (!h)
+                return -1;
+        }
+        KY[t].cd = g32(h + 0x5c);
+        KY[t].tn = g32(h + 0x2c);
+        if (!T[t].h && disk_strings(T[t].offset + T[t].hl, T[t].ml, types, 6, KY[t].s,
+                                    KY[t].n, 1) < 0)
+            return -1;
     }
 
     /* Pass 1: measure total size and collect section/playlist length fixups. */
@@ -2647,19 +2903,20 @@ static int build_db(const char *out_path)
         return OERR ? fail("too many playlists/sections") : -1;
     }
     total_len = ON;
+    if (total_len > MAX_DB_SIZE)
+        return fail("new iTunesDB too large");
     ls_qsort(FIX, NFIX, sizeof *FIX, fixup_cmp);
 
-    /* Also hash unsigned images so a low-memory verification covers all track data. */
+    /* Pass 2: hash unsigned images too so verification covers all track data. */
     LS_MEMSET(o_hash, 0, sizeof o_hash);
-    {
-        o_mode = O_HASH; OERR = 0;
-        h58_init(&o_h58, OP->fwid);
-        if (emit_db_body(ix, al_used) < 0 || ON != total_len) {
-            t_used = tsave;
-            return fail("error hashing iTunesDB");
-        }
-        h58_fin(&o_h58, o_hash);
+    o_mode = O_HASH;
+    OERR = 0;
+    h58_init(&o_h58, OP->fwid);
+    if (emit_db_body(ix, al_used) < 0 || ON != total_len) {
+        t_used = tsave;
+        return fail("error hashing iTunesDB");
     }
+    h58_fin(&o_h58, o_hash);
 
     if (!out_path) {
         R->verified = 1;
@@ -2667,10 +2924,11 @@ static int build_db(const char *out_path)
         return 0;
     }
 
-    /* Pass 3: stream-write directly to disk through a 16-64 KiB buffer (no full RAM copy). */
+    /* Pass 3: stream the database through a 4-64 KiB buffer. */
     avail = m_size - m_used - t_used;
     o_wcap = avail >= 65536u ? 65536u : (avail >= 16384u ? 16384u : 4096u);
-    TNEW(o_wbuf, o_wcap);
+    TNEW(o_wbuf, o_wcap + ALIGNMENT - 1);
+    o_wbuf = aligned_buffer(o_wbuf);
     o_wfd = ls_open_w(out_path);
     if (o_wfd < 0) { t_used = tsave; return fail("can't create new iTunesDB"); }
     o_mode = O_WRITE; o_wused = 0; OERR = 0;
@@ -2687,32 +2945,25 @@ static int build_db(const char *out_path)
         return fail("can't write new iTunesDB");
     }
 
-    /* Verify the written file on disk: always run streaming check (size, mhbd, mhsd chain, hash58);
-     * if full image + scratch fits in remaining RAM, also run full schema ls_verify(). */
-    if (verify_stream(out_path, total_len, g_unsigned_db ? NULL : OP->fwid) < 0) {
-        t_used = tsave;
-        return -1;
-    }
+    /* When the full schema check fits, reuse the bytes verified by hash58. */
+    uint8_t *img = NULL, *vscratch = NULL;
     vsz = 64 * 1024 + 48 * (size_t)(NT + NAL + 1);
     for (int i = 0; i < NPL; i++) vsz += 4 * (size_t)PL[i].ntix;
     avail = m_size - m_used - t_used;
-    if ((size_t)total_len + vsz + 64 <= avail) {
-        size_t tvsave = t_used;
-        uint8_t *img = tmem(total_len);
-        uint8_t *vscratch = tmem(vsz);
-        int vfd = (img && vscratch) ? ls_open_r(out_path) : -1;
-        if (vfd < 0) return fail("cannot verify new iTunesDB");
-        {
-            int ok = (ls_read(vfd, img, (long)total_len) == (long)total_len);
-            ls_close(vfd);
-            if (!ok || ls_verify(img, total_len, g_unsigned_db ? NULL : OP->fwid,
-                                 tmpl_hl >= LS_MARK + 16, R->skipped, NPL,
-                                 vscratch, vsz, R->msg, sizeof R->msg) < 0) {
-                t_used = tsave;
-                return -1;
-            }
-        }
-        t_used = tvsave;
+    if ((size_t)total_len + vsz + ALIGNMENT + 64 <= avail) {
+        TNEW(img, total_len);
+        TNEW(vscratch, vsz);
+    }
+    const uint8_t *fwid = g_unsigned_db ? NULL : OP->fwid;
+    uint32_t chunk = o_wcap < WINDOW ? o_wcap : WINDOW;
+    int status = verify_stream(out_path, total_len, fwid, img, chunk);
+    if (status > 0)
+        status = verify_stream(out_path, total_len, fwid, img, RETRY_BYTES);
+    if (status ||
+        (img && ls_verify(img, total_len, fwid, tmpl_hl >= LS_MARK + 16, R->skipped,
+                          NPL, vscratch, vsz, R->msg, sizeof R->msg) < 0)) {
+        t_used = tsave;
+        return -1;
     }
 
     R->verified = 1;
@@ -2772,7 +3023,8 @@ int ls_skip_for_reboot(enum ls_request request, const char *root)
     return valid;
 }
 
-int ls_sync(const struct ls_opts *o, void *mem, size_t memsz, struct ls_result *r)
+static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
+                        struct ls_result *r)
 {
     int fd, i, old_audio = 0, nours_old = 0, todo = 0, done = 0, unordered = 0;
     void *tv;
@@ -2798,14 +3050,19 @@ int ls_sync(const struct ls_opts *o, void *mem, size_t memsz, struct ls_result *
     if (fd < 0) return fail("cannot open library");
     ls_remove(tmp);
     n = ls_fsize(fd);
-    if (n < 0x100 || n > 64L * 1024 * 1024) { ls_close(fd); return fail("iTunesDB size bad"); }
-    if (!(DB = amem(n))) { ls_close(fd); return fail("iTunesDB too large for RAM"); }
-    if (ls_read(fd, DB, n) != n) { ls_close(fd); return fail("can't read iTunesDB"); }
-    ls_close(fd);
-    DBN = (uint32_t)n;
+    if (n < 0x100 || (unsigned long)n > MAX_DB_SIZE) {
+        ls_close(fd);
+        return fail("iTunesDB size bad");
+    }
+    source.fd = fd;
+    source.size = r->db_bytes = n;
+    uint8_t *cache;
+    NEW(cache, WINDOW + ALIGNMENT - 1);
+    source.data = aligned_buffer(cache);
     if (parse_db() < 0) return -1;
     for (i = 0; i < NOT; i++) {
-        if (g32(OT[i].h + 16) > next_id) next_id = g32(OT[i].h + 16);
+        if (OT[i].id > next_id)
+            next_id = OT[i].id;
         if (OT[i].ours && g32(OT[i].h + 24) != M4V_TYPE) old_audio++;
         if (OT[i].ours) nours_old++;
     }
@@ -2846,8 +3103,14 @@ int ls_sync(const struct ls_opts *o, void *mem, size_t memsz, struct ls_result *
         LS_SNPRINTF(r->msg, sizeof r->msg, "no music found, keeping %d tracks", old_audio);
         return -1;
     }
-    if (load_albums() < 0) return -1;
-    if (pl_scan() < 0) return -1;
+    if (pl_scan() < 0 || pl_check() < 0)
+        return -1;
+    if (pl_missing && pl_changed)
+        return fail("cannot open /Playlists");
+    if (!NF && !nours_old && !pl_changed) {
+        r->tracks = NOT;
+        return 0;
+    }
 
     {
         if (match_files() < 0) return -1;
@@ -2880,11 +3143,12 @@ int ls_sync(const struct ls_opts *o, void *mem, size_t memsz, struct ls_result *
             if (!missing_track(&OT[i], NULL)) return fail("incomplete directory scan");
             r->removed++;
         }
-        pl_check();
-        if (pl_missing && pl_changed) return fail("cannot open /Playlists");
         if (todo || r->removed || pl_changed)
             for (i = 1; i < NOT; i++)
-                if (g32(OT[i].h + 16) <= g32(OT[i - 1].h + 16)) { unordered = 1; break; }
+                if (OT[i].id <= OT[i - 1].id) {
+                    unordered = 1;
+                    break;
+                }
         if (!todo && !r->removed && !pl_changed && !unordered) {
             r->kept = NF;
             r->tracks = NOT;
@@ -2900,13 +3164,28 @@ int ls_sync(const struct ls_opts *o, void *mem, size_t memsz, struct ls_result *
     g_unsigned_db = is_zero20(DB + 0x58);
     if (!g_unsigned_db) {
         uint8_t hs[20];
-        ls_hash58(o->fwid, DB, DBN, hs);
+        struct h58_ctx hash;
+        h58_init(&hash, o->fwid);
+        for (uint32_t pos = 0; pos < source.size; pos += WINDOW) {
+            uint32_t len = source.size - pos;
+            if (len > WINDOW)
+                len = WINDOW;
+            const uint8_t *data = db_at(pos, len);
+            if (!data)
+                return -1;
+            h58_upd(&hash, pos, data, len);
+        }
+        h58_fin(&hash, hs);
         if (LS_MEMCMP(hs, DB + 0x58, 20)) { r->badsig = 1; return fail("iTunesDB signature doesn't match this iPod"); }
     }
+    if (tmpl_hl < LS_MARK + 16)
+        return fail("iTunesDB track header too short");
     if ((r->playcounts = merge_playcounts(pcp)) < 0)
         return fail("invalid Play Counts");
 
-    NEW(T, (NOT + NF + 1) * sizeof *T);
+    if (load_albums() < 0)
+        return -1;
+    NEW(T, (NOT - nours_old + NF + 1) * sizeof *T);
     for (i = 0; i < NOT; i++)
         if (!OT[i].ours) T[NT++] = OT[i];
     for (int f = 0; f < NF; f++) {
@@ -2957,7 +3236,7 @@ int ls_sync(const struct ls_opts *o, void *mem, size_t memsz, struct ls_result *
                 c->id = art;
                 c->size = g32(row + 0x80);
             } else if (c->path && !c->owner &&
-                       (!(g16(row + LS_MARK + 6) & LS_F_NO_COVER) ||
+                       (!(g16(row + LS_MARK + 6) & LS_F_ART_CHECKED) ||
                         g32(row + LS_MARK + 12) != c->stamp)) {
                 c->owner = row;
                 pending++;
@@ -2973,7 +3252,11 @@ int ls_sync(const struct ls_opts *o, void *mem, size_t memsz, struct ls_result *
             uint8_t *row = F[f].row;
             if (!c || !row || (!c->id && r->art_error)) continue;
             uint16_t flags = g16(row + LS_MARK + 6);
-            uint16_t checked = c->id ? flags & ~LS_F_NO_COVER : flags | LS_F_NO_COVER;
+            uint16_t checked = flags | LS_F_ART_CHECKED;
+            if (c->id)
+                checked &= ~LS_F_NO_COVER;
+            else
+                checked |= LS_F_NO_COVER;
             int changed = flags != checked || g32(row + LS_MARK + 12) != c->stamp;
             if (c->id && g32(row + 0x160) != c->id) {
                 p32(row + 0x160, c->id);
@@ -3001,6 +3284,10 @@ int ls_sync(const struct ls_opts *o, void *mem, size_t memsz, struct ls_result *
         ls_remove(tmp);
         return -1;
     }
+    int close_result = ls_close(source.fd);
+    source.fd = -1;
+    if (close_result)
+        return fail("cannot close library");
     ls_remove(bak);
     if (ls_rename(dbp, bak) < 0) {
         ls_remove(tmp);
@@ -3017,4 +3304,13 @@ int ls_sync(const struct ls_opts *o, void *mem, size_t memsz, struct ls_result *
     if (r->playcounts) ls_remove(pending);
     r->wrote = 1;
     return 0;
+}
+
+int ls_sync(const struct ls_opts *o, void *mem, size_t memsz, struct ls_result *r)
+{
+    source = (struct reader){.fd = -1};
+    int result = sync_library(o, mem, memsz, r);
+    if (source.fd >= 0)
+        ls_close(source.fd);
+    return result;
 }

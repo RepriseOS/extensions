@@ -119,7 +119,11 @@ static void import_library(enum ls_request request)
     unsigned size = free_mb > 3 ? free_mb - 3 : 0;
     void *arena = NULL;
     while (size >= 3 && !(arena = rv_alloc(sync_self, size * mb))) size--;
+    static char log_line[96];
     if (!arena) {
+        rv_format(log_line, sizeof log_line,
+                  "Folder Sync allocation failed, free %u MiB", free_mb);
+        rv_log(log_line);
         ls_status("Not enough memory");
         return;
     }
@@ -138,6 +142,9 @@ static void import_library(enum ls_request request)
         rc = ls_sync(&options, arena, size * mb, &result);
     }
     rv_free(sync_self, arena);
+    rv_format(log_line, sizeof log_line, "iTunesDB %u bytes, free %u MiB, arena %u MiB",
+              (unsigned)result.db_bytes, free_mb, size);
+    rv_log(log_line);
     if (result.wrote && sync_flush()) {
         ls_status("Library flush failed");
         rv_log(status);
@@ -150,7 +157,6 @@ static void import_library(enum ls_request request)
         return;
     }
 
-    static char log_line[96];
     rv_format(log_line, sizeof log_line, "%d added, %d updated, %d moved, %d removed, %d skipped",
               result.added, result.updated, result.renamed, result.removed, result.skipped);
     rv_log(log_line);

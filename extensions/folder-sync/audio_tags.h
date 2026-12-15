@@ -7,15 +7,14 @@
  *   .wav               (RIFF WAVE: fmt, data, LIST/INFO, optional id3)
  *   .aif, .aiff, .aifc (FORM AIFF/AIFC: COMM 80-bit sr, NAME/AUTH, optional ID3)
  *
- * Included directly by libsync.c; uses tagbuf (bottom TAGLIM - 16384 for raw reads,
- * top 16384 as a per-file UTF-8 string pool). Zero heap allocations. */
+ * Included by libsync.c. The last 16 KiB of tagbuf holds per-file UTF-8 strings. */
 
 #ifndef FOLDERSYNC_AUDIO_TAGS_H
 #define FOLDERSYNC_AUDIO_TAGS_H
 
-#define AT_RAW_CAP   (tagbuf_cap - 16384u)
-#define AT_POOL_BASE (tagbuf_cap - 16384u)
 #define AT_POOL_CAP  16384u
+#define AT_RAW_CAP (tagbuf_cap - AT_POOL_CAP)
+#define AT_POOL_BASE AT_RAW_CAP
 
 #define FT_FLAC 0x464c4143u /* 'FLAC' */
 #define FT_M4A  0x4d344120u /* 'M4A ' */
@@ -269,15 +268,6 @@ static void at_parse_id3v2_buf(const uint8_t *buf, uint32_t len, uint8_t ver, ui
             else if (!LS_MEMCMP(fh, "TPOS", 4)) tidx = T_DISCNUMBER;
         }
 
-        if (ver >= 3 && !LS_MEMCMP(fh, "APIC", 4) && !picture_size) {
-            for (uint32_t k = 0; k + 3 <= fsz; k++) {
-                if (!LS_MEMCMP(buf + pos + k, "\xff\xd8\xff", 3)) {
-                    picture_offset = 10 + pos + k;
-                    picture_size = fsz - k;
-                    break;
-                }
-            }
-        }
         if (tidx >= 0 && !t->v[tidx] && fsz >= 2) {
             const uint8_t *d = buf + pos;
             uint32_t dl = fsz;
@@ -316,6 +306,64 @@ static void at_parse_id3v2_buf(const uint8_t *buf, uint32_t len, uint8_t ver, ui
             }
         }
         pos += fsz;
+    }
+}
+
+/* The ID3 frame length can exceed the tag scratch by several MiB. Keep
+ * the text pool at the end of tagbuf intact while walking the frame headers. */
+static void read_mp3_tags(int fd, uint32_t length, uint8_t ver, uint8_t flags,
+                          struct tags *tags)
+{
+    struct reader input = {
+        .fd = fd, .size = 10 + length, .data = aligned_buffer(tagbuf)};
+    uint32_t pos = 10, header = ver == 2 ? 6 : 10;
+    if (ver >= 3 && (flags & 0x40)) {
+        const uint8_t *ext = window_at(&input, pos, 4);
+        if (!ext)
+            return;
+        uint32_t bytes = ver == 3 ? at_be32(ext) : at_syncsafe(ext);
+        if (bytes > length)
+            return;
+        pos += bytes;
+        if (ver == 3)
+            pos += 4;
+    }
+    for (unsigned i = 0; i < 4096 && pos + header <= input.size; i++) {
+        const uint8_t *frame = window_at(&input, pos, header);
+        if (!frame || !frame[0])
+            break;
+        uint32_t left = input.size - pos - header;
+        uint32_t size;
+        if (ver == 2)
+            size = ((uint32_t)frame[3] << 16) | at_be16(frame + 4);
+        else if (ver == 4 && at_syncsafe(frame + 4) <= left)
+            size = at_syncsafe(frame + 4);
+        else
+            size = at_be32(frame + 4);
+        if (!size || size > left)
+            break;
+
+        if (frame[0] == 'T' && size <= WINDOW - header) {
+            frame = window_at(&input, pos, header + size);
+            if (!frame)
+                return;
+            at_parse_id3v2_buf(frame, header + size, ver, 0, tags);
+        } else if (!picture_size && ((ver >= 3 && !LS_MEMCMP(frame, "APIC", 4)) ||
+                                     (ver == 2 && !LS_MEMCMP(frame, "PIC", 3)))) {
+            uint32_t prefix = size < WINDOW ? size : WINDOW;
+            const uint8_t *data = window_at(&input, pos + header, prefix);
+            if (!data)
+                return;
+            for (uint32_t k = 0; k + 3 <= prefix; k++) {
+                if (LS_MEMCMP(data + k, "\xff\xd8\xff", 3) &&
+                    LS_MEMCMP(data + k, "\x89PN", 3))
+                    continue;
+                picture_offset = pos + header + k;
+                picture_size = size - k;
+                break;
+            }
+        }
+        pos += header + size;
     }
 }
 
@@ -579,9 +627,8 @@ static int read_mp3_audio(const char *path, struct audio_info *ai, struct tags *
         uint32_t footer = (h10[5] & 0x10u) ? 10u : 0u;
         audio_start = 10L + (long)tsz + (long)footer;
         if (audio_start > fsz) audio_start = fsz;
-        uint32_t rlen = tsz > AT_RAW_CAP ? AT_RAW_CAP : tsz;
-        if (rlen > 0 && ls_read(fd, tagbuf, (long)rlen) == (long)rlen)
-            at_parse_id3v2_buf(tagbuf, rlen, h10[3], h10[5], t);
+        if (tsz <= (uint32_t)fsz - 10)
+            read_mp3_tags(fd, tsz, h10[3], h10[5], t);
     }
 
     /* 2. Trailing ID3v1 fallback */
@@ -606,6 +653,8 @@ static int read_mp3_audio(const char *path, struct audio_info *ai, struct tags *
     /* 3. Scan for MPEG Layer III frame sync + optional Xing/Info/VBRI header */
     long scan_len = audio_end - audio_start;
     if (scan_len > 65536L) scan_len = 65536L;
+    if (scan_len > (long)AT_RAW_CAP)
+        scan_len = AT_RAW_CAP;
     if (scan_len < 4 || ls_seek(fd, audio_start) != audio_start) { ls_close(fd); return -1; }
     long got = ls_read(fd, tagbuf, scan_len);
     ls_close(fd);

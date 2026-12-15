@@ -30,6 +30,7 @@ struct ls_opts {
 };
 
 struct ls_result {
+    uint32_t db_bytes;
     int tracks;          /* tracks in the database afterwards */
     int audio;           /* audio files found under /Music */
     int videos;          /* .m4v and .mp4 files found under /TV Shows */
@@ -47,7 +48,7 @@ struct ls_result {
     char msg[96];        /* error, or empty */
 };
 
-/* mem: scratch memory, a few times the iTunesDB size plus room for the file list */
+/* mem: scratch memory, track and sort indexes, imported rows, file list and I/O buffers */
 int ls_sync(const struct ls_opts *o, void *mem, size_t memsz, struct ls_result *r);
 
 /* hash58 of a database image, also used to check the FireWire GUID */

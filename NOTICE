@@ -11,7 +11,8 @@ Extensions derived from the RepriseOS core and related work:
   from aurelian-th/ipod-things, source/firmware/extensions/foldersync at
   d6ef4e41c2c008ff990f68e2c8e536ca7549e2b1 (GPL-3.0-only).
   Its jpeg/ directory contains TJpgDec R0.03 (C) 2021 ChaN, distributed
-  under the license in jpeg/tjpgd.c.
+  under the license in jpeg/tjpgd.c. tinfl.h contains the public-domain
+  miniz v1.15 decompressor by Rich Geldreich from Rockbox xrick.
 - File Info derives from File Info by lgreitis.
 - Playback Queue derives from Play Next and Play Last by lgreitis and
   brilliant-alien. Its Up Next screen derives from Up Next by Alex Ball.

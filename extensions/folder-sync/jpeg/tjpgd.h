@@ -65,6 +65,7 @@ struct JDEC {
 	uint8_t* dptr;				/* Current data read ptr */
 	uint8_t* inbuf;				/* Bit stream input buffer */
 	uint8_t dbit;				/* Number of bits availavble in wreg or reading bit mask */
+	uint8_t progressive, dc_shift;
 	uint8_t scale;				/* Output scaling ratio */
 	uint8_t msx, msy;			/* MCU size in unit of block (width, height) */
 	uint8_t qtid[3];			/* Quantization table ID of each component, Y, Cb, Cr */

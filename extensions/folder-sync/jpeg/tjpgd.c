@@ -699,6 +699,39 @@ static void block_idct (
 /* Load all blocks in an MCU into working buffer                         */
 /*-----------------------------------------------------------------------*/
 
+/* Short inverse transforms operate on the low frequencies only. Constants
+ * include the inverse of the Arai factors already in the quantization table. */
+static inline void short_pass(const int32_t *src, unsigned stride, int32_t *out, unsigned side)
+{
+	int32_t dc = src[0], a = src[stride];
+	if (side == 2) {
+		int32_t odd = (a * 738) >> 10;
+		out[0] = dc + odd;
+		out[1] = dc - odd;
+		return;
+	}
+	int32_t b = src[stride * 2], c = src[stride * 3];
+	int32_t even = (b * 784) >> 10;
+	int32_t high = (a * 965 + c * 471) >> 10;
+	int32_t low = (a * 400 - c * 1138) >> 10;
+	out[0] = dc + even + high;
+	out[1] = dc - even + low;
+	out[2] = dc - even - low;
+	out[3] = dc + even - high;
+}
+
+static void short_idct(const int32_t *src, jd_yuv_t *dst, unsigned side)
+{
+	int32_t tmp[16], row[4];
+	for (unsigned x = 0; x < side; x++)
+		short_pass(src + x, 8, tmp + x * side, side);
+	for (unsigned y = 0; y < side; y++) {
+		short_pass(tmp + y, side, row, side);
+		for (unsigned x = 0; x < side; x++)
+			*dst++ = 128 + ((row[x] + 128) >> 8);
+	}
+}
+
 static JRESULT mcu_load (
 	JDEC* jd		/* Pointer to the decompressor object */
 )
@@ -711,7 +744,8 @@ static JRESULT mcu_load (
 
 
 	nby = jd->msx * jd->msy;	/* Number of Y blocks (1, 2 or 4) */
-	const int dc_only = JD_USE_SCALE && jd->scale == 3;
+	const unsigned side = 8 >> jd->scale;
+	const int dc_only = side == 1;
 	bp = jd->mcubuf;			/* Pointer to the first block of MCU */
 
 	for (blk = 0; blk < nby + 2; blk++) {	/* Get nby Y blocks and two C blocks */
@@ -737,10 +771,18 @@ static JRESULT mcu_load (
 				jd->dcv[cmp] = (int16_t)d;			/* Save current DC value for next block */
 			}
 			dqf = jd->qttbl[jd->qtid[cmp]];			/* De-quantizer table ID for this component */
-			tmp[0] = d * dqf[0] >> 8;				/* De-quantize, apply scale factor of Arai algorithm and descale 8 bits */
+			if (jd->progressive) {
+				d *= 1 << jd->dc_shift;
+				if (d < -2048 || d > 2047) return JDR_FMT1;
+				bp[0] = (jd_yuv_t)(((int64_t)d * dqf[0] >> 16) + 128);
+				bp += 64;
+				continue;
+			}
+			tmp[0] = (int32_t)((int64_t)d * dqf[0] >> 8);
 
 			/* Extract following 63 AC elements from input stream */
-			if (!dc_only) memset(&tmp[1], 0, 63 * sizeof (int32_t));
+			int ac = 0;
+			if (!dc_only) memset(tmp + 1, 0, 9 * (side - 1) * sizeof *tmp);
 			z = 1;		/* Top of the AC elements (in zigzag-order) */
 			do {
 				d = huffext(jd, id, 1);				/* Extract a huffman coded value (zero runs and bit length) */
@@ -756,20 +798,21 @@ static JRESULT mcu_load (
 					bc = 1 << (bc - 1);				/* MSB position */
 					if (!(d & bc)) d -= (bc << 1) - 1;	/* Restore negative value if needed */
 					i = Zig[z];						/* Get raster-order index */
-					tmp[i] = d * dqf[i] >> 8;		/* De-quantize, apply scale factor of Arai algorithm and descale 8 bits */
+					if ((i & 7) < side && (i >> 3) < side) {
+						tmp[i] = (int32_t)((int64_t)d * dqf[i] >> 8);
+						if (tmp[i] < -131072 || tmp[i] > 131072) return JDR_FMT1;
+						ac = 1;
+					}
 				}
 			} while (++z < 64);		/* Next AC element */
 
 			if (JD_FORMAT != 2 || !cmp) {	/* C components may not be processed if in grayscale output */
-				if (dc_only) {
-					bp[0] = (jd_yuv_t)((*tmp / 256) + 128);
-				} else if (z == 1) {
-					d = (jd_yuv_t)((*tmp / 256) + 128);
-					if (JD_FASTDECODE >= 1) {
-						for (i = 0; i < 64; bp[i++] = d) ;
-					} else {
-						memset(bp, d, 64);
-					}
+				if (tmp[0] > 65536 || tmp[0] < -65536) return JDR_FMT1;
+				if (!ac) {
+					d = (*tmp / 256) + 128;
+					for (i = 0; i < side * side; i++) bp[i] = d;
+				} else if (jd->scale) {
+					short_idct(tmp, bp, side);
 				} else {
 					block_idct(tmp, bp);	/* Apply IDCT and store the block to the MCU buffer */
 				}
@@ -816,7 +859,24 @@ static JRESULT mcu_output (
 	rect.top = y; rect.bottom = y + ry - 1;
 
 
-	if (!JD_USE_SCALE || jd->scale != 3) {	/* Not for 1/8 scaling */
+	if (jd->scale == 1 || jd->scale == 2) {
+		unsigned side = 8 >> jd->scale;
+		pix = (uint8_t *)jd->workbuf;
+		pc = jd->mcubuf + mx * my;
+		for (iy = 0; iy < (my >> jd->scale); iy++) {
+			for (ix = 0; ix < (mx >> jd->scale); ix++) {
+				unsigned block = (iy >= side ? jd->msx : 0) + (ix >= side);
+				unsigned luma = (iy & (side - 1)) * side + (ix & (side - 1));
+				unsigned chroma = (iy >> (jd->msy - 1)) * side + (ix >> (jd->msx - 1));
+				yy = jd->mcubuf[block * 64 + luma];
+				cb = pc[chroma] - 128;
+				cr = pc[chroma + 64] - 128;
+				*pix++ = BYTECLIP(yy + ((int)(1.402 * CVACC) * cr / CVACC));
+				*pix++ = BYTECLIP(yy - ((int)(0.344 * CVACC) * cb + (int)(0.714 * CVACC) * cr) / CVACC);
+				*pix++ = BYTECLIP(yy + ((int)(1.772 * CVACC) * cb / CVACC));
+			}
+		}
+	} else if (!jd->scale) {
 		pix = (uint8_t*)jd->workbuf;
 
 		if (JD_FORMAT != 2) {	/* RGB output (build an RGB MCU from Y/C component) */
@@ -858,39 +918,6 @@ static JRESULT mcu_output (
 						*pix++ = BYTECLIP(*py++);	/* Get and store a Y value as grayscale */
 					} else {
 						*pix++ = *py++;				/* Get and store a Y value as grayscale */
-					}
-				}
-			}
-		}
-
-		/* Descale the MCU rectangular if needed */
-		if (JD_USE_SCALE && jd->scale) {
-			unsigned int x, y, r, g, b, s, w, a;
-			uint8_t *op;
-
-			/* Get averaged RGB value of each square correcponds to a pixel */
-			s = jd->scale * 2;	/* Number of shifts for averaging */
-			w = 1 << jd->scale;	/* Width of square */
-			a = (mx - w) * (JD_FORMAT != 2 ? 3 : 1);	/* Bytes to skip for next line in the square */
-			op = (uint8_t*)jd->workbuf;
-			for (iy = 0; iy < my; iy += w) {
-				for (ix = 0; ix < mx; ix += w) {
-					pix = (uint8_t*)jd->workbuf + (iy * mx + ix) * (JD_FORMAT != 2 ? 3 : 1);
-					r = g = b = 0;
-					for (y = 0; y < w; y++) {	/* Accumulate RGB value in the square */
-						for (x = 0; x < w; x++) {
-							r += *pix++;	/* Accumulate R or Y (monochrome output) */
-							if (JD_FORMAT != 2) {	/* RGB output? */
-								g += *pix++;	/* Accumulate G */
-								b += *pix++;	/* Accumulate B */
-							}
-						}
-						pix += a;
-					}							/* Put the averaged pixel value */
-					*op++ = (uint8_t)(r >> s);	/* Put R or Y (monochrome output) */
-					if (JD_FORMAT != 2) {	/* RGB output? */
-						*op++ = (uint8_t)(g >> s);	/* Put G */
-						*op++ = (uint8_t)(b >> s);	/* Put B */
 					}
 				}
 			}
@@ -1021,10 +1048,13 @@ JRESULT jd_prepare (
 		ofs += 4 + len;		/* Number of bytes loaded */
 
 		switch (marker & 0xFF) {
-		case 0xC0:	/* SOF0 (baseline JPEG) */
+		case 0xC2:  /* Progressive preview from the first interleaved DC scan. */
+		case 0xC0:
+			jd->progressive = marker == 0xffc2;
 			if (len > JD_SZBUF) return JDR_MEM2;
 			if (jd->infunc(jd, seg, len) != len) return JDR_INP;	/* Load segment data */
 
+			if (len < 6 || seg[0] != 8 || len != 6u + 3u * seg[5]) return JDR_FMT3;
 			jd->width = LDB_WORD(&seg[3]);		/* Image width in unit of pixel */
 			jd->height = LDB_WORD(&seg[1]);		/* Image height in unit of pixel */
 			jd->ncomp = seg[5];					/* Number of color components */
@@ -1074,16 +1104,18 @@ JRESULT jd_prepare (
 			if (jd->infunc(jd, seg, len) != len) return JDR_INP;	/* Load segment data */
 
 			if (!jd->width || !jd->height) return JDR_FMT1;	/* Err: Invalid image size */
-			if (seg[0] != jd->ncomp) return JDR_FMT3;		/* Err: Wrong color components */
+			if (len != 4u + 2u * jd->ncomp || seg[0] != jd->ncomp) return JDR_FMT3;		/* Err: Wrong color components */
 
-			/* Check if all tables corresponding to each components have been loaded */
+			if (jd->progressive) {
+				if (seg[len - 3] || seg[len - 2] || seg[len - 1] > 13) return JDR_FMT3;
+				jd->dc_shift = seg[len - 1];
+			}
 			for (i = 0; i < jd->ncomp; i++) {
-				b = seg[2 + 2 * i];	/* Get huffman table ID */
-				if (b != 0x00 && b != 0x11)	return JDR_FMT3;	/* Err: Different table number for DC/AC element */
-				n = i ? 1 : 0;							/* Component class */
-				if (!jd->huffbits[n][0] || !jd->huffbits[n][1]) {	/* Check huffman table for this component */
-					return JDR_FMT1;					/* Err: Nnot loaded */
-				}
+				n = i ? 1 : 0;
+				b = seg[2 + 2 * i];
+				if (b != (jd->progressive ? n * 16 : n * 17)) return JDR_FMT3;
+				if (!jd->huffbits[n][0] || (!jd->progressive && !jd->huffbits[n][1]))
+					return JDR_FMT1;
 				if (!jd->qttbl[jd->qtid[i]]) {			/* Check dequantizer table for this component */
 					return JDR_FMT1;					/* Err: Not loaded */
 				}
@@ -1108,7 +1140,6 @@ JRESULT jd_prepare (
 			return JDR_OK;		/* Initialization succeeded. Ready to decompress the JPEG image. */
 
 		case 0xC1:	/* SOF1 */
-		case 0xC2:	/* SOF2 */
 		case 0xC3:	/* SOF3 */
 		case 0xC5:	/* SOF5 */
 		case 0xC6:	/* SOF6 */
@@ -1148,6 +1179,7 @@ JRESULT jd_decomp (
 
 
 	if (scale > (JD_USE_SCALE ? 3 : 0)) return JDR_PAR;
+	if (jd->progressive && scale != 3) return JDR_PAR;
 	jd->scale = scale;
 
 	mx = jd->msx * 8; my = jd->msy * 8;			/* Size of the MCU (pixel) */

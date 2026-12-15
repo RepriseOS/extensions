@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unicodedata
 import wave
+import zlib
 from pathlib import Path
 
 extension = Path(__file__).resolve().parents[1]
@@ -52,6 +53,58 @@ def flac(path, channels=2):
         ">Q", header, 10, (44100 << 44) | ((channels - 1) << 41) | (15 << 36) | 44100
     )
     path.write_bytes(b"fLaC\x80\0\0\x22" + header + bytes(8))
+
+
+def desktop_library(count, padding):
+    tracks = record(b"mhlt", 92, count)
+    for i in range(1, count + 1):
+        strings = bytearray()
+        for kind, value in (
+            (1, f"Song {i:05}"),
+            (8, "a" * padding),
+            (2, f":iPod_Control:Music:F00:{i:05}.mp3"),
+        ):
+            text = value.encode("utf-16le")
+            strings += record(b"mhod", 24, 40 + len(text), kind)
+            strings += struct.pack("<4I", 1, len(text), 1, 0) + text
+        row = record(b"mhit", 624, 624 + len(strings), 3, i)
+        struct.pack_into("<Q", row, 0x70, i + 100)
+        tracks += row + strings
+    base = library()
+    result = base[:244] + section(1, tracks) + base[244 + 96 + 92 :]
+    struct.pack_into("<I", result, 8, len(result))
+    return result
+
+
+def red_png(side):
+    def chunk(tag, data):
+        return (
+            struct.pack(">I", len(data))
+            + tag
+            + data
+            + struct.pack(">I", zlib.crc32(tag + data))
+        )
+
+    header = struct.pack(">2I5B", side, side, 8, 2, 0, 0, 0)
+    data = zlib.compress((b"\0" + b"\xff\0\0" * side) * side)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", data[:100])
+        + chunk(b"IDAT", data[100:])
+        + chunk(b"IEND", b"")
+    )
+
+
+def tagged_mp3(picture):
+    def frame(name, data):
+        return name + struct.pack(">IH", len(data), 0) + data
+
+    tags = frame(b"APIC", b"\0image/jpeg\0\3\0" + picture) + frame(
+        b"TIT2", b"\3After picture"
+    )
+    length = bytes((len(tags) >> shift) & 127 for shift in (21, 14, 7, 0))
+    return b"ID3\3\0\0" + length + tags + (b"\xff\xfb\x90\0" + bytes(413)) * 4
 
 
 def run(*expected, fail=False, **env):
@@ -134,7 +187,9 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     reboot.write_bytes(b"RBR1")
     run("reboot=1", EJECT="1")
     assert db.read_bytes() == library() and reboot.read_bytes() == b"RBR1"
-    run("added=2", "verified=1", "progress=2/2")
+    run("wrote=0", "db_reads=2", "mismatch", fail=True, DB_BAD_READS="2")
+    assert db.read_bytes() == library()
+    run("added=2", "verified=1", "progress=2/2", "db_reads=2", DB_BAD_READS="1")
     assert reboot.read_bytes() == b"RBR1"
     for invalid in (b"", b"RBR", b"RBR2", b"RBR1\n"):
         reboot.write_bytes(invalid)
@@ -409,6 +464,133 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     wav(root / "Music/Duplicate.wav")
     run("added=1", "moved=0", "removed=2", "verified=1")
     run("wrote=0")
+    root = original_root
+
+    for count, padding, budget in ((4000, 1880, "3"), (20000, 1880, "8")):
+        root = original_root / f"desktop-{count}"
+        db = root / "iPod_Control/iTunes/iTunesDB"
+        db.parent.mkdir(parents=True)
+        desktop = desktop_library(count, padding)
+        assert len(desktop) > 4500 * count
+        db.write_bytes(desktop)
+        if count == 4000:
+            run("wrote=0", SIGN="1")
+            desktop = db.read_bytes()
+        run("wrote=0", f"tracks={count}", EJECT="1", MB="3")
+        assert db.read_bytes() == desktop
+        folder = root / "Music/One"
+        folder.mkdir(parents=True)
+        wav(folder / "New.wav")
+        old_end = desktop.index(b"mhsd", desktop.index(b"mhit"))
+        first = desktop.index(b"mhit")
+        counts = db.parent / "Play Counts"
+        counts.write_bytes(
+            record(b"mhdp", 96, 28, count)
+            + struct.pack("<7I", 3, 0, 0, 80, 0, 0, 0)
+            + bytes(28 * (count - 1))
+        )
+        run("wrote=0", "cannot", "read", fail=True, MB=budget, DB_READ_FAIL="1")
+        assert db.read_bytes() == desktop and counts.exists()
+        retry = {"DB_BAD_READS": "1"} if count == 4000 else {}
+        run("added=1", "verified=1", f"tracks={count + 1}", MB=budget, **retry)
+        written = db.read_bytes()
+        assert written[first + 31] == 80 and written[first + 80] == 3
+        assert written[first + 624 : old_end] == desktop[first + 624 : old_end]
+        assert not counts.exists()
+        check = {"SIGNED_IMAGE": "1"} if count == 4000 else {}
+        run("wrote=0", "probes=0", MB=budget, CHECK_IMAGE="1", **check)
+        assert db.read_bytes() == written
+        print(
+            f"{count} desktop tracks, {len(desktop)} bytes, mixed update in {budget} MiB passed"
+        )
+
+    root = original_root / "big-art"
+    db = root / "iPod_Control/iTunes/iTunesDB"
+    db.parent.mkdir(parents=True)
+    db.write_bytes(library())
+    art = root / "iPod_Control/Artwork"
+    art.mkdir()
+    index = art / "ArtworkDB"
+    pos = original.index(b"mhii")
+    size = struct.unpack_from("<I", original, pos + 8)[0]
+    large = bytearray(original[:pos])
+    for i in range(6000):
+        off = len(large)
+        large += original[pos : pos + size]
+        struct.pack_into("<IQ", large, off + 16, 100 + i, 100 + i)
+    large += original[pos + size :]
+    struct.pack_into("<I", large, 8, len(large))
+    struct.pack_into("<I", large, 28, 6100)
+    struct.pack_into("<I", large, 132 + 8, 188 + size * 6000)
+    struct.pack_into("<I", large, 132 + 96 + 8, 6000)
+    index.write_bytes(large)
+    for side in (1000, 1280, 2000, 3000, 4104):
+        folder = root / f"Music/{side}"
+        folder.mkdir(parents=True)
+        wav(folder / "Track.wav")
+        image = gray.replace(
+            struct.pack(">HH", 1280, 1280), struct.pack(">HH", side, side)
+        )
+        image = image[:-2] + bytes((side // 8) ** 2 // 4 + 8) + image[-2:]
+        (folder / "cover.jpg").write_bytes(image)
+    folder = root / "Music/Progressive"
+    folder.mkdir()
+    wav(folder / "Track.wav")
+    (folder / "cover.jpg").write_bytes(
+        b"\xff\xd8"
+        + segment(0xFFDB, b"\0" + bytes([1]) * 64)
+        + segment(0xFFC2, struct.pack(">BHHBBBB", 8, 1280, 1280, 1, 1, 0x11, 0))
+        + segment(0xFFC4, b"\0\1" + bytes(16) + b"\x10\1" + bytes(16))
+        + segment(0xFFDA, bytes([1, 1, 0, 0, 0, 0]))
+        + bytes(160 * 160 // 8)
+        + segment(0xFFDA, bytes([1, 1, 0, 1, 63, 0]))
+        + bytes(160 * 160 // 8)
+        + b"\xff\xd9"
+    )
+    folder = root / "Music/PNG"
+    folder.mkdir()
+    wav(folder / "Track.wav")
+    (folder / "cover.png").write_bytes(red_png(1024))
+    # APP segments keep the JPEG valid while pushing the next tag past 1 MiB.
+    big = jpeg[:2] + segment(0xFFE2, bytes(60000)) * 19 + jpeg[2:]
+    folder = root / "Music/MP3"
+    folder.mkdir()
+    (folder / "Track.mp3").write_bytes(tagged_mp3(big))
+    folder = root / "Music/FLAC"
+    folder.mkdir()
+    track = folder / "Track.flac"
+    flac(track)
+    block = struct.pack(">8I", 3, 0, 0, 8, 8, 24, 0, len(big)) + big
+    comment = b"TITLE=Beyond picture"
+    tags = struct.pack("<III", 0, 1, len(comment)) + comment
+    track.write_bytes(
+        track.read_bytes()[:-8].replace(b"fLaC\x80", b"fLaC\0")
+        + b"\x06"
+        + len(block).to_bytes(3, "big")
+        + block
+        + b"\x84"
+        + len(tags).to_bytes(3, "big")
+        + tags
+        + bytes(8)
+    )
+    run("added=9", "artwork=9/9", "verified=1", MB="3")
+    assert index.read_bytes().count(b"mhii") == 6009
+    assert index.read_bytes()[pos : pos + size * 6000] == large[pos : pos + size * 6000]
+    assert "After picture".encode("utf-16le") in db.read_bytes()
+    assert "Beyond picture".encode("utf-16le") in db.read_bytes()
+    pixels = (art / "F1060_6100.ithmb").read_bytes()
+    assert pixels.count(b"\0\xf8" * (320 * 320)) == 3
+    assert pixels.count(b"\x10\x84" * (320 * 320)) == 6
+    run("wrote=0", "artwork=0/0", MB="3")
+    # A previous release cached an unsupported picture. Retry it just once.
+    legacy = bytearray(db.read_bytes())
+    pos = legacy.index(b"mhit")
+    struct.pack_into("<I", legacy, pos + 0x160, 0)
+    struct.pack_into("<H", legacy, pos + 0x258 + 6, 8)
+    db.write_bytes(legacy)
+    run("added=0", "artwork=1/1", "verified=1", MB="3")
+    run("wrote=0", "artwork=0/0", MB="3")
+    print("Large covers, trailing tags and streamed ArtworkDB passed")
     root = original_root
 
     if os.getenv("FOLDER_SYNC_STRESS"):

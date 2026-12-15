@@ -2,11 +2,11 @@
 /* Append new images to the Classic ArtworkDB. Existing records and thumbnail
  * files remain valid if the subsequent music database swap fails. */
 #include "libsync.h"
+#include "reader.h"
 #include "covers.h"
 #include "jpeg/tjpgd.h"
 #ifdef __arm__
 #include "osos-2.0.5.h"
-#include "port.h"
 #include "rv_libc.h"
 #define snprintf rv_format
 #else
@@ -14,20 +14,34 @@
 #include <string.h>
 #endif
 
-enum { SIDE = 320, FORMATS = 4, WORK = 16384, MAX_COVERS = 4096, MAX_SIDE = 4096 };
-enum { CACHE_LINE_BYTES = 32, RETRY_BYTES = 256 };
+enum {
+    SIDE = 320,
+    FORMATS = 4,
+    WORK = 16384,
+    MAX_COVERS = 4096,
+    MAX_SIDE = 8192,
+    STRIDE = MAX_SIDE / 8
+};
 static const unsigned format[] = {1055, 1060, 1061, 1068};
 static const unsigned side[] = {128, 320, 56, 128};
+
+#include "png.h"
+
+struct sample {
+    uint16_t index, weight;
+};
 
 struct raster {
     int fd;
     int read_error;
     uint32_t position, end;
-    unsigned width, height, left, top;
+    unsigned width, height, left, top, cols, rows, next;
+    struct sample x[SIDE], y[SIDE];
     uint32_t last_yield;
     uint16_t pixels[SIDE * SIDE];
     union {
-        uint16_t edge[MAX_SIDE + 1];
+        struct png png;
+        uint8_t lines[17][STRIDE * 3];
         uint16_t small[128 * 128];
     };
     uint32_t pool[WORK / 4];
@@ -65,55 +79,119 @@ static size_t input(JDEC *jd, uint8_t *out, size_t count)
     return count;
 }
 
+static void samples(struct sample *map, unsigned in, unsigned out)
+{
+    for (unsigned i = 0; i < out; i++) {
+        unsigned center = (2 * i + 1) * in * 128 / out;
+        unsigned at = center < 128 ? 0 : center - 128;
+        if (at >= (in - 1) * 256)
+            at = (in - 1) * 256;
+        map[i] = (struct sample){at >> 8, at & 255};
+    }
+}
+
+static void prepare(struct raster *r, unsigned width, unsigned height)
+{
+    unsigned span = width > height ? width : height;
+    r->width = width;
+    r->height = height;
+    r->cols = (width * SIDE + span / 2) / span;
+    r->rows = (height * SIDE + span / 2) / span;
+    r->left = (SIDE - r->cols) / 2;
+    r->top = (SIDE - r->rows) / 2;
+    r->next = 0;
+    samples(r->x, width, r->cols);
+    samples(r->y, height, r->rows);
+    memset(r->pixels, 0, sizeof r->pixels);
+}
+
+static unsigned blend(unsigned a, unsigned b, unsigned weight)
+{
+    return (a * (256 - weight) + b * weight + 128) >> 8;
+}
+
+static void resize_row(struct raster *r, const uint8_t *a, const uint8_t *b)
+{
+    uint16_t *dst = r->pixels + (r->top + r->next) * SIDE + r->left;
+    unsigned wy = r->y[r->next++].weight;
+    if (r->width == r->cols && !wy) {
+        for (unsigned x = 0; x < r->cols; x++, a += 3)
+            dst[x] = ((a[0] >> 3) << 11) | ((a[1] >> 2) << 5) | (a[2] >> 3);
+        return;
+    }
+    for (unsigned x = 0; x < r->cols; x++) {
+        unsigned i = 3 * r->x[x].index, wx = r->x[x].weight;
+        unsigned j = wx ? i + 3 : i;
+        unsigned rgb[3];
+        for (unsigned k = 0; k < 3; k++)
+            rgb[k] =
+                blend(blend(a[i + k], a[j + k], wx), blend(b[i + k], b[j + k], wx), wy);
+        dst[x] = ((rgb[0] >> 3) << 11) | ((rgb[1] >> 2) << 5) | (rgb[2] >> 3);
+    }
+}
+
+/* JPEG arrives in tiles. Retain the last row of each strip for interpolation. */
 static int output(JDEC *jd, void *bitmap, JRECT *rect)
 {
     struct raster *r = jd->device;
     const uint8_t *src = bitmap;
     if (rect->bottom >= r->height || rect->right >= r->width) return 0;
     if (!rect->left) yield_if_due(r);
+    unsigned bytes = 3 * (rect->right - rect->left + 1);
     for (unsigned y = rect->top; y <= rect->bottom; y++) {
-        unsigned y0 = r->top + r->edge[y];
-        unsigned y1 = r->top + r->edge[y + 1];
-        for (unsigned x = rect->left; x <= rect->right; x++, src += 3) {
-            unsigned x0 = r->left + r->edge[x];
-            unsigned x1 = r->left + r->edge[x + 1];
-            uint16_t color = ((src[0] >> 3) << 11) | ((src[1] >> 2) << 5) | (src[2] >> 3);
-            for (unsigned row = y0; row < y1; row++)
-                for (unsigned col = x0; col < x1; col++)
-                    r->pixels[row * SIDE + col] = color;
-        }
+        memcpy(r->lines[1 + y - rect->top] + 3 * rect->left, src, bytes);
+        src += bytes;
     }
+    if (rect->right + 1u != r->width)
+        return 1;
+    while (r->next < r->rows) {
+        struct sample y = r->y[r->next];
+        unsigned last = y.index + (y.weight != 0);
+        if (last > rect->bottom)
+            break;
+        resize_row(r, r->lines[1 + y.index - rect->top],
+                   r->lines[1 + last - rect->top]);
+    }
+    memcpy(r->lines[0], r->lines[1 + rect->bottom - rect->top], 3 * r->width);
     return 1;
 }
+
+#include "png.inc"
 
 static int decode(struct raster *r, const char *root, struct cover *cover)
 {
     static char path[1024];
     if (!ls_path(path, sizeof path, root, cover->path)) return -1;
+    if (cover->offset > INT32_MAX || cover->size > INT32_MAX - cover->offset)
+        return 0;
     r->fd = ls_open_r(path);
     if (r->fd < 0) return -1;
     r->position = cover->offset;
     r->end = cover->offset + cover->size;
     int ok = 0;
     JDEC jd = {0};
+    jd.device = r;
+    uint8_t magic[8] = {0};
     r->read_error = ls_seek(r->fd, r->position) < 0;
-    if (!r->read_error && jd_prepare(&jd, input, r->pool, WORK, r) == JDR_OK &&
-        jd.width && jd.height && jd.width <= MAX_SIDE && jd.height <= MAX_SIDE) {
-        unsigned scale = 0;
-        /* At 1/8 TJpgDec can skip the inverse transform and full RGB conversion. */
-        if (jd.width >= 1280 && jd.height >= 1280) {
-            scale = 3;
-        } else if (jd.width >= 640 && jd.height >= 640) {
-            scale = 1;
+    if (!r->read_error && input(&jd, magic, 8) == 8 &&
+        !memcmp(magic, "\x89PNG\r\n\x1a\n", 8)) {
+        ok = decode_png(r, &jd);
+    } else if (!r->read_error && magic[0] == 0xff && magic[1] == 0xd8) {
+        r->position = cover->offset;
+        r->read_error = ls_seek(r->fd, r->position) < 0;
+        if (!r->read_error && jd_prepare(&jd, input, r->pool, WORK, r) == JDR_OK &&
+            jd.width && jd.height && jd.width <= MAX_SIDE && jd.height <= MAX_SIDE) {
+            unsigned span = jd.width > jd.height ? jd.width : jd.height;
+            unsigned scale = 0;
+            while (scale < 3 && (span >> (scale + 1)) >= SIDE)
+                scale++;
+            if (jd.progressive)
+                scale = 3;
+            if ((jd.width >> scale) && (jd.height >> scale)) {
+                prepare(r, jd.width >> scale, jd.height >> scale);
+                ok = jd_decomp(&jd, output, scale) == JDR_OK && r->next == r->rows;
+            }
         }
-        r->width = jd.width >> scale;
-        r->height = jd.height >> scale;
-        unsigned span = r->width > r->height ? r->width : r->height;
-        for (unsigned i = 0; i <= span; i++) r->edge[i] = i * SIDE / span;
-        r->left = (SIDE - r->edge[r->width]) / 2;
-        r->top = (SIDE - r->edge[r->height]) / 2;
-        memset(r->pixels, 0, sizeof r->pixels);
-        ok = jd_decomp(&jd, output, scale) == JDR_OK;
     }
     if (ls_close(r->fd) || r->read_error) return -1;
     return ok;
@@ -160,16 +238,17 @@ static uint32_t blank(uint8_t *db)
 }
 
 struct layout {
-    uint8_t *section, *list;
-    uint32_t end, next;
+    uint32_t section, list, length, count, end, next;
     unsigned height[FORMATS];
 };
 
 /* Leave unfamiliar databases alone, including photo relationships and
  * thumbnail layouts other than the four Classic sizes. */
-static int layout(uint8_t *db, uint32_t bytes, struct layout *out)
+static int layout(struct reader *src, struct layout *out)
 {
-    if (bytes < 52 || memcmp(db, "mhfd", 4) || get(db + 8) != bytes || get(db + 20) != 3)
+    uint32_t bytes = src->size;
+    const uint8_t *db = window_at(src, 0, 52);
+    if (!db || memcmp(db, "mhfd", 4) || get(db + 8) != bytes || get(db + 20) != 3)
         return 0;
     unsigned seen = 0, formats = 0;
     out->next = get(db + 28);
@@ -177,27 +256,33 @@ static int layout(uint8_t *db, uint32_t bytes, struct layout *out)
     uint32_t p = get(db + 4);
     if (p < 52 || p > bytes) return 0;
     while (p < bytes) {
-        uint8_t *s = db + p;
-        if (bytes - p < 16 || memcmp(s, "mhsd", 4)) return 0;
+        const uint8_t *s = window_at(src, p, 16);
+        if (!s || memcmp(s, "mhsd", 4))
+            return 0;
         uint32_t h = get(s + 4), len = get(s + 8), kind = get(s + 12);
         if (len > bytes - p || h < 16 || h > len || len - h < 12 || kind < 1 || kind > 3)
             return 0;
-        uint8_t *list = s + h;
+        const uint8_t *list = window_at(src, p + h, 12);
+        if (!list)
+            return 0;
         uint32_t start = get(list + 4), count = get(list + 8);
         if (start < 12 || start > len - h || seen & (1u << kind)) return 0;
         seen |= 1u << kind;
         if (kind == 1) {
             if (memcmp(list, "mhli", 4)) return 0;
-            out->section = s;
-            out->list = list;
+            out->section = p;
+            out->length = len;
+            out->list = p + h;
+            out->count = count;
             out->end = p + len;
         }
         if (kind == 2 && (count || memcmp(list, "mhla", 4))) return 0;
         if (kind == 3 && memcmp(list, "mhlf", 4)) return 0;
         uint32_t off = h + start;
         for (uint32_t j = 0; j < count; j++) {
-            uint8_t *row = s + off;
-            if (len - off < 24 || get(row + 8) < 24 || get(row + 8) > len - off) return 0;
+            const uint8_t *row = window_at(src, p + off, 24);
+            if (!row || len - off < 24 || get(row + 8) < 24 || get(row + 8) > len - off)
+                return 0;
             uint32_t id = get(row + 16);
             if (kind == 1) {
                 if (memcmp(row, "mhii", 4) || id >= 0x7fffffff) return 0;
@@ -274,16 +359,32 @@ static int write_all(int fd, const uint8_t *data, uint32_t bytes);
 
 static int write_pixels(struct raster *r, struct shard *files)
 {
-    for (int i = 0; i < FORMATS; i++) {
-        unsigned width = side[i], height = files[i].height;
+    /* The two 128px formats share the same pixels. */
+    static const unsigned order[FORMATS] = {0, 3, 1, 2};
+    for (int index = 0; index < FORMATS; index++) {
+        unsigned i = order[index], width = side[i], height = files[i].height;
         const uint16_t *pixels = r->pixels;
-        if (width != SIDE) {
-            uint16_t column[128];
-            for (unsigned x = 0; x < width; x++) column[x] = x * SIDE / width;
+        if (i == 3)
+            pixels = r->small;
+        else if (width != SIDE) {
             for (unsigned y = 0; y < height; y++) {
-                const uint16_t *src = pixels + y * SIDE / height * SIDE;
-                for (unsigned x = 0; x < width; x++)
-                    r->small[y * width + x] = src[column[x]];
+                unsigned y0 = y * SIDE / height, y1 = (y + 1) * SIDE / height;
+                for (unsigned x = 0; x < width; x++) {
+                    unsigned x0 = x * SIDE / width, x1 = (x + 1) * SIDE / width;
+                    unsigned red = 0, green = 0, blue = 0;
+                    for (unsigned j = y0; j < y1; j++) {
+                        for (unsigned k = x0; k < x1; k++) {
+                            uint16_t color = pixels[j * SIDE + k];
+                            red += color >> 11;
+                            green += (color >> 5) & 63;
+                            blue += color & 31;
+                        }
+                    }
+                    unsigned n = (x1 - x0) * (y1 - y0);
+                    r->small[y * width + x] = ((red + n / 2) / n << 11) |
+                                              ((green + n / 2) / n << 5) |
+                                              ((blue + n / 2) / n);
+                }
             }
             pixels = r->small;
         }
@@ -317,17 +418,6 @@ static int write_all(int fd, const uint8_t *data, uint32_t bytes)
     return 1;
 }
 
-static int flush_artwork(void)
-{
-#ifdef __arm__
-    int result = sync_flush();
-    Scheduler_YieldOrDelay(1);
-    return result;
-#else
-    return 0;
-#endif
-}
-
 static const uint32_t fnv_basis = 2166136261u;
 
 static uint32_t checksum(uint32_t hash, const uint8_t *data, uint32_t bytes)
@@ -337,17 +427,11 @@ static uint32_t checksum(uint32_t hash, const uint8_t *data, uint32_t bytes)
     return hash;
 }
 
-/* OSOS read-ahead can leave a stale cache line on unaligned destinations. */
-static uint8_t *aligned_buffer(void *storage)
-{
-    const uintptr_t mask = CACHE_LINE_BYTES - 1;
-    return (uint8_t *)(((uintptr_t)storage + mask) & ~mask);
-}
-
 static const char *verify_staged(uint32_t expected, uint32_t size, struct raster *r, uint32_t chunk)
 {
     /* Decoding is finished. Reuse the pixel storage with room for alignment. */
-    _Static_assert(sizeof r->pixels >= WORK + CACHE_LINE_BYTES - 1, "artwork read buffer too small");
+    _Static_assert(sizeof r->pixels >= WINDOW + ALIGNMENT - 1,
+                   "artwork read buffer too small");
     uint8_t *buffer = aligned_buffer(r->pixels);
 
     int fd = ls_open_r(staged);
@@ -367,7 +451,8 @@ static const char *verify_staged(uint32_t expected, uint32_t size, struct raster
             break;
         }
         actual = checksum(actual, buffer, n);
-        if (off % WORK == 0) yield_if_due(r);
+        if (off % WINDOW == 0)
+            yield_if_due(r);
     }
 
     if (ls_close(fd)) return "Artwork close failed";
@@ -378,23 +463,110 @@ static const char *verify_staged(uint32_t expected, uint32_t size, struct raster
 static int move_file(const char *from, const char *to)
 {
     if (!ls_rename(from, to)) return 1;
-    flush_artwork();
+    flush_for_readback();
     return !ls_rename(from, to);
 }
 
-static const char *publish(const uint8_t *db, uint32_t size, int replace, struct raster *r)
+struct output_index {
+    int fd;
+    uint32_t hash, used;
+    uint8_t *buffer;
+};
+
+static int append(struct output_index *out, const uint8_t *data, uint32_t size)
 {
-    /* Verify against the same pre-write image even if a retry is needed. */
-    uint32_t expected = checksum(fnv_basis, db, size);
+    out->hash = checksum(out->hash, data, size);
+    while (size) {
+        uint32_t n = WINDOW - out->used;
+        if (n > size)
+            n = size;
+        memcpy(out->buffer + out->used, data, n);
+        data += n;
+        size -= n;
+        out->used += n;
+        if (out->used == WINDOW) {
+            if (!write_all(out->fd, out->buffer, WINDOW))
+                return 0;
+            out->used = 0;
+        }
+    }
+    return 1;
+}
+
+static int copy_range(struct output_index *out, struct reader *src, uint32_t pos,
+                      uint32_t end)
+{
+    while (pos < end) {
+        const uint8_t *data = window_at(src, pos, 1);
+        if (!data)
+            return 0;
+        uint32_t next = src->base + src->valid;
+        if (next > end)
+            next = end;
+        if (!append(out, data, next - pos))
+            return 0;
+        pos = next;
+    }
+    return 1;
+}
+
+static int write_index(struct output_index *out, struct reader *src,
+                       const struct layout *info, struct cover *covers,
+                       uint32_t initial, uint32_t added, struct raster *r)
+{
+    uint32_t count = info->next - initial;
+    const uint32_t offsets[] = {8, 28, info->section + 8, info->list + 8};
+    const uint32_t values[] = {src->size + added, info->next, info->length + added,
+                               info->count + count};
+    uint32_t pos = 0;
+    for (unsigned i = 0; i < 4; i++) {
+        if (!copy_range(out, src, pos, offsets[i]) ||
+            !append(out, (const uint8_t *)&values[i], 4))
+            return 0;
+        pos = offsets[i] + 4;
+    }
+    if (!copy_range(out, src, pos, info->end))
+        return 0;
+    uint8_t *row = (uint8_t *)r->small;
+    uint32_t index = 0;
+    for (struct cover *c = covers; c; c = c->next) {
+        if (!c->owner || c->id < initial)
+            continue;
+        if (c->id != initial + index)
+            return 0;
+        unsigned length = image(row, c, files, index++);
+        if (!append(out, row, length))
+            return 0;
+        yield_if_due(r);
+    }
+    return index == count && copy_range(out, src, info->end, src->size) &&
+           write_all(out->fd, out->buffer, out->used);
+}
+
+static const char *publish(struct reader *src, const struct layout *info,
+                           struct cover *covers, uint32_t initial, uint32_t added,
+                           struct raster *r)
+{
+    uint32_t size = src->size + added;
+    int replace = src->fd >= 0;
     ls_remove(staged);
     int fd = ls_open_w(staged);
     if (fd < 0) return "Cannot create artwork index";
-    int written = write_all(fd, db, size);
+    struct output_index out = {fd, fnv_basis, 0, aligned_buffer(r->pixels)};
+    int written = write_index(&out, src, info, covers, initial, added, r);
+    if (replace) {
+        if (ls_close(src->fd))
+            written = 0;
+        src->fd = -1;
+    }
     if (ls_close(fd) || !written) return "Artwork write failed";
-    if (flush_artwork()) return "Artwork flush failed";
-    const char *error = verify_staged(expected, size, r, WORK);
+    uint32_t expected = out.hash;
+    if (flush_for_readback())
+        return "Artwork flush failed";
+    const char *error = verify_staged(expected, size, r, WINDOW);
     if (error) {
-        if (flush_artwork()) return "Artwork flush failed";
+        if (flush_for_readback())
+            return "Artwork flush failed";
         /* Retry from the start with sub-sector reads, as in the codec cache. */
         error = verify_staged(expected, size, r, RETRY_BYTES);
         if (error) return error;
@@ -418,11 +590,13 @@ static int needs_cover(const struct cover *c)
     return !c->id && c->owner && c->size;
 }
 
-const char *write_covers(const struct ls_opts *options, struct cover *covers, void *memory, size_t capacity)
+static const char *process_covers(const struct ls_opts *options, struct cover *covers,
+                                  void *memory, size_t capacity, struct reader *src)
 {
     const char *root = options->root;
     struct raster *r = memory;
-    if (capacity < sizeof *r + 4096) return "Not enough artwork memory";
+    if (capacity < sizeof *r + WINDOW + ALIGNMENT)
+        return "Not enough artwork memory";
     if (strlen(root) > 900) return "Artwork path too long";
     r->last_yield = 0;
     int total = 0, processed = 0;
@@ -437,27 +611,26 @@ const char *write_covers(const struct ls_opts *options, struct cover *covers, vo
         return "Artwork path too long";
     if (!ls_art_directory(directory)) return "Artwork folder unavailable";
 
-    uint8_t *db = aligned_buffer(r + 1);
-    capacity -= (size_t)(db - (uint8_t *)memory);
-    uint32_t size;
-    int fd = ls_open_r(current);
-    if (fd == LS_MISSING && exists(backup)) {
+    src->data = aligned_buffer(r + 1);
+    src->fd = ls_open_r(current);
+    if (src->fd == LS_MISSING && exists(backup)) {
         if (!move_file(backup, current)) return "Artwork restore failed";
-        fd = ls_open_r(current);
-        if (fd < 0) return "Cannot reopen artwork index";
+        src->fd = ls_open_r(current);
+        if (src->fd < 0)
+            return "Cannot reopen artwork index";
     }
-    if (fd >= 0) {
-        long bytes = ls_fsize(fd);
-        int ok = bytes > 0 && (size_t)bytes < capacity && ls_read(fd, db, bytes) == bytes;
-        ls_close(fd);
-        if (bytes > 0 && (size_t)bytes >= capacity) return "Not enough artwork memory";
-        if (!ok) return "Artwork index read failed";
-        size = bytes;
-    } else if (fd == LS_MISSING) {
-        size = blank(db);
-    } else return "Cannot open artwork index";
+    if (src->fd >= 0) {
+        long bytes = ls_fsize(src->fd);
+        if (bytes <= 0 || bytes > INT32_MAX - MAX_COVERS * 1152)
+            return "Artwork index size bad";
+        src->size = bytes;
+    } else if (src->fd == LS_MISSING) {
+        src->size = src->valid = blank(src->data);
+    } else
+        return "Cannot open artwork index";
     struct layout info = {0};
-    if (!layout(db, size, &info)) return "Unsupported artwork index";
+    if (!layout(src, &info))
+        return "Unsupported artwork index";
     unsigned initial = info.next;
     unsigned number = initial;
     for (;;) {
@@ -472,14 +645,11 @@ const char *write_covers(const struct ls_opts *options, struct cover *covers, vo
         if (++number - info.next > 256) return "Artwork file limit reached";
     }
 
-    uint32_t tail = size - info.end;
-    memmove(db + capacity - tail, db + info.end, tail);
     uint32_t added = 0;
     unsigned count = 0;
     int ok = 1, opened = 0, unreadable = 0;
     for (struct cover *c = covers; c && count < MAX_COVERS; c = c->next) {
         if (!needs_cover(c)) continue;
-        if (size + added + 1152 > capacity) break;
         int decoded = decode(r, root, c);
         if (decoded < 0) {
             unreadable = 1;
@@ -496,7 +666,7 @@ const char *write_covers(const struct ls_opts *options, struct cover *covers, vo
         if (decoded) {
             if (!ok || !write_pixels(r, files)) { ok = 0; break; }
             c->id = info.next++;
-            added += image(db + info.end + added, c, files, count++);
+            added += image((uint8_t *)r->small, c, files, count++);
         }
         processed++;
         if (options->art_progress) options->art_progress(processed, total);
@@ -515,15 +685,10 @@ const char *write_covers(const struct ls_opts *options, struct cover *covers, vo
     if (!ok) error = "Artwork thumbnail write failed";
     if (ok && count) {
         ls_status("Saving artwork");
-        memmove(db + info.end + added, db + capacity - tail, tail);
-        put(db + 8, size + added);
-        put(db + 28, info.next);
-        put(info.section + 8, get(info.section + 8) + added);
-        put(info.list + 8, get(info.list + 8) + count);
-        if (!layout(db, size + added, &info)) error = "Invalid artwork index";
-        else error = publish(db, size + added, fd >= 0, r);
+        error = publish(src, &info, covers, initial, added, r);
         if (!error) {
-            if (flush_artwork()) return "Artwork flush failed";
+            if (flush_for_readback())
+                return "Artwork flush failed";
             if (processed < total) return "Artwork batch incomplete";
         }
     }
@@ -535,5 +700,15 @@ const char *write_covers(const struct ls_opts *options, struct cover *covers, vo
         shard_path(i);
         ls_remove(path);
     }
+    return error;
+}
+
+const char *write_covers(const struct ls_opts *options, struct cover *covers,
+                         void *memory, size_t capacity)
+{
+    struct reader src = {.fd = -1};
+    const char *error = process_covers(options, covers, memory, capacity, &src);
+    if (src.fd >= 0)
+        ls_close(src.fd);
     return error;
 }

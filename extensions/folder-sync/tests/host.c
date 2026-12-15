@@ -14,11 +14,19 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+static int source_db = -1;
+static int staged_db = -1, db_reads;
 static int staged_art = -1, current_art = -1, art_reads;
 
 int ls_open_r(const char *p)
 {
     int fd = open(p, O_RDONLY);
+    if (fd >= 0 && strstr(p, "/iTunesDB") && !strstr(p, "/iTunesDB."))
+        source_db = fd;
+    if (fd >= 0 && strstr(p, "/iTunesDB.rfs-new")) {
+        staged_db = fd;
+        db_reads++;
+    }
     if (fd >= 0 && strstr(p, "/ArtworkDB") && !strstr(p, "/ArtworkDB.")) current_art = fd;
     if (fd >= 0 && strstr(p, "/ArtworkDB.rfs-new")) {
         staged_art = fd;
@@ -29,16 +37,31 @@ int ls_open_r(const char *p)
 int ls_open_w(const char *p) { return open(p, O_TRUNC | O_CREAT | O_WRONLY | O_NOFOLLOW, 0600); }
 long ls_read(int fd, void *b, long n)
 {
+    if (fd == source_db) {
+        assert(n <= 16384);
+        assert(lseek(fd, 0, SEEK_CUR) % 4096 == 0 && (uintptr_t)b % 32 == 0);
+        if (getenv("DB_READ_FAIL") && lseek(fd, 0, SEEK_CUR) > 32768)
+            return -1;
+    }
     if (fd == staged_art || fd == current_art) assert((uintptr_t)b % 32 == 0);
     if (fd == staged_art) {
         long remaining = ls_fsize(fd) - lseek(fd, 0, SEEK_CUR);
         long chunk = art_reads == 1 ? 16384 : 256;
         assert(n == (remaining < chunk ? remaining : chunk));
     }
+    if (fd == staged_db && n > 16) {
+        assert((uintptr_t)b % 32 == 0);
+        assert(n <= (db_reads == 1 ? 16384 : 256));
+    }
     long got = read(fd, b, n);
-    if (got > 0 && fd == staged_art && getenv("ART_BAD_READS") &&
-        art_reads <= atoi(getenv("ART_BAD_READS")) && lseek(fd, 0, SEEK_CUR) == ls_fsize(fd))
-        ((uint8_t *)b)[got - 1] ^= 1;
+    if (got > 0 && (fd == staged_db || fd == staged_art)) {
+        const char *bad_reads =
+            getenv(fd == staged_db ? "DB_BAD_READS" : "ART_BAD_READS");
+        int attempt = fd == staged_db ? db_reads : art_reads;
+        if (bad_reads && attempt <= atoi(bad_reads) &&
+            lseek(fd, 0, SEEK_CUR) == ls_fsize(fd))
+            ((uint8_t *)b)[got - 1] ^= 1;
+    }
     return got;
 }
 long ls_write(int fd, const void *b, long n)
@@ -58,6 +81,10 @@ long ls_write(int fd, const void *b, long n)
 long ls_seek(int fd, long off) { return lseek(fd, off, SEEK_SET); }
 int ls_close(int fd)
 {
+    if (fd == source_db)
+        source_db = -1;
+    if (fd == staged_db)
+        staged_db = -1;
     if (fd == staged_art) staged_art = -1;
     if (fd == current_art) current_art = -1;
     return close(fd);
@@ -183,8 +210,21 @@ int main(int argc, char **argv)
         close(fd);
     }
     int rc = ls_sync(&options, arena, size, &r);
+    if (!rc && getenv("CHECK_IMAGE")) {
+        char path[1024];
+        snprintf(path, sizeof path, "%s/iPod_Control/iTunes/iTunesDB", argv[1]);
+        int fd = open(path, O_RDONLY);
+        assert(fd >= 0);
+        long bytes = ls_fsize(fd);
+        uint8_t *image = malloc(bytes);
+        assert(image && read(fd, image, bytes) == bytes);
+        close(fd);
+        const uint8_t *fwid = getenv("SIGNED_IMAGE") ? options.fwid : NULL;
+        rc = ls_verify(image, bytes, fwid, 1, 0, 0, arena, size, r.msg, sizeof r.msg);
+        free(image);
+    }
     if (r.art_error) printf("%s ", r.art_error);
-    printf("art_reads=%d ", art_reads);
+    printf("db_reads=%d art_reads=%d ", db_reads, art_reads);
     printf("artwork=%d/%d ", covers, cover_total);
     printf("tracks=%d added=%d kept=%d updated=%d moved=%d removed=%d skipped=%d wrote=%d "
            "verified=%d playlists=%d progress=%d/%d probes=%d %s\n", r.tracks, r.added,
