@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "revision": 6,
-  "generated_at": "2026-12-14T19:15:23+00:00",
+  "revision": 7,
+  "generated_at": "2026-12-15T16:09:17+00:00",
   "extensions": [
     {
       "id": "album-artists",
@@ -4302,6 +4302,67 @@
       ],
       "releases": [
         {
+          "version": "0.1.2",
+          "api": "2.20",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.22",
+            "manifest_version": 5,
+            "optional": [
+              "codec"
+            ],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 95224
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "060ef388",
+                "11a89d4c",
+                "12a8c776",
+                "4c4f8a81",
+                "56a35cb1",
+                "5d110650",
+                "72f339f8",
+                "be53b797",
+                "c4a58768",
+                "c7748e4b",
+                "d103e5f9",
+                "f6572723",
+                "fde7ac98"
+              ],
+              "dfcdf1b5": [
+                "6b3beaa0"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/folder-sync/7be755cca78d40bda0b3fff17ad486b2b3126a854ddacbf054e7ec347b361280/folder-sync.rvx",
+            "sha256": "7be755cca78d40bda0b3fff17ad486b2b3126a854ddacbf054e7ec347b361280",
+            "size": 84956
+          },
+          "release": {
+            "tag": "folder-sync/v0.1.2",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/folder-sync%2Fv0.1.2",
+            "commit": "f4afe7eb17091b851877adf8ebf94d50c657d34b",
+            "published_at": "2026-12-15T16:08:47Z"
+          },
+          "stability": "alpha",
+          "license": "GPL-3.0-only",
+          "category": "media",
+          "prerelease": false,
+          "changelog": "Folder Sync uses less memory when importing into large libraries and processing large JPEG or PNG covers. It also reads song metadata that follows large embedded artwork.\n\nIf the first iTunesDB verification check finds a mismatch, Folder Sync retries with buffered reads before replacing the library.\n",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
+        {
           "version": "0.1.1",
           "api": "2.20",
           "firmware_id": "660eb6ff",
@@ -5553,6 +5614,86 @@
           "category": "media",
           "prerelease": false,
           "changelog": "Built for RepriseOS 0.5.0 with RVX SDK 2.4.0. Replaces older incompatible builds.\n",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        }
+      ]
+    },
+    {
+      "id": "music-recap",
+      "name": "Music Recap",
+      "description": "Explore your music and listening stats every December.",
+      "author": "RepriseOS contributors",
+      "repository": "https://github.com/RepriseOS/repriseos-extensions",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/music-recap",
+      "tag_prefix": "music-recap/v",
+      "details": "In December, open Music Recap at the bottom of the main menu. Turn the Click Wheel to explore your favourite songs, artists and decades. Opening the recap stops playback and each slide can play a song from your library. The year comes from your iPod’s clock. Play and skip counts come from iTunesDB and can span several years.",
+      "icon": {
+        "url": "assets/music-recap/4e70c625eae6d5bac9e81bfd544a70028d5078e37bc3a22af89454a8e8252e0a/settings-music-recap.png",
+        "sha256": "4e70c625eae6d5bac9e81bfd544a70028d5078e37bc3a22af89454a8e8252e0a",
+        "size": 1184,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [],
+      "releases": [
+        {
+          "version": "0.2.1",
+          "api": "2.12",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.22",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 22628
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "0032da13",
+                "060ef388",
+                "0a7528df",
+                "11a89d4c",
+                "3a61cfc7",
+                "56a35cb1",
+                "68d17b06",
+                "9246f0fc",
+                "98fc0634",
+                "9d910ac9",
+                "bcd59e7e",
+                "be53b797",
+                "c4a58768",
+                "ef0f43ed",
+                "f6572723",
+                "ff4c263c"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/music-recap/25300a3a89a05deb0cce8f906ffe99c2cbeac7c85460651f5e68f6808e3d1e07/music-recap.rvx",
+            "sha256": "25300a3a89a05deb0cce8f906ffe99c2cbeac7c85460651f5e68f6808e3d1e07",
+            "size": 25512
+          },
+          "release": {
+            "tag": "music-recap/v0.2.1",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/music-recap%2Fv0.2.1",
+            "commit": "f4afe7eb17091b851877adf8ebf94d50c657d34b",
+            "published_at": "2026-12-15T16:08:40Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "media",
+          "prerelease": false,
+          "changelog": "In December, open Music Recap at the bottom of the main menu. Turn the Click Wheel to explore up to ten slides about your favourite songs, artists and decades. Opening the recap stops current playback and starts a soundtrack from your library.\n\nThe iPod’s clock sets the year. Music Recap uses the play and skip counts saved in iTunesDB, which can span multiple years. No Playback Log extension is required.\n",
           "channel": "stable",
           "unavailable_libraries": [],
           "status": "available"
