@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "revision": 7,
-  "generated_at": "2026-12-15T16:09:17+00:00",
+  "revision": 8,
+  "generated_at": "2026-12-15T21:38:10+00:00",
   "extensions": [
     {
       "id": "album-artists",
@@ -5637,8 +5637,76 @@
         "width": 78,
         "height": 121
       },
-      "screenshots": [],
+      "screenshots": [
+        {
+          "url": "assets/music-recap/913b12498c8df2e2ff88bc3777dbcb8d9406e5a811a68ae99eb49866daca4da8/opening.png",
+          "sha256": "913b12498c8df2e2ff88bc3777dbcb8d9406e5a811a68ae99eb49866daca4da8",
+          "size": 22686,
+          "width": 320,
+          "height": 240,
+          "alt": "Music Recap opens with 2026 between two stars, the current song at the top and the first slide selected on the left."
+        }
+      ],
       "releases": [
+        {
+          "version": "0.2.2",
+          "api": "2.12",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.22",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 22596
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "0032da13",
+                "060ef388",
+                "0a7528df",
+                "11a89d4c",
+                "3a61cfc7",
+                "56a35cb1",
+                "68d17b06",
+                "9246f0fc",
+                "98fc0634",
+                "9d910ac9",
+                "bcd59e7e",
+                "be53b797",
+                "c4a58768",
+                "ef0f43ed",
+                "f6572723",
+                "ff4c263c"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/music-recap/f02d43d442e8a8dec19f6b573dff691937193fb17e55eb5a87403024f920daa1/music-recap.rvx",
+            "sha256": "f02d43d442e8a8dec19f6b573dff691937193fb17e55eb5a87403024f920daa1",
+            "size": 25472
+          },
+          "release": {
+            "tag": "music-recap/v0.2.2",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/music-recap%2Fv0.2.2",
+            "commit": "95929e3a440bd11ed8757189c0f919ccb802f8a0",
+            "published_at": "2026-12-15T21:37:46Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "media",
+          "prerelease": false,
+          "changelog": "Music Recap now shows how many times you played your top song alongside the time since its last play. The favourite decade slide makes it clearer which decade won when your music spans several decades.\n\nThe catalog now includes a preview of the opening slide.\n",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
         {
           "version": "0.2.1",
           "api": "2.12",
