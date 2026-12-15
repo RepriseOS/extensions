@@ -22,15 +22,17 @@ cc = [
     "-I",
     str(sdk),
 ]
+bidi = [
+    "-DSB_CONFIG_UNITY",
+    "-I",
+    str(vendor / "Headers"),
+    str(vendor / "Source" / "SheenBidi.c"),
+    str(root / "bidi.c"),
+]
 tests = {
-    "test_bidi": [
-        "-DSB_CONFIG_UNITY",
-        "-I",
-        str(vendor / "Headers"),
-        str(vendor / "Source" / "SheenBidi.c"),
-        str(root / "bidi.c"),
-        str(root / "script_table.c"),
-    ],
+    "test_marquee": [],
+    "test_bidi": [*bidi, str(root / "script_table.c")],
+    "test_rtl": bidi,
     "test_outlines": [str(root / "script_table.c")],
     "test_font_glyphs": [str(root / "script_table.c")],
 }
@@ -41,7 +43,7 @@ with tempfile.TemporaryDirectory() as work:
             cc + sources + [str(root / "tests" / f"{name}.c"), "-o", str(executable)],
             check=True,
         )
-        arguments = (
-            [] if name == "test_bidi" else [str(root / "glyphs" / "hebr.outlines")]
-        )
+        arguments = []
+        if name in ("test_outlines", "test_font_glyphs"):
+            arguments.append(str(root / "glyphs" / "hebr.outlines"))
         subprocess.run([str(executable), *arguments], check=True)

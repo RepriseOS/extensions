@@ -12,6 +12,8 @@
 #include "../shared/glyphs.h"
 #include "bidi.h"
 #include "font_glyphs.h"
+#include "labels.h"
+#include "marquee.h"
 #include "osos-2.0.5.h"
 #include "outlines.h"
 #include "rv_api.h"
@@ -37,6 +39,7 @@ static uint8_t seen[SCRIPT_COUNT][SCRIPT_MAX_SPAN / 8];
 static uint8_t stale[SCRIPT_COUNT];
 static int timer_armed;
 static uint32_t polls;
+static struct label_cache *labels;
 
 void *bidi_allocate(size_t bytes)
 {
@@ -62,6 +65,11 @@ static int load(int script)
         return 1;
     if (!outlines_load(self, script))
         return 0;
+    if (!labels && scripts[script].rtl) {
+        labels = rv_alloc(self, sizeof *labels);
+        if (labels)
+            memset(labels, 0, sizeof *labels);
+    }
     stale[script] = 1;
     return 1;
 }
@@ -225,24 +233,34 @@ static void observe(const char *text)
     }
 }
 
+struct marquee_draw {
+    uint32_t graphics;
+    int32_t bounds[4];
+};
+
+static struct marquee_draw *rtl_marquee;
+
 /* Apple lays out the reordered string. Its renderer draws the shortened
  * string with the view's styling. */
-static const char *fit_right(void *graphics, char *display, int width)
+static const char *fit_right(void *graphics, char *display, int width, int ellipsis)
 {
-    if (GraphicsContext_MeasureUtf8(graphics, display) <= width)
-        return display;
-    if (GraphicsContext_MeasureUtf8(graphics, "…") > width)
+    /* draw_text already measured the full string and found overflow. */
+    if (ellipsis && GraphicsContext_MeasureUtf8(graphics, "…") > width)
         return "";
 
     size_t remaining = strlen(display);
+    size_t prefix = ellipsis ? 3 : 0;
     char *start = display;
     do {
-        char *suffix = (char *)bidi_skip_cluster(start, remaining);
-        remaining -= suffix - start;
-        start = suffix;
-        memcpy(start - 3, "…", 3);
-    } while (remaining && GraphicsContext_MeasureUtf8(graphics, start - 3) > width);
-    return start - 3;
+        size_t skipped = bidi_skip_cluster(start, remaining) - start;
+        remaining -= skipped;
+        start += skipped;
+        /* draw_text reserves three bytes before the visual string. */
+        display = start - prefix;
+        if (prefix)
+            memcpy(display, "…", prefix);
+    } while (remaining && GraphicsContext_MeasureUtf8(graphics, display) > width);
+    return display;
 }
 
 static uint32_t draw_text(uint32_t view, uint32_t text, uint32_t style,
@@ -251,7 +269,7 @@ static uint32_t draw_text(uint32_t view, uint32_t text, uint32_t style,
     const char *logical = (const char *)(uintptr_t)text;
     observe(logical);
     char visual[FIELD_BYTES + 3];
-    const char *display = bidi_visual(logical, visual + 3, FIELD_BYTES);
+    const char *display = label_visual(labels, logical, visual + 3, FIELD_BYTES);
     if (display == logical)
         return rv_hook_next(next, view, text, style, 0, 0, 0);
 
@@ -267,8 +285,11 @@ static uint32_t draw_text(uint32_t view, uint32_t text, uint32_t style,
     if (width <= 0 || GraphicsContext_MeasureUtf8(graphics, display) <= width)
         return rv_hook_next(next, view, (uintptr_t)display, style, 0, 0, 0);
 
-    display = fit_right(graphics, visual + 3, width);
     uint8_t alignment = native[TextView_align];
+    int ellipsis = alignment != TextAlign_Center && !rtl_marquee;
+    display = fit_right(graphics, visual + 3, width, ellipsis);
+    if (alignment == TextAlign_Center)
+        return rv_hook_next(next, view, (uintptr_t)display, style, 0, 0, 0);
     native[TextView_align] = TextAlign_Right;
     uint32_t result = rv_hook_next(next, view, (uintptr_t)display, style, 0, 0, 0);
     native[TextView_align] = alignment;
@@ -289,13 +310,54 @@ static RV_ARM uint32_t set_marquee_text(uint32_t string, const void *next)
     return rv_hook_next(next, string, 0, 0, 0, 0, 0);
 }
 
-struct marquee_draw {
-    uint32_t graphics;
-    int32_t bounds[4];
-    int draw_ellipsis;
-};
-
-static struct marquee_draw *rtl_marquee;
+/* Fade glyph coverage before the native copy. The destination may have a
+ * different depth, origin or clip. Only change the mask for the synchronous
+ * copy, restoring it before another frame can use the cached line. */
+static uint32_t copy_faded(uint32_t graphics, const void *next, uint32_t cache,
+                           const int32_t *from, const int32_t *to, int32_t left,
+                           uint32_t alpha, uint32_t mode)
+{
+    int32_t first = to[1] > left ? to[1] : left;
+    int32_t end = to[3] < left + FADE_COLUMNS ? to[3] : left + FADE_COLUMNS;
+    int32_t rows = from[2] - from[0];
+    int32_t x = from[1] + (first - to[1]);
+    struct saved_mask saved;
+    uint8_t *pixels = NULL;
+    int32_t stride = 0;
+    if (first < end && rows > 0 && rows <= MAX_MASK_ROWS &&
+        x >= 0 && x + (end - first) <= from[3] && from[0] >= 0) {
+        const uint8_t *ctx = (const void *)(uintptr_t)cache;
+        const uint8_t *bitmap;
+        memcpy(&bitmap, ctx + GraphicsContext_bitmap, sizeof bitmap);
+        if (bitmap) {
+            const int32_t *bounds = (const void *)(bitmap + Bitmap_bounds);
+            int32_t bits;
+            uint16_t format;
+            memcpy(&bits, bitmap + Bitmap_bits_per_pixel, sizeof bits);
+            memcpy(&format, bitmap + Bitmap_format, sizeof format);
+            memcpy(&stride, bitmap + Bitmap_stride, sizeof stride);
+            if (bits == 8 && format == 8 && bounds[0] == 0 && bounds[1] == 0 &&
+                from[2] <= bounds[2] && x + (end - first) <= bounds[3] &&
+                stride >= bounds[3])
+                memcpy(&pixels, bitmap + Bitmap_pixels, sizeof pixels);
+        }
+    }
+    if (pixels) {
+        pixels += from[0] * stride + x;
+        fade_mask(&saved, pixels, stride, rows, first - left, end - first);
+    }
+    uint8_t *ctx = (void *)(uintptr_t)graphics;
+    uint8_t saved_mode = ctx[GraphicsContext_mode];
+    if (saved_mode == 0x23)
+        GraphicsContext_SetDrawMode(ctx, GraphicsDrawMode_Text);
+    uint32_t result = rv_hook_next(next, graphics, cache, (uintptr_t)from,
+                                   (uintptr_t)to, alpha, mode);
+    if (saved_mode == 0x23)
+        GraphicsContext_SetDrawMode(ctx, saved_mode);
+    if (pixels)
+        restore_mask(&saved, pixels, stride, rows, end - first);
+    return result;
+}
 
 static uint32_t draw_marquee(uint32_t view, uint32_t text, uint32_t style,
                              const void *next)
@@ -314,8 +376,6 @@ static uint32_t draw_marquee(uint32_t view, uint32_t text, uint32_t style,
     }
     uint32_t result = rv_hook_next(next, view, text, style, 0, 0, 0);
     rtl_marquee = previous;
-    if (draw.draw_ellipsis)
-        TextView_DrawString(native, logical, (void *)(uintptr_t)style);
     return result;
 }
 
@@ -335,8 +395,16 @@ static uint32_t blit_marquee(uint32_t graphics, uint32_t cache, uint32_t source,
     const int32_t *dst = (const void *)(uintptr_t)destination;
     if (src[1] == bounds[1] + rtl_marquee->bounds[1] &&
         dst[1] == rtl_marquee->bounds[1] && dst[3] == rtl_marquee->bounds[3]) {
-        rtl_marquee->draw_ellipsis = 1;
-        return 0;
+        /* At rest, show the rightmost window of the cached line. */
+        int32_t cache_width = bounds[3] - bounds[1];
+        int32_t view_width = dst[3] - dst[1];
+        if (cache_width > view_width) {
+            int32_t start = bounds[1] + cache_width - view_width;
+            int32_t slice[4] = {src[0], start, src[2], start + view_width};
+            return copy_faded(graphics, next, cache, slice, dst, dst[1], alpha, mode);
+        }
+        return rv_hook_next(next, graphics, cache, source, destination, alpha,
+                            mode);
     }
     int32_t cache_axis = bounds[1] + bounds[3];
     int32_t view_axis = rtl_marquee->bounds[1] + rtl_marquee->bounds[3];
@@ -359,8 +427,8 @@ static uint32_t blit_marquee(uint32_t graphics, uint32_t cache, uint32_t source,
     }
     if (from[1] >= from[3])
         return 0;
-    return rv_hook_next(next, graphics, cache, (uintptr_t)from, (uintptr_t)to, alpha,
-                        mode);
+    return copy_faded(graphics, next, cache, from, to, rtl_marquee->bounds[1],
+                      alpha, mode);
 }
 
 static int supports(const char *script)
@@ -391,8 +459,8 @@ static const struct rv_descriptor descriptor = {
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     self = handle;
-    /* The timer runs after boot. A Hebrew string drawn before the chosen
-     * language is known arms it again. */
+    /* The timer runs after boot. Seeing a supported script before the
+     * chosen language is known arms it again. */
     arm(1);
     return &descriptor;
 }
