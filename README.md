@@ -43,6 +43,7 @@ Every codec uses the included [Codec library](extensions/codec/).
 | Extension | What it does |
 | --- | --- |
 | [FLAC](extensions/flac/) | Plays FLAC files, mono and stereo, up to 32 bits at 96 kHz, with seeking. |
+| [Hi-Res ALAC](extensions/hires-alac/) | Plays 24-bit Apple Lossless files, those iTunes syncs included, with dither instead of truncation, and 16-bit ones up to 96 kHz. |
 | [Hi-Res WAV/AIFF](extensions/hires-wav/) | Plays the WAV files Apple's player skips, AIFF files and plain or float AIFF-C files, up to 32 bits and 96 kHz, floats included. |
 | [Opus](extensions/opus/) | Plays Ogg Opus files, mono and stereo, with seeking. |
 | [Vorbis](extensions/vorbis/) | Plays Ogg Vorbis files, mono and stereo, up to 48 kHz, with seeking. |

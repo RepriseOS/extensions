@@ -28,8 +28,8 @@ Extensions derived from the RepriseOS core and related work:
 - Playback Log derives from the work of brilliant-alien and lgreitis in
   osos-lab. Its Settings artwork is from osos-lab commit 10485fa.
 - The Codec library and the format extensions' playback through Apple's
-  player (FLAC, Hi-Res WAV/AIFF, Opus, Vorbis and WavPack) are based on
-  native codec playback by morgenman, RepriseOS pull request #110
+  player (FLAC, Hi-Res ALAC, Hi-Res WAV/AIFF, Opus, Vorbis and WavPack) are
+  based on native codec playback by morgenman, RepriseOS pull request #110
   (https://github.com/RepriseOS/repriseos/pull/110).
   extensions/vorbis/qsort.c is adapted from its payload/codecs/runtime.c.
 
@@ -56,6 +56,10 @@ Third-party work included or built upon:
     Surround.
   - Rockbox's audio decoders, each in the extension that plays the format.
     They keep their own licences:
+    - lib/rbcodec/codecs/libalac in extensions/hires-alac/libalac: David
+      Hammerton's ALAC decoder, MIT (see extensions/hires-alac/libalac/COPYING),
+      with Rockbox's changes under GPL-2.0-or-later; its ARM routines by
+      Michael Giacomelli, GPL-2.0-or-later.
     - lib/rbcodec/codecs/libffmpegFLAC in extensions/flac/libffmpegFLAC:
       FFmpeg's FLAC decoder by Alex Beregszaszi and Michael Niedermayer,
       LGPL-2.0-or-later and LGPL-2.1-or-later (see
