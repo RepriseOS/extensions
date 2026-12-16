@@ -12,4 +12,3 @@ struct cover {
 
 struct ls_opts;
 const char *write_covers(const struct ls_opts *options, struct cover *covers, void *memory, size_t capacity);
-int ls_art_directory(const char *path);

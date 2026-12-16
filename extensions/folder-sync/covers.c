@@ -609,7 +609,7 @@ static const char *process_covers(const struct ls_opts *options, struct cover *c
         !ls_path(backup, sizeof backup, current, ".rfs-old") ||
         !ls_path(staged, sizeof staged, current, ".rfs-new"))
         return "Artwork path too long";
-    if (!ls_art_directory(directory)) return "Artwork folder unavailable";
+    if (!ls_ensure_directory(directory)) return "Artwork folder unavailable";
 
     src->data = aligned_buffer(r + 1);
     src->fd = ls_open_r(current);

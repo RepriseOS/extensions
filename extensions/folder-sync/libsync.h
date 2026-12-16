@@ -72,6 +72,7 @@ long ls_fsize(int fd);
 int  ls_close(int fd);
 int  ls_remove(const char *path);
 int  ls_rename(const char *from, const char *to);
+int  ls_ensure_directory(const char *path);
 void *ls_opendir(const char *path);
 int  ls_readdir(void *dir, struct ls_dirent *e);   /* 1 entry, 0 end, -1 error */
 void ls_closedir(void *dir);

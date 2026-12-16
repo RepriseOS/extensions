@@ -172,6 +172,64 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     result = subprocess.run([exe, long_root], text=True, stdout=subprocess.PIPE)
     assert result.returncode == 1 and "library path too long" in result.stdout, result
 
+    original_root = root
+    root = root / "first-sync"
+    music = root / "Music"
+    music.mkdir(parents=True)
+    db = root / "iPod_Control/iTunes/iTunesDB"
+    backup = db.with_suffix(".rfs-old")
+    staged = db.with_suffix(".rfs-new")
+    run("wrote=0")
+    assert not db.exists()
+    wav(music / "First.wav")
+    for path in ("iTunesDB", "iTunesDB.rfs-old", "Play Counts"):
+        run("wrote=0", fail=True, FAIL_OPEN=path)
+        assert not db.exists()
+    run("added=1", "verified=1", "wrote=1", CHECK_IMAGE="1", SIGNED_IMAGE="1")
+    first = db.read_bytes()
+    assert not backup.exists() and not staged.exists()
+    assert any(first[0x58:0x6C])
+    ids = [first[pos : pos + 8] for pos in (0x18, 0x24, 0x48)]
+    assert len(set(ids)) == 3 and bytes(8) not in ids
+    run("kept=1", "wrote=0", EJECT="1")
+    assert db.read_bytes() == first
+    wav(music / "Second.wav")
+    run("kept=1", "added=1", "verified=1", CHECK_IMAGE="1", SIGNED_IMAGE="1")
+    assert backup.read_bytes() == first
+    assert db.read_bytes()[0x48:0x50] == ids[2]
+    db.unlink()
+    run("wrote=0", fail=True, FAIL_RESTORE="1")
+    assert not db.exists() and backup.read_bytes() == first
+    run("added=1", "kept=1", "verified=1")
+    db.unlink()
+    backup.unlink()
+    for orphan in (db.parent / "Play Counts", db.parent / "Play Counts.rfs-pending"):
+        orphan.write_bytes(b"damaged")
+        run("wrote=0", fail=True)
+        assert not db.exists() and orphan.read_bytes() == b"damaged"
+        orphan.unlink()
+    for path in (db, backup):
+        path.write_bytes(b"damaged")
+        run("wrote=0", fail=True)
+        assert db.read_bytes() == b"damaged"
+        db.unlink()
+    for fault in ("FAIL_WRITE", "CORRUPT", "FAIL_SWAP"):
+        run("wrote=0", fail=True, **{fault: "1"})
+        assert not db.exists() and not staged.exists() and not backup.exists()
+    staged.write_bytes(b"partial")
+    lists = root / "Playlists"
+    lists.mkdir()
+    (lists / "Mix.m3u").write_text("/Music/First.wav\n")
+    run("added=2", "playlists=1", "verified=1", "wrote=1", EJECT="1")
+    assert not staged.exists() and not backup.exists()
+    data = db.read_bytes()
+    assert data.count(b"mhyp") == 4
+    for playlist in data.split(b"mhyp")[1:]:
+        assert playlist[24:32] == playlist[64:72]
+    run("kept=2", "wrote=0")
+    print("First sync, signed resync, interrupted creation and recovery passed")
+    root = original_root
+
     music = root / "Music"
     music.mkdir()
     db = root / "iPod_Control/iTunes/iTunesDB"

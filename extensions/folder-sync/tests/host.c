@@ -20,6 +20,7 @@ static int staged_art = -1, current_art = -1, art_reads;
 
 int ls_open_r(const char *p)
 {
+    if (getenv("FAIL_OPEN") && strstr(p, getenv("FAIL_OPEN"))) return -1;
     int fd = open(p, O_RDONLY);
     if (fd >= 0 && strstr(p, "/iTunesDB") && !strstr(p, "/iTunesDB."))
         source_db = fd;
@@ -98,6 +99,7 @@ int ls_rename(const char *from, const char *to)
         if (getenv("ART_SWAP_FAIL") || (getenv("ART_BUSY") && art_attempts == 1)) return -1;
     }
     if (getenv("FAIL_SWAP") && strstr(from, ".rfs-new")) return -1;
+    if (getenv("FAIL_RESTORE") && strstr(from, ".rfs-old")) return -1;
     return rename(from, to);
 }
 long ls_fsize(int fd)
@@ -234,7 +236,9 @@ int main(int argc, char **argv)
     return rc != 0;
 }
 
-int ls_art_directory(const char *path)
+int ls_ensure_directory(const char *path)
 {
-    return !mkdir(path, 0700) || !access(path, F_OK);
+    if (!mkdir(path, 0700)) return 1;
+    struct stat s;
+    return errno == EEXIST && !stat(path, &s) && S_ISDIR(s.st_mode);
 }

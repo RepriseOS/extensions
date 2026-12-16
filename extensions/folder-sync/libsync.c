@@ -1164,6 +1164,13 @@ static int match_renames(void)
     return 0;
 }
 
+static int missing_file(const char *path)
+{
+    int fd = ls_open_r(path);
+    if (fd >= 0) ls_close(fd);
+    return fd == LS_MISSING;
+}
+
 /* FAT enumeration can end without reporting an error. Confirm apparent
  * deletions by opening the original paths before dropping their records. */
 static int missing_track(const struct trk *track, const char *moved_to)
@@ -1195,9 +1202,7 @@ static int missing_track(const struct trk *track, const char *moved_to)
         }
         if (!*original && !*moved_to) return 1; /* FAT case-only rename */
     }
-    int fd = ls_open_r(g_path);
-    if (fd >= 0) ls_close(fd);
-    return fd == LS_MISSING;
+    return missing_file(g_path);
 }
 
 /* ---------------- building entries ---------------- */
@@ -2383,6 +2388,11 @@ static int put_playlist(const struct playlist *master, const struct plf *pl)
     p32(header + 32, (uint32_t)(pl->id >> 32));
     oput(header, sizeof header);
     copy_db(master->pos + 40, master->hl - 40);
+    if (master->hl >= 0x4c) {
+        /* Classic repeats the playlist ID in the extended header. */
+        ofix32(start + 0x44, (uint32_t)pl->id);
+        ofix32(start + 0x48, (uint32_t)(pl->id >> 32));
+    }
     uint8_t *end = put_mhod(namebuf, 1, (const uint8_t *)pl->name,
                             pl->nameln > 255 ? 255 : pl->nameln, 0);
     oput(namebuf, end - namebuf);
@@ -2983,12 +2993,68 @@ int ls_path(char *out, size_t capacity, const char *base, const char *suffix)
 
 static char dbp[PATHMAX], tmp[PATHMAX], bak[PATHMAX], pcp[PATHMAX], pending[PATHMAX];
 
+/* Keep the empty Classic library entirely in the reader window. Only the
+ * verified import is ever installed, even on the first sync. */
+static void empty_library(void)
+{
+    static const struct { uint8_t type; char tag[5]; } lists[] = {
+        {1, "mhlt"}, {4, "mhla"}, {3, "mhlp"}, {2, "mhlp"}
+    };
+    const unsigned count = sizeof lists / sizeof lists[0];
+    uint8_t *db = source.data, *p = db + 244, master_id[8];
+    LS_MEMSET(db, 0, WINDOW);
+    LS_MEMCPY(db, "mhbd", 4);
+    p32(db + 4, 244);
+    p32(db + 16, 0x30);
+    p32(db + 20, count);
+    rnd8(db + 0x18);
+    rnd8(db + 0x24);
+    rnd8(db + 0x48);
+    rnd8(master_id);
+    for (unsigned i = 0; i < count; i++) {
+        unsigned type = lists[i].type;
+        uint8_t *section = p;
+        uint8_t *list = section + 96;
+        LS_MEMCPY(section, "mhsd", 4);
+        p32(section + 4, 96);
+        p32(section + 12, type);
+        LS_MEMCPY(list, lists[i].tag, 4);
+        p32(list + 4, 92);
+        p = list + 92;
+        if (type == 2 || type == 3) {
+            p32(list + 8, 1);
+            uint8_t *pl = p;
+            LS_MEMCPY(pl, "mhyp", 4);
+            p32(pl + 4, 108);
+            p32(pl + 12, 1);
+            pl[20] = 1;
+            p32(pl + 24, mac_time(OP->now));
+            LS_MEMCPY(pl + 28, master_id, 8);
+            p16(pl + 40, 1);
+            p32(pl + 44, 1);
+            LS_MEMCPY(pl + 0x3c, db + 0x24, 8);
+            LS_MEMCPY(pl + 0x44, master_id, 8);
+            p = put_mhod(pl + 108, 1, (const uint8_t *)"iPod", 4, 0);
+            p32(pl + 8, p - pl);
+        }
+        p32(section + 8, p - section);
+    }
+    source.size = source.valid = p - db;
+    p32(db + 8, source.size);
+}
+
 /* Play Counts is indexed by the old track order. Stage it only while
  * iTunesDB is absent, so the active DB tells recovery which order won. */
 static int restore_library(void)
 {
     int fd = ls_open_r(dbp);
     if (fd < 0 && fd != LS_MISSING) return -1;
+    if (fd == LS_MISSING) {
+        int backup = ls_open_r(bak);
+        if (backup == LS_MISSING)
+            return missing_file(pending) && missing_file(pcp) ? LS_MISSING : -1;
+        if (backup < 0 || ls_close(backup) < 0) return -1;
+    }
     int staged = ls_open_r(pending);
     if (staged >= 0) {
         ls_close(staged);
@@ -3003,7 +3069,11 @@ static int restore_library(void)
         if (fd >= 0) ls_close(fd);
         return -1;
     }
-    if (fd == LS_MISSING && ls_rename(bak, dbp) == 0) fd = ls_open_r(dbp);
+    if (fd == LS_MISSING) {
+        if (ls_rename(bak, dbp) < 0) return -1;
+        fd = ls_open_r(dbp);
+        if (fd < 0) return -1;
+    }
     return fd;
 }
 
@@ -3029,7 +3099,6 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
     int fd, i, old_audio = 0, nours_old = 0, todo = 0, done = 0, unordered = 0;
     void *tv;
     uint32_t next_id = 0;
-    long n;
     size_t tsave_scan, tsave_tag, avail;
 
     LS_MEMSET(r, 0, sizeof *r);
@@ -3047,18 +3116,21 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
         !ls_path(pending, sizeof pending, pcp, ".rfs-pending"))
         return fail("library path too long");
     fd = restore_library();
-    if (fd < 0) return fail("cannot open library");
+    int fresh = fd == LS_MISSING;
+    if (fd < 0 && !fresh) return fail("cannot open library");
     ls_remove(tmp);
-    n = ls_fsize(fd);
-    if (n < 0x100 || (unsigned long)n > MAX_DB_SIZE) {
-        ls_close(fd);
-        return fail("iTunesDB size bad");
-    }
     source.fd = fd;
-    source.size = r->db_bytes = n;
     uint8_t *cache;
     NEW(cache, WINDOW + ALIGNMENT - 1);
     source.data = aligned_buffer(cache);
+    if (fresh) {
+        empty_library();
+    } else {
+        long n = ls_fsize(fd);
+        if (n < 0x100 || (unsigned long)n > MAX_DB_SIZE)
+            return fail("iTunesDB size bad");
+        source.size = r->db_bytes = n;
+    }
     if (parse_db() < 0) return -1;
     for (i = 0; i < NOT; i++) {
         if (OT[i].id > next_id)
@@ -3066,7 +3138,7 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
         if (OT[i].ours && g32(OT[i].h + 24) != M4V_TYPE) old_audio++;
         if (OT[i].ours) nours_old++;
     }
-    r_ctr = next_id;
+    if (!fresh) r_ctr = next_id;
 
     tsave_scan = t_used;
     TNEW(DE, MAXDE * sizeof *DE);
@@ -3161,8 +3233,8 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
     /* Refuse to write over a signed database that belongs to another iPod.
      * Unsigned databases (all-zero hash58, e.g. QEMU SHA1_ZERO=1) keep zero hash58. */
     if (g16(DB + 0x30) > 1) return fail("unsupported database signature");
-    g_unsigned_db = is_zero20(DB + 0x58);
-    if (!g_unsigned_db) {
+    g_unsigned_db = !fresh && is_zero20(DB + 0x58);
+    if (!fresh && !g_unsigned_db) {
         uint8_t hs[20];
         struct h58_ctx hash;
         h58_init(&hash, o->fwid);
@@ -3180,7 +3252,13 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
     }
     if (tmpl_hl < LS_MARK + 16)
         return fail("iTunesDB track header too short");
-    if ((r->playcounts = merge_playcounts(pcp)) < 0)
+    if (fresh) {
+        if (!ls_path(g_path, sizeof g_path, o->root, "/iPod_Control") ||
+            !ls_ensure_directory(g_path) ||
+            !ls_path(g_path, sizeof g_path, o->root, "/iPod_Control/iTunes") ||
+            !ls_ensure_directory(g_path))
+            return fail("cannot create library folder");
+    } else if ((r->playcounts = merge_playcounts(pcp)) < 0)
         return fail("invalid Play Counts");
 
     if (load_albums() < 0)
@@ -3284,21 +3362,29 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
         ls_remove(tmp);
         return -1;
     }
-    int close_result = ls_close(source.fd);
-    source.fd = -1;
-    if (close_result)
-        return fail("cannot close library");
-    ls_remove(bak);
-    if (ls_rename(dbp, bak) < 0) {
-        ls_remove(tmp);
-        return fail("cannot move the old iTunesDB");
+    if (fresh) {
+        if (!missing_file(dbp) || !missing_file(bak)) {
+            ls_remove(tmp);
+            return fail("library changed during import");
+        }
+    } else {
+        int close_result = ls_close(source.fd);
+        source.fd = -1;
+        if (close_result)
+            return fail("cannot close library");
+        ls_remove(bak);
+        if (ls_rename(dbp, bak) < 0) {
+            ls_remove(tmp);
+            return fail("cannot move the old iTunesDB");
+        }
     }
     if (r->playcounts && ls_rename(pcp, pending) < 0) {
         ls_rename(bak, dbp);
         return fail("cannot stage Play Counts");
     }
     if (ls_rename(tmp, dbp) < 0) {
-        if (!r->playcounts || ls_rename(pending, pcp) == 0) ls_rename(bak, dbp);
+        if (fresh) ls_remove(tmp);
+        else if (!r->playcounts || ls_rename(pending, pcp) == 0) ls_rename(bak, dbp);
         return fail("cannot install the new iTunesDB");
     }
     if (r->playcounts) ls_remove(pending);

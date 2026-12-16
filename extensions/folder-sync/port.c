@@ -387,7 +387,7 @@ uint32_t sync_time(void)
 }
 
 
-int ls_art_directory(const char *path)
+int ls_ensure_directory(const char *path)
 {
     Directory_CreateWithParents(path, 0);
     void *dir = ls_opendir(path);
