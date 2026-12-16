@@ -1573,7 +1573,7 @@
       "id": "playback-log",
       "name": "Playback Log",
       "description": "Write a scrobbler log and detailed listening reports of what you play.",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/extensions",
@@ -1586,15 +1586,15 @@
       "tag_prefix": "playback-log/v",
       "details": "Turn on Settings > Playback Log to record plays and skips in .scrobbler.log at the disk root. Format, File Type, Columns and Column Order in the same screen set up a detailed listening report as TSV or CSV with the columns you choose.",
       "release": {
-        "tag": "playback-log/v0.4.0",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/playback-log%2Fv0.4.0",
-        "commit": "2ab0f913666cf7b158ae1a66a9f1db90956d161c",
-        "published_at": "2026-12-14T17:42:41Z"
+        "tag": "playback-log/v0.4.1",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/playback-log%2Fv0.4.1",
+        "commit": "18881b20d7408e1af9975f1d75485ae42a8e1fa5",
+        "published_at": "2026-12-16T16:36:35Z"
       },
       "package": {
-        "url": "assets/playback-log/c1fc5db5e203c3c978bf7024f998211f34a34fdb5ec761200240320008da3c67/playback-log.rvx",
-        "sha256": "c1fc5db5e203c3c978bf7024f998211f34a34fdb5ec761200240320008da3c67",
-        "size": 14760
+        "url": "assets/playback-log/c2e30837aa77b797c2d92364aa470bd9d93b24fb443d839bd0258d86baf1d6aa/playback-log.rvx",
+        "sha256": "c2e30837aa77b797c2d92364aa470bd9d93b24fb443d839bd0258d86baf1d6aa",
+        "size": 15288
       },
       "stability": "beta",
       "icon": {

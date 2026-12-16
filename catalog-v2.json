@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "revision": 12,
-  "generated_at": "2026-12-16T16:36:49+00:00",
+  "revision": 13,
+  "generated_at": "2026-12-16T16:37:11+00:00",
   "extensions": [
     {
       "id": "album-artists",
@@ -4357,7 +4357,7 @@
           "license": "GPL-3.0-only",
           "category": "media",
           "prerelease": false,
-          "changelog": "",
+          "changelog": "Folder Sync can import more MP3, AAC and Apple Lossless files. It looks farther past MP3 tags for the first audio frame and reads additional M4A layouts and timing information.\n\n- Song and playlist names with emoji and other supplementary characters now carry through to the library and UTF-8 sync log.\n- Playlists can use Windows drive paths, different capitalization, and CR, LF or CRLF line endings. Legacy M3U files can also use Windows-1252.\n- Large playlists are read in chunks. The previous 256 KiB limit is gone. Folder Sync supports up to 4,096 playlists and 32,768 playable entries per playlist, subject to available memory and database size.\n- An unreadable subfolder no longer stops the entire import. Folder Sync keeps previously imported entries from that folder and tries again on the next sync.\n- Fixed a FAT32 retry failure for playlist filenames beginning with a space.\n\nAfter updating, restart your iPod and choose Settings → Folder Sync. Previously skipped songs are checked again. You can leave your library in place. If songs are still missing, save `Reprise/FolderSync.log` before the next sync replaces it. The log now gives more specific MP3 and M4A skip reasons.\n",
           "channel": "stable",
           "unavailable_libraries": [],
           "status": "available"
@@ -6443,6 +6443,63 @@
         }
       ],
       "releases": [
+        {
+          "version": "0.4.1",
+          "api": "2.12",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.22",
+            "manifest_version": 5,
+            "optional": [
+              "reprise"
+            ],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 14496
+              }
+            ],
+            "imports": {
+              "b3f4a34d": [
+                "0ddaee5f"
+              ],
+              "dd5e607e": [
+                "16855ba6",
+                "17ea7559",
+                "19eade07",
+                "38658267",
+                "3a61cfc7",
+                "5d110650",
+                "c7748e4b",
+                "d103e5f9",
+                "f19099e7"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/playback-log/c2e30837aa77b797c2d92364aa470bd9d93b24fb443d839bd0258d86baf1d6aa/playback-log.rvx",
+            "sha256": "c2e30837aa77b797c2d92364aa470bd9d93b24fb443d839bd0258d86baf1d6aa",
+            "size": 15288
+          },
+          "release": {
+            "tag": "playback-log/v0.4.1",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/playback-log%2Fv0.4.1",
+            "commit": "18881b20d7408e1af9975f1d75485ae42a8e1fa5",
+            "published_at": "2026-12-16T16:36:35Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "media",
+          "prerelease": false,
+          "changelog": "Playback Log now writes emoji and other supplementary characters as valid UTF-8 in `.scrobbler.log`, TSV and CSV reports. This fixes the invalid byte sequences reported in [#92](https://github.com/RepriseOS/extensions/issues/92).\n\nThe fix applies to newly logged plays. Existing rows are unchanged. If your uploader still reports invalid UTF-8 in an older file, move that file to your computer and let Playback Log start a fresh one.\n",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
         {
           "version": "0.4.0",
           "api": "2.12",
