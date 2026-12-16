@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "revision": 11,
-  "generated_at": "2026-12-16T15:19:22+00:00",
+  "revision": 12,
+  "generated_at": "2026-12-16T16:36:49+00:00",
   "extensions": [
     {
       "id": "album-artists",
@@ -4302,6 +4302,67 @@
       ],
       "releases": [
         {
+          "version": "0.1.6",
+          "api": "2.20",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.22",
+            "manifest_version": 5,
+            "optional": [
+              "codec"
+            ],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 109424
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "060ef388",
+                "11a89d4c",
+                "12a8c776",
+                "4c4f8a81",
+                "56a35cb1",
+                "5d110650",
+                "72f339f8",
+                "be53b797",
+                "c4a58768",
+                "c7748e4b",
+                "d103e5f9",
+                "f6572723",
+                "fde7ac98"
+              ],
+              "dfcdf1b5": [
+                "6b3beaa0"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/folder-sync/55f380b6f7c22015b4a37de9880b64f8ca491b80834dca464a6fda32d0768dea/folder-sync.rvx",
+            "sha256": "55f380b6f7c22015b4a37de9880b64f8ca491b80834dca464a6fda32d0768dea",
+            "size": 96160
+          },
+          "release": {
+            "tag": "folder-sync/v0.1.6",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/folder-sync%2Fv0.1.6",
+            "commit": "18881b20d7408e1af9975f1d75485ae42a8e1fa5",
+            "published_at": "2026-12-16T16:36:16Z"
+          },
+          "stability": "alpha",
+          "license": "GPL-3.0-only",
+          "category": "media",
+          "prerelease": false,
+          "changelog": "",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
+        {
           "version": "0.1.5",
           "api": "2.20",
           "firmware_id": "660eb6ff",
@@ -4357,7 +4418,7 @@
           "license": "GPL-3.0-only",
           "category": "media",
           "prerelease": false,
-          "changelog": "",
+          "changelog": "Folder Sync now imports playlists whose filenames start with a space on FAT32 iPods by trying the file’s short name when needed.\n\nAn unreadable M3U or M3U8 file no longer stops the music import. Folder Sync logs the path and reason in `Reprise/FolderSync.log` and retries the playlist on the next sync. It keeps entries from the last successful import for songs still in your library. Playlists of 256 KiB or more are deferred until they fit.\n\nIf your last sync stopped at “playlist open failed”, update Folder Sync, restart your iPod and choose Settings → Folder Sync. You can leave your music and playlists in place. If you see another error, save the log before syncing again.\n",
           "channel": "stable",
           "unavailable_libraries": [],
           "status": "available"
