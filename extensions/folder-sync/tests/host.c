@@ -14,7 +14,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-static int source_db = -1;
+static int source_db = -1, staged_rows = -1;
 static int staged_db = -1, db_reads;
 static int staged_art = -1, current_art = -1, art_reads;
 
@@ -24,6 +24,7 @@ int ls_open_r(const char *p)
     int fd = open(p, O_RDONLY);
     if (fd >= 0 && strstr(p, "/iTunesDB") && !strstr(p, "/iTunesDB."))
         source_db = fd;
+    if (fd >= 0 && strstr(p, "/iTunesDB.rfs-rows")) staged_rows = fd;
     if (fd >= 0 && strstr(p, "/iTunesDB.rfs-new")) {
         staged_db = fd;
         db_reads++;
@@ -35,7 +36,7 @@ int ls_open_r(const char *p)
     }
     return fd < 0 && errno == ENOENT ? LS_MISSING : fd;
 }
-int ls_open_w(const char *p) { return open(p, O_TRUNC | O_CREAT | O_WRONLY | O_NOFOLLOW, 0600); }
+int ls_open_w(const char *p) { return open(p, O_CREAT | O_WRONLY | O_NOFOLLOW, 0600); }
 long ls_read(int fd, void *b, long n)
 {
     if (fd == source_db) {
@@ -55,6 +56,11 @@ long ls_read(int fd, void *b, long n)
         assert(n <= (db_reads == 1 ? 16384 : 256));
     }
     long got = read(fd, b, n);
+    static int injected;
+    if (got > 0 && fd == staged_rows && !injected && getenv("ROW_BAD_READ")) {
+        ((uint8_t *)b)[0] ^= 1;
+        injected = 1;
+    }
     if (got > 0 && (fd == staged_db || fd == staged_art)) {
         const char *bad_reads =
             getenv(fd == staged_db ? "DB_BAD_READS" : "ART_BAD_READS");
@@ -87,6 +93,7 @@ int ls_close(int fd)
     if (fd == staged_db)
         staged_db = -1;
     if (fd == staged_art) staged_art = -1;
+    if (fd == staged_rows) staged_rows = -1;
     if (fd == current_art) current_art = -1;
     return close(fd);
 }
@@ -191,7 +198,7 @@ int main(int argc, char **argv)
     }
 
     size_t size = (getenv("MB") ? atoi(getenv("MB")) : 48) * 1024u * 1024u;
-    void *arena = malloc(size);
+    void *arena = malloc(size ? size : 1);
     assert(arena);
     struct ls_opts options = {.root = argv[1], .now = 1700000000, .progress = progress,
                               .art_progress = art_progress,

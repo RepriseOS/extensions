@@ -14,15 +14,26 @@ static volatile int artwork;
 static char status[96];
 
 static struct rv_timer *timer;
+static uint32_t last_idle_reset;
 
 static void refresh(void *arg)
 {
     (void)arg;
+    /* A Charging screen pushed over the reload can leave a stale navigation
+     * stack. Defer idle only while importing, without restarting the backlight. */
+    uint32_t now = Clock_GetMicroseconds();
+    uint8_t *power = PowerController_Instance;
+    if (power && (!last_idle_reset || now - last_idle_reset >= 30000000u)) {
+        void *idle = power + PowerController_idle_timer;
+        if (Timer_IsRunning(idle)) Timer_Start(idle);
+        last_idle_reset = now;
+    }
     rv_ui_refresh(sync_self, "import");
 }
 
 static void opened(const struct rv_context *ctx)
 {
+    last_idle_reset = 0;
     timer = rv_timer_start(ctx->self, 250, 1, refresh, NULL);
 }
 
@@ -89,7 +100,8 @@ static int probe(const char *path, uint32_t *rate, uint64_t *frames)
         if (!path[i]) break;
     }
     struct codec_format format;
-    if (!RV_OPTIONAL(codec_probe, 0, name, &format)) return 0;
+    if (!RV_OPTIONAL(codec_probe, 0, name, &format))
+        return RV_OPTIONAL(codec_probe, 0, name, NULL) ? 0 : -1;
     *rate = format.rate;
     *frames = format.frames;
     return 1;
@@ -115,20 +127,15 @@ static void import_library(enum ls_request request)
 
     /* Leave room for the filesystem, framers and UI even on fragmented heaps. */
     const uint32_t mb = 1u << 20;
-    unsigned free_mb = rv_heap_free_bytes() / mb;
+    unsigned free_bytes = rv_heap_free_bytes();
+    unsigned free_mb = free_bytes / mb;
     unsigned size = free_mb > 3 ? free_mb - 3 : 0;
     void *arena = NULL;
     while (size >= 3 && !(arena = rv_alloc(sync_self, size * mb))) size--;
+    if (!arena) size = 0;
     static char log_line[96];
-    if (!arena) {
-        rv_format(log_line, sizeof log_line,
-                  "Folder Sync allocation failed, free %u MiB", free_mb);
-        rv_log(log_line);
-        ls_status("Not enough memory");
-        return;
-    }
-
-    struct ls_opts options = {.root = "", .now = sync_time(), .probe = probe,
+    struct ls_opts options = {.root = "", .filesystem = sync_filesystem(),
+                              .free_bytes = free_bytes, .now = sync_time(), .probe = probe,
                               .progress = progress, .art_progress = art_progress};
     uint32_t seed = Clock_GetMicroseconds() ^ options.now;
     for (int i = 0; i < 8; i++) {
@@ -141,7 +148,7 @@ static void import_library(enum ls_request request)
         for (int i = 0; i < 8; i++) options.fwid[i] = info[0x38 + i];
         rc = ls_sync(&options, arena, size * mb, &result);
     }
-    rv_free(sync_self, arena);
+    if (arena) rv_free(sync_self, arena);
     rv_format(log_line, sizeof log_line, "iTunesDB %u bytes, free %u MiB, arena %u MiB",
               (unsigned)result.db_bytes, free_mb, size);
     rv_log(log_line);

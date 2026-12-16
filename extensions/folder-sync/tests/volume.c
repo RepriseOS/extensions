@@ -155,6 +155,7 @@ int main(void)
     assert(!sync_mount() && !ls_opendir(path) && sync_flush() && !flushes);
     RV_FIELD(volume, 538, uint16_t) = 0x482b;
     assert(sync_mount() && !sync_flush() && flushes == 1);
+    assert(!strcmp(sync_filesystem(), "HFS+"));
     flush_error = 7;
     assert(sync_flush() == 7 && flushes == 2);
     assert(!ls_opendir("/Missing"));
@@ -179,6 +180,8 @@ int main(void)
         failure = i ? 48 : -36;
         dir = ls_opendir(path);
         assert(dir && ls_readdir(dir, &e) == 1 && ls_readdir(dir, &e) == -1);
+        int code;
+        assert(sync_dir_error(&code) && code == failure);
         ls_closedir(dir);
     }
     children = 0;
@@ -194,6 +197,7 @@ int main(void)
     RV_FIELD(volume, 0, uint32_t) = 0x089947e0;
     flush_error = 0;
     assert(sync_mount() && !sync_flush() && flushes == 3);
+    assert(!strcmp(sync_filesystem(), "FAT32"));
     dir = ls_opendir(path);
     assert(dir && ls_readdir(dir, &e) == 1 && !strcmp(e.name, "Test.wav"));
     assert(e.size == 123 && e.mtime == 315532800 && !e.is_dir);

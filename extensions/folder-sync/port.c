@@ -24,13 +24,13 @@ static int disk_path(struct path *out, const char *path)
     return 1;
 }
 
-static void *files[8];
+static void *files[12];
 
 static int open_file(const char *path, int mode)
 {
     struct path p;
     if (!disk_path(&p, path)) return -1;
-    for (int i = 0; i < 8; i++) {
+    for (unsigned i = 0; i < sizeof files / sizeof *files; i++) {
         if (files[i]) continue;
         void *file = NULL;
         int rc = File_OpenLegacyPath(&p, 0x64617461, mode, &file);
@@ -187,14 +187,26 @@ int sync_flush(void)
     return result;
 }
 
+static const char *volume_name, *dir_error;
+static int dir_code;
+
+const char *sync_filesystem(void) { return volume_name; }
+
+const char *sync_dir_error(int *code)
+{
+    *code = dir_code;
+    return dir_error;
+}
+
 int sync_mount(void)
 {
     mount_disk();
     uint32_t lock[4];
     void *disk = lock_disk(lock);
-    int supported = filesystem(disk) != 0;
+    int supported = filesystem(disk);
+    volume_name = supported == HFS_VOLUME ? "HFS+" : "FAT32";
     unlock_disk(lock);
-    return supported;
+    return supported != 0;
 }
 
 uint32_t fs_dos_mktime(uint16_t date, uint16_t time)
@@ -240,7 +252,9 @@ struct search {
 static int open_fat(struct fat_search *dir, void *disk, struct path *path)
 {
     size_t length = strlen(path->name);
+    dir_error = "FAT search pattern too long";
     if (length + 5 > sizeof path->name) return 0;
+    dir_error = "FAT search returned no entry";
     memcpy(path->name + length, "\\*.*", 5);
 
     uint32_t pattern[2];
@@ -259,6 +273,8 @@ static int open_hfs(struct hfs_search *dir, void *disk, const char *path)
     init_path(name, path);
     int rc = hfs_info(disk, name, info);
     NativePath_Destroy((void *)name);
+    dir_error = rc ? "HFS catalog lookup" : "invalid folder or entry count";
+    dir_code = rc;
     if (rc || !(info[30] & 0x10)) return 0;
 
     dir->catalog = (uint8_t *)disk + HFS_CATALOG;
@@ -271,11 +287,15 @@ static int open_hfs(struct hfs_search *dir, void *disk, const char *path)
 void *ls_opendir(const char *path)
 {
     struct path p;
+    dir_code = 0;
+    dir_error = "path too long";
     if (!disk_path(&p, path)) return NULL;
+    dir_error = "directory allocation failed";
 
     struct search *dir = rv_alloc(sync_self, sizeof *dir);
     if (!dir) return NULL;
     void *disk = lock_disk(dir->lock);
+    dir_error = "unsupported volume";
     dir->volume = filesystem(disk);
     if (dir->volume == FAT_VOLUME && open_fat(&dir->fat, disk, &p)) return dir;
     if (dir->volume == HFS_VOLUME && open_hfs(&dir->hfs, disk, p.name)) return dir;
@@ -326,6 +346,8 @@ static int read_hfs(struct hfs_search *dir, struct ls_dirent *entry)
         uint16_t kind;
         dir->index++;
         int rc = hfs_read(dir->catalog, dir->folder, dir->index, r, &id, &kind);
+        dir_code = rc;
+        dir_error = "HFS catalog read or inconsistent record";
         if (dir->index > dir->count) return rc == HFS_END ? 0 : -1;
         if (rc || RV_FIELD(r, 0x20c, uint32_t) != dir->folder) return -1;
 

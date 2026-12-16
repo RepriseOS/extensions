@@ -24,6 +24,9 @@ struct ls_opts {
     uint8_t fwid[8];     /* FireWire GUID, signs the database (hash58) */
     uint32_t now;        /* seconds since 1970 */
     uint8_t seed[8];     /* makes the new dbids unique */
+    const char *filesystem;
+    uint32_t free_bytes;
+    /* Positive for supported, zero for rejected, negative for no decoder. */
     int (*probe)(const char *path, uint32_t *rate, uint64_t *frames);
     void (*progress)(int parsed, int total);
     void (*art_progress)(int processed, int total);
@@ -42,7 +45,7 @@ struct ls_result {
     int reordered;       /* 1 if the track list was put back in id order */
     int wrote;           /* 1 if a new database was written */
     int playcounts;      /* 1 if Play Counts were merged in */
-    int playlists;       /* .m3u playlists written from /Playlists */
+    int playlists;       /* M3U playlists from /Playlists and /Music */
     int badsig;          /* the database isn't signed with this fwid, nothing written */
     const char *art_error;
     char msg[96];        /* error, or empty */
@@ -64,7 +67,7 @@ int ls_verify(const uint8_t *db, uint32_t len, const uint8_t fwid[8], int marker
 /* Port layer: implemented by host.c and by the plugin. */
 enum { LS_MISSING = -43 };
 int  ls_open_r(const char *path); /* LS_MISSING only on a confirmed missing path */
-int  ls_open_w(const char *path);   /* create or truncate */
+int  ls_open_w(const char *path);   /* create or overwrite, remove old file first to truncate */
 long ls_read(int fd, void *buf, long n);
 long ls_write(int fd, const void *buf, long n);
 long ls_seek(int fd, long off);     /* from the start */
@@ -77,6 +80,7 @@ void *ls_opendir(const char *path);
 int  ls_readdir(void *dir, struct ls_dirent *e);   /* 1 entry, 0 end, -1 error */
 void ls_closedir(void *dir);
 void ls_qsort(void *base, size_t n, size_t size, int (*cmp)(const void *, const void *));
+void ls_diagnostic(const char *format, ...);
 void ls_status(const char *msg);   /* progress line for the screen */
 
 #endif

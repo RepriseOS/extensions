@@ -375,6 +375,7 @@ struct mp4_ctx {
     uint32_t ms;
     uint32_t avg_bps;
     int is_alac, supported;
+    unsigned bits, channels;
     struct tags *t;
 };
 
@@ -482,7 +483,9 @@ static void mp4_parse_stsd(struct mp4_ctx *c, long pos, long end)
     if (!LS_MEMCMP(e + 4, "alac", 4)) {
         c->is_alac = 1;
         if (n < 80 || LS_MEMCMP(e + 40, "alac", 4)) return;
-        c->supported = e[57] >= 1 && e[57] <= 2 && e[53] == 16;
+        c->bits = e[53];
+        c->channels = e[57];
+        c->supported = c->channels >= 1 && c->channels <= 2 && c->bits == 16;
         c->sr = at_be32(e + 32) >> 16;
         /* Check inner 'alac' cookie box (entry + 36) for full 32-bit sample rate & avg bitrate. */
         if (n >= 8 + 36 + 36 && !LS_MEMCMP(e + 40, "alac", 4)) {
@@ -492,7 +495,8 @@ static void mp4_parse_stsd(struct mp4_ctx *c, long pos, long end)
             if (cookie_br > 0) c->avg_bps = cookie_br;
         }
     } else if (!LS_MEMCMP(e + 4, "mp4a", 4)) {
-        c->supported = at_be16(e + 24) >= 1 && at_be16(e + 24) <= 2;
+        c->channels = at_be16(e + 24);
+        c->supported = c->channels >= 1 && c->channels <= 2;
         uint32_t sr = at_be32(e + 32) >> 16;
         if (!c->sr && sr >= 8000) c->sr = sr;
     }
@@ -546,13 +550,22 @@ static int read_mp4_audio(const char *path, struct audio_info *ai, struct tags *
 {
     struct mp4_ctx c;
     LS_MEMSET(&c, 0, sizeof c);
-    c.fd = ls_open_r(path);
+    c.fd = open_media(path);
     if (c.fd < 0) return -1;
     c.fsz = ls_fsize(c.fd);
     c.t = t;
     if (c.fsz >= 16) mp4_walk(&c, 0, c.fsz, 0);
     ls_close(c.fd);
-    if (!c.ms || !c.supported || c.sr < 8000 || c.sr > 48000) return -1;
+    if (!c.ms || !c.supported || c.sr < 8000 || c.sr > 48000) {
+        const char *why = c.is_alac && !c.bits ? "missing or invalid cookie" :
+                          c.is_alac && c.bits != 16 ? "requires 16-bit" :
+                          c.channels > 2 ? "requires mono or stereo" :
+                          !c.supported ? "missing or unsupported audio format" :
+                          !c.ms ? "missing duration" : "rate outside 8000-48000 Hz";
+        LS_SNPRINTF(skip_reason, sizeof skip_reason, "%s %s (bits=%u channels=%u rate=%u)",
+                    c.is_alac ? "ALAC" : "MP4", why, c.bits, c.channels, (unsigned)c.sr);
+        return -1;
+    }
     ai->sr = c.sr ? c.sr : 44100u;
     ai->ms = c.ms;
     ai->ns = (uint64_t)ai->ms * (uint64_t)ai->sr / 1000ULL;
@@ -612,7 +625,7 @@ static struct mpeg_hdr parse_mpeg_hdr(const uint8_t *b)
 static int read_mp3_audio(const char *path, struct audio_info *ai, struct tags *t)
 {
     uint8_t h10[10];
-    int fd = ls_open_r(path);
+    int fd = open_media(path);
     long fsz, audio_start = 0, audio_end;
     int has_id3v1 = 0;
     if (fd < 0) return -1;
@@ -719,10 +732,24 @@ static int read_mp3_audio(const char *path, struct audio_info *ai, struct tags *
 }
 
 /* ---------------- WAV (RIFF WAVE) ---------------- */
+static int probe_audio(const char *path, uint32_t *sr, uint64_t *frames)
+{
+    int rc = OP->probe ? OP->probe(path, sr, frames) : -1;
+    if (rc > 0) return 1;
+    if (!rc) {
+        int fd = open_media(path);
+        if (fd < 0) return 0;
+        ls_close(fd);
+    }
+    LS_SNPRINTF(skip_reason, sizeof skip_reason, "%s",
+                rc < 0 ? "no enabled decoder" : "decoder probe failed");
+    return 0;
+}
+
 static int read_wav_audio(const char *path, struct audio_info *ai, struct tags *t)
 {
     uint8_t h12[12], ch[8];
-    int fd = ls_open_r(path);
+    int fd = open_media(path);
     long fsz, pos = 12;
     int native_pcm = 0;
     uint32_t sr = 0, blk = 0, bps = 0, byte_rate = 0, data_sz = 0;
@@ -782,7 +809,7 @@ static int read_wav_audio(const char *path, struct audio_info *ai, struct tags *
     }
     ls_close(fd);
     if (!sr || !data_sz || !blk || data_sz > (uint32_t)fsz) return -1;
-    if (!native_pcm && (!OP->probe || !OP->probe(path, &sr, &ai->ns))) return -1;
+    if (!native_pcm && !probe_audio(path, &sr, &ai->ns)) return -1;
     ai->sr = sr;
     ai->ns = blk ? (uint64_t)data_sz / blk : (uint64_t)data_sz * 8ULL / (bps ? bps : 16u);
     ai->ms = (uint32_t)(ai->ns * 1000ULL / sr);
@@ -808,7 +835,7 @@ static uint32_t aiff_ext80_to_u32(const uint8_t b[10])
 static int read_aiff_audio(const char *path, struct audio_info *ai, struct tags *t)
 {
     uint8_t h12[12], ch[8];
-    int fd = ls_open_r(path);
+    int fd = open_media(path);
     long fsz, pos = 12;
     int native_pcm = 0;
     uint32_t sr = 0, frames = 0;
@@ -852,7 +879,7 @@ static int read_aiff_audio(const char *path, struct audio_info *ai, struct tags 
     }
     ls_close(fd);
     if (!sr || !frames) return -1;
-    if (!native_pcm && (!OP->probe || !OP->probe(path, &sr, &ai->ns))) return -1;
+    if (!native_pcm && !probe_audio(path, &sr, &ai->ns)) return -1;
     ai->sr = sr;
     ai->ns = frames;
     ai->ms = (uint32_t)((uint64_t)frames * 1000ULL / sr);
@@ -902,8 +929,8 @@ static void read_comments(struct tags *tags, const uint8_t *p, uint32_t n,
 
 static int read_extension_audio(const char *path, struct audio_info *ai, struct tags *tags)
 {
-    if (!OP->probe || !OP->probe(path, &ai->sr, &ai->ns) || !ai->sr || !ai->ns) return -1;
-    int fd = ls_open_r(path);
+    if (!probe_audio(path, &ai->sr, &ai->ns) || !ai->sr || !ai->ns) return -1;
+    int fd = open_media(path);
     if (fd < 0) return -1;
     ai->vbr = 1;
     ai->mpeg_type = 1;
@@ -962,7 +989,7 @@ static int read_audio(const char *path, struct audio_info *ai, struct tags *t)
     LS_MEMSET(t, 0, sizeof *t);
     at_pool_reset();
     if (has_ext(path, ".flac")) {
-        if (!OP->probe || !OP->probe(path, &ai->sr, &ai->ns)) return -1;
+        if (!probe_audio(path, &ai->sr, &ai->ns)) return -1;
         if (read_flac(path, &ai->sr, &ai->ns, t) < 0) return -1;
         ai->ms = (uint32_t)(ai->ns * 1000ULL / ai->sr);
         ai->filetype = FT_FLAC;

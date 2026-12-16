@@ -55,6 +55,19 @@ def flac(path, channels=2):
     path.write_bytes(b"fLaC\x80\0\0\x22" + header + bytes(8))
 
 
+def alac(path, bits=16, channels=2, rate=44100):
+    def atom(tag, body):
+        return struct.pack(">I4s", 8 + len(body), tag) + body
+
+    cookie = bytearray(28)
+    cookie[9], cookie[13] = bits, channels
+    struct.pack_into(">I", cookie, 24, rate)
+    entry = atom(b"alac", bytes(28) + atom(b"alac", cookie))
+    stsd = atom(b"stsd", struct.pack(">II", 0, 1) + entry)
+    mvhd = atom(b"mvhd", bytes(12) + struct.pack(">III", rate, rate, 0))
+    path.write_bytes(atom(b"moov", mvhd + stsd))
+
+
 def desktop_library(count, padding):
     tracks = record(b"mhlt", 92, count)
     for i in range(1, count + 1):
@@ -523,6 +536,104 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     run("added=1", "moved=0", "removed=2", "verified=1")
     run("wrote=0")
     root = original_root
+
+    root = original_root / "nested"
+    album = root / "Music/1. Reference library/Artist/Disc 1"
+    lists = root / "Music/Playlists/Mixes"
+    other = root / "Playlists/Mixes"
+    log = root / "Reprise/FolderSync.log"
+    db = root / "iPod_Control/iTunes/iTunesDB"
+    for folder in (album, lists, other, log.parent):
+        folder.mkdir(parents=True)
+    wav(album / "First.wav")
+    wav(album / "Second.wav")
+    (album / "Local.m3u").write_text("./Second.wav\nFirst.wav\n")
+    (lists / "Mix.m3u8").write_text(
+        "\ufeff#EXTM3U\n..\\..\\1. Reference library\\Artist\\Disc 1\\First.wav\nMissing.wav\n"
+    )
+    (other / "Mix.m3u").write_text(
+        "../../Music/1. Reference library/Artist/Disc 1/Second.wav\n"
+        "1. Reference library/Artist/Disc 1/First.wav\n"
+        "/<HDD0>/Music/1. Reference library/Artist/Disc 1/First.wav\n"
+    )
+    run("added=2", "playlists=3", "verified=1")
+    assert "Mix.m3u8 | unresolved | Missing.wav" in log.read_text()
+    data = db.read_bytes()
+    playlists = [struct.unpack_from("<I", pl, 12)[0] for pl in data.split(b"mhyp")[1:]]
+    assert playlists == [2, 2, 1, 3] * 2, playlists
+    run("kept=2", "wrote=0")
+    assert "unresolved" not in log.read_text() and db.read_bytes() == data
+    (root / "Playlists").rename(root / "hidden")
+    run("wrote=0", fail=True)
+    assert db.read_bytes() == data and "cannot open /Playlists" in log.read_text()
+    (root / "hidden").rename(root / "Playlists")
+    (lists / "Mix.m3u8").unlink()
+    run("playlists=2", "verified=1")
+    run("wrote=0", fail=True, FAIL_ENTRY="First.wav")
+    assert "/Music/1. Reference library/Artist/Disc 1" in log.read_text()
+    run("wrote=0", fail=True, FAIL_OPEN="iTunesDB")
+    assert "iTunesDB code=-1" in log.read_text()
+    flac(album / "Codec.flac")
+    (album / "Broken.mp3").write_bytes(b"bad")
+    (album / "Unsupported.wma").write_bytes(b"bad")
+    wav(album / ("x" * 220 + ".wav"))
+    alac(album / "High bit depth.m4a", bits=24)
+    alac(album / "Surround.m4a", channels=6)
+    alac(album / "High rate.m4a", rate=96000)
+    run("skipped=6", "wrote=0", NOCODEC="1")
+    report = log.read_text()
+    for reason in (
+        "no enabled decoder", "Broken.mp3", "exceeds 255 bytes", "skipped=6",
+        "ignored file type", "Unsupported.wma",
+        "ALAC requires 16-bit (bits=24 channels=2 rate=44100)",
+        "ALAC requires mono or stereo", "ALAC rate outside 8000-48000 Hz",
+    ):
+        assert reason in report
+    run("wrote=0", FAIL_OPEN="Codec.flac")
+    assert "open failed code=-1" in log.read_text()
+    log.unlink()
+    log.mkdir()
+    run("added=1", "verified=1")
+    print("Nested playlists, relative paths and best-effort diagnostics passed")
+
+    root = original_root / "staging"
+    db = root / "iPod_Control/iTunes/iTunesDB"
+    rows = db.with_suffix(".rfs-rows")
+    log = root / "Reprise/FolderSync.log"
+    log.parent.mkdir(parents=True)
+    folder = root / "Music" / ("A" * 190)
+    folder.mkdir(parents=True)
+    wav(folder / "First.wav")
+    run("added=1", "verified=1")
+    before = db.read_bytes()
+    counts = db.parent / "Play Counts"
+    counts.write_bytes(record(b"mhdp", 96, 28, 1) + struct.pack("<7I", 3, 123, 0, 80, 0, 0, 0))
+    (folder / "cover.jpg").write_bytes(jpeg)
+    for i in range(1600):
+        (folder / f"Long track title {i:04d}.wav").symlink_to("First.wav")
+    for fault in ({"FAIL_OPEN": "iTunesDB.rfs-rows"}, {"CORRUPT": "1"}):
+        run("wrote=0", fail=True, MB="3", **fault)
+        assert counts.exists() and not rows.exists() and db.read_bytes() == before
+        assert "temporary tracks" in log.read_text() or "temporary track verification" in log.read_text()
+    run("wrote=0", fail=True, MB="0")
+    assert "stage=allocate arena" in log.read_text()
+    run(
+        "added=1600", "kept=1", "verified=1", "artwork=1/1", MB="3", SHORT_WRITE="1",
+        ROW_BAD_READ="1", CHECK_IMAGE="1", SIGNED_IMAGE="1",
+    )
+    data = db.read_bytes()
+    first = data.index(b"mhit")
+    assert not counts.exists() and data[first + 31] == 80 and data[first + 80] == 3
+    assert data[first + 0x70 : first + 0x78] == before[first + 0x70 : first + 0x78]
+    assert data[first + 0x160 : first + 0x164] != bytes(4)
+    assert "retry temporary track verification" in log.read_text()
+    assert "staging=disk" in log.read_text() and not rows.exists()
+    rows.write_bytes(b"interrupted")
+    run("kept=1601", "wrote=0", MB="3")
+    assert not rows.exists()
+    wav(folder / "Extra.wav")
+    run("kept=1601", "added=1", "verified=1", MB="3", CHECK_IMAGE="1", SIGNED_IMAGE="1")
+    print("Low-memory import, temporary track failures, cleanup and rescan passed")
 
     for count, padding, budget in ((4000, 1880, "3"), (20000, 1880, "8")):
         root = original_root / f"desktop-{count}"

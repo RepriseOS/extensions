@@ -319,7 +319,7 @@ static unsigned image(uint8_t *row, const struct cover *c, struct shard *files, 
     node(row, "mhii", 152, 0);
     put(row + 12, FORMATS + 1);
     put(row + 16, c->id);
-    memcpy(row + 20, c->owner + 0x70, 8);
+    memcpy(row + 20, c->owner, 8);
     put(row + 48, c->size);
     uint8_t *p = row + 152;
     for (int i = 0; i < FORMATS; i++) {
@@ -651,6 +651,8 @@ static const char *process_covers(const struct ls_opts *options, struct cover *c
     for (struct cover *c = covers; c && count < MAX_COVERS; c = c->next) {
         if (!needs_cover(c)) continue;
         int decoded = decode(r, root, c);
+        if (decoded <= 0)
+            ls_diagnostic("artwork %s | %s", decoded < 0 ? "read failed" : "unsupported or invalid image", c->path);
         if (decoded < 0) {
             unreadable = 1;
             decoded = 0;

@@ -3,6 +3,8 @@
 #include "rv_api.h"
 
 int sync_mount(void);
+const char *sync_filesystem(void);
+const char *sync_dir_error(int *code);
 int sync_flush(void);
 uint32_t sync_time(void);
 extern rv_extension_handle sync_self;

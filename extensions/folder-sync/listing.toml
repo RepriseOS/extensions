@@ -1,4 +1,4 @@
-details = "On a FAT32 or HFS+ iPod, put songs in /Music, TV episodes in /TV Shows and M3U playlists in /Playlists. Eject your iPod or choose Settings > Folder Sync to import them. Requires firmware that supports playback outside iPod_Control. For additional formats, update the Codec library and enable the matching format extensions. Back up your library before testing."
+details = "Open your iPod in Finder or File Explorer. If you don’t see a Music folder next to Reprise, create one there. Copy songs or whole folders into Music. M3U/M3U8 playlists can go inside Music or Playlists, including subfolders. Create Playlists and TV Shows next to Music if needed. Eject or choose Settings > Folder Sync. Check Reprise/FolderSync.log for skipped files. Supports FAT32 and HFS+. For extra formats, update Codec and enable the matching extensions. Back up your library before testing."
 icon = "assets/settings-folder-sync.png"
 
 [[screenshots]]
