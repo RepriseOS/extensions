@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "revision": 8,
-  "generated_at": "2026-12-15T21:38:10+00:00",
+  "revision": 9,
+  "generated_at": "2026-12-16T08:17:56+00:00",
   "extensions": [
     {
       "id": "album-artists",
@@ -4301,6 +4301,67 @@
         }
       ],
       "releases": [
+        {
+          "version": "0.1.3",
+          "api": "2.20",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.22",
+            "manifest_version": 5,
+            "optional": [
+              "codec"
+            ],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 96000
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "060ef388",
+                "11a89d4c",
+                "12a8c776",
+                "4c4f8a81",
+                "56a35cb1",
+                "5d110650",
+                "72f339f8",
+                "be53b797",
+                "c4a58768",
+                "c7748e4b",
+                "d103e5f9",
+                "f6572723",
+                "fde7ac98"
+              ],
+              "dfcdf1b5": [
+                "6b3beaa0"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/folder-sync/8969c98af307fc852285cd00ec1b23d14660171a52da81e33a502d3e506a5366/folder-sync.rvx",
+            "sha256": "8969c98af307fc852285cd00ec1b23d14660171a52da81e33a502d3e506a5366",
+            "size": 85800
+          },
+          "release": {
+            "tag": "folder-sync/v0.1.3",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/folder-sync%2Fv0.1.3",
+            "commit": "9b76d98a2444f59f01e78c332f23dafad1c8571d",
+            "published_at": "2026-12-16T08:17:37Z"
+          },
+          "stability": "alpha",
+          "license": "GPL-3.0-only",
+          "category": "media",
+          "prerelease": false,
+          "changelog": "Folder Sync can now import music and playlists on an iPod that has no iTunesDB. It creates the missing iTunes folder and signs and verifies the new database before installing it.\n\nIf a recovery backup exists, Folder Sync restores it first. It stops if the library cannot be read or restored, or if play counts remain without a database.\n",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
         {
           "version": "0.1.2",
           "api": "2.20",
