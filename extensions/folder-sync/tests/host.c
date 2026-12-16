@@ -22,6 +22,11 @@ int ls_open_r(const char *p)
 {
     if (getenv("MISSING_OPEN") && strstr(p, getenv("MISSING_OPEN"))) return LS_MISSING;
     if (getenv("FAIL_OPEN") && strstr(p, getenv("FAIL_OPEN"))) return -1;
+    if (getenv("CESU_NAMES") && strstr(p, "\xed\xa0\xbc\xed\xbd\x94.wav")) {
+        char name[1024];
+        snprintf(name, sizeof name, "%.*sBurger.wav", (int)(strrchr(p, '/') + 1 - p), p);
+        return open(name, O_RDONLY);
+    }
     int fd = open(p, O_RDONLY);
     if (fd >= 0 && strstr(p, "/iTunesDB") && !strstr(p, "/iTunesDB."))
         source_db = fd;
@@ -116,7 +121,11 @@ long ls_fsize(int fd)
     return fstat(fd, &s) ? -1 : s.st_size;
 }
 
-void *ls_opendir(const char *p) { return opendir(p); }
+void *ls_opendir(const char *p)
+{
+    if (getenv("FAIL_DIR") && strstr(p, getenv("FAIL_DIR"))) return NULL;
+    return opendir(p);
+}
 int ls_readdir(void *d, struct ls_dirent *e)
 {
     errno = 0;
@@ -130,6 +139,11 @@ int ls_readdir(void *d, struct ls_dirent *e)
     if (fstatat(dirfd(d), next->d_name, &s, 0)) return -1;
     if (getenv("SHORT_READ") && !strcmp(next->d_name, getenv("SHORT_READ"))) s.st_size++;
     *e = (struct ls_dirent){next->d_name, S_ISDIR(s.st_mode), s.st_size, s.st_mtime};
+    if (getenv("CESU_NAMES")) {
+        if (!strcmp(e->name, "Burger.wav") && getenv("HIDE_BURGER")) return 0;
+        if (!strcmp(e->name, "Burger.wav")) e->name = "\xed\xa0\xbc\xed\xbd\x94.wav";
+        if (!strcmp(e->name, "Fancy.gif")) e->name = "\xed\xa0\xb5\xed\xb7\x99.gif";
+    }
     return 1;
 }
 void ls_closedir(void *d) { closedir(d); }

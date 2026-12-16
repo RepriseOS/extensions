@@ -353,7 +353,10 @@ int sync_playlist_alias(char *path, uint32_t capacity, uint32_t size)
         if (base[8] || ext[3] || !*base || !*ext || !usable_name(base) || !usable_name(ext))
             break;
         size_t n = strlen(base), m = strlen(ext);
-        if ((size_t)(leaf - path) + n + m + 2 > capacity) break;
+        /* FAT pads the short name and extension to eight and three bytes. */
+        while (n && base[n - 1] == ' ') n--;
+        while (m && ext[m - 1] == ' ') m--;
+        if (!n || !m || (size_t)(leaf - path) + n + m + 2 > capacity) break;
         memcpy(leaf, base, n);
         leaf[n] = '.';
         memcpy(leaf + n + 1, ext, m + 1);

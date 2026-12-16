@@ -2,6 +2,7 @@
 /* Adapted from aurelian-th/ipod-things Folder Sync for RepriseOS, 2026-12-14. */
 /* Incremental folder import and Classic iTunesDB writer. */
 #include "libsync.h"
+#include "../shared/utf8.h"
 #include "covers.h"
 #include "reader.h"
 #include "tables.h"
@@ -119,7 +120,7 @@ void ls_diagnostic(const char *format, ...)
     if (log_fd < 0) return;
     if (sizeof log_buffer - log_used < 1536) flush_log();
     if (log_fd < 0) return;
-    char *line = log_buffer + log_used;
+    static char line[1536];
     va_list ap;
     va_start(ap, format);
 #ifdef __arm__
@@ -128,7 +129,7 @@ void ls_diagnostic(const char *format, ...)
     vsnprintf(line, 1536, format, ap);
 #endif
     va_end(ap);
-    log_used += LS_STRLEN(line);
+    log_used += utf8_clean(log_buffer + log_used, 1536, line, LS_STRLEN(line));
     log_buffer[log_used++] = '\n';
 }
 
@@ -335,33 +336,12 @@ static void rnd8(uint8_t out[8])
 }
 
 /* ---------------- text ---------------- */
-/* Next UTF-8 code point. Invalid bytes become U+FFFD, as in Python's decode('utf8', 'replace').
-   Returns the bytes used. */
-static int u8next(const uint8_t *s, int n, uint32_t *cp)
-{
-    uint8_t c = s[0], lo = 0x80, hi = 0xbf;
-    uint32_t v;
-    int need, i;
-    if (c < 0x80) { *cp = c; return 1; }
-    if (c >= 0xc2 && c <= 0xdf)      { need = 1; v = c & 0x1f; }
-    else if (c >= 0xe0 && c <= 0xef) { need = 2; v = c & 0x0f; if (c == 0xe0) lo = 0xa0; if (c == 0xed) hi = 0x9f; }
-    else if (c >= 0xf0 && c <= 0xf4) { need = 3; v = c & 0x07; if (c == 0xf0) lo = 0x90; if (c == 0xf4) hi = 0x8f; }
-    else { *cp = 0xfffd; return 1; }
-    for (i = 1; i <= need; i++) {
-        if (i >= n || s[i] < lo || s[i] > hi) { *cp = 0xfffd; return i; }
-        lo = 0x80; hi = 0xbf;
-        v = v << 6 | (s[i] & 0x3f);
-    }
-    *cp = v;
-    return need + 1;
-}
-
 /* UTF-8 to UTF-16LE, '/' to ':' if colon. out NULL only counts. Returns bytes. */
 static uint32_t u8to16(const uint8_t *s, int n, uint8_t *out, int colon)
 {
     uint32_t w = 0, cp;
     while (n > 0) {
-        int k = u8next(s, n, &cp);
+        int k = utf8_next(s, n, &cp);
         s += k; n -= k;
         if (colon && cp == '/')
             cp = ':';
@@ -616,7 +596,7 @@ static uint32_t tag_num(const uint8_t *s, int n, int part)
 static int first_chars(const uint8_t *s, int n, int chars)
 {
     int i = 0;
-    while (i < n && chars--) { uint32_t cp; i += u8next(s + i, n - i, &cp); }
+    while (i < n && chars--) { uint32_t cp; i += utf8_next(s + i, n - i, &cp); }
     return i;
 }
 
@@ -639,7 +619,7 @@ struct trk {
     uint32_t hl, ml, offset;
     uint32_t id, album;
     uint8_t dbid[8];
-    uint8_t used, ours;
+    uint8_t used, ours, deferred;
 };
 
 _Static_assert(sizeof(struct trk) <= 64, "ls_qsort element size");
@@ -1065,7 +1045,31 @@ static int compact_files(void)
     for (struct fchunk *c = FC0; c; c = c->next) { LS_MEMCPY(F + k, c->e, c->n * sizeof *F); k += c->n; }
     return 0;
 }
-static int playlists_only;
+static int playlists_only, partial_music, partial_lists;
+struct unreadable {
+    struct unreadable *next;
+    int units;
+    uint16_t key[];
+};
+static struct unreadable *unreadable;
+static int path_key(const char *path, uint16_t *key);
+
+static int defer_directory(const char *path)
+{
+    if (playlists_only) partial_lists = 1;
+    else {
+        struct unreadable *dir;
+        NEW(dir, sizeof *dir + 2 * LS_STRLEN(path));
+        dir->units = path_key(path, dir->key);
+        dir->next = unreadable;
+        unreadable = dir;
+        if (!g_video) partial_music = 1;
+    }
+    R->skipped++;
+    ls_diagnostic("defer folder, preserving previous entries | %s", path);
+    return 0;
+}
+
 static int is_m3u(const char *n);
 static int add_playlist(const de_t *e, int ext);
 
@@ -1080,8 +1084,8 @@ static int scan(int rl, int depth)
     LS_SNPRINTF(g_path, sizeof g_path, "%s%s", OP->root, g_rel);
     d = ls_opendir(g_path);
     if (!d) {
-        /* Abort on an unreadable folder: treating it as empty would look like deletions. */
         dir_failure(g_rel);
+        if (depth) return defer_directory(g_rel);
         size_t l = LS_STRLEN(g_rel);
         LS_SNPRINTF(R->msg, sizeof R->msg, "can't open %s%.70s", l > 70 ? "..." : "", g_rel + (l > 70 ? l - 70 : 0));
         return -1;
@@ -1102,7 +1106,12 @@ static int scan(int rl, int depth)
         DET++;
     }
     ls_closedir(d);
-    if (entry < 0) { dir_failure(g_rel); return fail("directory read failed"); }
+    if (entry < 0) {
+        dir_failure(g_rel);
+        DET = start;
+        t_used = tsave;
+        return depth ? defer_directory(g_rel) : fail("directory read failed");
+    }
     ls_qsort(DE + start, DET - start, sizeof *DE, de_cmp);
     for (i = start; i < DET; i++) {
         size_t n = LS_STRLEN(DE[i].name);
@@ -1112,7 +1121,10 @@ static int scan(int rl, int depth)
         if (ext) {
             if (rl + 1 + n > 255) {
                 ls_diagnostic("playlist path exceeds 255 bytes | %s/%s", g_rel, DE[i].name);
-                return fail("playlist path too long");
+                if (playlists_only) partial_lists = 1;
+                else partial_music = 1;
+                R->deferred_playlists++;
+                continue;
             }
             if (add_playlist(&DE[i], ext) < 0) return -1;
             continue;
@@ -1179,11 +1191,14 @@ static int scan(int rl, int depth)
         if (!DE[i].is_dir) continue;
         if (depth >= MAXDEPTH) {
             ls_diagnostic("depth limit %d | %s/%s", MAXDEPTH, g_rel, DE[i].name);
-            return fail("folders nested too deep");
+            LS_SNPRINTF(g_path, sizeof g_path, "%s/%s", g_rel, DE[i].name);
+            if (defer_directory(g_path) < 0) return -1;
+            continue;
         }
         if (rl + 1 + n > 255) {
             ls_diagnostic("skip path exceeds 255 bytes | %s/%s", g_rel, DE[i].name);
-            R->skipped++;
+            LS_SNPRINTF(g_path, sizeof g_path, "%s/%s", g_rel, DE[i].name);
+            if (defer_directory(g_path) < 0) return -1;
             continue;
         }
         g_rel[rl] = '/';
@@ -1208,10 +1223,15 @@ static int loc_key(const uint8_t *u16, uint32_t n, uint16_t *out)
     }
     return k;
 }
-static uint32_t key_hash(const uint16_t *k, int n)
+static int u16ieq(const uint16_t *a, const uint16_t *b, int n)
+{
+    for (int i = 0; i < n; i++) if (lc(a[i]) != lc(b[i])) return 0;
+    return 1;
+}
+static uint32_t key_hash(const uint16_t *k, int n, int fold)
 {
     uint32_t h = 2166136261u;
-    for (int i = 0; i < n; i++) { h ^= k[i]; h *= 16777619u; }
+    for (int i = 0; i < n; i++) { h ^= fold ? lc(k[i]) : k[i]; h *= 16777619u; }
     return h;
 }
 /* Index the paths already retained by the scan. Verify every hash match using
@@ -1255,7 +1275,7 @@ static int index_paths(struct path_index *idx, const struct trk *tracks, int cou
         int n = tracks ? track_key(&tracks[i], idx->key) : path_key(F[i].path, idx->key);
         if (n < 0) return -1;
         if (!n) continue;
-        uint32_t h = key_hash(idx->key, n) & idx->mask;
+        uint32_t h = key_hash(idx->key, n, idx->tracks != NULL) & idx->mask;
         while (idx->table[h] >= 0) h = (h + 1) & idx->mask;
         idx->table[h] = i;
     }
@@ -1264,8 +1284,8 @@ static int index_paths(struct path_index *idx, const struct trk *tracks, int cou
 
 static int lookup_path(struct path_index *idx, int n, int *found)
 {
-    *found = -1;
-    for (uint32_t h = key_hash(idx->key, n) & idx->mask; idx->table[h] >= 0;
+    int folded = -1;
+    for (uint32_t h = key_hash(idx->key, n, idx->tracks != NULL) & idx->mask; idx->table[h] >= 0;
          h = (h + 1) & idx->mask) {
         int i = idx->table[h];
         if (!idx->tracks && F[i].old != -1) continue;
@@ -1273,9 +1293,12 @@ static int lookup_path(struct path_index *idx, int n, int *found)
         if (len < 0) return -1;
         if (len == n && !LS_MEMCMP(idx->key, idx->other, n * 2)) {
             *found = i;
-            break;
+            return 0;
         }
+        if (idx->tracks && len == n && u16ieq(idx->key, idx->other, n))
+            folded = folded == -1 ? i : -2;
     }
+    *found = folded >= 0 ? folded : -1;
     return 0;
 }
 
@@ -1340,11 +1363,28 @@ static int needs_rebuild(const struct trk *t)
     return 0;
 }
 /* ---------------- renames ---------------- */
-static int u16ieq(const uint16_t *a, const uint16_t *b, int n)
+/* Keep inaccessible subtrees out of both move detection and deletion. */
+static int retain_unreadable(void)
 {
-    for (int i = 0; i < n; i++) if (lc(a[i]) != lc(b[i])) return 0;
-    return 1;
+    if (!unreadable) return 0;
+    size_t saved = t_used;
+    uint16_t *key;
+    TNEW(key, 4 * PATHMAX);
+    for (int i = 0; i < NOT; i++) {
+        if (!OT[i].ours || OT[i].used) continue;
+        int n = track_key(&OT[i], key);
+        if (n <= 0) return fail("cannot verify existing path");
+        for (struct unreadable *d = unreadable; d; d = d->next) {
+            if (n <= d->units || key[d->units] != ':' || !u16ieq(key, d->key, d->units)) continue;
+            OT[i].used = OT[i].deferred = 1;
+            R->kept++;
+            break;
+        }
+    }
+    t_used = saved;
+    return 0;
 }
+
 /* tag (UTF-8) against a string record (UTF-16): equal if both absent or the same text */
 static int tag_eq(const struct trk *t, uint32_t type, const uint8_t *v, int n, uint8_t *u16)
 {
@@ -1441,32 +1481,51 @@ static int missing_track(const struct trk *track, const char *moved_to)
 {
     const uint8_t *s;
     uint32_t n;
-    if (location(track, &s, &n) <= 0) return 0;
-    size_t pos = LS_STRLEN(OP->root);
-    if (pos >= sizeof g_path) return 0;
-    LS_MEMCPY(g_path, OP->root, pos);
+    if (location(track, &s, &n) <= 0 || (n & 1)) return 0;
+    size_t root = LS_STRLEN(OP->root), pos = root;
+    if (root >= sizeof g_path) return 0;
+    LS_MEMCPY(g_path, OP->root, root);
+    int paired = 0;
     for (uint32_t i = 0; i < n; i += 2) {
         uint32_t c = g16(s + i);
-        if (!c || pos + 4 >= sizeof g_path) return 0;
-        if (c >= 0xd800 && c <= 0xdbff) {
-            if (i + 4 > n) return 0;
+        if (!c || pos + 6 >= sizeof g_path) return 0;
+        if (c >= 0xd800 && c <= 0xdfff) {
+            if (c > 0xdbff || i + 4 > n) return 0;
             uint32_t low = g16(s + i + 2);
             if (low < 0xdc00 || low > 0xdfff) return 0;
-            c = 0x10000 + ((c - 0xd800) << 10) + low - 0xdc00;
+            /* Check the spelling returned by the native directory iterator
+             * as well as standard UTF-8 before confirming a deletion. */
+            for (int j = 0; j < 2; j++) {
+                uint32_t unit = j ? low : c;
+                g_path[pos++] = (char)0xed;
+                g_path[pos++] = (char)(0x80 | ((unit >> 6) & 63));
+                g_path[pos++] = (char)(0x80 | (unit & 63));
+            }
+            paired = 1;
             i += 2;
-        }
-        pos += at_put_cp_utf8((uint8_t *)g_path + pos, c == ':' ? '/' : c);
+        } else pos += utf8_encode((uint8_t *)g_path + pos, c == ':' ? '/' : c);
     }
     g_path[pos] = 0;
-    if (moved_to) {
-        const char *original = g_path + LS_STRLEN(OP->root);
-        while (*original && lc((uint8_t)*original) == lc((uint8_t)*moved_to)) {
-            original++;
-            moved_to++;
-        }
-        if (!*original && !*moved_to) return 1; /* FAT case-only rename */
+    if (paired) {
+        LS_MEMCPY(g_rel, OP->root, root);
+        utf8_clean(g_rel + root, sizeof g_rel - root, g_path + root, pos - root);
     }
-    if (missing_file(g_path)) return 1;
+    if (moved_to) {
+        const char *original = g_path + root;
+        size_t left = pos - root, right = LS_STRLEN(moved_to);
+        while (left && right) {
+            uint32_t a, b;
+            unsigned x = utf8_next((const uint8_t *)original, left, &a);
+            unsigned y = utf8_next((const uint8_t *)moved_to, right, &b);
+            if (lc(a) != lc(b)) break;
+            original += x;
+            moved_to += y;
+            left -= x;
+            right -= y;
+        }
+        if (!left && !right) return 1; /* FAT case-only rename */
+    }
+    if (missing_file(g_path) && (!paired || missing_file(g_rel))) return 1;
     ls_diagnostic("cannot confirm deletion | %s", g_path);
     return 0;
 }
@@ -1993,7 +2052,7 @@ static int merge_playcounts(const char *path)
 /* ---------------- writing (streaming 3-pass: measure, hash58, buffered write) ---------------- */
 enum { O_MEASURE = 0, O_HASH = 1, O_WRITE = 2 };
 struct fixup { uint32_t off, val; };
-#define MAXFIX 1024
+static uint32_t fix_capacity;
 static int o_mode;
 static uint32_t ON;
 static int OERR;
@@ -2097,7 +2156,7 @@ static void oput32(uint32_t v) { uint8_t b[4]; p32(b, v); oput(b, 4); }
 static void ofix32(uint32_t at, uint32_t v)
 {
     if (o_mode != O_MEASURE || OERR) return;
-    if (NFIX >= MAXFIX) { OERR = 1; return; }
+    if (NFIX >= fix_capacity) { OERR = 1; return; }
     FIX[NFIX].off = at;
     FIX[NFIX].val = v;
     NFIX++;
@@ -2453,14 +2512,15 @@ static int put_master(const struct playlist *pl, uint32_t *ix)
  * name). Paths may start with /<HDD0> and may use backslashes. Tracks are matched by location. */
 #define PL_TAG   0x52465331u
 #define PL_MUSIC 0x52465332u
-#define MAXPL    64
+#define MAXPL    4096
 
 static int managed_playlist(uint32_t tag)
 {
     return tag == PL_TAG || tag == PL_MUSIC;
 }
 
-#define PLBUF (256 * 1024)
+#define PLBUF 8192
+#define PL_ITEMS 32768
 
 struct plf {
     const char *path;
@@ -2472,7 +2532,19 @@ struct plf {
     int ntix;
     uint32_t *tix;
 };
-static struct plf PL[MAXPL]; static int NPL, pl_changed, pl_missing, music_missing;
+static struct plf *PL;
+static int NPL, pl_cap, pl_changed, pl_missing, music_missing;
+
+static int reserve_playlist(void)
+{
+    if (NPL < pl_cap) return 0;
+    struct plf *next;
+    pl_cap = pl_cap ? pl_cap * 2 : 16;
+    NEW(next, pl_cap * sizeof *next);
+    if (NPL) LS_MEMCPY(next, PL, NPL * sizeof *next);
+    PL = next;
+    return 0;
+}
 
 static uint64_t pl_id(const char *path)
 {
@@ -2498,8 +2570,12 @@ static int add_playlist(const de_t *e, int ext)
 {
     if (NPL == MAXPL) {
         ls_diagnostic("playlist limit %d | %s/%s", MAXPL, g_rel, e->name);
-        return fail("too many playlists");
+        if (playlists_only) partial_lists = 1;
+        else partial_music = 1;
+        R->deferred_playlists++;
+        return 0;
     }
+    if (reserve_playlist() < 0) return -1;
     size_t n = LS_STRLEN(e->name), cap = LS_STRLEN(g_rel) + n + 2;
     char *path, *name;
     NEW(path, cap);
@@ -2544,7 +2620,14 @@ static int pl_check(void)
                 }
                 if (g32(pl.header + 32) == PL_MUSIC && music_missing)
                     return fail("cannot open /Music");
-                pl_changed++;
+                /* Managed playlists store a path hash only. When the scan is
+                 * incomplete, keep unmatched IDs from that root until retry. */
+                if (g32(pl.header + 32) == PL_TAG ? partial_lists : partial_music) {
+                    if (reserve_playlist() < 0) return -1;
+                    PL[NPL++] = (struct plf){.id = id, .ntix = pl.items, .existing = 1,
+                                             .seen = 1, .deferred = 1};
+                    R->deferred_playlists++;
+                } else pl_changed++;
             }
         }
     }
@@ -2577,14 +2660,123 @@ static int playlist_path(char *out, const char *base, size_t len, const char *li
     return len != 0;
 }
 
-static int read_m3u(const struct plf *pl, uint8_t *buf)
+struct playlist_reader {
+    struct path_index *idx;
+    uint32_t *items;
+    int count, legacy;
+    size_t dirlen;
+    char line[PATHMAX], converted[PATHMAX], path[PATHMAX], title[256];
+    uint8_t bytes[PLBUF];
+};
+
+/* Legacy M3U has no encoding marker. Only fall back to Windows-1252 on
+ * invalid UTF-8 lines, never for a BOM or M3U8. */
+static char *playlist_text(struct playlist_reader *r, char *line)
+{
+    static const uint16_t windows[32] = {
+        0x20ac,0xfffd,0x201a,0x192,0x201e,0x2026,0x2020,0x2021,
+        0x2c6,0x2030,0x160,0x2039,0x152,0xfffd,0x17d,0xfffd,
+        0xfffd,0x2018,0x2019,0x201c,0x201d,0x2022,0x2013,0x2014,
+        0x2dc,0x2122,0x161,0x203a,0x153,0xfffd,0x17e,0x178
+    };
+    const uint8_t *s = (const uint8_t *)line;
+    size_t len = LS_STRLEN(line);
+    for (size_t i = 0; i < len;) {
+        uint32_t cp;
+        unsigned n = utf8_next(s + i, len - i, &cp);
+        if (cp == 0xfffd && !(n == 3 && s[i] == 0xef)) {
+            if (!r->legacy) return NULL;
+            size_t out = 0;
+            for (size_t j = 0; j < len; j++) {
+                uint32_t c = s[j];
+                if (c >= 0x80 && c < 0xa0) c = windows[c - 0x80];
+                if (c == 0xfffd || out + 4 > sizeof r->converted) return NULL;
+                out += utf8_encode((uint8_t *)r->converted + out, c);
+            }
+            r->converted[out] = 0;
+            return r->converted;
+        }
+        i += n;
+    }
+    return line;
+}
+
+/* Return positive for a playlist to retry, negative for a database error. */
+static int playlist_line(struct playlist_reader *r, const struct plf *pl, size_t len)
+{
+    while (len && (r->line[len - 1] == ' ' || r->line[len - 1] == '\t')) len--;
+    if (!len) return 0;
+    r->line[len] = 0;
+    char *line = r->line;
+    if (*line == '#' && (len < 11 || LS_MEMCMP(line, "#PLAYLIST:", 10))) return 0;
+    line = playlist_text(r, line);
+    if (!line) {
+        ls_diagnostic("skip playlist invalid text | %s", pl->path);
+        return 1;
+    }
+    if (*line == '#') {
+        utf8_clean(r->title, sizeof r->title, line + 10, LS_STRLEN(line + 10));
+        return 0;
+    }
+    if (len >= 7 && !LS_MEMCMP(line, "/<HDD0>", 7)) line += 7;
+    if (lc((uint8_t)*line) >= 'a' && lc((uint8_t)*line) <= 'z' && line[1] == ':' &&
+        (line[2] == '/' || line[2] == '\\')) line += 2;
+    int absolute = *line == '/' || *line == '\\', track = -1;
+    if (playlist_path(r->path, pl->path, absolute ? 0 : r->dirlen, line) &&
+        lookup_path(r->idx, path_key(r->path, r->idx->key), &track) < 0) return -1;
+    if (track < 0 && !absolute && playlist_path(r->path, "/Music", 6, line) &&
+        lookup_path(r->idx, path_key(r->path, r->idx->key), &track) < 0) return -1;
+    if (track < 0)
+        ls_diagnostic("playlist %s | unresolved | %s", pl->path, line);
+    else if (r->count == PL_ITEMS) {
+        ls_diagnostic("skip playlist exceeds %d playable entries | %s", PL_ITEMS, pl->path);
+        return 1;
+    } else r->items[r->count++] = (uint32_t)track;
+    return 0;
+}
+
+static int stream_playlist(struct playlist_reader *r, const struct plf *pl, int fd)
+{
+    size_t len = 0;
+    r->count = 0;
+    r->title[0] = 0;
+    r->legacy = is_m3u(pl->path) == 4;
+    r->dirlen = LS_STRLEN(pl->path);
+    while (r->dirlen && pl->path[--r->dirlen] != '/');
+    for (uint32_t off = 0; off < pl->size;) {
+        uint32_t want = pl->size - off;
+        if (want > PLBUF) want = PLBUF;
+        long n = ls_read(fd, r->bytes, want);
+        if (n != (long)want) {
+            ls_diagnostic("skip playlist read got=%d expected=%u offset=%u | %s", (int)n, want, off, pl->path);
+            return 1;
+        }
+        long i = 0;
+        if (!off && n >= 3 && !LS_MEMCMP(r->bytes, "\xef\xbb\xbf", 3)) {
+            r->legacy = 0;
+            i = 3;
+        }
+        for (; i < n; i++) {
+            uint8_t c = r->bytes[i];
+            if (c == '\n' || c == '\r') {
+                int rc = playlist_line(r, pl, len);
+                if (rc) return rc;
+                len = 0;
+            } else if (!c || len + 1 >= sizeof r->line) {
+                if (c && len && r->line[0] == '#') continue;
+                ls_diagnostic("skip playlist %s | %s", c ? "line too long" : "contains NUL", pl->path);
+                return 1;
+            } else r->line[len++] = (char)c;
+        }
+        off += want;
+    }
+    return playlist_line(r, pl, len);
+}
+
+static int read_m3u(struct plf *pl, struct playlist_reader *r)
 {
     LS_SNPRINTF(g_path, sizeof g_path, "%s%s", OP->root, pl->path);
     ls_diagnostic("playlist %s bytes=%u", pl->path, pl->size);
-    if (pl->size >= PLBUF) {
-        ls_diagnostic("skip playlist exceeds 256 KiB buffer | %s", pl->path);
-        return -1;
-    }
     int fd = ls_open_r(g_path);
 #ifdef __arm__
     if (fd == LS_MISSING && sync_playlist_alias(g_path, sizeof g_path, pl->size)) {
@@ -2594,77 +2786,50 @@ static int read_m3u(const struct plf *pl, uint8_t *buf)
 #endif
     if (fd < 0) {
         ls_diagnostic("skip playlist open code=%d | %s", fd, pl->path);
-        return -1;
+        return 1;
     }
-    long n = ls_read(fd, buf, PLBUF - 1);
+    int rc = stream_playlist(r, pl, fd);
     ls_close(fd);
-    if (n < 0 || (uint32_t)n != pl->size) {
-        ls_diagnostic("skip playlist read got=%d expected=%u | %s", (int)n, pl->size, pl->path);
-        return -1;
+    if (rc) return rc;
+    if (*r->title) {
+        size_t len = LS_STRLEN(r->title);
+        char *title;
+        NEW(title, len + 1);
+        LS_MEMCPY(title, r->title, len + 1);
+        pl->name = title;
+        pl->nameln = (int)len;
     }
-    return (int)n;
+    pl->ntix = r->count;
+    if (r->count) {
+        NEW(pl->tix, r->count * sizeof *pl->tix);
+        LS_MEMCPY(pl->tix, r->items, r->count * sizeof *pl->tix);
+    }
+    return 0;
 }
 
 static int pl_resolve(void)
 {
     struct path_index idx;
-    uint32_t *tix_tmp;
-    uint8_t *buf;
+    struct playlist_reader *r;
     size_t tsave = t_used;
     if (!NPL) return 0;
     if (index_paths(&idx, T, NT) < 0) return -1;
-    TNEW(buf, PLBUF);
-    TNEW(tix_tmp, 4096 * sizeof *tix_tmp);
+    TNEW(r, sizeof *r);
+    r->idx = &idx;
     for (int i = 0; i < NPL; i++) {
-        char *line;
-        long n, p;
-        n = read_m3u(&PL[i], buf);
-        if (n < 0) {
+        if (PL[i].deferred) continue;
+        size_t saved = t_used;
+        uint32_t count = PL[i].size / 2 + 1;
+        if (count > PL_ITEMS) count = PL_ITEMS;
+        TNEW(r->items, count * sizeof *r->items);
+        int rc = read_m3u(&PL[i], r);
+        t_used = saved;
+        if (rc < 0) return -1;
+        if (rc) {
             PL[i].deferred = 1;
             R->deferred_playlists++;
             if (!PL[i].existing) R->playlists--;
             if (!PL[i].seen) pl_changed--;
-            continue;
-        }
-        PL[i].ntix = 0;
-        if (!n) continue;
-        size_t dirlen = LS_STRLEN(PL[i].path);
-        while (dirlen && PL[i].path[--dirlen] != '/');
-        buf[n] = 0;
-        p = 0;
-        if (n >= 3 && buf[0] == 0xef && buf[1] == 0xbb && buf[2] == 0xbf) p = 3;
-        while (p < n) {
-            long e = p, q;
-            char path[PATHMAX];
-            int track = -1;
-            while (e < n && buf[e] != '\n') e++;
-            line = (char *)buf + p; q = e;
-            while (q > p && (buf[q - 1] == '\r' || buf[q - 1] == ' ')) q--;
-            if (q > p && line[0] == '#') {
-                if (q - p > 10 && !LS_MEMCMP(line, "#PLAYLIST:", 10)) {
-                    char *nm = amem(q - p - 10 + 1);
-                    if (nm) { LS_MEMCPY(nm, line + 10, q - p - 10); nm[q - p - 10] = 0; PL[i].name = nm; PL[i].nameln = (int)(q - p - 10); }
-                }
-                p = e + 1; continue;
-            }
-            if (q == p) { p = e + 1; continue; }
-            if (q - p >= 7 && !LS_MEMCMP(line, "/<HDD0>", 7)) { line += 7; }
-            buf[q] = 0;
-            int absolute = *line == '/' || *line == '\\';
-            if (playlist_path(path, PL[i].path, absolute ? 0 : dirlen, line) &&
-                lookup_path(&idx, path_key(path, idx.key), &track) < 0) return -1;
-            if (track < 0 && !absolute && playlist_path(path, "/Music", 6, line) &&
-                lookup_path(&idx, path_key(path, idx.key), &track) < 0) return -1;
-            if (track >= 0 && PL[i].ntix < 4096)
-                tix_tmp[PL[i].ntix++] = (uint32_t)track;
-            else
-                ls_diagnostic("playlist %s | %s | %s", PL[i].path,
-                              track < 0 ? "unresolved" : "4096 entry limit", line);
-            p = e + 1;
-        }
-        if (PL[i].ntix > 0) {
-            NEW(PL[i].tix, (size_t)PL[i].ntix * sizeof *PL[i].tix);
-            LS_MEMCPY(PL[i].tix, tix_tmp, (size_t)PL[i].ntix * sizeof *PL[i].tix);
         }
     }
     t_used = tsave;
@@ -2905,6 +3070,7 @@ int ls_verify(const uint8_t *db, uint32_t len, const uint8_t fwid[8], int marker
                 nitems += g32(db + q + 16);
                 q += ptl;
             }
+            size_t section_start = v.u;
             iids = vmem(&v, (nitems + 1) * 4);
             VF(!iids, "out of memory", 0);
             for (uint32_t k = 0; k < n; k++) {
@@ -2971,6 +3137,7 @@ int ls_verify(const uint8_t *db, uint32_t len, const uint8_t fwid[8], int marker
             VF(npl >= 0 && (int)nours != npl, "our playlist count", b);
             ls_qsort(iids, ni, 4, u32cmp);
             for (uint32_t i = 1; i < ni; i++) VF(iids[i] == iids[i - 1], "duplicate item id", b);
+            v.u = section_start;
         }
         o += stl;
     }
@@ -3204,7 +3371,9 @@ static int build_db(const char *out_path)
     if (playlist_limits(&max_items) < 0)
         return -1;
     TNEW(MP, (max_items + 1) * sizeof *MP);
-    TNEW(FIX, MAXFIX * sizeof *FIX);
+    /* Up to four patches per playlist in each of the two playlist sections. */
+    fix_capacity = 1024 + 8 * (uint32_t)NPL;
+    TNEW(FIX, fix_capacity * sizeof *FIX);
     TNEW(al_used, (NAL + 1) * sizeof *al_used);
     LS_MEMSET(al_used, 0, (size_t)(NAL + 1));
 
@@ -3500,7 +3669,10 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
     if (!fresh) r_ctr = next_id;
 
     stage = "scan folders";
-    playlists_only = pl_changed = music_missing = 0;
+    playlists_only = pl_changed = music_missing = partial_music = partial_lists = 0;
+    unreadable = NULL;
+    PL = NULL;
+    pl_cap = 0;
     tsave_scan = t_used;
     TNEW(DE, MAXDE * sizeof *DE);
     ls_status("Scanning /Music");
@@ -3539,12 +3711,12 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
         LS_SNPRINTF(g_rel, sizeof g_rel, "/Playlists");
         if (scan(10, 0) < 0) return -1;
     }
-    ls_qsort(PL, NPL, sizeof *PL, plf_cmp);
+    if (NPL) ls_qsort(PL, NPL, sizeof *PL, plf_cmp);
     t_used = tsave_scan;
     DE = 0;
 
     if (compact_files() < 0) return -1;
-    if (!r->audio && old_audio) {
+    if (!r->audio && old_audio && !partial_music) {
         /* An empty or missing /Music is more likely a read failure than an intent to drop the library. */
         LS_SNPRINTF(r->msg, sizeof r->msg, "no music found, keeping %d tracks", old_audio);
         return -1;
@@ -3559,7 +3731,12 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
 
     {
         stage = "match tracks";
-        if (match_files() < 0) return -1;
+        if (match_files() < 0 || retain_unreadable() < 0) return -1;
+        if (!r->audio && old_audio) {
+            for (i = 0; i < NOT; i++)
+                if (OT[i].ours && OT[i].info->type != M4V_TYPE && !OT[i].deferred)
+                    return fail("incomplete directory scan");
+        }
         int count = 0;
         for (int f = 0; f < NF; f++)
             if (F[f].old != -2) F[count++] = F[f];
@@ -3601,7 +3778,7 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
                     break;
                 }
         if (!todo && !r->removed && !pl_changed && !unordered) {
-            r->kept = NF;
+            r->kept += NF;
             r->tracks = NOT;
             if (o->progress) o->progress(NF, NF);
             t_used = tsave_tag;
@@ -3649,9 +3826,9 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
     /* Reserve space for indexes as well as variable-length metadata. */
     stage_rows = (size_t)todo > (m_size - m_used - t_used) / 4096;
     ls_diagnostic("to_parse=%d staging=%s", todo, stage_rows ? "disk" : "memory");
-    NEW(T, (NOT - nours_old + NF + 1) * sizeof *T);
+    NEW(T, (NOT - nours_old + r->kept + NF + 1) * sizeof *T);
     for (i = 0; i < NOT; i++)
-        if (!OT[i].ours) T[NT++] = OT[i];
+        if (!OT[i].ours || OT[i].deferred) T[NT++] = OT[i];
     for (int f = 0; f < NF; f++) {
         if (o->progress && !(f & 7)) o->progress(f, NF);
         struct trk *old = F[f].old >= 0 ? &OT[F[f].old] : NULL;

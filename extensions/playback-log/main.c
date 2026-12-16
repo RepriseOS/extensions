@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "../album-artists/service.h"
 #include "../shared/legacy.h"
+#include "../shared/utf8.h"
 #include "columns.h"
 #include "native.h"
 #include "playback_log_config.h"
@@ -180,8 +181,11 @@ static void field_media_text(struct osos_media_item *item, enum osos_media_text 
         osos_native_string_assign_utf16(&string, text, units);
     }
     const char *text = osos_native_string_data(&string);
-    if (text)
-        append(text);
+    if (text) {
+        char clean[256];
+        utf8_clean(clean, sizeof clean, text, strlen(text));
+        append(clean);
+    }
     osos_native_string_destroy(&string);
     raw(separator);
 }

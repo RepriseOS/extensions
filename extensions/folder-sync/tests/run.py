@@ -319,9 +319,10 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     assert moved[first + 31] == 80 and moved[first + 80] == 3
     assert album.name.encode("utf-16le") in moved
     assert moved.count(b"mhyp") == 4
-    for entry in ("First.wav", "Mix.m3u8"):
-        run("wrote=0", "directory", "read", "failed", fail=True, FAIL_ENTRY=entry)
-        assert db.read_bytes() == moved
+    run("wrote=0", "skipped=1", "kept=1", FAIL_ENTRY="First.wav")
+    assert db.read_bytes() == moved
+    run("wrote=0", "directory", "read", "failed", fail=True, FAIL_ENTRY="Mix.m3u8")
+    assert db.read_bytes() == moved
     # Restart after installing the new DB but before deleting the staged counts.
     pending.write_bytes(changes)
     run("wrote=0")
@@ -569,7 +570,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     (root / "hidden").rename(root / "Playlists")
     (lists / "Mix.m3u8").unlink()
     run("playlists=2", "verified=1")
-    run("wrote=0", fail=True, FAIL_ENTRY="First.wav")
+    run("wrote=0", "skipped=1", "kept=2", FAIL_ENTRY="First.wav")
     assert "/Music/1. Reference library/Artist/Disc 1" in log.read_text()
     run("wrote=0", fail=True, FAIL_OPEN="iTunesDB")
     assert "iTunesDB code=-1" in log.read_text()
@@ -636,10 +637,107 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     large = album / "Large.m3u8"
     large.write_bytes(bytes(256 * 1024))
     run("wrote=0", "playlists=2")
-    assert "skip playlist exceeds 256 KiB buffer" in log.read_text()
+    assert "skip playlist contains NUL" in log.read_text()
     large.write_text("First.wav\n")
     run("kept=1", "playlists=3", "verified=1")
     print("Unreadable playlist isolation, retention and automatic retry passed")
+
+    root = original_root / "compat"
+    album = root / "Music/Blocked"
+    db = root / "iPod_Control/iTunes/iTunesDB"
+    log = root / "Reprise/FolderSync.log"
+    log.parent.mkdir(parents=True)
+    album.mkdir(parents=True)
+    wav(album / "Burger.wav")
+    (album / "Fancy.gif").touch()
+    (album / "Lunch.m3u8").write_bytes(
+        b"\xef\xbb\xbf#PLAYLIST:Lunch \xed\xa0\xbc\xed\xbd\x94\r"
+        + "D:\\MUSIC\\blocked\\🍔.WAV\r🍔.wav".encode()
+    )
+    run("added=1", "playlists=1", "verified=1", CESU_NAMES="1")
+    assert "𝗙.gif" in log.read_text()
+    data = db.read_bytes()
+    assert ":Music:Blocked:🍔.wav".encode("utf-16le") in data
+    assert "Lunch 🍔".encode("utf-16le") in data
+    assert [struct.unpack_from("<I", pl, 12)[0] for pl in data.split(b"mhyp")[1:]] == [1, 2] * 2
+    run("wrote=0", "kept=1", CESU_NAMES="1")
+    wav(root / "Music/Added.wav")
+    run("verified=1", "removed=0", "kept=1", "added=1", "playlists=1", FAIL_DIR="/Blocked")
+    assert "defer folder" in log.read_text()
+    assert "Lunch 🍔".encode("utf-16le") in db.read_bytes()
+    run("wrote=0", "tracks=2", FAIL_DIR="/Blocked")
+    run("verified=1", "kept=2", "playlists=1", CESU_NAMES="1")
+    run("wrote=0", "kept=2", CESU_NAMES="1")
+    run("wrote=0", "removed=0", fail=True, CESU_NAMES="1", HIDE_BURGER="1")
+    assert "cannot confirm deletion" in log.read_text()
+    print("Native CESU-8, strict logs, Windows paths and folder recovery passed")
+
+    root = original_root / "many-playlists"
+    album = root / "Music"
+    db = root / "iPod_Control/iTunes/iTunesDB"
+    album.mkdir(parents=True)
+    wav(album / "Café.wav")
+    for i in range(150):
+        (album / f"Old {i}.m3u").write_bytes(b"#PLAYLIST:Caf\xe9\rCAF\xc9.wav\r")
+    large = album / "Big.m3u8"
+    large.write_bytes(("#" + "x" * 8190 + "\n" + "./Café.wav\r\n" * 22000).encode())
+    run("verified=1", "added=1", "playlists=151")
+    data = db.read_bytes()
+    entries = [struct.unpack_from("<I", pl, 12)[0] for pl in data.split(b"mhyp")[1:]]
+    assert sorted(entries) == [1] * 302 + [22000] * 2, entries
+    run("wrote=0", "playlists=151")
+    large.write_bytes(b"Added.wav\n" * 32769)
+    wav(album / "Added.wav")
+    run("verified=1", "playlists=151", "added=1")
+    entries = [struct.unpack_from("<I", pl, 12)[0] for pl in db.read_bytes().split(b"mhyp")[1:]]
+    assert entries.count(22000) == 2
+    print("Legacy M3U, large streamed playlists and item limit retention passed")
+
+    root = original_root / "audio-headers"
+    album = root / "Music"
+    log = root / "Reprise/FolderSync.log"
+    db = root / "iPod_Control/iTunes/iTunesDB"
+    album.mkdir(parents=True)
+    log.parent.mkdir()
+    frames = (b"\xff\xfb\x90\0" + bytes(413)) * 4
+    (album / "Padded.mp3").write_bytes(bytes(98303) + frames)
+    (album / "Damaged size.mp3").write_bytes(b"ID3\4\0\0\x7f\x7f\x7f\x7f" + frames)
+    (album / "Past limit.mp3").write_bytes(bytes(1048576) + frames)
+    (album / "Truncated.mp3").write_bytes(frames[:150])
+    (album / "Empty.m4a").touch()
+    (album / "Missing.m4a").write_bytes(box(b"moov", box(b"free", b"")))
+
+    def sample_table(entries):
+        return box(b"stsd", struct.pack(">II", 0, len(entries)) + b"".join(entries))
+
+    other = box(b"tx3g", bytes(28))
+    (album / "Text.m4a").write_bytes(box(b"moov", sample_table([other])))
+    # AAC parameters supplied by ESDS, timing from the audio track's stts.
+    config = b"\x05\x02\x12\x10"
+    decoder = b"\x04\x80\x80\x80\x11\x40" + bytes(12) + config
+    esds = box(b"esds", bytes(4) + bytes((3, len(decoder) + 3)) + bytes(3) + decoder)
+    aac = box(b"mp4a", bytes(28) + esds)
+    timing = box(b"stts", struct.pack(">IIII", 0, 1, 100, 441))
+    text_track = box(b"trak", box(b"mdhd", bytes(12) + struct.pack(">II", 1, 9)))
+    audio = box(b"trak", box(b"stbl", sample_table([other, aac]) + timing))
+    (album / "AAC.m4a").write_bytes(box(b"moov", text_track + audio))
+    # QuickTime v1 with an ALAC cookie inside wave, duration in mdhd.
+    cookie = bytearray(28)
+    cookie[9], cookie[13] = 16, 2
+    struct.pack_into(">I", cookie, 24, 48000)
+    body = bytes(8) + b"\0\1" + bytes(34) + box(b"wave", box(b"alac", cookie))
+    lossless = sample_table([box(b"alac", body)])
+    mdhd = box(b"mdhd", bytes(12) + struct.pack(">II", 48000, 96000))
+    (album / "Wave.m4a").write_bytes(box(b"moov", box(b"trak", mdhd + lossless)))
+    run("verified=1", "added=4", "skipped=5", MB="3")
+    reasons = log.read_text()
+    for reason in ("scanned=1048576", "missing moov", "missing stsd", "entry=74783367"):
+        assert reason in reasons, reasons
+    rows = db.read_bytes().split(b"mhit")[1:]
+    assert [(struct.unpack_from("<I", row, 36)[0], struct.unpack_from("<H", row, 58)[0])
+            for row in rows if row[20:24] == b" A4M"] == [(1000, 44100), (2000, 48000)]
+    run("kept=4", "skipped=5", "wrote=0")
+    print("MP3 search boundaries, AAC descriptors, timing and QuickTime ALAC passed")
 
     root = original_root / "staging"
     db = root / "iPod_Control/iTunes/iTunesDB"

@@ -112,29 +112,6 @@ static void at_set_latin1(struct tags *t, int idx, const uint8_t *s, uint32_t n)
     t->n[idx] = (int)k;
 }
 
-static uint32_t at_put_cp_utf8(uint8_t *dst, uint32_t cp)
-{
-    if (cp < 0x80u) {
-        dst[0] = (uint8_t)cp;
-        return 1;
-    } else if (cp < 0x800u) {
-        dst[0] = (uint8_t)(0xc0u | (cp >> 6));
-        dst[1] = (uint8_t)(0x80u | (cp & 0x3fu));
-        return 2;
-    } else if (cp < 0x10000u) {
-        dst[0] = (uint8_t)(0xe0u | (cp >> 12));
-        dst[1] = (uint8_t)(0x80u | ((cp >> 6) & 0x3fu));
-        dst[2] = (uint8_t)(0x80u | (cp & 0x3fu));
-        return 3;
-    } else {
-        dst[0] = (uint8_t)(0xf0u | (cp >> 18));
-        dst[1] = (uint8_t)(0x80u | ((cp >> 12) & 0x3fu));
-        dst[2] = (uint8_t)(0x80u | ((cp >> 6) & 0x3fu));
-        dst[3] = (uint8_t)(0x80u | (cp & 0x3fu));
-        return 4;
-    }
-}
-
 static void at_set_utf16(struct tags *t, int idx, const uint8_t *s, uint32_t n, int be)
 {
     if (idx < 0 || idx >= NTAGS || t->v[idx] || !s || n < 2)
@@ -163,7 +140,7 @@ static void at_set_utf16(struct tags *t, int idx, const uint8_t *s, uint32_t n, 
                 i += 2;
             }
         }
-        k += at_put_cp_utf8(dst + k, u);
+        k += utf8_encode(dst + k, u);
     }
     if (!k) return;
     at_pool_used += k;
@@ -374,7 +351,9 @@ struct mp4_ctx {
     uint32_t sr;
     uint32_t ms;
     uint32_t avg_bps;
-    int is_alac, supported;
+    int is_alac, supported, audio_entry, saw_moov, saw_stsd;
+    uint32_t entry_type, media_scale, media_ms;
+    uint64_t ticks;
     unsigned bits, channels;
     struct tags *t;
 };
@@ -410,7 +389,7 @@ static int mp4_read_hdr(int fd, long pos, long end, uint64_t *box_end, uint64_t 
 static void mp4_parse_ilst(struct mp4_ctx *c, long pos, long end)
 {
     int guard = 0;
-    while (pos + 8 <= end && guard++ < 256) {
+    while (end - pos >= 8 && guard++ < 256) {
         uint64_t bend, hlen;
         uint8_t fcc[4];
         if (!mp4_read_hdr(c->fd, pos, end, &bend, &hlen, fcc)) break;
@@ -470,62 +449,168 @@ static void mp4_parse_ilst(struct mp4_ctx *c, long pos, long end)
     }
 }
 
+static uint32_t mp4_duration(uint64_t ticks, uint32_t scale)
+{
+    if (!scale || ticks > (uint64_t)UINT32_MAX * scale / 1000) return 0;
+    return (uint32_t)(ticks * 1000 / scale);
+}
+
+/* Each MPEG-4 descriptor has a tag and a variable-length, 7-bit size. */
+static int mp4_descriptor(const uint8_t **data, unsigned *size, uint8_t tag)
+{
+    const uint8_t *p = *data;
+    if (*size < 2 || p[0] != tag) return 0;
+    unsigned len = 0;
+    for (unsigned i = 1; i < *size && i <= 4; i++) {
+        len = (len << 7) | (p[i] & 127);
+        if (p[i] & 128) continue;
+        if (len > *size - i - 1) return 0;
+        *data = p + i + 1;
+        *size = len;
+        return 1;
+    }
+    return 0;
+}
+
+static void mp4_aac_config(struct mp4_ctx *c, const uint8_t *p, unsigned n)
+{
+    static const uint32_t rates[] = {
+        96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350
+    };
+    if (n && *p == 3) {
+        if (!mp4_descriptor(&p, &n, 3) || n < 3) return;
+        unsigned flags = p[2], offset = 3 + ((flags & 128) ? 2 : 0);
+        if (flags & 64) {
+            if (offset >= n) return;
+            offset += 1 + p[offset];
+        }
+        if (flags & 32) offset += 2;
+        if (offset > n) return;
+        p += offset;
+        n -= offset;
+    }
+    if (!mp4_descriptor(&p, &n, 4) || n < 13) return;
+    if (*p != 0x40 && (*p < 0x66 || *p > 0x68)) return;
+    p += 13;
+    n -= 13;
+    if (!mp4_descriptor(&p, &n, 5) || n < 2) return;
+    unsigned index = ((p[0] & 7) << 1) | (p[1] >> 7);
+    unsigned channels = (p[1] >> 3) & 15;
+    if (!c->sr && index < sizeof rates / sizeof *rates) c->sr = rates[index];
+    if (index != 15 && channels) c->channels = channels;
+}
+
+static void mp4_audio_boxes(struct mp4_ctx *c, long pos, long end, int nested)
+{
+    for (int i = 0; i < 64 && end - pos >= 8; i++) {
+        uint8_t type[4], buf[256];
+        uint64_t next, header;
+        if (!mp4_read_hdr(c->fd, pos, end, &next, &header, type)) break;
+        long body = pos + (long)header;
+        pos = (long)next;
+        if (!nested && !LS_MEMCMP(type, "wave", 4)) {
+            mp4_audio_boxes(c, body, pos, 1);
+            continue;
+        }
+        if (LS_MEMCMP(type, c->is_alac ? "alac" : "esds", 4)) continue;
+        long n = pos - body;
+        if (n < 4 || n > (long)sizeof buf || ls_seek(c->fd, body) != body ||
+            ls_read(c->fd, buf, n) != n) continue;
+        if (!c->is_alac) mp4_aac_config(c, buf + 4, n - 4);
+        else if (n >= 28) {
+            c->bits = buf[9];
+            c->channels = buf[13];
+            c->avg_bps = at_be32(buf + 20);
+            uint32_t sr = at_be32(buf + 24);
+            if (sr) c->sr = sr;
+        }
+    }
+}
+
 static void mp4_parse_stsd(struct mp4_ctx *c, long pos, long end)
 {
-    uint8_t buf[96];
-    if (end - pos < 16) return;
-    long n = end - pos;
-    if (n > (long)sizeof buf) n = (long)sizeof buf;
-    if (ls_seek(c->fd, pos) != pos || ls_read(c->fd, buf, n) != n) return;
+    uint8_t buf[28];
+    c->saw_stsd = 1;
+    if (c->audio_entry || end - pos < 8 || ls_seek(c->fd, pos) != pos ||
+        ls_read(c->fd, buf, 8) != 8) return;
     uint32_t count = at_be32(buf + 4);
-    if (!count || n < 8 + 36) return;
-    const uint8_t *e = buf + 8;
-    if (!LS_MEMCMP(e + 4, "alac", 4)) {
-        c->is_alac = 1;
-        if (n < 80 || LS_MEMCMP(e + 40, "alac", 4)) return;
-        c->bits = e[53];
-        c->channels = e[57];
-        c->supported = c->channels >= 1 && c->channels <= 2 && c->bits == 16;
-        c->sr = at_be32(e + 32) >> 16;
-        /* Check inner 'alac' cookie box (entry + 36) for full 32-bit sample rate & avg bitrate. */
-        if (n >= 8 + 36 + 36 && !LS_MEMCMP(e + 40, "alac", 4)) {
-            uint32_t cookie_br = at_be32(e + 36 + 12 + 16);
-            uint32_t cookie_sr = at_be32(e + 36 + 12 + 20);
-            if (cookie_sr >= 8000 && cookie_sr <= 192000) c->sr = cookie_sr;
-            if (cookie_br > 0) c->avg_bps = cookie_br;
-        }
-    } else if (!LS_MEMCMP(e + 4, "mp4a", 4)) {
-        c->channels = at_be16(e + 24);
-        c->supported = c->channels >= 1 && c->channels <= 2;
-        uint32_t sr = at_be32(e + 32) >> 16;
-        if (!c->sr && sr >= 8000) c->sr = sr;
+    pos += 8;
+    for (uint32_t i = 0; i < count && i < 64; i++) {
+        uint8_t type[4];
+        uint64_t next, header;
+        if (!mp4_read_hdr(c->fd, pos, end, &next, &header, type)) return;
+        long body = pos + (long)header;
+        pos = (long)next;
+        c->entry_type = at_be32(type);
+        int alac = !LS_MEMCMP(type, "alac", 4);
+        if (!alac && LS_MEMCMP(type, "mp4a", 4)) continue;
+        if (pos - body < 28 || ls_seek(c->fd, body) != body ||
+            ls_read(c->fd, buf, 28) != 28) continue;
+        c->audio_entry = 1;
+        c->is_alac = alac;
+        c->channels = at_be16(buf + 16);
+        c->sr = at_be16(buf + 24);
+        /* QuickTime version 1 includes four extra packet fields. */
+        long skip = at_be16(buf + 8) == 1 ? 44 : 28;
+        if (pos - body >= skip) mp4_audio_boxes(c, body + skip, pos, 0);
+        c->supported = c->channels >= 1 && c->channels <= 2 && (!alac || c->bits == 16);
+        return;
     }
+}
+
+static void mp4_time_table(struct mp4_ctx *c, long pos, long end)
+{
+    uint8_t h[8];
+    if (end - pos < 8 || ls_seek(c->fd, pos) != pos || ls_read(c->fd, h, 8) != 8) return;
+    uint32_t count = at_be32(h + 4);
+    if (count > (uint32_t)(end - pos - 8) / 8 || count > 1048576) return;
+    uint64_t ticks = 0;
+    while (count) {
+        uint32_t take = count < 1024 ? count : 1024;
+        if (ls_read(c->fd, tagbuf, take * 8) != (long)take * 8) return;
+        for (uint32_t i = 0; i < take; i++) {
+            const uint8_t *e = tagbuf + i * 8;
+            uint64_t add = (uint64_t)at_be32(e) * at_be32(e + 4);
+            if (add > UINT64_MAX - ticks) return;
+            ticks += add;
+        }
+        count -= take;
+    }
+    c->ticks = ticks;
 }
 
 static void mp4_walk(struct mp4_ctx *c, long pos, long end, int depth)
 {
     int guard = 0;
     if (depth > 8) return;
-    while (pos + 8 <= end && guard++ < 256) {
+    while (end - pos >= 8 && guard++ < 256) {
         uint64_t bend, hlen;
         uint8_t fcc[4];
         if (!mp4_read_hdr(c->fd, pos, end, &bend, &hlen, fcc)) break;
         long p = pos + (long)hlen, e = (long)bend;
         pos = e;
 
-        if (!LS_MEMCMP(fcc, "mvhd", 4) && e - p >= 24) {
-            uint8_t b[36];
+        if (!LS_MEMCMP(fcc, "moov", 4)) c->saw_moov = 1;
+        if (!LS_MEMCMP(fcc, "trak", 4)) {
+            if (c->audio_entry) continue;
+            c->media_ms = c->media_scale = 0;
+            c->ticks = 0;
+            mp4_walk(c, p, e, depth + 1);
+        } else if ((!LS_MEMCMP(fcc, "mvhd", 4) || !LS_MEMCMP(fcc, "mdhd", 4)) && e - p >= 20) {
+            uint8_t b[32];
             long rn = e - p > (long)sizeof b ? (long)sizeof b : e - p;
-            if (ls_seek(c->fd, p) == p && ls_read(c->fd, b, rn) == rn) {
-                if (b[0] == 0 && rn >= 20) {
-                    uint32_t ts = at_be32(b + 12), dur = at_be32(b + 16);
-                    if (ts) c->ms = (uint32_t)((uint64_t)dur * 1000ULL / ts);
-                } else if (b[0] == 1 && rn >= 32) {
-                    uint32_t ts = at_be32(b + 20);
-                    uint64_t dur = at_be64(b + 24);
-                    if (ts) c->ms = (uint32_t)(dur * 1000ULL / ts);
-                }
+            if (ls_seek(c->fd, p) != p || ls_read(c->fd, b, rn) != rn ||
+                b[0] > 1 || (b[0] && rn < 32)) continue;
+            uint32_t scale = at_be32(b + (b[0] ? 20 : 12));
+            uint64_t dur = b[0] ? at_be64(b + 24) : at_be32(b + 16);
+            if (!b[0] && dur == UINT32_MAX) dur = 0;
+            if (fcc[1] == 'v') c->ms = mp4_duration(dur, scale);
+            else {
+                c->media_scale = scale;
+                c->media_ms = mp4_duration(dur, scale);
             }
+        } else if (!LS_MEMCMP(fcc, "stts", 4) && !c->ms && !c->media_ms) {
+            mp4_time_table(c, p, e);
         } else if (!LS_MEMCMP(fcc, "stsd", 4)) {
             mp4_parse_stsd(c, p, e);
         } else if (!LS_MEMCMP(fcc, "ilst", 4)) {
@@ -538,7 +623,7 @@ static void mp4_walk(struct mp4_ctx *c, long pos, long end, int depth)
                            ? p : (p + 4);
                 mp4_walk(c, sub, e, depth + 1);
             }
-        } else if (!LS_MEMCMP(fcc, "moov", 4) || !LS_MEMCMP(fcc, "trak", 4) ||
+        } else if (!LS_MEMCMP(fcc, "moov", 4) ||
                    !LS_MEMCMP(fcc, "mdia", 4) || !LS_MEMCMP(fcc, "minf", 4) ||
                    !LS_MEMCMP(fcc, "stbl", 4) || !LS_MEMCMP(fcc, "udta", 4)) {
             mp4_walk(c, p, e, depth + 1);
@@ -556,6 +641,15 @@ static int read_mp4_audio(const char *path, struct audio_info *ai, struct tags *
     c.t = t;
     if (c.fsz >= 16) mp4_walk(&c, 0, c.fsz, 0);
     ls_close(c.fd);
+    if (!c.ms) c.ms = c.media_ms ? c.media_ms :
+                      mp4_duration(c.ticks, c.media_scale ? c.media_scale : c.sr);
+    if (!c.audio_entry) {
+        const char *why = !c.saw_moov ? "missing moov" : !c.saw_stsd ? "missing stsd" :
+                          "no supported audio entry";
+        LS_SNPRINTF(skip_reason, sizeof skip_reason, "MP4 %s (size=%d entry=%08x)",
+                    why, (int)c.fsz, (unsigned)c.entry_type);
+        return -1;
+    }
     if (!c.ms || !c.supported || c.sr < 8000 || c.sr > 48000) {
         const char *why = c.is_alac && !c.bits ? "missing or invalid cookie" :
                           c.is_alac && c.bits != 16 ? "requires 16-bit" :
@@ -627,19 +721,23 @@ static int read_mp3_audio(const char *path, struct audio_info *ai, struct tags *
     uint8_t h10[10];
     int fd = open_media(path);
     long fsz, audio_start = 0, audio_end;
-    int has_id3v1 = 0;
     if (fd < 0) return -1;
     fsz = ls_fsize(fd);
-    if (fsz < 128) { ls_close(fd); return -1; }
+    if (fsz < 128 || ls_read(fd, h10, 10) != 10) {
+        LS_SNPRINTF(skip_reason, sizeof skip_reason, "MP3 %s (size=%d)",
+                    fsz >= 0 && fsz < 128 ? "too short" : "header read failed", (int)fsz);
+        ls_close(fd);
+        return -1;
+    }
     audio_end = fsz;
 
     /* 1. Leading ID3v2 tag */
-    if (ls_read(fd, h10, 10) == 10 && !LS_MEMCMP(h10, "ID3", 3) &&
+    if (!LS_MEMCMP(h10, "ID3", 3) &&
         h10[3] >= 2 && h10[3] <= 4) {
         uint32_t tsz = at_syncsafe(h10 + 6);
-        uint32_t footer = (h10[5] & 0x10u) ? 10u : 0u;
+        uint32_t footer = h10[3] == 4 && (h10[5] & 0x10u) ? 10u : 0u;
         audio_start = 10L + (long)tsz + (long)footer;
-        if (audio_start > fsz) audio_start = fsz;
+        if (audio_start >= fsz) audio_start = 0;
         if (tsz <= (uint32_t)fsz - 10)
             read_mp3_tags(fd, tsz, h10[3], h10[5], t);
     }
@@ -648,7 +746,6 @@ static int read_mp3_audio(const char *path, struct audio_info *ai, struct tags *
     if (fsz >= 128 && ls_seek(fd, fsz - 128) == fsz - 128) {
         uint8_t v1[128];
         if (ls_read(fd, v1, 128) == 128 && !LS_MEMCMP(v1, "TAG", 3)) {
-            has_id3v1 = 1;
             audio_end = fsz - 128;
             at_set_latin1(t, T_TITLE, v1 + 3, 30);
             at_set_latin1(t, T_ARTIST, v1 + 33, 30);
@@ -663,51 +760,51 @@ static int read_mp3_audio(const char *path, struct audio_info *ai, struct tags *
         }
     }
 
-    /* 3. Scan for MPEG Layer III frame sync + optional Xing/Info/VBRI header */
-    long scan_len = audio_end - audio_start;
-    if (scan_len > 65536L) scan_len = 65536L;
-    if (scan_len > (long)AT_RAW_CAP)
-        scan_len = AT_RAW_CAP;
-    if (scan_len < 4 || ls_seek(fd, audio_start) != audio_start) { ls_close(fd); return -1; }
-    long got = ls_read(fd, tagbuf, scan_len);
-    ls_close(fd);
-    if (got < 4) return -1;
-
-    struct mpeg_hdr mh;
-    LS_MEMSET(&mh, 0, sizeof mh);
+    /* Look up to 1 MiB past the tag. Overlap windows by more than the
+     * longest Layer III frame so the next header can confirm a candidate. */
+    struct mpeg_hdr mh = {0};
     long foff = -1;
     uint32_t xing_frames = 0;
     uint8_t is_vbr = 0;
-
-    for (long i = 0; i + 4 <= got; i++) {
-        struct mpeg_hdr cand = parse_mpeg_hdr(tagbuf + i);
-        if (!cand.valid) continue;
-        /* Check Xing / Info / VBRI inside this frame or next frame sync */
-        long xoff = i + 4 + (long)cand.side_info;
-        int ok = 0;
-        if (xoff + 12 <= got &&
-            (!LS_MEMCMP(tagbuf + xoff, "Xing", 4) || !LS_MEMCMP(tagbuf + xoff, "Info", 4))) {
-            uint32_t fl = at_be32(tagbuf + xoff + 4);
-            if (fl & 1u) xing_frames = at_be32(tagbuf + xoff + 8);
-            is_vbr = (uint8_t)(tagbuf[xoff] == 'X');
-            ok = 1;
-        } else if (i + 36 + 18 <= got && !LS_MEMCMP(tagbuf + i + 36, "VBRI", 4)) {
-            xing_frames = at_be32(tagbuf + i + 36 + 14);
-            is_vbr = 1;
-            ok = 1;
-        } else if (i + (long)cand.frame_len + 4 <= got) {
-            struct mpeg_hdr nxt = parse_mpeg_hdr(tagbuf + i + cand.frame_len);
-            if (nxt.valid && nxt.sr == cand.sr) ok = 1;
-        } else if (foff < 0) {
-            ok = 1;
+    long limit = audio_end - audio_start;
+    if (limit < 0) limit = 0;
+    if (limit > 1048576L) limit = 1048576L;
+    for (long off = 0; off < limit && !mh.valid; off += 32768) {
+        long pos = audio_start + off, want = audio_end - pos;
+        if (want > 32768 + 2048) want = 32768 + 2048;
+        if (ls_seek(fd, pos) != pos || ls_read(fd, tagbuf, want) != want) {
+            LS_SNPRINTF(skip_reason, sizeof skip_reason, "MP3 read failed at %u", (unsigned)pos);
+            ls_close(fd);
+            return -1;
         }
-        if (ok) {
+        for (long i = 0; i < 32768 && off + i < limit && i + 4 <= want; i++) {
+            if (tagbuf[i] != 0xff) continue;
+            struct mpeg_hdr cand = parse_mpeg_hdr(tagbuf + i);
+            if (!cand.valid || i + (long)cand.frame_len > want) continue;
+            long xoff = i + 4 + (long)cand.side_info;
+            if (xoff + 12 <= want &&
+                (!LS_MEMCMP(tagbuf + xoff, "Xing", 4) || !LS_MEMCMP(tagbuf + xoff, "Info", 4))) {
+                if (at_be32(tagbuf + xoff + 4) & 1u) xing_frames = at_be32(tagbuf + xoff + 8);
+                is_vbr = (uint8_t)(tagbuf[xoff] == 'X');
+            } else if (i + 54 <= want && !LS_MEMCMP(tagbuf + i + 36, "VBRI", 4)) {
+                xing_frames = at_be32(tagbuf + i + 50);
+                is_vbr = 1;
+            } else if (i + (long)cand.frame_len + 4 <= want) {
+                struct mpeg_hdr next = parse_mpeg_hdr(tagbuf + i + cand.frame_len);
+                if (!next.valid || next.sr != cand.sr) continue;
+            }
             mh = cand;
-            foff = audio_start + i;
+            foff = pos + i;
             break;
         }
     }
-    if (!mh.valid) return -1;
+    ls_close(fd);
+    if (!mh.valid) {
+        LS_SNPRINTF(skip_reason, sizeof skip_reason,
+                    "MP3 no Layer III frames (size=%u start=%u scanned=%u header=%08x)",
+                    (unsigned)fsz, (unsigned)audio_start, (unsigned)limit, (unsigned)at_be32(h10));
+        return -1;
+    }
 
     uint64_t abytes = (audio_end > foff) ? (uint64_t)(audio_end - foff) : 0ULL;
     ai->sr = mh.sr;
@@ -727,7 +824,6 @@ static int read_mp3_audio(const char *path, struct audio_info *ai, struct tags *
     ai->mpeg_type = 1;
     ai->is_flac = 0;
     ai->is_audiobook = 0;
-    (void)has_id3v1;
     return 0;
 }
 

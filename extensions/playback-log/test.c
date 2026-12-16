@@ -818,6 +818,22 @@ int main(void)
     assert(!strcmp(output[csv],
                    "title,artist\n\"A, \"\"B\"\"\tC\",\"A, \"\"B\"\"\tC\"\n"));
     assert(strstr(output[0] + before, "A, \"B\" C\tA, \"B\" C\tA, \"B\" C\t"));
+    tag = "🍔 \xed\xa0\xbc\xed\xbd\x94 \xed\xa0\xbc! \xed\xbd\x94";
+    const char *fixed = "🍔 🍔 �! �";
+    before = sizes[0];
+    log_session(&track.item, 4, 1, ENDED_CHANGE, 0, 0);
+    assert(strstr(output[0] + before, fixed) && strstr(output[csv], fixed));
+    separator = '\t';
+    line.size = 0;
+    field_media_text(&track.item, OSOS_MEDIA_TITLE);
+    assert(line.size == strlen(fixed) + 1 && !memcmp(line.data, fixed, strlen(fixed)));
+    memset(tagbuf, 'a', 252);
+    strcpy(tagbuf + 252, "\xed\xa0\xbc\xed\xbd\x94");
+    tag = tagbuf;
+    line.size = 0;
+    field_media_text(&track.item, OSOS_MEDIA_TITLE);
+    assert(line.size == 253 && line.data[252] == '\t');
+    separator = ',';
     /* The 255-byte cut counts the doubled quotes and never splits one. */
     memset(tagbuf, '"', 300);
     tagbuf[300] = 0;

@@ -127,7 +127,7 @@ static int fat_first(uint8_t *record, const char *pattern)
     assert(!strcmp(pattern, "Music\\Album\\*.*"));
     memset(record, 0, 0x300);
     if (playlist_entry) {
-        memcpy(record, "ZABRIS~2\0M3U", 13);
+        memcpy(record, playlist_entry == 2 ? "LUNCH~1 \0M3U" : "ZABRIS~2\0M3U", 13);
         memcpy(record + 13, " Zabriskie Point.m3u", sizeof " Zabriskie Point.m3u");
     } else memcpy(record + 13, "Test.wav", 9);
     record[0x124] = 123;
@@ -216,5 +216,9 @@ int main(void)
     assert(sync_playlist_alias(playlist, sizeof playlist, 123));
     assert(!strcmp(playlist, "/Music/Album/ZABRIS~2.M3U"));
     assert(!sync_playlist_alias(playlist, sizeof playlist, 123));
-    assert(fat_closed == 4 && !locks && !path_text);
+    playlist_entry = 2;
+    strcpy(playlist, "/Music/Album/ Zabriskie Point.m3u");
+    assert(sync_playlist_alias(playlist, sizeof playlist, 123));
+    assert(!strcmp(playlist, "/Music/Album/LUNCH~1.M3U"));
+    assert(fat_closed == 5 && !locks && !path_text);
 }
