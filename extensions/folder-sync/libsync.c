@@ -2468,7 +2468,8 @@ struct plf {
     int nameln;
     uint32_t mtime, size;
     uint64_t id;
-    int seen, ntix;
+    uint8_t existing, seen, deferred;
+    int ntix;
     uint32_t *tix;
 };
 static struct plf PL[MAXPL]; static int NPL, pl_changed, pl_missing, music_missing;
@@ -2511,7 +2512,7 @@ static int add_playlist(const de_t *e, int ext)
     return 0;
 }
 
-/* Sets pl_changed if our playlists in the database differ from the files. */
+/* Count pending changes so a failed playlist alone won't force a database rewrite. */
 static int pl_check(void)
 {
     for (int s = 0; s < NS; s++) {
@@ -2531,8 +2532,10 @@ static int pl_check(void)
                 if (PL[i].id != id)
                     continue;
                 found = 1;
-                if (g32(pl.header + 24) == mac_time(PL[i].mtime))
-                    PL[i].seen = 1;
+                PL[i].existing = 1;
+                PL[i].ntix = pl.items;
+                uint32_t stamp = g32(pl.header + 24);
+                PL[i].seen = stamp && stamp == mac_time(PL[i].mtime);
             }
             if (!found) {
                 if (g32(pl.header + 32) == PL_TAG && pl_missing) {
@@ -2541,13 +2544,13 @@ static int pl_check(void)
                 }
                 if (g32(pl.header + 32) == PL_MUSIC && music_missing)
                     return fail("cannot open /Music");
-                pl_changed = 1;
+                pl_changed++;
             }
         }
     }
     for (int i = 0; i < NPL; i++)
         if (!PL[i].seen)
-            pl_changed = 1;
+            pl_changed++;
     return 0;
 }
 /* Resolve separators and dot components without following a path above the volume. */
@@ -2574,6 +2577,34 @@ static int playlist_path(char *out, const char *base, size_t len, const char *li
     return len != 0;
 }
 
+static int read_m3u(const struct plf *pl, uint8_t *buf)
+{
+    LS_SNPRINTF(g_path, sizeof g_path, "%s%s", OP->root, pl->path);
+    ls_diagnostic("playlist %s bytes=%u", pl->path, pl->size);
+    if (pl->size >= PLBUF) {
+        ls_diagnostic("skip playlist exceeds 256 KiB buffer | %s", pl->path);
+        return -1;
+    }
+    int fd = ls_open_r(g_path);
+#ifdef __arm__
+    if (fd == LS_MISSING && sync_playlist_alias(g_path, sizeof g_path, pl->size)) {
+        ls_diagnostic("retry playlist via FAT short name | %s", g_path);
+        fd = ls_open_r(g_path);
+    }
+#endif
+    if (fd < 0) {
+        ls_diagnostic("skip playlist open code=%d | %s", fd, pl->path);
+        return -1;
+    }
+    long n = ls_read(fd, buf, PLBUF - 1);
+    ls_close(fd);
+    if (n < 0 || (uint32_t)n != pl->size) {
+        ls_diagnostic("skip playlist read got=%d expected=%u | %s", (int)n, pl->size, pl->path);
+        return -1;
+    }
+    return (int)n;
+}
+
 static int pl_resolve(void)
 {
     struct path_index idx;
@@ -2587,18 +2618,16 @@ static int pl_resolve(void)
     for (int i = 0; i < NPL; i++) {
         char *line;
         long n, p;
-        int fd;
-        PL[i].tix = 0; PL[i].ntix = 0;
-        LS_SNPRINTF(g_path, sizeof g_path, "%s%s", OP->root, PL[i].path);
-        ls_diagnostic("playlist %s bytes=%u", PL[i].path, PL[i].size);
-        if (PL[i].size >= PLBUF) return fail("playlist exceeds 256 KiB buffer");
-        if ((fd = ls_open_r(g_path)) < 0) {
-            ls_diagnostic("playlist open code=%d", fd);
-            return fail("playlist open failed");
+        n = read_m3u(&PL[i], buf);
+        if (n < 0) {
+            PL[i].deferred = 1;
+            R->deferred_playlists++;
+            if (!PL[i].existing) R->playlists--;
+            if (!PL[i].seen) pl_changed--;
+            continue;
         }
-        n = ls_read(fd, buf, PLBUF - 1); ls_close(fd);
-        if (n < 0 || (uint32_t)n != PL[i].size) return fail("playlist read failed");
-        if (n <= 0) continue;
+        PL[i].ntix = 0;
+        if (!n) continue;
         size_t dirlen = LS_STRLEN(PL[i].path);
         while (dirlen && PL[i].path[--dirlen] != '/');
         buf[n] = 0;
@@ -2641,6 +2670,40 @@ static int pl_resolve(void)
     t_used = tsave;
     return 0;
 }
+
+/* Keep the last good playlist, dropping removed tracks. A zero timestamp forces
+ * another read even when the file's modification time hasn't changed. */
+static int put_deferred_playlist(const struct playlist *pl)
+{
+    uint32_t start = ON, pos = pl->pos + pl->hl, end = pl->pos + pl->len, kept = 0;
+    for (uint32_t i = 0; i < pl->metadata; i++) {
+        const uint8_t *h = child(pos, end, 16);
+        if (!h) return fail("playlist metadata bad");
+        pos += g32(h + 8);
+    }
+    copy_db(pl->pos, pos - pl->pos);
+    for (uint32_t i = 0; i < pl->items; i++) {
+        const uint8_t *h = child(pos, end, 28);
+        if (!h) return fail("playlist item bad");
+        uint32_t len = g32(h + 8), id = g32(h + 24);
+        int lo = 0, hi = NT;
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            if (T[mid].id < id) lo = mid + 1;
+            else hi = mid;
+        }
+        if (lo < NT && T[lo].id == id) {
+            copy_db(pos, len);
+            kept++;
+        }
+        pos += len;
+    }
+    ofix32(start + 8, ON - start);
+    ofix32(start + 16, kept);
+    ofix32(start + 24, 0);
+    return 0;
+}
+
 /* Writes one of our playlists, using the master's item layout. */
 static int put_playlist(const struct playlist *master, const struct plf *pl)
 {
@@ -3011,14 +3074,19 @@ static int emit_db_body(uint32_t *ix, const uint8_t *al_used)
                     if (put_master(&pl, ix) < 0)
                         return -1;
                     master = pl;
-                } else if (managed_playlist(g32(pl.header + 32)))
-                    continue;
-                else if (put_desktop_playlist(&pl) < 0)
+                } else if (managed_playlist(g32(pl.header + 32))) {
+                    uint64_t id = g64(pl.header + 28);
+                    int j = 0;
+                    while (j < NPL && !(PL[j].deferred && PL[j].id == id)) j++;
+                    if (j == NPL) continue;
+                    if (put_deferred_playlist(&pl) < 0) return -1;
+                } else if (put_desktop_playlist(&pl) < 0)
                     return -1;
                 kept++;
             }
             if (master.len) {
                 for (int i = 0; i < NPL; i++) {
+                    if (PL[i].deferred) continue;
                     if (put_playlist(&master, &PL[i]) < 0)
                         return -1;
                     kept++;
@@ -3246,7 +3314,7 @@ static int build_db(const char *out_path)
     }
     if (status ||
         (img && ls_verify(img, total_len, fwid, tmpl_hl >= LS_MARK + 16, R->skipped,
-                          NPL, vscratch, vsz, R->msg, sizeof R->msg) < 0)) {
+                          R->playlists, vscratch, vsz, R->msg, sizeof R->msg) < 0)) {
         t_used = tsave;
         return -1;
     }
@@ -3483,6 +3551,7 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
     }
     stage = "match playlists";
     if (pl_check() < 0) return -1;
+    r->playlists = NPL;
     if (!NF && !nours_old && !pl_changed) {
         r->tracks = NOT;
         return 0;
@@ -3686,8 +3755,8 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
             row->stamp = c->stamp;
         }
     }
-    if (!r->added && !r->updated && !r->renamed && !r->migrated && !r->removed && !pl_changed && !unordered)
-        return 0;   /* only unreadable files differed: nothing to write */
+    int tracks_changed = r->added || r->updated || r->renamed || r->migrated || r->removed || unordered;
+    if (!tracks_changed && !pl_changed) return 0;
     if (unordered) r->reordered = 1;
     /* The track list is written in ascending id order, as iTunes and Finder write it. The sort
        indexes and playlist items are built from this order. */
@@ -3695,7 +3764,7 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
 
     stage = "resolve playlists";
     if (pl_resolve() < 0) return -1;
-    r->playlists = NPL;
+    if (!tracks_changed && !pl_changed) return 0;
     stage = "build indexes";
     ls_status("Writing iTunesDB");
     if (build_db(tmp) < 0) {
@@ -3755,8 +3824,8 @@ int ls_sync(const struct ls_opts *o, void *mem, size_t memsz, struct ls_result *
     if (result) ls_diagnostic("error stage=%s | %s", stage, r->msg);
     ls_diagnostic("arena_peak=%u failed_request=%u input_db=%u staged_bytes=%u",
                   (unsigned)peak, (unsigned)failed_request, r->db_bytes, rows.size);
-    ls_diagnostic("result=%d wrote=%d verified=%d music=%d videos=%d tracks=%d playlists=%d kept=%d added=%d updated=%d moved=%d removed=%d skipped=%d",
-                  result, r->wrote, r->verified, r->audio, r->videos, r->tracks, NPL,
+    ls_diagnostic("result=%d wrote=%d verified=%d music=%d videos=%d tracks=%d playlists=%d deferred_playlists=%d kept=%d added=%d updated=%d moved=%d removed=%d skipped=%d",
+                  result, r->wrote, r->verified, r->audio, r->videos, r->tracks, r->playlists, r->deferred_playlists,
                   r->kept, r->added, r->updated, r->renamed, r->removed, r->skipped);
     flush_log();
     if (log_fd >= 0) ls_close(log_fd);

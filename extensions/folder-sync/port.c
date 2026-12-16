@@ -333,6 +333,37 @@ static int usable_name(const char *name)
     return 1;
 }
 
+/* FAT can enumerate a leading space that the legacy open call can't resolve.
+ * Use the same entry's 8.3 name, never a trimmed or guessed filename. */
+int sync_playlist_alias(char *path, uint32_t capacity, uint32_t size)
+{
+    char *leaf = path + strlen(path);
+    while (leaf > path && leaf[-1] != '/') leaf--;
+    if (leaf == path || *leaf != ' ' || strcmp(sync_filesystem(), "FAT32")) return 0;
+    leaf[-1] = 0;
+    struct search *dir = ls_opendir(path);
+    leaf[-1] = '/';
+    if (!dir) return 0;
+
+    struct ls_dirent e;
+    int found = 0;
+    while (dir->volume == FAT_VOLUME && read_fat(&dir->fat, &e)) {
+        if (e.is_dir || e.size != size || strcmp(e.name, leaf)) continue;
+        const char *base = (const char *)dir->fat.record, *ext = base + 9;
+        if (base[8] || ext[3] || !*base || !*ext || !usable_name(base) || !usable_name(ext))
+            break;
+        size_t n = strlen(base), m = strlen(ext);
+        if ((size_t)(leaf - path) + n + m + 2 > capacity) break;
+        memcpy(leaf, base, n);
+        leaf[n] = '.';
+        memcpy(leaf + n + 1, ext, m + 1);
+        found = 1;
+        break;
+    }
+    ls_closedir(dir);
+    return found;
+}
+
 /* Apple's HFS directory iterator drops the modification date and treats every
  * catalog error as EOF. Read the same one-based records and check the count. */
 static int read_hfs(struct hfs_search *dir, struct ls_dirent *entry)

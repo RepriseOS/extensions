@@ -596,6 +596,51 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     run("added=1", "verified=1")
     print("Nested playlists, relative paths and best-effort diagnostics passed")
 
+    root = original_root / "deferred"
+    album = root / "Music/Reference Library/Pink Floyd/VA - Zabriskie Point [Disc 1]"
+    db = root / "iPod_Control/iTunes/iTunesDB"
+    log = root / "Reprise/FolderSync.log"
+    album.mkdir(parents=True)
+    log.parent.mkdir()
+    wav(album / "First.wav")
+    wav(album / "Second.wav")
+    problem = album / " Zabriskie Point [Disc 1].m3u"
+    problem.write_text("#PLAYLIST:Previous mix\nFirst.wav\nSecond.wav\n")
+    (album / "Working.m3u8").write_text("First.wav\n")
+    run("added=2", "playlists=1", "verified=1", "skipped=0", MISSING_OPEN=problem.name)
+    assert f"skip playlist open code=-43 | /{problem.relative_to(root)}" in log.read_text()
+    assert "deferred_playlists=1" in log.read_text()
+    data = db.read_bytes()
+    assert data.count(b"mhyp") == 4 and "Previous mix".encode("utf-16le") not in data
+    run("kept=2", "wrote=0", MISSING_OPEN=problem.name)
+    run("kept=2", "wrote=0", SHORT_READ=problem.name)
+    assert "skip playlist read got=" in log.read_text() and db.read_bytes() == data
+    run("kept=2", "added=0", "playlists=2", "verified=1")
+    assert db.read_bytes().count("Previous mix".encode("utf-16le")) == 2
+    run("wrote=0")
+
+    # Force a rewrite with the same playlist timestamp and one old track removed.
+    stamp = problem.stat().st_mtime_ns
+    problem.write_text("#PLAYLIST:Recovered mix\nFirst.wav\nFirst.wav\n")
+    os.utime(problem, ns=(stamp, stamp))
+    (album / "Second.wav").unlink()
+    run("removed=1", "playlists=2", "verified=1", SHORT_READ=problem.name)
+    data = db.read_bytes()
+    assert data.count("Previous mix".encode("utf-16le")) == 2
+    assert all(struct.unpack_from("<I", pl, 12)[0] == 1 for pl in data.split(b"mhyp")[1:])
+    run("kept=1", "wrote=0", FAIL_OPEN=problem.name)
+    assert db.read_bytes() == data
+    run("kept=1", "added=0", "playlists=2", "verified=1")
+    assert db.read_bytes().count("Recovered mix".encode("utf-16le")) == 2
+    run("wrote=0")
+    large = album / "Large.m3u8"
+    large.write_bytes(bytes(256 * 1024))
+    run("wrote=0", "playlists=2")
+    assert "skip playlist exceeds 256 KiB buffer" in log.read_text()
+    large.write_text("First.wav\n")
+    run("kept=1", "playlists=3", "verified=1")
+    print("Unreadable playlist isolation, retention and automatic retry passed")
+
     root = original_root / "staging"
     db = root / "iPod_Control/iTunes/iTunesDB"
     rows = db.with_suffix(".rfs-rows")
@@ -773,5 +818,9 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
             if i % 250 == 0:
                 directory.mkdir(parents=True)
             (directory / f"Track {i}.wav").symlink_to(music / "Fourth.wav")
-        print(run(f"added={count}", "verified=1", f"progress={count}/{count}"))
+        (root / "Music/Album 0/Mix.m3u").write_text("Track 0.wav\n")
+        print(run(f"added={count}", "verified=1", f"progress={count}/{count}",
+                  "playlists=0", MISSING_OPEN="Mix.m3u"))
+        print(run(f"kept={count}", "wrote=0", MISSING_OPEN="Mix.m3u"))
+        print(run(f"kept={count}", "added=0", "playlists=1", "verified=1"))
         print(run(f"kept={count}", "wrote=0"))

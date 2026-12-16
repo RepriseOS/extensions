@@ -20,6 +20,7 @@ static int staged_art = -1, current_art = -1, art_reads;
 
 int ls_open_r(const char *p)
 {
+    if (getenv("MISSING_OPEN") && strstr(p, getenv("MISSING_OPEN"))) return LS_MISSING;
     if (getenv("FAIL_OPEN") && strstr(p, getenv("FAIL_OPEN"))) return -1;
     int fd = open(p, O_RDONLY);
     if (fd >= 0 && strstr(p, "/iTunesDB") && !strstr(p, "/iTunesDB."))
@@ -127,6 +128,7 @@ int ls_readdir(void *d, struct ls_dirent *e)
     if (getenv("PARTIAL") && next->d_name[0] != '.' && ++seen > 1) return 0;
     struct stat s;
     if (fstatat(dirfd(d), next->d_name, &s, 0)) return -1;
+    if (getenv("SHORT_READ") && !strcmp(next->d_name, getenv("SHORT_READ"))) s.st_size++;
     *e = (struct ls_dirent){next->d_name, S_ISDIR(s.st_mode), s.st_size, s.st_mtime};
     return 1;
 }

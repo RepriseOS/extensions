@@ -175,7 +175,9 @@ static void import_library(enum ls_request request)
     }
 
     char summary[96];
-    if (result.skipped) {
+    if (result.deferred_playlists) {
+        rv_format(summary, sizeof summary, "%d added, check sync log", result.added);
+    } else if (result.skipped) {
         rv_format(summary, sizeof summary, "%d added, %d skipped", result.added, result.skipped);
     } else if (result.added) {
         rv_format(summary, sizeof summary, "%d added", result.added);

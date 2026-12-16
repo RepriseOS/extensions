@@ -121,11 +121,15 @@ static void fat_pattern(void *disk, void *path)
     assert(disk == volume && path && locks);
 }
 
+static int playlist_entry;
 static int fat_first(uint8_t *record, const char *pattern)
 {
     assert(!strcmp(pattern, "Music\\Album\\*.*"));
     memset(record, 0, 0x300);
-    memcpy(record + 13, "Test.wav", 9);
+    if (playlist_entry) {
+        memcpy(record, "ZABRIS~2\0M3U", 13);
+        memcpy(record + 13, " Zabriskie Point.m3u", sizeof " Zabriskie Point.m3u");
+    } else memcpy(record + 13, "Test.wav", 9);
     record[0x124] = 123;
     record[0x120] = 0x21; /* 1980-01-01 */
     return 1;
@@ -204,4 +208,13 @@ int main(void)
     assert(ls_readdir(dir, &e) == 0);
     ls_closedir(dir);
     assert(fat_closed == 1 && !records && !locks && !path_text);
+    playlist_entry = 1;
+    char playlist[64] = "/Music/Album/ Zabriskie Point.m3u";
+    assert(!sync_playlist_alias(playlist, sizeof playlist, 124));
+    assert(!sync_playlist_alias(playlist, 16, 123));
+    assert(!strcmp(playlist, "/Music/Album/ Zabriskie Point.m3u"));
+    assert(sync_playlist_alias(playlist, sizeof playlist, 123));
+    assert(!strcmp(playlist, "/Music/Album/ZABRIS~2.M3U"));
+    assert(!sync_playlist_alias(playlist, sizeof playlist, 123));
+    assert(fat_closed == 4 && !locks && !path_text);
 }
