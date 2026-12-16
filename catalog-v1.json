@@ -1047,7 +1047,7 @@
       "id": "folder-sync",
       "name": "Folder Sync",
       "description": "Import music, TV episodes and playlists.",
-      "version": "0.1.4",
+      "version": "0.1.5",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/repriseos-extensions",
@@ -1060,15 +1060,15 @@
       "tag_prefix": "folder-sync/v",
       "details": "Open your iPod in Finder or File Explorer. If you don’t see a Music folder next to Reprise, create one there. Copy songs or whole folders into Music. M3U/M3U8 playlists can go inside Music or Playlists, including subfolders. Create Playlists and TV Shows next to Music if needed. Eject or choose Settings > Folder Sync. Check Reprise/FolderSync.log for skipped files. Supports FAT32 and HFS+. For extra formats, update Codec and enable the matching extensions. Back up your library before testing.",
       "release": {
-        "tag": "folder-sync/v0.1.4",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/folder-sync%2Fv0.1.4",
-        "commit": "493f0f32087299ac5207fc7037dce4dc0febe70a",
-        "published_at": "2026-12-16T13:59:39Z"
+        "tag": "folder-sync/v0.1.5",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/folder-sync%2Fv0.1.5",
+        "commit": "6e9d2a66709804f6d4cd30aec4e2e7f87d763a5d",
+        "published_at": "2026-12-16T15:18:52Z"
       },
       "package": {
-        "url": "assets/folder-sync/508c4e850acb089dc73534c8b5a686387bdbdc48120f18ef4c9fb90d3014bfce/folder-sync.rvx",
-        "sha256": "508c4e850acb089dc73534c8b5a686387bdbdc48120f18ef4c9fb90d3014bfce",
-        "size": 91352
+        "url": "assets/folder-sync/de4c8642ab280cc295e928ee2dbd9282b92f119b26d1cc7ef1589e8dfbaf206d/folder-sync.rvx",
+        "sha256": "de4c8642ab280cc295e928ee2dbd9282b92f119b26d1cc7ef1589e8dfbaf206d",
+        "size": 92400
       },
       "stability": "alpha",
       "icon": {
