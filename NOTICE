@@ -97,11 +97,14 @@ Third-party work included or built upon:
   monochrome display (https://wiki.xiph.org/Logos, CC BY 3.0,
   https://creativecommons.org/licenses/by/3.0/). The FLAC tagline and
   Vorbis wordmark are omitted. Trademarks belong to their owners.
-- The WavPack catalog icon adapts Denisko's monochrome logo for a dark
-  background (https://www.wavpack.com/wavpacklogo.svg).
-- The Codec catalog icon adapts Cider's lossless.svg
-  (https://github.com/ciderapp/Cider) via Resono, with wider tips. AGPL-3.0,
-  see extensions/codec/assets/LICENSE.lossless.txt.
+- The WavPack catalog icon adapts the monochrome logo by rjamorim, SVG by
+  Denisko (https://www.wavpack.com/wavpacklogo.svg). Wikimedia Commons
+  classifies the design as public domain and notes possible trademark
+  restrictions (https://commons.wikimedia.org/wiki/File:WavPack_logo.svg).
+- The Codec catalog icon combines cpu-fill.svg and music-note-beamed.svg
+  from Bootstrap Icons (https://github.com/twbs/icons), commit
+  6cfbca3118744b2f112eec7620aaf6fd0ec11465. Copyright (c) 2019-2024
+  The Bootstrap Authors. MIT, see extensions/codec/assets/LICENSE.bootstrap-icons.
 - SheenBidi 2.9.0 (https://github.com/Tehreer/SheenBidi), commit
   83f77108a2873600283f6da4b326a2dca7a3a7a6, in
   extensions/scripts/vendor/SheenBidi: Scripts' bidirectional order. Its
