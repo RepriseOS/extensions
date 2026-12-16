@@ -1189,21 +1189,14 @@ static int scan(int rl, int depth)
     for (i = start; i < DET; i++) {
         size_t n = LS_STRLEN(DE[i].name);
         if (!DE[i].is_dir) continue;
-        if (depth >= MAXDEPTH) {
-            ls_diagnostic("depth limit %d | %s/%s", MAXDEPTH, g_rel, DE[i].name);
-            LS_SNPRINTF(g_path, sizeof g_path, "%s/%s", g_rel, DE[i].name);
-            if (defer_directory(g_path) < 0) return -1;
-            continue;
-        }
-        if (rl + 1 + n > 255) {
-            ls_diagnostic("skip path exceeds 255 bytes | %s/%s", g_rel, DE[i].name);
-            LS_SNPRINTF(g_path, sizeof g_path, "%s/%s", g_rel, DE[i].name);
-            if (defer_directory(g_path) < 0) return -1;
-            continue;
-        }
+        if (n >= sizeof g_rel - rl - 1) return fail("directory path too long");
         g_rel[rl] = '/';
         LS_MEMCPY(g_rel + rl + 1, DE[i].name, n + 1);
-        if (scan(rl + 1 + (int)n, depth + 1) < 0) return -1;
+        if (depth >= MAXDEPTH || rl + 1 + n > 255) {
+            if (depth >= MAXDEPTH) ls_diagnostic("depth limit %d | %s", MAXDEPTH, g_rel);
+            else ls_diagnostic("skip path exceeds 255 bytes | %s", g_rel);
+            if (defer_directory(g_rel) < 0) return -1;
+        } else if (scan(rl + 1 + (int)n, depth + 1) < 0) return -1;
         g_rel[rl] = 0;
     }
     DET = start;

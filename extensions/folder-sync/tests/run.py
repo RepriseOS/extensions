@@ -597,6 +597,20 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     run("added=1", "verified=1")
     print("Nested playlists, relative paths and best-effort diagnostics passed")
 
+    root = original_root / "directory-limits"
+    log = root / "Reprise/FolderSync.log"
+    log.parent.mkdir(parents=True)
+    long_dir = root / "Music" / ("A" * 200) / ("B" * 200)
+    deep_dir = root / "Music" / Path(*(["Disc"] * 33))
+    for folder in (long_dir, deep_dir, root / "Music/Z"):
+        folder.mkdir(parents=True)
+        wav(folder / "Track.wav")
+    run("added=1", "skipped=2", "verified=1")
+    report = log.read_text()
+    assert f"exceeds 255 bytes | /{long_dir.relative_to(root)}" in report
+    assert f"depth limit 32 | /{deep_dir.relative_to(root)}" in report
+    run("kept=1", "skipped=2", "wrote=0")
+
     root = original_root / "deferred"
     album = root / "Music/Reference Library/Pink Floyd/VA - Zabriskie Point [Disc 1]"
     db = root / "iPod_Control/iTunes/iTunesDB"
