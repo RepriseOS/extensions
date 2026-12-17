@@ -2,7 +2,9 @@ emoji = "Emoji"
 full_colour = "In Farbe"
 text_colour = "In Textfarbe"
 original = "Originalanzeige"
-colour = "Farbig"
+colour = "3D"
+flat = "2D"
+flat_colour = "Flache Farben"
 monochrome = "Einfarbig"
 
 ["@manifest"]

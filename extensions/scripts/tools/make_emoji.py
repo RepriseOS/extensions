@@ -1,5 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Build seekable OFL bitmap fonts from the sources identified in NOTICE."""
+"""Build seekable OFL bitmap fonts from the sources identified in NOTICE.
+
+Save Noto-3D-watch.ttf as color.ttf (use the Git LFS download), NotoColorEmoji.ttf
+as flat.ttf and Noto Emoji as mono.ttf alongside Unicode 17.0 emoji-test.txt.
+Both colour fonts use assets/LICENSE.emoji-colour. The other licences are
+assets/LICENSE.emoji-mono and assets/LICENSE.unicode.
+
+Build with fontTools 4.69.1, uharfbuzz 0.57.0 and Pillow 13.0.0
+(FreeType 2.14.3, RAQM 0.11.0, HarfBuzz 14.5.0).
+"""
 
 import hashlib
 import io
@@ -60,11 +69,14 @@ def pack(image, colour):
 
 
 def build(name, data, strings):
-    colour = name == "colour"
+    colour = name != "mono"
     shaping = hb.Font(hb.Face(data))
     if colour:
         font = TTFont(io.BytesIO(data))
-        images = font["sbix"].strikes[55].glyphs
+        if name == "flat":
+            images = font["CBDT"].strikeData[0]
+        else:
+            images = font["sbix"].strikes[55].glyphs
     else:
         face = ImageFont.truetype(
             io.BytesIO(data), 96, layout_engine=ImageFont.Layout.RAQM
@@ -77,11 +89,14 @@ def build(name, data, strings):
         if not index:
             continue
         if colour:
-            bitmap = images[font.getGlyphName(index)]
-            if bitmap.graphicType == "dupe":
-                bitmap = images[bitmap.referenceGlyphName]
-            if bitmap.graphicType != "png ":
+            bitmap = images.get(font.getGlyphName(index))
+            if bitmap is None:
                 continue
+            if name == "colour":
+                if bitmap.graphicType == "dupe":
+                    bitmap = images[bitmap.referenceGlyphName]
+                if bitmap.graphicType != "png ":
+                    continue
             image = Image.open(io.BytesIO(bitmap.imageData)).convert("RGBA")
         else:
             image = Image.new("L", (256, 256))
@@ -132,6 +147,14 @@ if __name__ == "__main__":
         source(
             "color.ttf",
             "d5934469c144a951d26be9ae7173a702a6231418e18bfb395fbda3683891838c",
+        ),
+        strings,
+    )
+    build(
+        "flat",
+        source(
+            "flat.ttf",
+            "15671215ab769fdc7162a045d56fd7d7e477c51b04e6b3c761d914d8fdd6cc44",
         ),
         strings,
     )

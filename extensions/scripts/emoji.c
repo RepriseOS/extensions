@@ -32,6 +32,12 @@ static struct rv_timer *timer;
 static unsigned count, speculative;
 static int style;
 
+static const char *const fonts[] = {
+    [EMOJI_COLOUR] = "emoji-colour",
+    [EMOJI_MONO] = "emoji-mono",
+    [EMOJI_FLAT] = "emoji-flat",
+};
+
 static void discard(struct tile **link)
 {
     struct tile *t = *link;
@@ -49,7 +55,7 @@ void emoji_mode(rv_extension_handle owner, int mode)
     speculative = 0;
     while (head)
         discard(&head);
-    style = mode == EMOJI_COLOUR || mode == EMOJI_MONO ? mode : EMOJI_OFF;
+    style = (unsigned)mode < sizeof fonts / sizeof fonts[0] ? mode : EMOJI_OFF;
 }
 
 static int read_asset(struct rv_file *file, unsigned offset, void *data, unsigned size)
@@ -88,8 +94,8 @@ static void fill(void *arg)
     timer = NULL;
     speculative = 0;
     struct rv_file *file = NULL;
-    const char *name = style == EMOJI_COLOUR ? "emoji-colour" : "emoji-mono";
-    unsigned bytes = MASK + (style == EMOJI_COLOUR ? RGB : 0);
+    const char *name = fonts[style];
+    unsigned bytes = MASK + (style == EMOJI_MONO ? 0 : RGB);
     uint8_t bucket[BUCKET];
     unsigned rank = 0;
     struct tile **link = &head;
@@ -446,7 +452,7 @@ void emoji_paint(struct emoji_line *line, void *graphics, const int32_t *bounds,
         if (start >= stop)
             continue;
         const uint16_t *tile = line->marks[i].tile->pixels;
-        const uint8_t *mask = (const uint8_t *)tile + (style == EMOJI_COLOUR ? RGB : 0);
+        const uint8_t *mask = (const uint8_t *)tile + (style == EMOJI_MONO ? 0 : RGB);
         for (int row = 0; row < side; row++) {
             int y = bounds[0] + (height - side + 1) / 2 + row + y0;
             if (y < 0 || y >= area[2] || y < clip[0] || y >= clip[2])
@@ -467,7 +473,7 @@ void emoji_paint(struct emoji_line *line, void *graphics, const int32_t *bounds,
                 if (!a)
                     continue;
                 unsigned r = ink[0], g = ink[1], b = ink[2];
-                if (style == EMOJI_COLOUR) {
+                if (style != EMOJI_MONO) {
                     unsigned rgb = tile[k];
                     r = (rgb >> 8) & 248;
                     g = (rgb >> 3) & 252;

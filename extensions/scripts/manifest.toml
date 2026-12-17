@@ -34,20 +34,8 @@ preload = "never"
 compress = false
 
 [[asset]]
-name = "license-emoji-colour"
-file = "assets/LICENSE.emoji-colour"
-preload = "never"
-compress = false
-
-[[asset]]
-name = "license-emoji-mono"
-file = "assets/LICENSE.emoji-mono"
-preload = "never"
-compress = false
-
-[[asset]]
-name = "license-unicode"
-file = "assets/LICENSE.unicode"
+name = "emoji-flat"
+file = "glyphs/emoji-flat.bin"
 preload = "never"
 compress = false
 
