@@ -2,7 +2,7 @@
 #pragma once
 #include "rv_api.h"
 
-enum { EMOJI_COLOUR, EMOJI_MONO, EMOJI_OFF, EMOJI_LIMIT = 32, FIELD_BYTES = 768 };
+enum { EMOJI_COLOUR, EMOJI_MONO, EMOJI_OFF, EMOJI_FLAT, EMOJI_LIMIT = 32, FIELD_BYTES = 768 };
 
 struct label_cache;
 

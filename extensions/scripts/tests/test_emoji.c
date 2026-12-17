@@ -285,6 +285,15 @@ int main(int argc, char **argv)
     assert(marquee_left(NULL, line.text, advance, 0, 0) == 0);
     assert(prepare("שלום 🎵") && !strcmp(line.text, "    םולש"));
     assert(line.marks[0].offset == 0);
+    uint8_t shaded[RGB + MASK];
+    assert(prepare("😀"));
+    memcpy(shaded, line.marks[0].tile->pixels, sizeof shaded);
+    emoji_mode(NULL, EMOJI_FLAT);
+    assert(!count && !head);
+    cold("❤️🎵😀🇩🇪👩‍💻👍🏾1️⃣", 7);
+    assert(prepare("😀"));
+    assert(memcmp(shaded, line.marks[0].tile->pixels, sizeof shaded));
+    paint_test();
     emoji_mode(NULL, EMOJI_MONO);
     assert(!count && !head);
     cold("🍔❤️🎵🔥😀", 5);

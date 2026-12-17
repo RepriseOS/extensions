@@ -530,15 +530,18 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_ScalableFont_RenderGlyph_slot, font_glyphs_render),
 };
 
+/* Choice indices are persisted. Keep Monochrome at 1 and Off at 2. */
 static const rv_text_id styles[] = {
     RV_TEXT(colour),
     RV_TEXT(monochrome),
     RV_TEXT_STOCK(off),
+    RV_TEXT(flat),
 };
 static const rv_text_id captions[] = {
     RV_TEXT(full_colour),
     RV_TEXT(text_colour),
     RV_TEXT(original),
+    RV_TEXT(flat_colour),
 };
 static const struct rv_setting settings[] = {
     RV_SETTING_CHOICE(KEY_EMOJI, RV_TEXT(emoji), EMOJI_COLOUR, styles,
