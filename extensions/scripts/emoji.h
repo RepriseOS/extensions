@@ -4,9 +4,9 @@
 
 enum {
     EMOJI_COLOUR,
+    EMOJI_FLAT,
     EMOJI_MONO,
     EMOJI_OFF,
-    EMOJI_FLAT,
     EMOJI_LIMIT = 32,
     FIELD_BYTES = 768
 };
