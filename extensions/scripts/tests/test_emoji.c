@@ -301,6 +301,12 @@ int main(int argc, char **argv)
     paint_test();
     emoji_mode(NULL, EMOJI_OFF);
     assert(!prepare("🍔") && !count);
+    assert(!prepare("A 🍔 B 🔥"));
+    assert(prepare("שלום 🎵") && !strcmp(line.text, "  םולש"));
+    assert(prepare("שלום \xed\xa0\xbc\xed\xbe\xb5") && !strcmp(line.text, "  םולש"));
+    assert(prepare("אב👩‍💻גד") && !strcmp(line.text, "דג בא"));
+    assert(prepare("🎵שלום") && !strcmp(line.text, "םולש "));
+    assert(!line.count && !count && !head && !timer);
     emoji_mode(NULL, EMOJI_COLOUR);
     fail_alloc = 1;
     assert(!prepare("🍔"));
