@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "revision": 13,
-  "generated_at": "2026-12-16T16:37:11+00:00",
+  "revision": 14,
+  "generated_at": "2026-12-17T01:25:01+00:00",
   "extensions": [
     {
       "id": "album-artists",
@@ -5454,6 +5454,74 @@
         }
       ],
       "releases": [
+        {
+          "version": "1.2.0",
+          "api": "2.21",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.21",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 18292
+              },
+              {
+                "name": "editor",
+                "preload": "optional",
+                "image_bytes": 7824
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "0032da13",
+                "012eabb5",
+                "0a7528df",
+                "0f76bbaa",
+                "11a89d4c",
+                "2156d82c",
+                "372bb376",
+                "3a61cfc7",
+                "526b1e3e",
+                "56a35cb1",
+                "5d110650",
+                "76275515",
+                "9246f0fc",
+                "b3eac393",
+                "bcd59e7e",
+                "c4a58768",
+                "c7748e4b",
+                "d103e5f9",
+                "ef0f43ed",
+                "ff4c263c"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/lock-screen/b08c7340e6669d1044f4c098db6832132376196a7726f49a81c3aac64b8d5b26/lock-screen.rvx",
+            "sha256": "b08c7340e6669d1044f4c098db6832132376196a7726f49a81c3aac64b8d5b26",
+            "size": 29512
+          },
+          "release": {
+            "tag": "v1.2.0",
+            "url": "https://github.com/DrRetroMod/lock-screen/releases/tag/v1.2.0",
+            "commit": "ead354da2369779cf6e016b4e8d15bc30e6099aa",
+            "published_at": "2026-12-16T21:28:11Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "system",
+          "prerelease": false,
+          "changelog": "## Changes\n- Fixed a crash when switching Hold on and off in a game or homebrew app. Lock Screen now stays out of both: Hold just locks the iPod there, as on stock.\n- Light on Unlock is skipped in games and homebrew apps.\n- RVX API 2.21 compatibility, with the Settings text in a translation file.\n\nNeeds RepriseOS 0.5.4 or later.\n",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
         {
           "version": "1.1.2",
           "api": "2.6",

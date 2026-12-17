@@ -1344,12 +1344,12 @@
       "id": "lock-screen",
       "name": "Lock Screen",
       "description": "Show a clock in the style and colour you choose, the date and the playing song while the Hold switch is on.",
-      "version": "1.1.2",
+      "version": "1.2.0",
       "author": "Dr.RetroMod",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/DrRetroMod/lock-screen",
       "category": "system",
-      "api": "2.6",
+      "api": "2.21",
       "requires": [],
       "firmware_id": "660eb6ff",
       "repo": "DrRetroMod/lock-screen",
@@ -1357,15 +1357,15 @@
       "tag_prefix": "v",
       "details": "Switch Hold on and the iPod shows a clock, the date and the song that plays, with its cover and a progress bar; switch it off and you are back where you were. Settings > Appearance > Lock Screen picks the clock style (Segment, Thin, Dots or Analog), its colour (Match Theme follows your Appearance theme or accent, or choose Neutral, a preset or mix your own), the background (Plain, Tint, Gradient or Black), what shows, and what unlocking does: light the screen, and while music plays keep the lock screen up until the wheel turns.",
       "release": {
-        "tag": "v1.1.2",
-        "url": "https://github.com/DrRetroMod/lock-screen/releases/tag/v1.1.2",
-        "commit": "caeac1015d4aac573909795b9835bf1a5f241b41",
-        "published_at": "2026-12-08T23:37:31Z"
+        "tag": "v1.2.0",
+        "url": "https://github.com/DrRetroMod/lock-screen/releases/tag/v1.2.0",
+        "commit": "ead354da2369779cf6e016b4e8d15bc30e6099aa",
+        "published_at": "2026-12-16T21:28:11Z"
       },
       "package": {
-        "url": "assets/lock-screen/18f09c2e8e34864961f2032e12cb7a45b45e5af94d802e44a06dd53b88368983/lock-screen.rvx",
-        "sha256": "18f09c2e8e34864961f2032e12cb7a45b45e5af94d802e44a06dd53b88368983",
-        "size": 29232
+        "url": "assets/lock-screen/b08c7340e6669d1044f4c098db6832132376196a7726f49a81c3aac64b8d5b26/lock-screen.rvx",
+        "sha256": "b08c7340e6669d1044f4c098db6832132376196a7726f49a81c3aac64b8d5b26",
+        "size": 29512
       },
       "stability": "beta",
       "author_handle": "DrRetroMod",
@@ -1386,7 +1386,7 @@
           "alt": "Lock Screen clock styles, colours and background combinations."
         }
       ],
-      "min_repriseos": "0.5.2"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "long-audio-fix",
