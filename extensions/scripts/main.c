@@ -27,7 +27,8 @@
 #include "scripts.h"
 
 enum {
-    KEY_EMOJI = 1,
+    KEY_EMOJI_LEGACY = 1,
+    KEY_EMOJI = 2,
     MAX_FONT_SIZE = 80,
     READY_POLLS = 20,
     READY_POLL_MS = 250,
@@ -161,6 +162,15 @@ static void load_wanted(void *arg)
     static int initialised;
     if (!initialised) {
         initialised = 1;
+        /* Saved choices use the row index. Key 1 placed 2D after Off. */
+        static const uint8_t legacy[] = {EMOJI_COLOUR, EMOJI_MONO, EMOJI_OFF,
+                                         EMOJI_FLAT};
+        uint32_t value;
+        if (!rv_setting_read(self, KEY_EMOJI, &value, sizeof value) &&
+            rv_setting_read(self, KEY_EMOJI_LEGACY, &value, sizeof value) ==
+                sizeof value &&
+            value < sizeof legacy)
+            rv_setting_set_int(self, KEY_EMOJI, legacy[value]);
         emoji_mode(self, rv_setting_get_int(self, KEY_EMOJI));
     }
     want_ui_script();
@@ -530,18 +540,17 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_ScalableFont_RenderGlyph_slot, font_glyphs_render),
 };
 
-/* Choice indices are persisted. Keep Monochrome at 1 and Off at 2. */
 static const rv_text_id styles[] = {
-    RV_TEXT(colour),
-    RV_TEXT(monochrome),
-    RV_TEXT_STOCK(off),
-    RV_TEXT(flat),
+    [EMOJI_COLOUR] = RV_TEXT(colour),
+    [EMOJI_FLAT] = RV_TEXT(flat),
+    [EMOJI_MONO] = RV_TEXT(monochrome),
+    [EMOJI_OFF] = RV_TEXT_STOCK(off),
 };
 static const rv_text_id captions[] = {
-    RV_TEXT(full_colour),
-    RV_TEXT(text_colour),
-    RV_TEXT(original),
-    RV_TEXT(flat_colour),
+    [EMOJI_COLOUR] = RV_TEXT(full_colour),
+    [EMOJI_FLAT] = RV_TEXT(flat_colour),
+    [EMOJI_MONO] = RV_TEXT(text_colour),
+    [EMOJI_OFF] = RV_TEXT(original),
 };
 static const struct rv_setting settings[] = {
     RV_SETTING_CHOICE(KEY_EMOJI, RV_TEXT(emoji), EMOJI_COLOUR, styles,
@@ -553,13 +562,14 @@ static const struct rv_menu_entry entries[] = {
                   .pane = RV_PANE(.caption_setting = KEY_EMOJI,
                                   .bitmap = RV_BITMAP("settings-emoji")),
                   .host = "appearance", .host_screen = "appearance",
-                  .host_after = "accent"),
+                  .host_after = "now-playing-cover"),
 };
 
 static void change_style(uint16_t key)
 {
+    (void)key;
     list_forget(self, NULL);
-    emoji_mode(self, rv_setting_get_int(self, key));
+    emoji_mode(self, rv_setting_get_int(self, KEY_EMOJI));
     rv_ui_redraw(self);
 }
 
