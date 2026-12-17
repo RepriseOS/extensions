@@ -209,3 +209,6 @@ repo = "DrRetroMod/lock-screen"
 
 [skip]
 repo = "matteosandrin/ipod-skip"
+
+[night-light]
+repo = "SenPalpaMemes/night-light"
