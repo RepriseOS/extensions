@@ -6,7 +6,7 @@ Hebrew and emoji appear in menus, song lists, Cover Flow and File Info. You can 
 |---|---|
 | Default | On |
 | Settings | Settings > Appearance > Emoji, or Settings > Emoji when Appearance is off or missing |
-| Memory | The module takes 37,604 bytes. Scripts keeps up to 32 emoji in memory. Each uses 675 bytes in colour or 225 bytes in monochrome, plus its lookup record. |
+| Memory | The module takes 37,724 bytes. Scripts keeps up to 32 emoji in memory. Each uses 675 bytes in colour or 225 bytes in monochrome, plus its lookup record. |
 
 ## Emoji
 
@@ -17,7 +17,7 @@ Hebrew and emoji appear in menus, song lists, Cover Flow and File Info. You can 
 | Monochrome | Match the text colour, including on the selected row |
 | Off | Use the iPod's original display |
 
-Emoji can take a moment to appear when you scroll quickly. The iPod handles emoji that the chosen font lacks. With Emoji off, some Hebrew letters next to an emoji can disappear.
+Emoji can take a moment to appear when you scroll quickly. The iPod handles emoji that the chosen font lacks. With Emoji off, some emoji in Hebrew titles appear as spaces. The surrounding letters stay visible.
 
 ## Hebrew
 

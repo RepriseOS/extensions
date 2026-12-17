@@ -288,13 +288,14 @@ static unsigned sequence(const uint8_t *p, uint8_t *key, unsigned *length)
  * Never reinterpret a circled number in the original label. */
 static int scan(struct emoji_line *line, const char *text)
 {
-    if (!text || style == EMOJI_OFF)
+    if (!text || (style == EMOJI_OFF && (!line || !bidi_rtl_length(text, FIELD_BYTES))))
         return 0;
     const uint8_t *p = (const void *)text;
     unsigned start = 0, out = 0;
     unsigned bytes = 0;
     while (bytes < FIELD_BYTES && p[bytes]) {
-        if (p[bytes] == 0xe2 && p[bytes + 1] == 0x91 && (p[bytes + 2] & 0xe0) == 0xa0)
+        if (style != EMOJI_OFF && p[bytes] == 0xe2 && p[bytes + 1] == 0x91 &&
+            (p[bytes + 2] & 0xe0) == 0xa0)
             return 0;
         bytes++;
     }
@@ -316,6 +317,18 @@ static int scan(struct emoji_line *line, const char *text)
             i++;
             continue;
         }
+        /* In a reordered title, a supplementary emoji can hide adjacent
+         * Hebrew letters in Apple's renderer. Keep its word boundary. */
+        if (style == EMOJI_OFF) {
+            if (key[0] >= 0xf0) {
+                memcpy(line->text + out, p + start, i - start);
+                out += i - start;
+                line->text[out++] = ' ';
+                start = i + n;
+            }
+            i += n;
+            continue;
+        }
         struct tile *t = request(key, length, !line);
         if (!line || !t) {
             i += n;
@@ -333,7 +346,7 @@ static int scan(struct emoji_line *line, const char *text)
         if (line->count == EMOJI_LIMIT)
             break;
     }
-    if (!line || !line->count)
+    if (!start)
         return 0;
     memcpy(line->text + out, p + start, bytes - start + 1);
     return 1;
@@ -354,6 +367,8 @@ int emoji_prepare(struct emoji_line *line, const char *text, char *visual,
     char reordered[FIELD_BYTES];
     if (label_visual(labels, visual, reordered, sizeof reordered) == reordered)
         memcpy(visual, reordered, strlen(reordered) + 1);
+    if (!line->count)
+        return 1;
     uint32_t found = 0;
     uint8_t *q = (void *)line->text;
     for (unsigned i = 0; q[i]; i++) {
