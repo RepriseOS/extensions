@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* Adapted from RepriseOS payload/night_shift.c (bf04e75) by kayboll.
+/* Adapted from the core's payload/night_shift.c (bf04e75) by kayboll.
  *
  * Night Shift warms the whole screen through the display pipe's per-channel
  * gamma tables, which the hardware applies to every pixel at no cost per frame;

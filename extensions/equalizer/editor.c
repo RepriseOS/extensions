@@ -8,7 +8,7 @@
  * main passed as the screen's argument. The hold switch shows the response
  * curve of what plays.
  *
- * Adapted from RepriseOS payload/eq_canvas.c (d640115, 93f6a45) by lgreitis. */
+ * Adapted from the core's payload/eq_canvas.c (d640115, 93f6a45) by lgreitis. */
 
 #include "rv_canvas.h"
 #include "rv_libc.h"

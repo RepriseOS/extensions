@@ -13,7 +13,7 @@
  * from rv_alloc and are freed here before Apple's own clear, which frees
  * them with Heap_Free otherwise.
  *
- * Adapted from RepriseOS payload/album_artists.c and album_artists_index.h
+ * Adapted from the core's payload/album_artists.c and album_artists_index.h
  * (bfedd72) by lgreitis. */
 
 #include "browser.h"

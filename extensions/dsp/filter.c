@@ -3,7 +3,7 @@
 /* Biquad coefficients, and the response and peak search behind a precut, in
  * double precision without a math library.
  *
- * Coefficients adapted from RepriseOS payload/eq_coefficients.c (93f6a45) by
+ * Coefficients adapted from the core's payload/eq_coefficients.c (93f6a45) by
  * lgreitis. */
 
 #include "dsp.h"

@@ -11,7 +11,7 @@
  * stages that play. The others leave it a set of coefficients with interrupts
  * masked, and it takes the set over once it sees the generation move.
  *
- * Adapted from RepriseOS payload/eq_audio.c (93f6a45) by lgreitis. */
+ * Adapted from the core's payload/eq_audio.c (93f6a45) by lgreitis. */
 
 #include "engine.h"
 #include "osos-2.0.5.h"

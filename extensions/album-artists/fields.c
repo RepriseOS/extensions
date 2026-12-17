@@ -17,7 +17,7 @@
  * anyone frees it for every record that names it. The strings live as long as
  * the TrackData, whose destruction drops them all.
  *
- * Based on RepriseOS payload/album_artist.c (bfedd72) by lgreitis. */
+ * Based on the core's payload/album_artist.c (bfedd72) by lgreitis. */
 
 #include "fields.h"
 #include "browser.h"

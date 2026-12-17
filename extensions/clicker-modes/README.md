@@ -1,6 +1,6 @@
 # Clicker Modes
 
-Based on the RepriseOS core's [clicker modes](https://github.com/RepriseOS/repriseos/blob/b9b1c62/payload/clicker.c), by Alex Ball and lgreitis.
+Based on [clicker modes](https://github.com/RepriseOS/repriseos/blob/b9b1c62/payload/clicker.c), by Alex Ball and lgreitis.
 
 Settings > Clicker cycles Off, Speaker, Headphones and Both.
 

@@ -3,8 +3,9 @@
 /* Equalizer: Apple's EQ presets through a cascade with headroom, and a Custom
  * preset of five bands shaped in the editor screen.
  *
- * The count patches and the band defaults are adapted from RepriseOS
- * payload/patches/patches.c and payload/custom_eq.ui (8fc840d) by lgreitis. */
+ * The count patches and the band defaults are adapted from
+ * the core's payload/patches/patches.c and payload/custom_eq.ui (8fc840d)
+ * by lgreitis. */
 
 #include "engine.h"
 #include "presets.h"

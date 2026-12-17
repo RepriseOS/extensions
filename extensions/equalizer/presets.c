@@ -6,7 +6,7 @@
  * copies one row longer, and maps the Custom settings id to the DSP preset
  * after Apple's last, which the engine plays.
  *
- * Adapted from RepriseOS payload/custom_eq.c and payload/custom_eq.S (8fc840d) by
+ * Adapted from the core's payload/custom_eq.c and payload/custom_eq.S (8fc840d) by
  * lgreitis. */
 
 #include "presets.h"

@@ -3,7 +3,7 @@
 /* Both accessory signature verifiers return zero on success. The General Lingo
  * 0x18 handler then acknowledges success and marks the accessory authenticated.
  *
- * Adapted from RepriseOS payload/iap_auth.c (c99dc33) by RaduTek. */
+ * Adapted from the core's payload/iap_auth.c (c99dc33) by RaduTek. */
 
 #include "rv_api.h"
 #include "rv_sites.h"

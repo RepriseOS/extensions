@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* dsp_exp, dsp_log and dsp_sin_cos adapted from RepriseOS payload/eq_coefficients.c
- * (8fc840d) by lgreitis. */
+/* dsp_exp, dsp_log and dsp_sin_cos adapted from
+ * the core's payload/eq_coefficients.c (8fc840d) by lgreitis. */
 
 #include "dsp.h"
 

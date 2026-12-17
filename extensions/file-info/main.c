@@ -4,7 +4,7 @@
  * audiobooks, movies, TV episodes, video playlists and Now Playing: the item's
  * tags and file properties as a list of label and value rows.
  *
- * Based on RepriseOS payload/file_info.c (acbb928) by lgreitis and paviro. */
+ * Based on the core's payload/file_info.c (acbb928) by lgreitis and paviro. */
 
 #include "info.h"
 #include "service.h"
