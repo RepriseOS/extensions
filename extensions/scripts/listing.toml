@@ -1,3 +1,3 @@
-details = "Shows Hebrew in Apple's menus, song lists, Cover Flow, Now Playing and File Info. Mixed Hebrew and Latin text reads in the right order. With Languages installed, Settings > Language offers Hebrew."
+details = "Shows Hebrew and emoji in Apple's menus, song lists, Cover Flow, Now Playing and File Info. Choose Colour, Monochrome or Off in Settings > Emoji. When Appearance is enabled, Emoji moves into its menu. Mixed Hebrew and Latin text reads in the right order. With Languages installed, Settings > Language offers Hebrew."
 
 icon = "assets/settings-scripts.png"

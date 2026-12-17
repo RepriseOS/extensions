@@ -117,6 +117,18 @@ Third-party work included or built upon:
   extensions/scripts/glyphs/ come from its Regular font.
   Copyright 2022 The Noto Project Authors. SIL Open Font License 1.1, see
   extensions/scripts/assets/LICENSE.noto-sans-hebrew.
+- Scripts Emoji Colour (extensions/scripts/glyphs/emoji-colour.bin) is a
+  bitmap conversion of Noto-3D-watch.ttf, Copyright 2022 Google Inc.
+  https://github.com/googlefonts/noto-emoji/blob/3f09871afd5de7289104b2feb6192f5c196af32a/3D/fonts/Noto-3D-watch.ttf
+  SIL Open Font License 1.1, see extensions/scripts/assets/LICENSE.emoji-colour.
+- Scripts Emoji Mono (extensions/scripts/glyphs/emoji-mono.bin) is a
+  bitmap conversion of Noto Emoji, Copyright 2013 Google LLC.
+  https://github.com/google/fonts/blob/99c71a05dd6b9e1224bd42d3ecef52ad91f72f65/ofl/notoemoji/NotoEmoji%5Bwght%5D.ttf
+  SIL Open Font License 1.1, see extensions/scripts/assets/LICENSE.emoji-mono.
+- The emoji sequence keys and extensions/scripts/emoji_symbols.inc
+  come from Unicode Emoji 17.0,
+  https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt.
+  Unicode License v3, see extensions/scripts/assets/LICENSE.unicode.
 - The Unicode Character Database 16.0 (https://www.unicode.org/ucd/): the
   combining mark ranges in extensions/scripts/marks.inc. Unicode License v3,
   see extensions/scripts/assets/LICENSE.unicode.

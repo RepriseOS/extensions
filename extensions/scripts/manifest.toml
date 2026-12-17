@@ -1,6 +1,6 @@
 id = "scripts"
 name = "Scripts"
-description = "Shows Hebrew in menus, song lists, Cover Flow, Now Playing and File Info."
+description = "Shows Hebrew and emoji in menus, song lists, Cover Flow, Now Playing and File Info."
 version = "0.1.0"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
@@ -20,3 +20,38 @@ name = "outlines-hebr"
 file = "glyphs/hebr.outlines"
 preload = "never"
 compress = false
+
+[[asset]]
+name = "emoji-colour"
+file = "glyphs/emoji-colour.bin"
+preload = "never"
+compress = false
+
+[[asset]]
+name = "emoji-mono"
+file = "glyphs/emoji-mono.bin"
+preload = "never"
+compress = false
+
+[[asset]]
+name = "license-emoji-colour"
+file = "assets/LICENSE.emoji-colour"
+preload = "never"
+compress = false
+
+[[asset]]
+name = "license-emoji-mono"
+file = "assets/LICENSE.emoji-mono"
+preload = "never"
+compress = false
+
+[[asset]]
+name = "license-unicode"
+file = "assets/LICENSE.unicode"
+preload = "never"
+compress = false
+
+[[asset]]
+name = "settings-emoji"
+file = "assets/settings-emoji.png"
+kind = "icon"

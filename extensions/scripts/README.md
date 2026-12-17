@@ -11,10 +11,28 @@ The Languages extension shows a language whose file names a script, such as Hebr
 | | |
 |---|---|
 | Default | on |
-| Memory | 32,076 bytes for the module image. Once Hebrew is selected or displayed, 4,871 bytes for outlines and up to 784 bytes for reordered labels, excluding allocator overhead. Apple's glyph cache grows with the characters shown. |
-| Settings | none |
+| Memory | 37,564 bytes for the module image. Once Hebrew is selected or displayed, 4,871 bytes for outlines and up to 784 bytes for reordered labels, excluding allocator overhead. Apple's glyph cache grows with the characters shown. |
+| Settings | Settings > Appearance > Emoji when Appearance is enabled, otherwise Settings > Emoji |
 
 The label cache keeps up to three reordered strings of at most 127 bytes each, alongside their original text. Scripts adds only characters it has seen and keeps the outlines until reboot.
+
+## Emoji
+
+**Colour** (default) uses Scripts Emoji Colour, converted from Noto 3D. **Monochrome** uses Scripts Emoji Mono, converted from Noto Emoji and tinted with the current text colour. **Off** leaves emoji to Apple. All three choices preserve Hebrew.
+
+Scripts recognises UTF-8 and paired CESU-8 surrogates. It groups joined emoji, skin tones, keycaps and flags before reordering a label. A text presentation selector keeps the original character. For BMP symbols such as ©, use the emoji presentation selector to request an emoji. The colour font covers 3,944 fully qualified Emoji 17.0 sequences and the monochrome font covers 3,789. Unavailable sequences fall back to Apple.
+
+The renderer reserves three spaces per cluster on Apple's 32-bit text surface. The 15 × 15 strike fits the song list at native resolution. Narrower slots sample a smaller square. Labels must fit in 767 bytes and can have up to 32 substitutions. Labels containing U+2460 through U+247F bypass substitution because these neutral characters identify clusters during reordering.
+
+The cache starts empty. A UI timer opens only the active font and reads a 384-byte index bucket and the matching tile for a new key. Up to 32 keys can hold pixels. Another 32 can retain lookup results without pixels, and up to 32 additional requests can wait for the timer. On the iPod a record takes 12 bytes plus the UTF-8 key (up to 32 bytes), excluding allocator overhead. Colour tiles take 675 bytes each (RGB565 and eight-bit coverage), monochrome masks 225. Switching modes cancels pending reads, frees all entries and redraws the screen. The loader verifies the entire package at boot.
+
+In Songs, Albums, Artists and Playlists, Scripts scans up to 32 nearby rows in batches of six on a UI timer. As the window moves, completed scans skip overlapping rows. Up to eight new emoji can wait for speculative loading at a time. These requests leave the first 16 cache entries in place. Drawing a label gives its emoji priority. Scrolling ahead of the scan or through many distinct emoji can still require a later redraw. Off disables scanning.
+
+### Regenerating the fonts
+
+Download the sources pinned in [NOTICE](../../NOTICE) as `color.ttf`, `mono.ttf` and `emoji-test.txt` in one directory. Use the actual 3D font from Git LFS. Both converted fonts remain under SIL OFL 1.1 and ship as separate assets with their licences. The Unicode data is covered by `assets/LICENSE.unicode`.
+
+Run `python3 tools/make_emoji.py DIRECTORY` here with fontTools 4.69.1, Pillow 13.0.0 (FreeType 2.14.3, RAQM 0.11.0, HarfBuzz 14.5.0) and uharfbuzz 0.57.0. The converter checks input hashes, indexes sequences that shape to one glyph in the respective font and generates `emoji_symbols.inc` for BMP characters with default emoji presentation. It filters the 55 ppem colour strike and bold monochrome outlines with Lanczos before quantising colour.
 
 ## Adding a script
 

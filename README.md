@@ -61,7 +61,7 @@ Every codec uses the included [Codec library](extensions/codec/).
 | [iAP Auth Bypass](extensions/iap-auth-bypass/) | Lets accessories use authentication-gated iAP commands without an Apple authentication chip. |
 | [Languages](extensions/languages/) | Adds languages Apple lacks to Settings > Language, and regional variants of Apple's languages. Apple's menus, the core and the extensions switch to the chosen language. |
 | [Night Shift](extensions/night-shift/) | Warms the display, by hand or from sunset to sunrise. Its row sits in the Appearance menu when that extension runs. |
-| [Scripts](extensions/scripts/) | Draws Hebrew, right to left, in Apple's menus, song lists, Cover Flow, Now Playing and File Info. With Languages installed, Settings > Language offers Hebrew. [Adding a script](extensions/scripts/README.md#adding-a-script) describes how to add another. |
+| [Scripts](extensions/scripts/) | Draws right-to-left Hebrew and colour or monochrome emoji in Apple's menus, song lists, Cover Flow, Now Playing and File Info. With Languages installed, Settings > Language offers Hebrew. [Adding a script](extensions/scripts/README.md#adding-a-script) describes how to add another. |
 | [Sound Menu](extensions/sound-menu/) | Adds Settings > Sound with Apple's Volume Limit, EQ and Sound Check rows and the audio extensions' rows after them. |
 | [USB Debug](extensions/usb-debug/) | Lets a computer inspect and control the iPod over USB with `reprise debug`, for developers. Its Debugging row in Settings turns it on. Its Disk Mode row lets the iPod sync while Debugging is on. |
 
