@@ -1768,7 +1768,7 @@
       "id": "skip",
       "name": "Skip",
       "description": "Turn Next and Previous buttons into skip-ahead and skip-back buttons for podcasts and audiobooks.",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "author": "Matteo Sandrin",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/matteosandrin/ipod-skip",
@@ -1781,15 +1781,15 @@
       "tag_prefix": "v",
       "details": "Turn Next and Previous into skip-ahead and skip-back buttons while a podcast or audiobook plays. In Settings > Skip, choose anywhere from 5 to 90 seconds for each button, separately for podcasts and audiobooks. Music and videos keep the usual buttons.",
       "release": {
-        "tag": "v1.0.1",
-        "url": "https://github.com/matteosandrin/ipod-skip/releases/tag/v1.0.1",
-        "commit": "a376655394631a065b6e23a8cf29dd8b6f797ef5",
-        "published_at": "2026-12-10T16:56:31Z"
+        "tag": "v1.0.2",
+        "url": "https://github.com/matteosandrin/ipod-skip/releases/tag/v1.0.2",
+        "commit": "b9a537b654d2a2a295564577e67c41f37279c862",
+        "published_at": "2026-12-17T14:04:41Z"
       },
       "package": {
-        "url": "assets/skip/4b674e98195c681579f73e81fd5544434c77fb4ce01d17b85e5eb5ee8bc4eb77/skip.rvx",
-        "sha256": "4b674e98195c681579f73e81fd5544434c77fb4ce01d17b85e5eb5ee8bc4eb77",
-        "size": 5100
+        "url": "assets/skip/628448681f839f0ee18d830db7af7f079a5c6e26df7bb6ff0c120916046f0731/skip.rvx",
+        "sha256": "628448681f839f0ee18d830db7af7f079a5c6e26df7bb6ff0c120916046f0731",
+        "size": 5356
       },
       "stability": "beta",
       "icon": {

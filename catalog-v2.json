@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "revision": 14,
-  "generated_at": "2026-12-17T01:25:01+00:00",
+  "revision": 15,
+  "generated_at": "2026-12-17T14:07:13+00:00",
   "extensions": [
     {
       "id": "album-artists",
@@ -7319,6 +7319,51 @@
         }
       ],
       "releases": [
+        {
+          "version": "1.0.2",
+          "api": "2.6",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.6",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 2256
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "3a61cfc7",
+                "c7748e4b"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/skip/628448681f839f0ee18d830db7af7f079a5c6e26df7bb6ff0c120916046f0731/skip.rvx",
+            "sha256": "628448681f839f0ee18d830db7af7f079a5c6e26df7bb6ff0c120916046f0731",
+            "size": 5356
+          },
+          "release": {
+            "tag": "v1.0.2",
+            "url": "https://github.com/matteosandrin/ipod-skip/releases/tag/v1.0.2",
+            "commit": "b9a537b654d2a2a295564577e67c41f37279c862",
+            "published_at": "2026-12-17T14:04:41Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "media",
+          "prerelease": false,
+          "changelog": "This release implements the ability to skip forward and backwards with the inline mic remote. Double tap the center button to skip ahead, triple tap to skip backwards.",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
         {
           "version": "1.0.1",
           "api": "2.6",
