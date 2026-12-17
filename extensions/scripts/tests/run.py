@@ -31,6 +31,7 @@ bidi = [
 ]
 tests = {
     "test_marquee": [],
+    "test_emoji": [*bidi, str(root / "script_table.c")],
     "test_bidi": [*bidi, str(root / "script_table.c")],
     "test_rtl": bidi,
     "test_outlines": [str(root / "script_table.c")],
@@ -43,7 +44,7 @@ with tempfile.TemporaryDirectory() as work:
             cc + sources + [str(root / "tests" / f"{name}.c"), "-o", str(executable)],
             check=True,
         )
-        arguments = []
+        arguments = [str(root / "glyphs")] if name == "test_emoji" else []
         if name in ("test_outlines", "test_font_glyphs"):
             arguments.append(str(root / "glyphs" / "hebr.outlines"))
         subprocess.run([str(executable), *arguments], check=True)
