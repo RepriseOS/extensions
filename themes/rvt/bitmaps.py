@@ -7,8 +7,8 @@ rows, each padded to the stride. The 32-bit format stores B, G, R, A too. A them
 header (and after the colour count, which never changes), so a replacement is
 the same size as the original and the device copies it in place.
 
-Adapted from the RepriseOS core's themes/compiler.py and patching/bitmap.py (8fc840d) by
-lgreitis.
+Adapted from the core's themes/compiler.py and patching/bitmap.py (8fc840d)
+by lgreitis.
 """
 
 import struct

@@ -5,7 +5,7 @@
  * of its Clicker preference; only the Settings row offers two of them, and its
  * labels for Speaker and Headphones are swapped.
  *
- * Adapted from RepriseOS payload/clicker.c (565dfe0, d48e7c4, c997a51) by
+ * Adapted from the core's payload/clicker.c (565dfe0, d48e7c4, c997a51) by
  * Alex Ball (alexballvideos-netizen) and lgreitis. */
 
 #include "osos-2.0.5.h"

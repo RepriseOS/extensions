@@ -3,9 +3,9 @@
 point, for the host tests of the library and of the effects that run through
 them.
 
-cookbook() and power() are adapted from RepriseOS
-patching/tests/test_eq_coefficients.py (93f6a45) by lgreitis. bishelf()
-follows Rockbox lib/rbcodec/dsp/dsp_filter.c filter_shelf_coefs and
+cookbook() and power() are adapted from
+the core's patching/tests/test_eq_coefficients.py (93f6a45) by lgreitis.
+bishelf() follows Rockbox lib/rbcodec/dsp/dsp_filter.c filter_shelf_coefs and
 filter_bishelf_coefs (Copyright (C) 2006-2007 Thom Johansen). Modified by the
 RepriseOS and RevolaOS authors, 2026. Rockbox is GPL-2.0-or-later; this
 version is GPL-3.0-only.

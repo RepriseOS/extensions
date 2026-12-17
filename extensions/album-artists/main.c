@@ -7,7 +7,7 @@
  * discards (fields.c); the list is a browser of the extension's own and the
  * album rows are built by its accumulator (browser.c).
  *
- * Based on RepriseOS payload/album_artists.c (bfedd72) by lgreitis. */
+ * Based on the core's payload/album_artists.c (bfedd72) by lgreitis. */
 
 #include "browser.h"
 #include "fields.h"

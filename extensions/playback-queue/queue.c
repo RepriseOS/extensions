@@ -3,7 +3,7 @@
 /* The player's playing list: inserting after the current song or at the end,
  * removing, moving, and making the player drop the track it prepared.
  *
- * Insertion adapted from RepriseOS payload/play_next.c and
+ * Insertion adapted from the core's payload/play_next.c and
  * payload/queue_selection.c (34fad44, 11e5ba7, c997a51) by lgreitis and
  * brilliant-alien. */
 

@@ -3,7 +3,7 @@
 /* The rows of File Info: which fields a media kind shows, in which order, and
  * each value formatted from the MediaItem's getters and its iTunesDB record.
  *
- * Based on RepriseOS payload/file_info.c (acbb928) by lgreitis and paviro. */
+ * Based on the core's payload/file_info.c (acbb928) by lgreitis and paviro. */
 
 #include "info.h"
 #include "../album-artists/service.h"

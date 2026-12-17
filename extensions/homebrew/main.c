@@ -9,7 +9,7 @@
  * Apps. The manifest reader is handed no signature path for a package, which is
  * how Apple itself reads a manifest it does not verify.
  *
- * Adapted from RepriseOS payload/homebrew.c (fd5d367) by lgreitis. */
+ * Adapted from the core's payload/homebrew.c (fd5d367) by lgreitis. */
 
 #include <stddef.h>
 

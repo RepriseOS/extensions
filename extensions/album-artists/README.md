@@ -1,6 +1,6 @@
 # Album Artists
 
-Partly adapted from the RepriseOS core's [Album Artists](https://github.com/RepriseOS/repriseos/blob/bfedd72/payload/album_artists.c) and its [index](https://github.com/RepriseOS/repriseos/blob/bfedd72/payload/album_artists_index.h), by lgreitis.
+Partly adapted from [Album Artists](https://github.com/RepriseOS/repriseos/blob/bfedd72/payload/album_artists.c) and its [index](https://github.com/RepriseOS/repriseos/blob/bfedd72/payload/album_artists_index.h), by lgreitis.
 
 Adds Album Artists after Artists in Music, and optionally to the main menu. It lists the library by the iTunes Album Artist tag, with the Artist as the fallback. Opening a group shows its albums with their artists and artwork. Settings > Music Menu and Main Menu show or hide the two rows.
 

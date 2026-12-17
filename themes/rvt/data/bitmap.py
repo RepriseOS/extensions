@@ -19,7 +19,7 @@ bottom, right, payload bytes) and its payload; rows are padded to a word.
 
 Ships in the SDK beside rvx-pack, so it depends on nothing outside this file.
 
-Adapted from RepriseOS patching/bitmap.py (bf749b2) by lgreitis.
+Adapted from patching/bitmap.py (bf749b2) by lgreitis.
 """
 
 import struct

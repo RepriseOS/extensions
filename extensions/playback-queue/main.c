@@ -4,9 +4,10 @@
  * and Up Next: pending items in Music, the Main menu and the
  * Now Playing context menu.
  *
- * The Play Last flag around Add to On-The-Go is adapted from RepriseOS
- * payload/queue_selection.c (11e5ba7, c997a51) by brilliant-alien and lgreitis.
- * Up Next is based on RepriseOS payload/up_next.c (e501359) by Alex Ball. */
+ * The Play Last flag around Add to On-The-Go is adapted from
+ * the core's payload/queue_selection.c (11e5ba7, c997a51) by
+ * brilliant-alien and lgreitis.
+ * Up Next is based on the core's payload/up_next.c (e501359) by Alex Ball. */
 
 #include "queue.h"
 #include "../file-info/service.h"

@@ -2,8 +2,9 @@
 
 /* What the two modules of Equalizer agree on.
  *
- * The parameter choices and the band type enum are adapted from RepriseOS
- * payload/custom_eq.ui and payload/eq_coefficients.h (8fc840d) by lgreitis. */
+ * The parameter choices and the band type enum are adapted from
+ * the core's payload/custom_eq.ui and payload/eq_coefficients.h (8fc840d)
+ * by lgreitis. */
 
 #ifndef EQUALIZER_SHARED_H
 #define EQUALIZER_SHARED_H
