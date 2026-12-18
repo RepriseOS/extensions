@@ -1,0 +1,370 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+/* Host pointers are wider than Apple's 32-bit slots. Place the two
+ * pointers in unused, naturally aligned fields of the mock objects. */
+#include "osos-2.0.5.h"
+#undef Bitmap_pixels
+#define Bitmap_pixels 80
+#undef GraphicsContext_bitmap
+#define GraphicsContext_bitmap 80
+#include "emoji.c"
+#include "list_preload.h"
+
+static unsigned reads, redraws, live, peak, bytes_read;
+static int fail_timer;
+static int fail_read, fail_alloc;
+static const char *root;
+
+void *bidi_allocate(size_t size)
+{
+    return malloc(size);
+}
+
+void bidi_free(void *block)
+{
+    free(block);
+}
+
+void *(rv_alloc)(rv_extension_handle owner, uint32_t size)
+{
+    if (fail_alloc)
+        return NULL;
+    size_t *block = malloc(sizeof *block + size);
+    assert(block);
+    *block = size;
+    live += size;
+    if (live > peak)
+        peak = live;
+    return block + 1;
+}
+
+void(rv_free)(rv_extension_handle owner, void *p)
+{
+    size_t *block = (size_t *)p - 1;
+    live -= *block;
+    free(block);
+}
+
+void(rv_ui_redraw)(rv_extension_handle owner)
+{
+    redraws++;
+}
+
+struct rv_timer *(rv_timer_start)(rv_extension_handle owner, uint32_t ms, int repeat,
+                                  void (*fn)(void *), void *arg)
+{
+    assert((fn == fill || fn == list_batch) && !repeat);
+    return fail_timer ? NULL : fn == fill ? (void *)&reads : (void *)&redraws;
+}
+
+void(rv_timer_stop)(rv_extension_handle owner, struct rv_timer *t)
+{
+    assert(t == timer || t == preload.timer);
+}
+
+int(rv_asset_open)(rv_extension_handle owner, const char *name, struct rv_file **file)
+{
+    char path[1024];
+    snprintf(path, sizeof path, "%s/%s.bin", root, name);
+    *file = (void *)fopen(path, "rb");
+    assert(*file);
+    return RV_OK;
+}
+
+int(rv_file_seek)(rv_extension_handle owner, struct rv_file *file, uint32_t offset)
+{
+    return fseek((FILE *)file, offset, SEEK_SET) ? RV_NOT_FOUND : RV_OK;
+}
+
+int(rv_file_read)(rv_extension_handle owner, struct rv_file *file, void *out,
+                  uint32_t size, uint32_t *got)
+{
+    reads++;
+    bytes_read += size;
+    *got = fread(out, 1, size, (FILE *)file);
+    return fail_read ? RV_NOT_FOUND : RV_OK;
+}
+
+void(rv_file_close)(rv_extension_handle owner, struct rv_file *file)
+{
+    fclose((FILE *)file);
+}
+
+int GraphicsContext_MeasureUtf8(void *gc, const char *str)
+{
+    return strlen(str) * 5;
+}
+
+static struct emoji_line line;
+static char visual[768];
+
+static int prepare(const char *text)
+{
+    unsigned before = reads;
+    int result = emoji_prepare(&line, text, visual, NULL);
+    assert(before == reads);
+    return result;
+}
+
+static void cold(const char *text, unsigned count)
+{
+    assert(prepare(text) && timer);
+    fill(NULL);
+    assert(prepare(text) && !timer && line.count == count);
+    for (unsigned i = 0; i < count; ++i)
+        assert(line.marks[i].tile->state == READY);
+}
+
+static void paint_test(void)
+{
+    uint64_t context[32] = {0}, bitmap[32] = {0};
+    uint8_t *gc = (void *)context;
+    uint8_t pixels[20][20][4] = {0};
+    int32_t bounds[] = {0, 0, 20, 20}, clip[] = {4, 3, 16, 13};
+    RV_FIELD(gc, GraphicsContext_bitmap, uint8_t *) = (void *)bitmap;
+    RV_FIELD(bitmap, Bitmap_pixels, uint8_t *) = (void *)pixels;
+    RV_FIELD(bitmap, Bitmap_stride, int) = sizeof pixels[0];
+    RV_FIELD(bitmap, Bitmap_format, uint16_t) = BMapFormat_BGRA8888;
+    memcpy((uint8_t *)bitmap + Bitmap_bounds, bounds, sizeof bounds);
+    memcpy(gc + GraphicsContext_clip_top, clip, sizeof clip);
+    gc[GraphicsContext_color] = 45;
+    gc[GraphicsContext_color + 1] = 124;
+    gc[GraphicsContext_color + 2] = 208;
+    unsigned before = reads;
+    assert(prepare("😀"));
+    emoji_paint(&line, gc, bounds, TextAlign_Left, NULL, 0, 0);
+    unsigned coverage = 0;
+    for (int y = 0; y < 20; y++)
+        for (int x = 0; x < 20; x++) {
+            const uint8_t *p = pixels[y][x];
+            if (!p[3])
+                continue;
+            assert(y >= 4 && y < 16 && x >= 3 && x < 13);
+            if (style == EMOJI_MONO)
+                assert(p[0] == 208 && p[1] == 124 && p[2] == 45);
+            coverage++;
+        }
+    assert(coverage);
+    memset(pixels, 255, sizeof pixels);
+    for (int h = 1; h <= 20; h++) {
+        bounds[2] = h;
+        RV_FIELD(gc, GraphicsContext_origin_x, int) = h - 10;
+        emoji_paint(&line, gc, bounds, TextAlign_Center, bounds, 15, h & 1);
+    }
+    assert(before == reads);
+}
+
+static unsigned rows, fields;
+
+static int list_count(void *model, uint32_t type, uint32_t prop, uintptr_t *out)
+{
+    assert(type == Property_Count && prop == SongTitle);
+    *out = rows;
+    return 1;
+}
+
+int MediaListSelection_GetIndexedProperty(void *model, uint32_t type, uint32_t prop,
+                                          int row, uintptr_t *out)
+{
+    assert(type == Property_String && row >= 0 && (unsigned)row < rows);
+    fields++;
+    *out = (uintptr_t)(row == 23 ? (prop == SongTitle ? "שלום 🎵" : "😀") : "text");
+    return 1;
+}
+
+static void drain_list(void)
+{
+    unsigned batches = 0;
+    while (preload.timer) {
+        assert(++batches <= (WINDOW + BATCH - 1) / BATCH);
+        list_batch(NULL);
+        if (timer)
+            fill(NULL);
+    }
+}
+
+static void list_test(void)
+{
+    uint64_t storage[24] = {0}, model[8] = {0};
+    uint8_t *table = (uint8_t *)storage + 4;
+    RV_FIELD(model, 0, void *) = table;
+    RV_FIELD(model, MediaListSelection_model, void *) = model;
+    RV_FIELD(table, List_property_method, void *) = (void *)list_count;
+    rows = 24;
+    list_observe(NULL, model, SongTitle, 0);
+    assert(!preload.timer);
+    emoji_mode(NULL, EMOJI_COLOUR);
+    unsigned before = redraws;
+    list_observe(NULL, model, SongTitle, 0);
+    list_observe(NULL, model, SongArtist, 0);
+    assert(!fields && preload.timer && !timer);
+    drain_list();
+    assert(fields == rows * 2 && count == 2 && before == redraws);
+    assert(prepare("🎵😀") && !timer);
+    for (unsigned i = 0; i < rows; i++)
+        list_observe(NULL, model, SongTitle, i);
+    assert(!preload.timer);
+    emoji_prefetch("🍔");
+    assert(prepare("🍔") && timer);
+    fill(NULL);
+    assert(redraws == before + 1);
+    list_forget(NULL, model);
+    rows = 100000;
+    fields = 0;
+    list_observe(NULL, model, SongTitle, 50000);
+    drain_list();
+    assert(fields == WINDOW);
+    list_observe(NULL, model, SongTitle, 50012);
+    drain_list();
+    assert(fields == WINDOW + 12);
+    list_observe(NULL, model, SongTitle, 50000);
+    drain_list();
+    assert(fields == WINDOW + 24);
+    list_observe(NULL, model, SongTitle, 99999);
+    drain_list();
+    assert(fields == WINDOW + 24 + 17);
+    list_observe(NULL, model, SongTitle, 0);
+    RV_FIELD(model, MediaListSelection_model, void *) = NULL;
+    drain_list();
+    assert(fields == WINDOW + 24 + 17);
+    RV_FIELD(model, MediaListSelection_model, void *) = model;
+    list_forget(NULL, model);
+    fail_timer = 1;
+    list_observe(NULL, model, SongTitle, 0);
+    assert(!preload.model);
+    fail_timer = 0;
+    list_observe(NULL, model, SongTitle, 0);
+    list_forget(NULL, model);
+    assert(!preload.timer && !preload.model);
+    emoji_mode(NULL, EMOJI_COLOUR);
+    char face[] = "😀";
+    for (unsigned i = 0; i < CACHE; i++, face[3]++)
+        cold(face, 1);
+    assert(prepare("😀") && !timer);
+    before = redraws;
+    emoji_prefetch("🍔");
+    assert(timer);
+    fill(NULL);
+    assert(before == redraws && prepare("😀🍔") && line.count == 2 && !timer);
+    emoji_mode(NULL, EMOJI_OFF);
+    assert(!live);
+}
+
+int main(int argc, char **argv)
+{
+    assert(argc == 2);
+    root = argv[1];
+    emoji_mode(NULL, EMOJI_COLOUR);
+    assert(!prepare("Latin 123 שלום") && !head);
+    assert(!prepare("\xed\xa0\xbc") && !prepare("\xf0\x9f") && !prepare("❤︎"));
+    assert(!prepare("∑ ⌘ ■ ★ ① 🍔") && !head);
+    assert(!prepare("⌘ ■ ★ 123 … © ® 中文") && !head);
+    assert(!prepare("\xf4\x90\x80\x80") && !prepare("\xe0\x80\x80"));
+    assert(!prepare("\xed\xb0\x80") && !prepare("\xed\xa0\x80\xed\xb0"));
+    char long_label[FIELD_BYTES + 1];
+    memset(long_label, 'x', FIELD_BYTES);
+    memcpy(long_label + FIELD_BYTES - 4, "😀", 5);
+    assert(!prepare(long_label) && !head);
+    cold("A 🍔 B 🔥", 2);
+    assert(reads == 4 && bytes_read == 2 * (BUCKET + MASK + RGB));
+    assert(!strcmp(line.text, "A     B    "));
+    assert(prepare("\xed\xa0\xbc\xed\xbd\x94") && !timer);
+    cold("❤️🎵😀🇩🇪👩‍💻👍🏾1️⃣", 7);
+    paint_test();
+    assert(prepare("B ❤️ test long"));
+    int advance = GraphicsContext_MeasureUtf8(NULL, line.text);
+    assert(marquee_left(NULL, line.text, advance + 5, 0, 0) == 5);
+    assert(marquee_left(NULL, line.text, advance + 5, 0, 7) == -2);
+    assert(marquee_left(NULL, line.text, advance + 5, 90, 0) == 95);
+    assert(prepare("😀 long title"));
+    advance = GraphicsContext_MeasureUtf8(NULL, line.text);
+    assert(marquee_left(NULL, line.text, advance + 5, 0, 0) == 5);
+    assert(marquee_left(NULL, line.text, advance, 0, 0) == 0);
+    assert(prepare("שלום 🎵") && !strcmp(line.text, "    םולש"));
+    assert(line.marks[0].offset == 0);
+    uint8_t shaded[RGB + MASK];
+    assert(prepare("😀"));
+    memcpy(shaded, line.marks[0].tile->pixels, sizeof shaded);
+    emoji_mode(NULL, EMOJI_FLAT);
+    assert(!count && !head);
+    cold("❤️🎵😀🇩🇪👩‍💻👍🏾1️⃣", 7);
+    assert(prepare("😀"));
+    assert(memcmp(shaded, line.marks[0].tile->pixels, sizeof shaded));
+    paint_test();
+    emoji_mode(NULL, EMOJI_MONO);
+    assert(!count && !head);
+    cold("🍔❤️🎵🔥😀", 5);
+    assert(count == 5);
+    paint_test();
+    emoji_mode(NULL, EMOJI_OFF);
+    assert(!prepare("🍔") && !count);
+    assert(!prepare("A 🍔 B 🔥"));
+    assert(prepare("שלום 🎵") && !strcmp(line.text, "  םולש"));
+    assert(prepare("שלום \xed\xa0\xbc\xed\xbe\xb5") && !strcmp(line.text, "  םולש"));
+    assert(prepare("אב👩‍💻גד") && !strcmp(line.text, "דג בא"));
+    assert(prepare("🎵שלום") && !strcmp(line.text, "םולש "));
+    assert(!line.count && !count && !head && !timer);
+    emoji_mode(NULL, EMOJI_COLOUR);
+    fail_alloc = 1;
+    assert(!prepare("🍔"));
+    fail_alloc = 0;
+    fail_timer = 1;
+    assert(!prepare("🍔") && !live);
+    fail_timer = 0;
+    assert(prepare("🍔"));
+    fail_alloc = 1;
+    fill(NULL);
+    assert(!prepare("🍔") && !timer);
+    fail_alloc = 0;
+    emoji_mode(NULL, EMOJI_COLOUR);
+    fail_read = 1;
+    assert(prepare("🍔"));
+    fill(NULL);
+    assert(!prepare("🍔"));
+    fail_read = 0;
+    emoji_mode(NULL, EMOJI_COLOUR);
+    assert(prepare("🍔") && timer);
+    emoji_mode(NULL, EMOJI_OFF);
+    assert(!live && !timer);
+    emoji_mode(NULL, EMOJI_COLOUR);
+    char faces[CACHE + 1][5];
+    for (unsigned i = 0; i <= CACHE; i++) {
+        memcpy(faces[i], "😀", 5);
+        faces[i][3] += i;
+        prepare(faces[i]);
+    }
+    fill(NULL);
+    unsigned before_reads = reads;
+    for (unsigned i = 0; i <= CACHE; i++)
+        prepare(faces[i]);
+    assert(!timer && reads == before_reads);
+    assert(prepare(faces[1]));
+    prepare(faces[0]);
+    cold(faces[0], 1);
+    emoji_mode(NULL, EMOJI_COLOUR);
+    assert(!live);
+    peak = 0;
+    unsigned loaded = 0;
+    for (unsigned cp = 0x1f300; cp < 0x1fb00 && loaded < 1000; cp++) {
+        char text[] = {0xf0, 0x80 | (cp >> 12), 0x80 | ((cp >> 6) & 63),
+                       0x80 | (cp & 63), 0};
+        unsigned before = redraws;
+        if (prepare(text) && timer)
+            fill(NULL);
+        if (before != redraws && head && head->state == READY)
+            loaded++;
+        assert(count <= CACHE * 2);
+    }
+    assert(loaded == 1000);
+    cold("🍔", 1);
+    emoji_mode(NULL, EMOJI_OFF);
+    assert(!count && !head && !live);
+    list_test();
+    assert(peak < 25 * 1024);
+    printf("Emoji stress peak %u bytes, %u asset reads (%u bytes)\n", peak, reads,
+           bytes_read);
+    return 0;
+}

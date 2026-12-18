@@ -1,0 +1,523 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include "emoji.h"
+#include "labels.h"
+#include "osos-2.0.5.h"
+#include "rv_libc.h"
+#include "rv_ui.h"
+
+/* A bucket contains (little-endian tile number, key length, UTF-8 key)
+ * records. Compare the entire sequence, including modifiers and joiners. */
+enum {
+    SIDE = 15,
+    MASK = SIDE * SIDE,
+    RGB = SIDE * SIDE * 2,
+    BUCKET = 384,
+    KEY = 32,
+    CACHE = 32
+};
+
+enum { PENDING, PREFETCH, READY, MISSING, DEFERRED };
+
+struct tile {
+    struct tile *next;
+    uint16_t *pixels;
+    uint8_t length;
+    uint8_t state;
+    uint8_t key[];
+};
+
+static rv_extension_handle self;
+static struct tile *head;
+static struct rv_timer *timer;
+static unsigned count, speculative;
+static int style;
+
+static const char *const fonts[] = {
+    [EMOJI_COLOUR] = "emoji-colour",
+    [EMOJI_MONO] = "emoji-mono",
+    [EMOJI_FLAT] = "emoji-flat",
+};
+
+static void discard(struct tile **link)
+{
+    struct tile *t = *link;
+    *link = t->next;
+    if (t->pixels)
+        rv_free(self, t->pixels);
+    count--;
+    rv_free(self, t);
+}
+
+void emoji_mode(rv_extension_handle owner, int mode)
+{
+    self = owner;
+    rv_timer_cancel(self, &timer);
+    speculative = 0;
+    while (head)
+        discard(&head);
+    style = (unsigned)mode < sizeof fonts / sizeof fonts[0] ? mode : EMOJI_OFF;
+}
+
+static int read_asset(struct rv_file *file, unsigned offset, void *data, unsigned size)
+{
+    uint32_t got;
+    return rv_file_seek(self, file, offset) == RV_OK &&
+           rv_file_read(self, file, data, size, &got) == RV_OK && got == size;
+}
+
+static int lookup(struct rv_file *file, const struct tile *t, uint8_t *bucket)
+{
+    uint32_t hash = 0;
+    for (unsigned i = 0; i < t->length; i++)
+        hash = hash * 131 + t->key[i];
+    hash = (hash ^ (hash >> 16) ^ (hash >> 8)) & 255;
+    if (!read_asset(file, hash * BUCKET, bucket, BUCKET))
+        return -1;
+    for (unsigned i = 0; i + 3 <= BUCKET;) {
+        unsigned n = bucket[i + 2];
+        if (!n || i + 3 + n > BUCKET)
+            break;
+        if (n == t->length && !memcmp(t->key, bucket + i + 3, n))
+            return bucket[i] | (bucket[i + 1] << 8);
+        i += 3 + n;
+    }
+    return -1;
+}
+
+/* Only the UI timer evicts entries borrowed by draws. An oversized
+ * batch keeps its excess keys without pixels. A deferred key becomes
+ * eligible again when its reuse distance fits the cache, preventing a
+ * redraw loop while more than CACHE distinct emoji are visible. */
+static void fill(void *arg)
+{
+    (void)arg;
+    timer = NULL;
+    speculative = 0;
+    struct rv_file *file = NULL;
+    const char *name = fonts[style];
+    unsigned bytes = MASK + (style == EMOJI_MONO ? 0 : RGB);
+    uint8_t bucket[BUCKET];
+    unsigned rank = 0;
+    struct tile **link = &head;
+    while (*link) {
+        struct tile *t = *link;
+        if (++rank > CACHE * 2) {
+            discard(link);
+            continue;
+        }
+        if (rank > CACHE && t->state != MISSING) {
+            if (t->pixels) {
+                rv_free(self, t->pixels);
+                t->pixels = NULL;
+            }
+            t->state = DEFERRED;
+        }
+        link = &t->next;
+    }
+    int redraw = 0;
+    int opened = rv_asset_open(self, name, &file) == RV_OK;
+    for (struct tile *t = head; t; t = t->next) {
+        if (t->state != PENDING && t->state != PREFETCH)
+            continue;
+        redraw |= t->state == PENDING;
+        t->state = MISSING;
+        int slot = opened ? lookup(file, t, bucket) : -1;
+        if (slot < 0)
+            continue;
+        uint16_t *pixels = rv_alloc(self, bytes);
+        if (!pixels)
+            continue;
+        if (!read_asset(file, 256 * BUCKET + slot * bytes, pixels, bytes)) {
+            rv_free(self, pixels);
+            continue;
+        }
+        t->pixels = pixels;
+        t->state = READY;
+    }
+    if (opened)
+        rv_file_close(self, file);
+    if (redraw)
+        rv_ui_redraw(self);
+}
+
+int emoji_enabled(void)
+{
+    return style != EMOJI_OFF;
+}
+
+static struct tile *request(const uint8_t *key, unsigned n, int prefetch)
+{
+    struct tile **link = &head;
+    /* Protect the hottest half of the cache from list scans. Leave
+     * existing hits in place until the renderer actually needs them. */
+    struct tile **insert = &head;
+    if (prefetch && speculative >= 8)
+        return NULL;
+    unsigned distance = 0;
+    while (*link && ((*link)->length != n || memcmp((*link)->key, key, n))) {
+        link = &(*link)->next;
+        distance++;
+        if (prefetch && distance <= CACHE / 2)
+            insert = link;
+    }
+    struct tile *t = *link;
+    if (t && prefetch)
+        return NULL;
+    if (t)
+        *link = t->next;
+    else {
+        if (count == CACHE * 3)
+            return NULL;
+        t = rv_alloc(self, sizeof *t + n);
+        if (!t)
+            return NULL;
+        count++;
+        t->pixels = NULL;
+        memcpy(t->key, key, n);
+        t->length = n;
+        t->state = prefetch ? PREFETCH : PENDING;
+    }
+    t->next = *insert;
+    *insert = t;
+    if ((!prefetch && t->state == PREFETCH) ||
+        (t->state == DEFERRED && distance < CACHE))
+        t->state = PENDING;
+    if ((t->state == PENDING || t->state == PREFETCH) && !timer) {
+        timer = rv_timer_start(self, 1, 0, fill, NULL);
+        if (!timer) {
+            discard(insert);
+            return NULL;
+        }
+    }
+    if (prefetch)
+        speculative++;
+    return t->state == READY || t->state == PENDING ? t : NULL;
+}
+
+/* Accept well-formed UTF-8 and paired CESU-8 surrogates from metadata. */
+static unsigned decode(const uint8_t *p, unsigned *out)
+{
+    unsigned b = p[0];
+    if (b < 128) {
+        *out = b;
+        return b != 0;
+    }
+    if (b < 0xc2 || b > 0xf4)
+        return 0;
+    unsigned n = b < 0xe0 ? 2 : b < 0xf0 ? 3 : 4;
+    unsigned cp = b & (0x7f >> n);
+    for (unsigned i = 1; i < n; i++) {
+        if ((p[i] & 0xc0) != 0x80)
+            return 0;
+        cp = cp * 64 + (p[i] & 63);
+    }
+    if ((n == 3 && cp < 0x800) || (n == 4 && cp < 0x10000) || cp > 0x10ffff)
+        return 0;
+    if (cp >= 0xd800 && cp <= 0xdfff) {
+        if (cp >= 0xdc00 || p[3] != 0xed || (p[4] & 0xf0) != 0xb0 ||
+            (p[5] & 0xc0) != 0x80)
+            return 0;
+        cp = 0x10000 + ((cp - 0xd800) << 10) + ((p[4] & 15) << 6) + (p[5] & 63);
+        n = 6;
+    }
+    *out = cp;
+    return n;
+}
+
+static int regional(unsigned cp)
+{
+    return cp >= 0x1f1e6 && cp <= 0x1f1ff;
+}
+
+/* Bare symbols use their Unicode default presentation. */
+static int default_emoji(unsigned cp)
+{
+    static const uint16_t symbols[] = {
+#include "emoji_symbols.inc"
+    };
+    if (cp < 0x231a || cp > 0x2b55)
+        return 0;
+    for (unsigned i = 0; i < sizeof symbols / sizeof *symbols; i++)
+        if (symbols[i] == cp)
+            return 1;
+    return 0;
+}
+
+static unsigned sequence(const uint8_t *p, uint8_t *key, unsigned *length)
+{
+    unsigned cp, n = decode(p, &cp);
+    if (!n || cp == 0xfe0f || cp == 0x200d || cp > 0x1faff ||
+        (cp >= 0x10000 && cp < 0x1f000))
+        return 0;
+    unsigned first = cp, consumed = 0, size = 0;
+    int joined = 0;
+    do {
+        if (cp == 0xfe0e || (joined && cp < 0x2000))
+            return 0;
+        if (cp != 0xfe0f) {
+            if (size + (n == 6 ? 4 : n) > KEY)
+                return 0;
+            if (n == 6) {
+                key[size++] = 0xf0 | (cp >> 18);
+                key[size++] = 0x80 | ((cp >> 12) & 63);
+                key[size++] = 0x80 | ((cp >> 6) & 63);
+                key[size++] = 0x80 | (cp & 63);
+            } else {
+                memcpy(key + size, p + consumed, n);
+                size += n;
+            }
+        }
+        consumed += n;
+        joined = cp == 0x200d;
+        n = decode(p + consumed, &cp);
+    } while (n &&
+             (joined || cp == 0x200d || cp == 0xfe0f || cp == 0xfe0e || cp == 0x20e3 ||
+              (cp >= 0x1f3fb && cp <= 0x1f3ff) || (cp >= 0xe0020 && cp <= 0xe007f) ||
+              (regional(first) && size == 4 && regional(cp))));
+    if (!size ||
+        (first < 128 &&
+         (size != 4 || key[1] != 0xe2 || key[2] != 0x83 || key[3] != 0xa3)) ||
+        (first < 0x1f000 && consumed == size && size <= 3 && !default_emoji(first)))
+        return 0;
+    *length = size;
+    return consumed;
+}
+
+/* U+2460..U+247F are neutral in the bidi algorithm. Represent each
+ * complete cluster by one neutral character until visual order is known.
+ * Never reinterpret a circled number in the original label. */
+static int scan(struct emoji_line *line, const char *text)
+{
+    if (!text || (style == EMOJI_OFF && (!line || !bidi_rtl_length(text, FIELD_BYTES))))
+        return 0;
+    const uint8_t *p = (const void *)text;
+    unsigned start = 0, out = 0;
+    unsigned bytes = 0;
+    while (bytes < FIELD_BYTES && p[bytes]) {
+        if (style != EMOJI_OFF && p[bytes] == 0xe2 && p[bytes + 1] == 0x91 &&
+            (p[bytes + 2] & 0xe0) == 0xa0)
+            return 0;
+        bytes++;
+    }
+    if (bytes == FIELD_BYTES)
+        return 0;
+    for (unsigned i = 0; i < bytes;) {
+        if (p[i] < 0xe2 &&
+            !((p[i] == '#' || p[i] == '*' || (p[i] >= '0' && p[i] <= '9')) &&
+              p[i + 1] >= 0xe2) &&
+            p[i] != 0xc2) {
+            i++;
+            continue;
+        }
+
+        uint8_t key[KEY];
+        unsigned length;
+        unsigned n = sequence(p + i, key, &length);
+        if (!n) {
+            i++;
+            continue;
+        }
+        /* In a reordered title, a supplementary emoji can hide adjacent
+         * Hebrew letters in Apple's renderer. Keep its word boundary. */
+        if (style == EMOJI_OFF) {
+            if (key[0] >= 0xf0) {
+                memcpy(line->text + out, p + start, i - start);
+                out += i - start;
+                line->text[out++] = ' ';
+                start = i + n;
+            }
+            i += n;
+            continue;
+        }
+        struct tile *t = request(key, length, !line);
+        if (!line || !t) {
+            i += n;
+            continue;
+        }
+        memcpy(line->text + out, p + start, i - start);
+        out += i - start;
+        line->marks[line->count++].tile = t;
+        line->text[out] = (char)0xe2;
+        line->text[out + 1] = (char)0x91;
+        line->text[out + 2] = (char)(0x9f + line->count);
+        out += 3;
+        i += n;
+        start = i;
+        if (line->count == EMOJI_LIMIT)
+            break;
+    }
+    if (!start)
+        return 0;
+    memcpy(line->text + out, p + start, bytes - start + 1);
+    return 1;
+}
+
+void emoji_prefetch(const char *text)
+{
+    scan(NULL, text);
+}
+
+int emoji_prepare(struct emoji_line *line, const char *text, char *visual,
+                  struct label_cache *labels)
+{
+    line->count = 0;
+    line->text = visual;
+    if (!scan(line, text))
+        return 0;
+    char reordered[FIELD_BYTES];
+    if (label_visual(labels, visual, reordered, sizeof reordered) == reordered)
+        memcpy(visual, reordered, strlen(reordered) + 1);
+    if (!line->count)
+        return 1;
+    uint32_t found = 0;
+    uint8_t *q = (void *)line->text;
+    for (unsigned i = 0; q[i]; i++) {
+        if (q[i] == 0xe2 && q[i + 1] == 0x91 && (q[i + 2] & 0xe0) == 0xa0) {
+            unsigned index = q[i + 2] - 0xa0;
+            if (index >= line->count || (found & (1u << index)))
+                return 0;
+            found |= 1u << index;
+            line->marks[index].offset = i;
+            memset(q + i, ' ', 3);
+            i += 2;
+        }
+    }
+    return found == (UINT32_MAX >> (32 - line->count));
+}
+
+/* The scrolling mask starts with the view's left padding. Its width
+ * includes that padding, while MeasureUtf8 returns just the text advance.
+ * Use the full mask even when Apple copies only a wrapped fragment. */
+static int marquee_left(void *graphics, const char *text, int cache_width,
+                        int destination_left, int source_left)
+{
+    int inset = cache_width - GraphicsContext_MeasureUtf8(graphics, text);
+    return destination_left - source_left + (inset > 0 ? inset : 0);
+}
+
+/* Apple draws the surrounding text. The prefix widths include its font
+ * metrics and the same spaces used when building the scrolling mask. */
+void emoji_paint(struct emoji_line *line, void *graphics, const int32_t *bounds,
+                 int align, const int32_t *source, int cache_width, int rtl)
+{
+    uint8_t *gc = graphics;
+    uint8_t *bitmap = RV_FIELD(gc, GraphicsContext_bitmap, uint8_t *);
+    if (!bitmap || !line->count)
+        return;
+    uint8_t *pixels = RV_FIELD(bitmap, Bitmap_pixels, uint8_t *);
+    int stride = RV_FIELD(bitmap, Bitmap_stride, int);
+    int format = RV_FIELD(bitmap, Bitmap_format, uint16_t);
+    const int32_t *area = (void *)(bitmap + Bitmap_bounds);
+    const int32_t *clip = (void *)(gc + GraphicsContext_clip_top);
+    if (!pixels || format != BMapFormat_BGRA8888 || area[0] || area[1] || stride <= 0 ||
+        area[3] > stride / 4)
+        return;
+    int x0 = RV_FIELD(gc, GraphicsContext_origin_x, int);
+    int y0 = RV_FIELD(gc, GraphicsContext_origin_y, int);
+    int width = bounds[3] - bounds[1];
+    int height = bounds[2] - bounds[0];
+    int space = GraphicsContext_MeasureUtf8(gc, "   ");
+    int side = space < height ? space : height;
+    if (side <= 0 || side > 80)
+        return;
+    int left = bounds[1];
+    if (source)
+        left = marquee_left(gc, line->text, cache_width, left, source[1]);
+    else if (align != TextAlign_Left) {
+        int pad = width - GraphicsContext_MeasureUtf8(gc, line->text);
+        if (pad > 0)
+            left += align == TextAlign_Center ? pad / 2 : pad;
+    }
+    const uint8_t *ink = gc + GraphicsContext_color;
+    if (side > SIDE)
+        side = SIDE;
+    /* The song list uses the native strike. Only compact labels need
+     * a coordinate map, shared by every glyph on the line. */
+    static const uint8_t native[SIDE] = {0, 1, 2,  3,  4,  5,  6, 7,
+                                         8, 9, 10, 11, 12, 13, 14};
+    uint8_t compact[SIDE];
+    const uint8_t *sample = native;
+    if (side < SIDE) {
+        unsigned step = (SIDE << 12) / side;
+        for (int i = 0; i < side; i++)
+            compact[i] = (i * step + step / 2) >> 12;
+        sample = compact;
+    }
+    int first = clip[1] > 0 ? clip[1] : 0;
+    int end = clip[3] < area[3] ? clip[3] : area[3];
+    if (first < bounds[1] + x0)
+        first = bounds[1] + x0;
+    if (end > bounds[3] + x0)
+        end = bounds[3] + x0;
+    for (unsigned i = 0; i < line->count; i++) {
+        if (line->marks[i].tile->state != READY)
+            continue;
+        char *mark = line->text + line->marks[i].offset;
+        *mark = 0;
+        int x = left + GraphicsContext_MeasureUtf8(gc, line->text) + (space - side) / 2;
+        *mark = ' ';
+        if (x + side > bounds[3] && !source)
+            continue;
+        int start = first - (x + x0);
+        int stop = end - (x + x0);
+        if (start < 0)
+            start = 0;
+        if (stop > side)
+            stop = side;
+        if (start >= stop)
+            continue;
+        const uint16_t *tile = line->marks[i].tile->pixels;
+        const uint8_t *mask = (const uint8_t *)tile + (style == EMOJI_MONO ? 0 : RGB);
+        for (int row = 0; row < side; row++) {
+            int y = bounds[0] + (height - side + 1) / 2 + row + y0;
+            if (y < 0 || y >= area[2] || y < clip[0] || y >= clip[2])
+                continue;
+            unsigned base = sample[row] * SIDE;
+            uint8_t *p = pixels + (unsigned)y * stride + (x + x0 + start) * 4;
+            for (int col = start; col < stop; col++, p += 4) {
+                unsigned k = base + sample[col];
+                unsigned a = mask[k];
+                if (!a)
+                    continue;
+                if (source) {
+                    int d = rtl ? x + col - bounds[1] : bounds[3] - 1 - x - col;
+                    static const uint8_t fade[] = {73, 110, 147, 184, 220};
+                    if ((unsigned)d < sizeof fade)
+                        a = a * fade[d] >> 8;
+                }
+                if (!a)
+                    continue;
+                unsigned r = ink[0], g = ink[1], b = ink[2];
+                if (style != EMOJI_MONO) {
+                    unsigned rgb = tile[k];
+                    r = (rgb >> 8) & 248;
+                    g = (rgb >> 3) & 252;
+                    b = (rgb << 3) & 248;
+                    r |= r >> 5;
+                    g |= g >> 6;
+                    b |= b >> 5;
+                }
+                /* Now Playing has a transparent text plane. */
+                if (a == 255 || !p[3]) {
+                    p[0] = b;
+                    p[1] = g;
+                    p[2] = r;
+                    p[3] = a;
+                    continue;
+                }
+                if (p[3] == 255) {
+                    p[0] = (b * a + p[0] * (255 - a) + 127) / 255;
+                    p[1] = (g * a + p[1] * (255 - a) + 127) / 255;
+                    p[2] = (r * a + p[2] * (255 - a) + 127) / 255;
+                    continue;
+                }
+                unsigned under = (p[3] * (255 - a) + 127) / 255;
+                unsigned opacity = under + a;
+                p[0] = (b * a + p[0] * under) / opacity;
+                p[1] = (g * a + p[1] * under) / opacity;
+                p[2] = (r * a + p[2] * under) / opacity;
+                p[3] = opacity;
+            }
+        }
+    }
+}

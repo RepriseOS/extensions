@@ -1,1 +1,8 @@
-# This package uses the name and description from its manifest.
+emoji = "Emoji"
+full_colour = "Full colour"
+text_colour = "Match text colour"
+original = "Use original display"
+colour = "3D"
+flat = "2D"
+flat_colour = "Flat colour"
+monochrome = "Monochrome"
