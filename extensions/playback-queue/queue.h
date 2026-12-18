@@ -21,6 +21,16 @@ void queue_add_item(const void *item, int last);
  * add them; `browser` is what Apple hands to the On-The-Go playlist. */
 void queue_add_browser(void *browser, int last);
 
+enum queue_radio_result {
+    QUEUE_RADIO_UNAVAILABLE,
+    QUEUE_RADIO_EMPTY,
+    QUEUE_RADIO_STARTED,
+};
+
+/* Starts a mix using the still-playing music item from Now Playing. */
+int queue_can_start_radio(const void *item);
+enum queue_radio_result queue_start_radio(const void *item);
+
 /* Pending items, starting at row 0: all items when idle, otherwise those
  * after the current one. */
 uint32_t queue_rows(void);

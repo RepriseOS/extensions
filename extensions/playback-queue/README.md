@@ -14,6 +14,8 @@ Browse Album and Browse Artist work as in the stock song menus. A compilation tr
 
 Adding items while nothing plays builds the queue, and Play/Pause starts the first item. Adding items while paused keeps playback paused. Playing a selection from the library replaces the queue.
 
+Hold Select on Now Playing and choose Start Radio to add up to 25 songs from your library ahead of the other upcoming items. Songs already queued can move into the mix. The mix favours songs in the same genre from nearby years and other albums by the same artist. If there are open slots, it can add songs from the current album or from other genres within 10 years. If it still needs songs, it can use more than four tracks by one artist. Up Next opens so you can edit the mix.
+
 Podcast episodes keep their saved position and played status. Video podcasts and whole shows stay out of the queue.
 
 Up Next shows in Music by default. Settings > Music Menu and Settings > Main Menu choose where it shows.
