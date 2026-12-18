@@ -58,6 +58,9 @@ check:
 	$(CC) $(TEST_FLAGS) $(call text_flags,playback-log) extensions/playback-log/test.c \
 	    -o "$(OUT)/test-playback-log"
 	"$(OUT)/test-playback-log"
+	$(CC) $(TEST_FLAGS) extensions/playback-queue/test.c extensions/playback-queue/radio.c \
+	    -o "$(OUT)/test-song-radio"
+	"$(OUT)/test-song-radio"
 
 PYTHON ?= python3
 # The text ids and an English rv_text for a host test (extensions/shared/testtext.py).

@@ -84,6 +84,21 @@ static int can_add_item(const struct rv_context *ctx)
     return queue_can_add_item(ctx->item);
 }
 
+static int can_start_radio(const struct rv_context *ctx)
+{
+    return queue_can_start_radio(ctx->item);
+}
+
+static void start_radio(const struct rv_context *ctx)
+{
+    enum queue_radio_result result = queue_start_radio(ctx->item);
+    if (result == QUEUE_RADIO_STARTED)
+        rv_ui_push(self, "queue", NULL);
+    else
+        rv_ui_push(self, result == QUEUE_RADIO_EMPTY ? "radio-empty" : "radio-unavailable",
+                   NULL);
+}
+
 static uint32_t toggle_stopped(uint32_t player, const void *next)
 {
     if (queue_start_idle())
@@ -353,6 +368,7 @@ static int clear_chosen(const struct rv_context *ctx, uint32_t index)
 
 static const rv_text_id clear_buttons[] = {RV_TEXT(clear, label),
                                            RV_TEXT_STOCK(cancel)};
+static const rv_text_id radio_buttons[] = {RV_TEXT(radio, ok)};
 
 static const struct rv_screen screens[] = {
     RV_SCREEN_DYNAMIC_LIST(
@@ -363,6 +379,11 @@ static const struct rv_screen screens[] = {
     RV_SCREEN_DIALOG("clear", RV_TEXT(up_next), RV_TEXT(clear, question),
                      RV_TEXT(clear, detail), clear_buttons, clear_chosen,
                      .dialog.initial = 1),
+    RV_SCREEN_DIALOG("radio-empty", RV_TEXT(radio, title), RV_TEXT(radio, empty),
+                     RV_TEXT(radio, try_another), radio_buttons, NULL),
+    RV_SCREEN_DIALOG("radio-unavailable", RV_TEXT(radio, title),
+                     RV_TEXT(radio, unavailable), RV_TEXT(radio, try_again),
+                     radio_buttons, NULL),
 };
 
 /* The menus that hand over one song, and the ones that hand over an album or
@@ -385,6 +406,9 @@ static const struct rv_menu_entry entries[] = {
                    .available = can_add),
     RV_MENU_ENTRY(RV_MENU_NOW_PLAYING_CONTEXT, 0,
                   RV_ROW_PUSH(RV_TEXT(up_next), "queue"), .available = available),
+    RV_MENU_ENTRY(RV_MENU_NOW_PLAYING_CONTEXT, 0,
+                  RV_ROW_ACTION(RV_TEXT(radio, start), start_radio),
+                  .available = can_start_radio),
     RV_MENU_ENTRY(RV_MENU_NOW_PLAYING_CONTEXT, 0,
                   RV_ROW_PUSH(RV_TEXT(clear_up_next), "clear"), .available = upcoming),
     RV_MENU_ENTRY(RV_MENU_MUSIC, RV_MUSIC_AUDIOBOOKS,

@@ -6,6 +6,15 @@ no_upcoming_items = "No Upcoming Items"
 remove = "Remove"
 file_info = "File Info"
 
+[radio]
+start = "Start Radio"
+title = "Song Radio"
+empty = "No Matching Songs"
+try_another = "Start Radio from another song."
+unavailable = "Could Not Start Radio"
+try_again = "Return to Now Playing and try again."
+ok = "OK"
+
 [clear]
 label = "Clear"
 question = "Clear Up Next?"
