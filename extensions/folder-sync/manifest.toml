@@ -44,6 +44,13 @@ expected = 0xebffff9c
 kind = "call"
 argc = 3
 
+[[site]]
+name = "fat_lfn_continue"
+address = 0x082daf94
+expected = 0xebffcd3a
+kind = "call"
+argc = 4
+
 [[asset]]
 name = "settings-folder-sync"
 file = "assets/settings-folder-sync.png"

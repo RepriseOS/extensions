@@ -288,6 +288,11 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     db.write_bytes(data)
     run("wrote=0", "tracks=2")
     (music / "Desktop.flac").unlink()
+    log = root / "Reprise/FolderSync.log"
+    log.parent.mkdir(exist_ok=True)
+    run("wrote=0", "tracks=2")
+    assert "unmarked_absent=1" in log.read_text() and "/Music/Desktop.flac" in log.read_text()
+    assert db.read_bytes() == data
     first = data.index(b"mhit", desktop + 4)
     identity = data[first + 0x70 : first + 0x78]
     counts = db.parent / "Play Counts"
@@ -578,7 +583,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     (album / "Broken.mp3").write_bytes(b"bad")
     (album / "Unsupported.wma").write_bytes(b"bad")
     wav(album / ("x" * 220 + ".wav"))
-    alac(album / "High bit depth.m4a", bits=24)
+    alac(album / "Invalid bit depth.m4a", bits=17)
     alac(album / "Surround.m4a", channels=6)
     alac(album / "High rate.m4a", rate=96000)
     run("skipped=6", "wrote=0", NOCODEC="1")
@@ -586,7 +591,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     for reason in (
         "no enabled decoder", "Broken.mp3", "exceeds 255 bytes", "skipped=6",
         "ignored file type", "Unsupported.wma",
-        "ALAC requires 16-bit (bits=24 channels=2 rate=44100)",
+        "ALAC requires 16- or 24-bit (bits=17 channels=2 rate=44100)",
         "ALAC requires mono or stereo", "ALAC rate outside 8000-48000 Hz",
     ):
         assert reason in report
@@ -686,6 +691,20 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     assert "cannot confirm deletion" in log.read_text()
     print("Native CESU-8, strict logs, Windows paths and folder recovery passed")
 
+    root = original_root / "short-names"
+    album = root / "Music"
+    album.mkdir(parents=True)
+    db = root / "iPod_Control/iTunes/iTunesDB"
+    wav(album / "Short.wav")
+    (album / "OEM.m3u8").write_text("MÖ$Q.wav\n")
+    run("added=1", "playlists=1", "verified=1", FAT_NAMES="1")
+    data = db.read_bytes()
+    assert ":Music:MÖ$Q.wav".encode("utf-16le") in data
+    assert data.count("MÖ$Q".encode("utf-16le")) == 2
+    assert [struct.unpack_from("<I", pl, 12)[0] for pl in data.split(b"mhyp")[1:]] == [1, 1] * 2
+    run("wrote=0", "kept=1", FAT_NAMES="1")
+    print("FAT short name, fallback title and UTF-8 playlist lookup passed")
+
     root = original_root / "many-playlists"
     album = root / "Music"
     db = root / "iPod_Control/iTunes/iTunesDB"
@@ -751,7 +770,13 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     assert [(struct.unpack_from("<I", row, 36)[0], struct.unpack_from("<H", row, 58)[0])
             for row in rows if row[20:24] == b" A4M"] == [(1000, 44100), (2000, 48000)]
     run("kept=4", "skipped=5", "wrote=0")
-    print("MP3 search boundaries, AAC descriptors, timing and QuickTime ALAC passed")
+    alac(album / "Lossless 24.M4A", bits=24, rate=48000)
+    alac(album / "Surround 24.m4a", bits=24, channels=6)
+    alac(album / "High rate 24.m4a", bits=24, rate=96000)
+    run("kept=4", "added=1", "skipped=7", "verified=1")
+    assert ":Music:Lossless 24.M4A".encode("utf-16le") in db.read_bytes()
+    run("kept=5", "skipped=7", "wrote=0")
+    print("MP3 search boundaries, AAC descriptors, timing and 16/24-bit ALAC passed")
 
     root = original_root / "staging"
     db = root / "iPod_Control/iTunes/iTunesDB"
@@ -919,6 +944,101 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     print("Large covers, trailing tags and streamed ArtworkDB passed")
     root = original_root
 
+    root = original_root / "folder-lists"
+    mix = root / "Music/playlists/Travel/Road Trip"
+    mix.mkdir(parents=True)
+    log = root / "Reprise/FolderSync.log"
+    log.parent.mkdir()
+    db = root / "iPod_Control/iTunes/iTunesDB"
+    wav(root / "Music/Outside.wav")
+    for song in ("Third.wav", "First.wav", "Second.wav"):
+        wav(mix / song)
+    run("added=4", "playlists=1", "verified=1")
+    assert "folder playlist /Music/playlists/Travel/Road Trip tracks=3/3" in log.read_text()
+    assert db.read_bytes().count("Road Trip".encode("utf-16le")) == 5
+    run("wrote=0", "playlists=1")
+    previous = log.with_name("FolderSync.previous.log")
+    assert "tracks=3/3" in previous.read_text()
+    run("wrote=0", "playlists=1")
+    assert "tracks=3/3" in previous.read_text()
+    mix = mix.rename(mix.with_name("Weekend"))
+    run("tracks=4", "moved=3", "playlists=1")
+    assert "Road Trip".encode("utf-16le") not in db.read_bytes()
+    (mix / "First.wav").unlink()
+    run("tracks=3", "removed=1", "playlists=1")
+    assert "tracks=2/2" in log.read_text()
+    (mix / "Explicit.m3u").write_text("Third.wav\n")
+    run("playlists=1", "verified=1")
+    assert db.read_bytes().count("Explicit".encode("utf-16le")) == 2
+    saved = db.read_bytes()
+    (mix / "Explicit.m3u").write_text("Gone.wav\n")
+    stamp = (mix / "Explicit.m3u").stat().st_mtime + 10
+    os.utime(mix / "Explicit.m3u", (stamp, stamp))
+    run("playlists=1", "wrote=0")
+    assert db.read_bytes() == saved and "keeping previous playlist" in log.read_text()
+    for song in (root / "Music").rglob("*.wav"):
+        song.unlink()
+    saved = db.read_bytes()
+    (mix / "bad.mp3").write_bytes(b"bad")
+    run("skipped=1", "wrote=0", fail=True)
+    assert db.read_bytes() == saved and "no readable songs" in log.read_text()
+    print("Folder playlists, moves, removals and unreadable replacement guard passed")
+
+    root = original_root / "artwork-mix"
+    mix = root / "Music/Mixed"
+    mix.mkdir(parents=True)
+    db = root / "iPod_Control/iTunes/iTunesDB"
+    db.parent.mkdir(parents=True)
+    db.write_bytes(library())
+    art = root / "iPod_Control/Artwork"
+    index = art / "ArtworkDB"
+    for name, size in (("A", 8), ("B", 8), ("C", 16)):
+        (mix / f"{name}.mp3").write_bytes(tagged_mp3(red_png(size)))
+    wav(mix / "D.wav")
+    (mix / "cover.jpg").write_bytes(jpeg)
+    run("added=4", "artwork=3/3", "verified=1")
+
+    def cover_ids():
+        return [struct.unpack_from("<I", row, 0x160 - 4)[0]
+                for row in db.read_bytes().split(b"mhit")[1:]]
+
+    a, b, c, d = cover_ids()
+    assert a == b and len({a, c, d}) == 3 and all((a, c, d))
+    run("wrote=0", "artwork=0/0")
+    # Simulate the shared artwork saved by older releases.
+    legacy = bytearray(db.read_bytes())
+    pos = 0
+    while (pos := legacy.find(b"mhit", pos)) >= 0:
+        struct.pack_into("<H", legacy, pos + 0x258 + 6, 16)
+        struct.pack_into("<I", legacy, pos + 0x160, a)
+        pos += 4
+    db.write_bytes(legacy)
+    (mix / "cover.jpg").unlink()
+    run("verified=1", "artwork=2/2")
+    a, b, c, d = cover_ids()
+    assert a == b and a and c and c != a and d == 0
+    run("wrote=0")
+    partial = bytearray(index.read_bytes())
+    struct.pack_into("<I", partial, partial.index(b"mhif") + 16, 4999)
+    index.write_bytes(partial)
+    (mix / "cover.jpg").write_bytes(jpeg)
+    run("verified=1", "artwork=1/1")
+    assert cover_ids()[:3] == [a, b, c]
+    last = index.read_bytes().split(b"mhii")[-1]
+    assert struct.unpack_from("<I", last, 8)[0] == 4
+    formats = [struct.unpack_from("<I", node, 12)[0] for node in last.split(b"mhni")[1:]]
+    assert formats == [1060, 1061, 1068]
+    assert index.with_suffix(".rfs-old").read_bytes() == partial
+    run("wrote=0")
+    invalid = bytearray(index.read_bytes())
+    struct.pack_into("<I", invalid, invalid.index(b"mhif", invalid.index(b"mhif") + 4) + 20, 1)
+    index.write_bytes(invalid)
+    (mix / "E.mp3").write_bytes(tagged_mp3(red_png(32)))
+    assert "Unsupported artwork index" in run("added=1", "verified=1")
+    assert index.read_bytes() == invalid
+    print("Mixed embedded covers, legacy migration and partial Classic indexes passed")
+
+    root = original_root
     if os.getenv("FOLDER_SYNC_STRESS"):
         count = int(os.environ["FOLDER_SYNC_STRESS"])
         root = root / "stress"

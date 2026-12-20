@@ -175,10 +175,12 @@ static void import_library(enum ls_request request)
     }
 
     char summary[96];
-    if (result.deferred_playlists) {
+    if (result.deferred_playlists || result.unmatched || result.unmatched_desktop) {
         rv_format(summary, sizeof summary, "%d added, check sync log", result.added);
     } else if (result.skipped) {
         rv_format(summary, sizeof summary, "%d added, %d skipped", result.added, result.skipped);
+    } else if (result.removed || result.renamed) {
+        rv_format(summary, sizeof summary, "%d moved, %d removed", result.renamed, result.removed);
     } else if (result.added) {
         rv_format(summary, sizeof summary, "%d added", result.added);
     } else {
@@ -242,6 +244,7 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_RAW_SITE(0), loading),
     RV_HOOK_FILTER(RV_RAW_SITE(1), load_music),
     RV_HOOK_FILTER(RV_RAW_SITE(3), preload_sync_text),
+    RV_HOOK_FILTER(RV_RAW_SITE(4), sync_fat_lfn_continue),
 };
 
 static const struct rv_screen screens[] = {

@@ -305,6 +305,21 @@ void *ls_opendir(const char *path)
     return NULL;
 }
 
+/* OSOS starts the second sector 13 bytes per slot into the name. The first
+ * sector holds 13 UTF-16 units per slot and terminates its UTF-8 output.
+ * Advance over any extra bytes, keeping the converter's four-byte reserve. */
+uint32_t sync_fat_lfn_continue(char *dst, uint32_t capacity, uint32_t entries,
+                               uint32_t slots, const void *next)
+{
+    if (capacity > 256 || slots > 16) return (uintptr_t)dst;
+    while (capacity && *dst) {
+        dst++;
+        capacity--;
+    }
+    if (capacity <= 4) return (uintptr_t)dst;
+    return rv_hook_next(next, (uintptr_t)dst, capacity, entries, slots, 0, 0);
+}
+
 static int read_fat(struct fat_search *dir, struct ls_dirent *entry)
 {
     while (dir->available || fat_next(dir->record)) {

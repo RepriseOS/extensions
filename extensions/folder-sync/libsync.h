@@ -45,7 +45,7 @@ struct ls_result {
     int reordered;       /* 1 if the track list was put back in id order */
     int wrote;           /* 1 if a new database was written */
     int playcounts;      /* 1 if Play Counts were merged in */
-    int playlists;       /* M3U playlists from /Playlists and /Music */
+    int playlists, folder_playlists, unmatched, unmatched_desktop;
     int deferred_playlists; /* unreadable M3Us to retry on the next sync */
     int badsig;          /* the database isn't signed with this fwid, nothing written */
     const char *art_error;

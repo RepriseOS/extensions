@@ -553,7 +553,9 @@ static void mp4_parse_stsd(struct mp4_ctx *c, long pos, long end)
         /* QuickTime version 1 includes four extra packet fields. */
         long skip = at_be16(buf + 8) == 1 ? 44 : 28;
         if (pos - body >= skip) mp4_audio_boxes(c, body + skip, pos, 0);
-        c->supported = c->channels >= 1 && c->channels <= 2 && (!alac || c->bits == 16);
+        /* Classic advertises 16 bits untruncated, separately from ALAC input depth. */
+        c->supported = c->channels >= 1 && c->channels <= 2 &&
+                       (!alac || c->bits == 16 || c->bits == 24);
         return;
     }
 }
@@ -652,7 +654,7 @@ static int read_mp4_audio(const char *path, struct audio_info *ai, struct tags *
     }
     if (!c.ms || !c.supported || c.sr < 8000 || c.sr > 48000) {
         const char *why = c.is_alac && !c.bits ? "missing or invalid cookie" :
-                          c.is_alac && c.bits != 16 ? "requires 16-bit" :
+                          c.is_alac && c.bits != 16 && c.bits != 24 ? "requires 16- or 24-bit" :
                           c.channels > 2 ? "requires mono or stereo" :
                           !c.supported ? "missing or unsupported audio format" :
                           !c.ms ? "missing duration" : "rate outside 8000-48000 Hz";

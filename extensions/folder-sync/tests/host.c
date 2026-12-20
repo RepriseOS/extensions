@@ -22,6 +22,11 @@ int ls_open_r(const char *p)
 {
     if (getenv("MISSING_OPEN") && strstr(p, getenv("MISSING_OPEN"))) return LS_MISSING;
     if (getenv("FAIL_OPEN") && strstr(p, getenv("FAIL_OPEN"))) return -1;
+    if (getenv("FAT_NAMES") && strstr(p, "/M\x99$Q.wav")) {
+        char name[1024];
+        snprintf(name, sizeof name, "%.*sShort.wav", (int)(strrchr(p, '/') + 1 - p), p);
+        return open(name, O_RDONLY);
+    }
     if (getenv("CESU_NAMES") && strstr(p, "\xed\xa0\xbc\xed\xbd\x94.wav")) {
         char name[1024];
         snprintf(name, sizeof name, "%.*sBurger.wav", (int)(strrchr(p, '/') + 1 - p), p);
@@ -139,6 +144,7 @@ int ls_readdir(void *d, struct ls_dirent *e)
     if (fstatat(dirfd(d), next->d_name, &s, 0)) return -1;
     if (getenv("SHORT_READ") && !strcmp(next->d_name, getenv("SHORT_READ"))) s.st_size++;
     *e = (struct ls_dirent){next->d_name, S_ISDIR(s.st_mode), s.st_size, s.st_mtime};
+    if (getenv("FAT_NAMES") && !strcmp(e->name, "Short.wav")) e->name = "M\x99$Q.wav";
     if (getenv("CESU_NAMES")) {
         if (!strcmp(e->name, "Burger.wav") && getenv("HIDE_BURGER")) return 0;
         if (!strcmp(e->name, "Burger.wav")) e->name = "\xed\xa0\xbc\xed\xbd\x94.wav";
@@ -217,6 +223,7 @@ int main(int argc, char **argv)
     void *arena = malloc(size ? size : 1);
     assert(arena);
     struct ls_opts options = {.root = argv[1], .now = 1700000000, .progress = progress,
+                              .filesystem = getenv("FAT_NAMES") ? "FAT32" : NULL,
                               .art_progress = art_progress,
                               .probe = getenv("NOCODEC") ? NULL : probe, .fwid = {1,2,3,4,5,6,7,8}};
     pid_t pid = getpid();

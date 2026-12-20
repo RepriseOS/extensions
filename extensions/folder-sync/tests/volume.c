@@ -149,8 +149,35 @@ static void fat_close(void *record)
 
 #include "../port.c"
 
+static char lfn[256];
+
+uint32_t rv_hook_next(const void *next, uint32_t dst, uint32_t capacity,
+                      uint32_t entries, uint32_t slots, uint32_t e, uint32_t f)
+{
+    assert(next == lfn && dst == (uint32_t)(uintptr_t)(lfn + strlen(lfn)));
+    assert(capacity == sizeof lfn - strlen(lfn));
+    assert(entries == 123 && slots == 2 && !e && !f);
+    return 17;
+}
+
+static void check_split_name(const char *prefix, unsigned slots)
+{
+    strcpy(lfn, prefix);
+    unsigned offset = slots * 13;
+    assert(sync_fat_lfn_continue(lfn + offset, sizeof lfn - offset, 123, 2, lfn) == 17);
+}
+
 int main(void)
 {
+    check_split_name("Cafe-piano-mi", 1);
+    check_split_name("Café-piano-mi", 1);
+    check_split_name("東京音楽-Piano-Te", 1);
+    check_split_name("01 - Demo Mix" " Café Étude -" " Orchestra Li", 3);
+    memset(lfn, 'x', sizeof lfn);
+    lfn[252] = 0;
+    assert(sync_fat_lfn_continue(lfn + 208, 48, 123, 2, lfn) ==
+           (uint32_t)(uintptr_t)(lfn + 252));
+
     struct ls_dirent e;
     const char *path = "/Music/Album";
     assert(!sync_mount() && !ls_opendir(path) && sync_flush() && !flushes);
