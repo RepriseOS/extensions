@@ -1047,7 +1047,7 @@
       "id": "folder-sync",
       "name": "Folder Sync",
       "description": "Import music, TV episodes and playlists.",
-      "version": "0.1.6",
+      "version": "0.1.7",
       "author": "RepriseOS contributors",
       "license": "GPL-3.0-only",
       "repository": "https://github.com/RepriseOS/repriseos-extensions",
@@ -1058,17 +1058,17 @@
       "repo": "RepriseOS/repriseos-extensions",
       "source_path": "extensions/folder-sync",
       "tag_prefix": "folder-sync/v",
-      "details": "Open your iPod in Finder or File Explorer. If you don’t see a Music folder next to Reprise, create one there. Copy songs or whole folders into Music. M3U/M3U8 playlists can go inside Music or Playlists, including subfolders. Create Playlists and TV Shows next to Music if needed. Eject or choose Settings > Folder Sync. Check Reprise/FolderSync.log for skipped files. Supports FAT32 and HFS+. For extra formats, update Codec and enable the matching extensions. Back up your library before testing.",
+      "details": "Open your iPod in Finder or File Explorer. If you don’t see a Music folder next to Reprise, create one there. Copy songs or whole folders into Music. M3U/M3U8 playlists can go inside Music or Playlists, including subfolders. For a playlist made of songs, put them in a named folder such as Music/Playlists/Road Trip. An M3U in that folder takes priority. Create Playlists and TV Shows next to Music if needed. Eject or choose Settings > Folder Sync. Check Reprise/FolderSync.log for skipped files. Supports FAT32 and HFS+. For extra formats, update Codec and enable the matching extensions. Back up your library before testing.",
       "release": {
-        "tag": "folder-sync/v0.1.6",
-        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/folder-sync%2Fv0.1.6",
-        "commit": "18881b20d7408e1af9975f1d75485ae42a8e1fa5",
-        "published_at": "2026-12-16T16:36:16Z"
+        "tag": "folder-sync/v0.1.7",
+        "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/folder-sync%2Fv0.1.7",
+        "commit": "3b9eab63a9423421a2ffdb15ea9475a8a7e1e01f",
+        "published_at": "2026-12-20T18:57:20Z"
       },
       "package": {
-        "url": "assets/folder-sync/55f380b6f7c22015b4a37de9880b64f8ca491b80834dca464a6fda32d0768dea/folder-sync.rvx",
-        "sha256": "55f380b6f7c22015b4a37de9880b64f8ca491b80834dca464a6fda32d0768dea",
-        "size": 96160
+        "url": "assets/folder-sync/22dccfc1e92a99f023a6a0b0e7cbedbf59984dd98f6c338c7f57f5f1e959da48/folder-sync.rvx",
+        "sha256": "22dccfc1e92a99f023a6a0b0e7cbedbf59984dd98f6c338c7f57f5f1e959da48",
+        "size": 99464
       },
       "stability": "alpha",
       "icon": {
