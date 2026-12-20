@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "revision": 16,
-  "generated_at": "2026-12-20T18:57:38+00:00",
+  "revision": 17,
+  "generated_at": "2026-12-20T19:19:30+00:00",
   "extensions": [
     {
       "id": "album-artists",
@@ -4357,7 +4357,7 @@
           "license": "GPL-3.0-only",
           "category": "media",
           "prerelease": false,
-          "changelog": "",
+          "changelog": "Folder Sync 0.1.7 fixes missing characters in FAT32 filenames and incorrect artwork when songs from different albums share a folder.\n\n- Songs use their own embedded covers when available. Identical embedded images in the same folder can share a thumbnail. More Classic artwork databases are supported.\n- Folder Sync now imports 24-bit Apple Lossless files in mono or stereo up to 48 kHz. Playback on a physical iPod still needs confirmation.\n- To make a playlist from a folder, put songs directly in a named folder such as `Music/Playlists/Road Trip`. Songs appear in filename order. An M3U or M3U8 file in that folder takes priority.\n- If every listed song stops matching, Folder Sync keeps the previous playlist entries that are still in the library.\n- A scan that skips unreadable files and would remove all previously imported music now stops before replacing the library.\n\nAfter updating, restart your iPod and choose **Settings → Folder Sync**. Leave your existing library in place. The first sync may take longer while artwork is checked. For missing songs or playlists, check `Reprise/FolderSync.log`. Unchanged rescans preserve the last useful report in `Reprise/FolderSync.previous.log`.\n",
           "channel": "stable",
           "unavailable_libraries": [],
           "status": "available"
