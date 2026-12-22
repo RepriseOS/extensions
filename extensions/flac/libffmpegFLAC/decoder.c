@@ -16,7 +16,7 @@
  * License along with this library; if not, write to the Free Software
  * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  *
- * Modified by RepriseOS contributors, 2026: the caller sets the output depth
+ * Modified by the RepriseOS authors, 2026: the caller sets the output depth
  * of each stream. Independent-channel frames already at that depth skip the
  * shift.
  */

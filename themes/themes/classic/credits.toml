@@ -2,4 +2,4 @@
 copyright = ["RepriseOS contributors"]
 contributors = ["paviro (Maintainer)", "lgreitis (Maintainer)", "alexballvideos-netizen", "kayboll"]
 license = "GPL-3.0-only"
-notice = "The dark background is by lgreitis."
+notice = "The dark background is by lgreitis (5ec8799). The dark palette is by lgreitis and Alex Ball (01c89f6)."

@@ -8,7 +8,16 @@ Contributors:
 lgreitis (Maintainer)
 paviro (Maintainer)
 
-libopus by the Xiph.Org Foundation, Skype Limited, CSIRO, Jean-Marc Valin, Timothy B. Terriberry, Gregory Maxwell and contributors, ported to Rockbox by Frederik M.J. Vestre and Nils Wallménius, with ARM routines by Michael Giacomelli. Source: github.com/Rockbox/rockbox, lib/rbcodec/codecs/libopus. Used for decoding Opus. BSD-3-Clause.
+libopus by the Xiph.Org Foundation, Skype Limited, CSIRO, Jean-Marc Valin, Timothy B. Terriberry, Gregory Maxwell and contributors, ported to Rockbox by Frederik M.J. Vestre and Nils Wallménius, with ARM routines by Michael Giacomelli. Source: github.com/Rockbox/rockbox, lib/rbcodec/codecs/libopus. Used for decoding Opus. BSD-3-Clause. Copyright (c) 2006-2011, Skype Limited. All rights reserved.
+Copyright (c) 2012 Xiph.Org Foundation
+Copyright (c) 2013 Parrot
+Copyright (c) 2013 Xiph.Org Foundation and contributors
+Copyright (c) 2013, Koen Vos. All rights reserved.
+Copyright (c) 2014 Vidyo
+Copyright (c) 2015 Vidyo
+Copyright (c) 2017 Google Inc.
+
+Opus two-clause BSD sources by the Xiph.Org Foundation and contributors. Source: github.com/Rockbox/rockbox, lib/rbcodec/codecs/libopus. Used for the CELT decoder, KISS FFT, ARM routines and shared headers. BSD-2-Clause.
 
 Native codec playback by morgenman. Source: github.com/RepriseOS/repriseos/pull/110. Used for reading Ogg Opus files through Apple's player. GPL-3.0-only.
 

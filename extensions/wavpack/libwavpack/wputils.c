@@ -6,7 +6,7 @@
 //      Distributed under the BSD Software License (see license.txt)      //
 ////////////////////////////////////////////////////////////////////////////
 
-// Modified by RepriseOS contributors, 2026: the caller passes the context to
+// Modified by the RevolaOS authors, 2026: the caller passes the context to
 // WavpackOpenFileInput and WavpackOpenFileOutput, so that two files can be
 // open at once.
 

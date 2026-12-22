@@ -6,6 +6,11 @@ Source: github.com/RepriseOS/extensions
 
 Contributors:
 lgreitis (Maintainer)
+paviro (Maintainer)
+
+The PNG reader uses the public-domain tinfl decompressor from miniz v1.15 by Rich Geldreich via Rockbox apps/plugins/xrick/3rd_party/miniz.
+
+TJpgDec R0.03 by ChaN. Source: elm-chan.org/fsw/tjpgd/. Used for decoding JPEG artwork. TJpgDec.
 
 ipod-things Folder Sync by aurelian-th. Source: github.com/aurelian-th/ipod-things, source/firmware/extensions/foldersync at d6ef4e4. Used for the folder import, the tag readers, the iTunesDB writer and the file system bridge. GPL-3.0-only.
 

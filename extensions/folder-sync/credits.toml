@@ -1,6 +1,15 @@
 [package]
 copyright = ["RepriseOS contributors"]
-contributors = ["lgreitis (Maintainer)"]
+contributors = ["lgreitis (Maintainer)", "paviro (Maintainer)"]
+notice = "The PNG reader uses the public-domain tinfl decompressor from miniz v1.15 by Rich Geldreich via Rockbox apps/plugins/xrick/3rd_party/miniz."
+
+[[part]]
+name = "TJpgDec R0.03"
+by = "ChaN"
+source = "elm-chan.org/fsw/tjpgd/"
+used_for = "decoding JPEG artwork"
+license = "LicenseRef-TJpgDec"
+license_file = "assets/LICENSE.tjpgdec"
 
 [[part]]
 name = "ipod-things Folder Sync"

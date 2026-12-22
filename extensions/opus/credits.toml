@@ -8,8 +8,16 @@ by = "the Xiph.Org Foundation, Skype Limited, CSIRO, Jean-Marc Valin, Timothy B.
 source = "github.com/Rockbox/rockbox, lib/rbcodec/codecs/libopus"
 used_for = "decoding Opus"
 license = "BSD-3-Clause"
-copyright = ["2014-2015 Vidyo", "2013 Parrot", "2017 Google Inc.", "2013 Koen Vos", "2026 Michael Giacomelli"]
 license_file = "libopus/COPYING"
+notice_file = "assets/NOTICE.silk"
+
+[[part]]
+name = "Opus two-clause BSD sources"
+by = "the Xiph.Org Foundation and contributors"
+source = "github.com/Rockbox/rockbox, lib/rbcodec/codecs/libopus"
+used_for = "the CELT decoder, KISS FFT, ARM routines and shared headers"
+license = "BSD-2-Clause"
+license_file = "assets/LICENSE.celt"
 
 [[part]]
 name = "Native codec playback"

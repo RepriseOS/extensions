@@ -8,6 +8,8 @@ Contributors:
 paviro (Maintainer)
 lgreitis (Maintainer)
 
+The catalog icon adapts the monochrome WavPack logo by rjamorim, SVG by Denisko (https://www.wavpack.com/wavpacklogo.svg). Wikimedia Commons classifies the design as public domain and notes possible trademark restrictions (https://commons.wikimedia.org/wiki/File:WavPack_logo.svg).
+
 libwavpack by Conifer Software, ported to Rockbox by Christian Gmeiner. Source: github.com/Rockbox/rockbox, lib/rbcodec/codecs/libwavpack. Used for decoding WavPack. BSD-3-Clause.
 
 Rockbox WavPack ARM routines by David Bryant. Source: github.com/Rockbox/rockbox, lib/rbcodec/codecs/libwavpack/arm.S and arml.S. Used for the decorrelation filters. GPL-2.0-or-later, used here under GPL-3.0-only.

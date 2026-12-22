@@ -6,7 +6,7 @@
 //      Distributed under the BSD Software License (see license.txt)      //
 ////////////////////////////////////////////////////////////////////////////
 
-// Modified by RepriseOS contributors, 2026: float_values clips samples louder
+// Modified by the RevolaOS authors, 2026: float_values clips samples louder
 // than twice full scale to 30 bits.
 
 // float.c

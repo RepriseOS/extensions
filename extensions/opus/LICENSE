@@ -254,11 +254,6 @@ The GNU General Public License does not permit incorporating your program into p
 BSD 3-Clause "New" or "Revised" License
 
 libopus
-Copyright (C) 2014-2015 Vidyo
-Copyright (C) 2013 Parrot
-Copyright (C) 2017 Google Inc.
-Copyright (C) 2013 Koen Vos
-Copyright (C) 2026 Michael Giacomelli
 
 Copyright 2001-2023 Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Mozilla, Amazon
 
@@ -279,6 +274,60 @@ Xiph.Org Foundation: https://datatracker.ietf.org/ipr/1524/
 Microsoft Corporation: https://datatracker.ietf.org/ipr/1914/
 
 Broadcom Corporation: https://datatracker.ietf.org/ipr/1526/
+
+–––––––––––––––––––––––––––––––––––––––––––
+BSD 2-Clause "Simplified" License
+
+Opus two-clause BSD sources
+
+Copyright (c) 1994-2002 Xiph.Org Foundation
+Copyright (c) 2001 Erik de Castro Lopo <erikd AT mega-nerd DOT com>
+Copyright (c) 2001-2008 Timothy B. Terriberry
+Copyright (c) 2001-2011 Timothy B. Terriberry
+Copyright (c) 2002-2003 Jean-Marc Valin
+Copyright (c) 2002-2008 Jean-Marc Valin
+Copyright (c) 2003 Jean-Marc Valin
+Copyright (c) 2003-2004, Mark Borgerding
+Copyright (c) 2003-2008 Jean-Marc Valin
+Copyright (c) 2003-2008 Timothy B. Terriberry
+Copyright (c) 2005-2007, Xiph.Org Foundation
+Copyright (c) 2007 CSIRO
+Copyright (c) 2007 Jean-Marc Valin
+Copyright (c) 2007-2008 CSIRO
+Copyright (c) 2007-2008 Xiph.Org Foundation
+Copyright (c) 2007-2009 Timothy B. Terriberry
+Copyright (c) 2007-2009 Xiph.Org Foundation
+Copyright (c) 2007-2010 Xiph.Org Foundation
+Copyright (c) 2007-2012 Xiph.Org Foundation
+Copyright (c) 2008 CSIRO
+Copyright (c) 2008 Gregory Maxwell
+Copyright (c) 2008 Xiph.Org Foundation
+Copyright (c) 2008, Xiph.Org Foundation, CSIRO
+Copyright (c) 2008-2009 Gregory Maxwell
+Copyright (c) 2008-2009 Xiph.Org Foundation
+Copyright (c) 2008-2012 Gregory Maxwell
+Copyright (c) 2009-2010 Xiph.Org Foundation
+Copyright (c) 2010 Xiph.Org Foundation
+Copyright (c) 2010 Xiph.Org Foundation, Skype Limited
+Copyright (c) 2010-2011 Xiph.Org Foundation, Skype Limited
+Copyright (c) 2011 Xiph.Org Foundation
+Copyright (c) 2011 Xiph.Org Foundation, Skype Limited
+Copyright (c) 2012 Xiph.Org Foundation
+Copyright (c) 2013 Parrot
+Copyright (c) 2013 Xiph.Org Foundation and contributors
+Copyright (c) 2015 Vidyo
+Copyright (c) 2015 Xiph.Org Foundation
+Copyright (c) 2017 Google Inc.
+Copyright (c) 2025 Xiph.Org Foundation and contributors
+Copyright (c) 2026 Michael Giacomelli
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+- Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+- Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 –––––––––––––––––––––––––––––––––––––––––––
 Creative Commons Attribution 3.0 Unported
@@ -336,6 +385,8 @@ i. Non-waivable Compulsory License Schemes. In those jurisdictions in which the 
 
 ii. Waivable Compulsory License Schemes. In those jurisdictions in which the right to collect royalties through any statutory or compulsory licensing scheme can be waived, the Licensor waives the exclusive right to collect such royalties for any exercise by You of the rights granted under this License; and,
 
+Creative Commons Attribution 3.0 Unported (continued)
+
 iii. Voluntary License Schemes. The Licensor waives the right to collect royalties, whether individually or, in the event that the Licensor is a member of a collecting society that administers voluntary licensing schemes, via that society, from any exercise by You of the rights granted under this License.
 
 The above rights may be exercised in all media and formats whether now known or hereafter devised. The above rights include the right to make such modifications as are technically necessary to exercise the rights in other media and formats. Subject to Section 8(f), all rights not expressly granted by Licensor are hereby reserved.
@@ -343,8 +394,6 @@ The above rights may be exercised in all media and formats whether now known or 
 4. Restrictions. The license granted in Section 3 above is expressly made subject to and limited by the following restrictions:
 
 a. You may Distribute or Publicly Perform the Work only under the terms of this License. You must include a copy of, or the Uniform Resource Identifier (URI) for, this License with every copy of the Work You Distribute or Publicly Perform. You may not offer or impose any terms on the Work that restrict the terms of this License or the ability of the recipient of the Work to exercise the rights granted to that recipient under the terms of the License. You may not sublicense the Work. You must keep intact all notices that refer to this License and to the disclaimer of warranties with every copy of the Work You Distribute or Publicly Perform. When You Distribute or Publicly Perform the Work, You may not impose any effective technological measures on the Work that restrict the ability of a recipient of the Work from You to exercise the rights granted to that recipient under the terms of the License. This Section 4(a) applies to the Work as incorporated in a Collection, but this does not require the Collection apart from the Work itself to be made subject to the terms of this License. If You create a Collection, upon notice from any Licensor You must, to the extent practicable, remove from the Collection any credit as required by Section 4(b), as requested. If You create an Adaptation, upon notice from any Licensor You must, to the extent practicable, remove from the Adaptation any credit as required by Section 4(b), as requested.
-
-Creative Commons Attribution 3.0 Unported (continued)
 
 b. If You Distribute, or Publicly Perform the Work or any Adaptations or Collections, You must, unless a request has been made pursuant to Section 4(a), keep intact all copyright notices for the Work and provide, reasonable to the medium or means You are utilizing: (i) the name of the Original Author (or pseudonym, if applicable) if supplied, and/or if the Original Author and/or Licensor designate another party or parties (e.g., a sponsor institute, publishing entity, journal) for attribution ("Attribution Parties") in Licensor's copyright notice, terms of service or by other reasonable means, the name of such party or parties; (ii) the title of the Work if supplied; (iii) to the extent reasonably practicable, the URI, if any, that Licensor specifies to be associated with the Work, unless such URI does not refer to the copyright notice or licensing information for the Work; and (iv) , consistent with Section 3(b), in the case of an Adaptation, a credit identifying the use of the Work in the Adaptation (e.g., "French translation of the Work by Original Author," or "Screenplay based on original Work by Original Author"). The credit required by this Section 4 (b) may be implemented in any reasonable manner; provided, however, that in the case of a Adaptation or Collection, at a minimum such credit will appear, if a credit for all contributing authors of the Adaptation or Collection appears, then as part of these credits and in a manner at least as prominent as the credits for the other contributing authors. For the avoidance of doubt, You may only use the credit required by this Section for the purpose of attribution in the manner set out above and, by exercising Your rights under this License, You may not implicitly or explicitly assert or imply any connection with, sponsorship or endorsement by the Original Author, Licensor and/or Attribution Parties, as appropriate, of You or Your use of the Work, without the separate, express prior written permission of the Original Author, Licensor and/or Attribution Parties.
 
