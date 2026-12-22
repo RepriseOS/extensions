@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""The .rvt file: header and appearance packs.
+"""The .rvt file: header, appearance packs, notice and licence text.
 
-Every constant comes from rvt/data/rvt.h, which the appearance extension
-vendors byte for byte, so the two sides cannot drift apart.
+Every constant comes from rvt/data/rvt.h. The appearance extension builds
+against the same header.
 """
 
 import ast
@@ -98,6 +98,8 @@ THEME_VERSION_BYTES = DEFINES["RVT_THEME_VERSION_BYTES"]
 AUTHOR_BYTES = DEFINES["RVT_AUTHOR_BYTES"]
 LICENSE_BYTES = DEFINES["RVT_LICENSE_BYTES"]
 REPOSITORY_BYTES = DEFINES["RVT_REPOSITORY_BYTES"]
+NOTICE_MAX = DEFINES["RVT_NOTICE_MAX"]
+LICENSE_TEXT_MAX = DEFINES["RVT_LICENSE_TEXT_MAX"]
 PACK_HEADER_BYTES = DEFINES["RVT_PACK_HEADER_BYTES"]
 APPEARANCES = {
     "light": DEFINES["RVT_APPEARANCE_LIGHT"],
@@ -152,6 +154,7 @@ RELIGHT_FIELDS = _names("rvt_relight", "RVT_RELIGHT_")
 HEADER = struct.Struct(
     f"<4sHH{FINGERPRINT_BYTES}sIIIIII{ID_BYTES}s{NAME_BYTES}s"
     f"{THEME_VERSION_BYTES}s{AUTHOR_BYTES}s{LICENSE_BYTES}s{REPOSITORY_BYTES}s"
+    "IIIIII"
 )
 HEADER_OFFSETS = (
     DEFINES["RVT_HEADER_MAGIC"],
@@ -170,6 +173,12 @@ HEADER_OFFSETS = (
     DEFINES["RVT_HEADER_AUTHOR"],
     DEFINES["RVT_HEADER_LICENSE"],
     DEFINES["RVT_HEADER_REPOSITORY"],
+    DEFINES["RVT_HEADER_NOTICE_OFFSET"],
+    DEFINES["RVT_HEADER_NOTICE_BYTES"],
+    DEFINES["RVT_HEADER_NOTICE_CRC"],
+    DEFINES["RVT_HEADER_LICENSE_TEXT_OFFSET"],
+    DEFINES["RVT_HEADER_LICENSE_TEXT_BYTES"],
+    DEFINES["RVT_HEADER_LICENSE_TEXT_CRC"],
 )
 CRC_OFFSET = DEFINES["RVT_HEADER_CRC"]
 # A pack header in RVT_PACK_* order: body bytes, record count, body CRC,
@@ -282,7 +291,8 @@ def check_repository(value: str, where: str = "repository") -> str:
     return value
 
 
-# The metadata keys of theme.toml and the header, each required, with its check.
+# The metadata keys of the header, each required, with its check. theme.toml
+# gives all but the licence, which credits.toml gives.
 METADATA = {
     "version": check_version,
     "author": check_author,
@@ -325,9 +335,12 @@ def encode_file(
     name: str,
     packs: dict[str, tuple[bytes, int, int]],
     metadata: dict,
+    license_text: bytes,
+    notice: bytes | None = None,
 ) -> bytes:
     """A complete .rvt: packs maps an appearance name to (body, record count,
-    extension bitmap count), metadata a key of METADATA to its string."""
+    extension bitmap count), metadata a key of METADATA to its string; the
+    notice, when given, and the licence text follow the packs."""
     if len(fingerprint) != FINGERPRINT_BYTES:
         raise ValueError(f"fingerprint must be {FINGERPRINT_BYTES} bytes")
     check_id(identifier)
@@ -347,6 +360,20 @@ def encode_file(
         placement[appearance] = (offset, len(pack))
         data += pack
         offset += len(pack)
+    if notice is not None and not 0 < len(notice) <= NOTICE_MAX:
+        raise ValueError(f"notice: expected 1 to {NOTICE_MAX} bytes")
+    if not 0 < len(license_text) <= LICENSE_TEXT_MAX:
+        raise ValueError(f"license text: expected 1 to {LICENSE_TEXT_MAX} bytes")
+    texts = []
+    for text in (notice, license_text):
+        if text is None:
+            texts.append((0, 0, 0))
+            continue
+        offset = align(offset)
+        data += bytes(-len(data) % 4) + text
+        texts.append((offset, len(text), zlib.crc32(text)))
+        offset += len(text)
+    data += bytes(-len(data) % 4)
     header = bytearray(HEADER_BYTES)
     HEADER.pack_into(
         header,
@@ -362,6 +389,8 @@ def encode_file(
         identifier.encode("ascii"),
         name.encode(),
         *(metadata[key].encode() for key in METADATA),
+        *texts[0],
+        *texts[1],
     )
     struct.pack_into("<I", header, CRC_OFFSET, zlib.crc32(header))
     return bytes(header) + bytes(data)
@@ -396,6 +425,12 @@ def decode_header(data: bytes) -> dict:
         raw_id,
         raw_name,
         *raw_metadata,
+        notice_offset,
+        notice_bytes,
+        notice_crc,
+        text_offset,
+        text_bytes,
+        text_crc,
     ) = HEADER.unpack_from(data)
     if magic != MAGIC:
         raise ValueError(f"header: bad magic {magic!r}")
@@ -426,6 +461,22 @@ def decode_header(data: bytes) -> dict:
             raise ValueError(f"header: {appearance} pack is misplaced")
         packs[appearance] = (offset, size)
         expected = align(offset + size)
+    texts = {}
+    for key, offset, size, crc, limit in (
+        ("notice", notice_offset, notice_bytes, notice_crc, NOTICE_MAX),
+        ("license_text", text_offset, text_bytes, text_crc, LICENSE_TEXT_MAX),
+    ):
+        where = key.replace("_", " ")
+        if key == "notice" and not (offset or size or crc):
+            texts[key] = None
+            continue
+        if offset != expected or not 0 < size <= limit:
+            raise ValueError(f"header: {where} is misplaced")
+        text = bytes(data[offset : offset + size])
+        if len(text) != size or zlib.crc32(text) != crc:
+            raise ValueError(f"{where}: CRC-32 mismatch")
+        texts[key] = text
+        expected = align(offset + size)
     if len(data) != expected:
         raise ValueError(f"file: expected {expected} bytes, got {len(data)}")
     metadata = {
@@ -438,6 +489,7 @@ def decode_header(data: bytes) -> dict:
         "id": check_id(_cstring(raw_id, "header id", "ascii"), "header id"),
         "name": check_name(_cstring(raw_name, "header name", "utf-8"), "header name"),
         **metadata,
+        **texts,
         "packs": packs,
     }
 

@@ -6,10 +6,10 @@
 
 | Command | Does |
 |---|---|
-| `rvt new <id> [--name NAME]` | Writes `<id>/theme.toml` with every role and option as a comment, and the empty `apple/`, `reprise/` and `extensions/` folders of `<id>/light/` and `<id>/dark/`; `reprise` is the reserved owner id of the core's own bitmaps in the theme format |
+| `rvt new <id> [--name NAME]` | Writes `<id>/theme.toml` with every role and option as a comment, `<id>/credits.toml`, and the empty `apple/`, `reprise/` and `extensions/` folders of `<id>/light/` and `<id>/dark/`; `reprise` is the reserved owner id of the core's own bitmaps in the theme format |
 | `rvt check <folder>` | Compiles without writing; prints what each derive rule matched, the warnings and a size table per appearance |
 | `rvt compile <folder> [--out DIR]` | The same, then writes `<out>/<id>/<id>.rvt` and `report.json`; `--out` defaults to `dist` |
-| `rvt inspect <file> [--json]` | Validates an `.rvt` against the catalog and describes it; extension bitmaps are named from the extension asset catalog, by their hashes when it does not know them |
+| `rvt inspect <file> [--json] [--pages]` | Validates an `.rvt` against the catalog and describes it; extension bitmaps are named from the extension asset catalog, by their hashes when it does not know them. `--pages` prints the Notice and Licence pages too |
 | `rvt catalog list [--group PREFIX] [--format FMT]` | One line per Apple bitmap: name, size, format, palette entries, tintable |
 | `rvt catalog list --extensions [--group ID] [--format FMT]` | One line per extension bitmap: id, asset, size, format, palette entries, menu or bitmap |
 | `rvt catalog show <Name>` | Every catalog field of one Apple bitmap, by name or hex id |
@@ -55,6 +55,7 @@ It also has each appearance's size in bytes. The output is deterministic, with s
 | `rvt/data/osos-2.0.5.json` | The [catalog](catalog.md) of Apple's bitmaps |
 | `rvt/data/extensions.json` | The [extension asset catalog](catalog.md#extension-asset-catalog): the bitmaps of the first-party extensions |
 | `rvt/data/bitmap.py` | The SDK's bitmap encoder, a byte copy of the SDK's `bitmap.py` |
+| `rvt/credits.py`, `rvt/licences/` | `credits.toml`: its checks, the Notice and Licence pages and the licence texts, byte copies of the SDK's `credits.py` and `licences/` |
 | `rvt/catalog.py` | Catalog loading, lookup, the fingerprint |
 | `rvt/theme.py` | `theme.toml`: validation and the resolution of colours, accents, tints and rules |
 | `rvt/bitmaps.py` | PNG reading, palette fitting, the native pixel formats |

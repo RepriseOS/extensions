@@ -1,0 +1,10 @@
+[package]
+copyright = ["RepriseOS contributors"]
+contributors = ["lgreitis (Maintainer)", "paviro (Maintainer)"]
+
+[[part]]
+name = "Native codec playback"
+by = "morgenman"
+source = "github.com/RepriseOS/repriseos/pull/110"
+used_for = "reading WAV and AIFF files through Apple's player"
+license = "GPL-3.0-only"

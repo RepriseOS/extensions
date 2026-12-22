@@ -15,7 +15,7 @@ from rvt import cli
 
 THEME = (
     'schema = 1\nid = "test"\nname = "Test"\nversion = "1.0"\nauthor = "Tester"\n'
-    'license = "CC0-1.0"\nrepository = "https://example.com/test"\n'
+    'repository = "https://example.com/test"\n'
 )
 
 
@@ -46,6 +46,7 @@ class CliTests(unittest.TestCase):
         folder = self.root / "src"
         folder.mkdir(exist_ok=True)
         (folder / "theme.toml").write_text(toml)
+        (folder / "credits.toml").write_text(fixtures.CREDITS)
         for path, content in files.items():
             target = folder / path
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -55,7 +56,7 @@ class CliTests(unittest.TestCase):
     def test_new_writes_a_compilable_folder(self):
         status, out, _ = self.run_cli("new", "mine", "--name", "Mine")
         self.assertEqual(status, 0)
-        self.assertIn("Wrote mine/theme.toml", out)
+        self.assertIn("Wrote mine/theme.toml, mine/credits.toml", out)
         for appearance in ("light", "dark"):
             for sub in ("apple", "reprise", "extensions"):
                 self.assertTrue((self.root / "mine" / appearance / sub).is_dir())

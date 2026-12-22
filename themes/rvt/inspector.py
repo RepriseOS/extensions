@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Validate an .rvt and describe it, against the catalog when one is given."""
 
-from rvt import assets, bitmaps, derive, lz, rvtfile, style
+from rvt import assets, bitmaps, credits, derive, lz, rvtfile, style
 from rvt.catalog import Catalog
 from rvt.errors import fail
 
@@ -152,10 +152,22 @@ def inspect(
             f"catalog fingerprint {header['fingerprint'].hex()} is not "
             f"{catalog.fingerprint.hex()}",
         )
+    for key in ("notice", "license_text"):
+        text = (header[key] or b"").decode("utf-8", "replace")
+        # The Licence page's parts are separated by form feeds.
+        lacking = credits.undrawable(text.replace(credits.PART_BREAK, ""))
+        if lacking:
+            shown = ", ".join(f"U+{ord(c):04X}" for c in lacking)
+            fail(
+                key.replace("_", " "),
+                f"has characters a text page cannot draw: {shown}",
+            )
     return {
         "id": header["id"],
         "name": header["name"],
         **{key: header[key] for key in rvtfile.METADATA},
+        "notice_bytes": len(header["notice"] or b""),
+        "license_text_bytes": len(header["license_text"]),
         "format": header["format"],
         "fingerprint": header["fingerprint"].hex(),
         "appearances": {
@@ -165,6 +177,15 @@ def inspect(
             for appearance, (body, count, bitmap_count) in header["packs"].items()
         },
     }
+
+
+def pages(data: bytes) -> str:
+    """The Notice page and the Licence page of an .rvt as text, the Licence
+    page's parts separated by a blank line."""
+    header = rvtfile.decode_file(data)
+    notice = (header["notice"] or b"").decode()
+    licence = header["license_text"].decode().replace(credits.PART_BREAK, "\n\n")
+    return f"{notice}\n{licence}"
 
 
 def counts(records: list[dict]) -> dict[str, int]:
@@ -183,6 +204,9 @@ def describe(result: dict) -> str:
     ]
     for key in ("author", "license", "repository"):
         lines.append(f"{key}: {result[key]}")
+    for key, where in (("notice", "notice page"), ("license_text", "licence page")):
+        size = result[f"{key}_bytes"]
+        lines.append(f"{where}: {f'{size:,} bytes' if size else 'none'}")
     names = {value: key for key, value in rvtfile.FLAGS.items()}
     for appearance, pack in result["appearances"].items():
         flags = [names[bit] for bit in names if pack["rendering"] & bit] or ["none"]

@@ -17,7 +17,7 @@ from rvt.compiler import compile_theme
 
 THEME = (
     'schema = 1\nid = "test"\nname = "Test"\nversion = "1.0"\nauthor = "Tester"\n'
-    'license = "CC0-1.0"\nrepository = "https://example.com/test"\n'
+    'repository = "https://example.com/test"\n'
 )
 
 ETA, THETA, IOTA, KAPPA, LAMBDA = 6, 7, 8, 9, 10
@@ -43,6 +43,7 @@ class DeriveTests(unittest.TestCase):
 
     def theme(self, toml=THEME, **files):
         (self.root / "theme.toml").write_text(toml)
+        (self.root / "credits.toml").write_text(fixtures.CREDITS)
         for appearance in ("light", "dark"):
             if (self.root / appearance).is_dir():
                 shutil.rmtree(self.root / appearance)
