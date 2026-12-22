@@ -30,6 +30,7 @@ struct ls_opts {
     int (*probe)(const char *path, uint32_t *rate, uint64_t *frames);
     void (*progress)(int parsed, int total);
     void (*art_progress)(int processed, int total);
+    int retry;           /* 1 for the second signature attempt: it continues the first one's log */
 };
 
 struct ls_result {
@@ -49,6 +50,7 @@ struct ls_result {
     int deferred_playlists; /* unreadable M3Us to retry on the next sync */
     int badsig;          /* the database isn't signed with this fwid, nothing written */
     const char *art_error;
+    int logged;          /* 1 when the sync log is on disk */
     char msg[96];        /* error, or empty */
 };
 
@@ -81,7 +83,11 @@ void *ls_opendir(const char *path);
 int  ls_readdir(void *dir, struct ls_dirent *e);   /* 1 entry, 0 end, -1 error */
 void ls_closedir(void *dir);
 void ls_qsort(void *base, size_t n, size_t size, int (*cmp)(const void *, const void *));
+/* The sync log: a line, a new file at the next line, and the lines written to disk (1 when
+   they are there). */
 void ls_diagnostic(const char *format, ...);
+void ls_log_start(void);
+int  ls_log_flush(void);
 void ls_status(const char *msg);   /* progress line for the screen */
 
 #endif

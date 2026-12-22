@@ -2,6 +2,7 @@
 """Exercise the actual database writer with temporary, synthetic libraries."""
 
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -118,6 +119,20 @@ def tagged_mp3(picture):
     )
     length = bytes((len(tags) >> shift) & 127 for shift in (21, 14, 7, 0))
     return b"ID3\3\0\0" + length + tags + (b"\xff\xfb\x90\0" + bytes(413)) * 4
+
+
+class SyncLog:
+    """The numbered sync logs the core keeps in Reprise/Logs/folder-sync."""
+
+    def __init__(self, root):
+        self.folder = root / "Reprise/Logs/folder-sync"
+        self.parent = root / "Reprise"
+
+    def numbers(self):
+        return sorted(int(path.stem) for path in self.folder.glob("*.log"))
+
+    def read_text(self, back=0):
+        return (self.folder / f"{self.numbers()[-1 - back]}.log").read_text()
 
 
 def run(*expected, fail=False, **env):
@@ -288,7 +303,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     db.write_bytes(data)
     run("wrote=0", "tracks=2")
     (music / "Desktop.flac").unlink()
-    log = root / "Reprise/FolderSync.log"
+    log = SyncLog(root)
     log.parent.mkdir(exist_ok=True)
     run("wrote=0", "tracks=2")
     assert "unmarked_absent=1" in log.read_text() and "/Music/Desktop.flac" in log.read_text()
@@ -547,7 +562,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     album = root / "Music/1. Reference library/Artist/Disc 1"
     lists = root / "Music/Playlists/Mixes"
     other = root / "Playlists/Mixes"
-    log = root / "Reprise/FolderSync.log"
+    log = SyncLog(root)
     db = root / "iPod_Control/iTunes/iTunesDB"
     for folder in (album, lists, other, log.parent):
         folder.mkdir(parents=True)
@@ -597,13 +612,13 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
         assert reason in report
     run("wrote=0", FAIL_OPEN="Codec.flac")
     assert "open failed code=-1" in log.read_text()
-    log.unlink()
-    log.mkdir()
+    shutil.rmtree(log.folder)
+    log.folder.write_text("")
     run("added=1", "verified=1")
     print("Nested playlists, relative paths and best-effort diagnostics passed")
 
     root = original_root / "directory-limits"
-    log = root / "Reprise/FolderSync.log"
+    log = SyncLog(root)
     log.parent.mkdir(parents=True)
     long_dir = root / "Music" / ("A" * 200) / ("B" * 200)
     deep_dir = root / "Music" / Path(*(["Disc"] * 33))
@@ -619,7 +634,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     root = original_root / "deferred"
     album = root / "Music/Reference Library/Pink Floyd/VA - Zabriskie Point [Disc 1]"
     db = root / "iPod_Control/iTunes/iTunesDB"
-    log = root / "Reprise/FolderSync.log"
+    log = SyncLog(root)
     album.mkdir(parents=True)
     log.parent.mkdir()
     wav(album / "First.wav")
@@ -664,7 +679,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     root = original_root / "compat"
     album = root / "Music/Blocked"
     db = root / "iPod_Control/iTunes/iTunesDB"
-    log = root / "Reprise/FolderSync.log"
+    log = SyncLog(root)
     log.parent.mkdir(parents=True)
     album.mkdir(parents=True)
     wav(album / "Burger.wav")
@@ -728,7 +743,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
 
     root = original_root / "audio-headers"
     album = root / "Music"
-    log = root / "Reprise/FolderSync.log"
+    log = SyncLog(root)
     db = root / "iPod_Control/iTunes/iTunesDB"
     album.mkdir(parents=True)
     log.parent.mkdir()
@@ -781,7 +796,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     root = original_root / "staging"
     db = root / "iPod_Control/iTunes/iTunesDB"
     rows = db.with_suffix(".rfs-rows")
-    log = root / "Reprise/FolderSync.log"
+    log = SyncLog(root)
     log.parent.mkdir(parents=True)
     folder = root / "Music" / ("A" * 190)
     folder.mkdir(parents=True)
@@ -947,7 +962,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     root = original_root / "folder-lists"
     mix = root / "Music/playlists/Travel/Road Trip"
     mix.mkdir(parents=True)
-    log = root / "Reprise/FolderSync.log"
+    log = SyncLog(root)
     log.parent.mkdir()
     db = root / "iPod_Control/iTunes/iTunesDB"
     wav(root / "Music/Outside.wav")
@@ -956,11 +971,14 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     run("added=4", "playlists=1", "verified=1")
     assert "folder playlist /Music/playlists/Travel/Road Trip tracks=3/3" in log.read_text()
     assert db.read_bytes().count("Road Trip".encode("utf-16le")) == 5
-    run("wrote=0", "playlists=1")
-    previous = log.with_name("FolderSync.previous.log")
-    assert "tracks=3/3" in previous.read_text()
-    run("wrote=0", "playlists=1")
-    assert "tracks=3/3" in previous.read_text()
+    # Idle syncs share a file, also across restarts; the report before them stays.
+    run("wrote=0", "playlists=1", RUNS="2")
+    assert "tracks=3/3" in log.read_text(1) and log.read_text().count("idle=1") == 2
+    numbers = log.numbers()
+    for _ in range(6):
+        run("wrote=0", "playlists=1")
+    assert log.numbers() == numbers and "tracks=3/3" in log.read_text(1)
+    assert log.read_text().count("idle=1") == 8
     mix = mix.rename(mix.with_name("Weekend"))
     run("tracks=4", "moved=3", "playlists=1")
     assert "Road Trip".encode("utf-16le") not in db.read_bytes()

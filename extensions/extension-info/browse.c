@@ -84,6 +84,12 @@ static int running(uint32_t index)
                        core_index[index]);
 }
 
+/* Extension `index`'s Logging switch: 0 for none or an older core, 1 off, 2 on. */
+static int logging(uint32_t index)
+{
+    return reprise_extension_logging ? (reprise_extension_logging)(index) : 0;
+}
+
 /* The file name of an entry's path. */
 static const char *file_name(const struct reprise_extension *e)
 {
@@ -384,9 +390,10 @@ CATEGORY_ROWS(CATEGORY_LIST)
  * author with the stability unless stable, the manifest's note when it has
  * one, the description and what keeps it from running. Rows close the page,
  * as on Settings > About: the libraries it uses or the extensions using it,
- * its file and, while it runs, its memory. A refused file's page says why the
- * core refused it above its File row. Select does nothing and Menu goes
- * back. */
+ * its file and, while it runs, its memory and its Logging switch when it
+ * declares one. A refused file's page says why the core refused it above its
+ * File row. The Logging row is highlighted and Select turns it on or off.
+ * Menu goes back. */
 
 /* The rows end at the bottom of the canvas. */
 #define TOP 10
@@ -514,14 +521,16 @@ struct page_row {
     const char *label, *value;
 };
 
-/* `count` rows from `y` down, each under a line in the separator colour. */
-static void draw_rows(int width, int y, const struct page_row *rows, int count)
+/* `count` rows from `y` down, each under a line in the separator colour,
+ * row `highlighted` on the stock highlight (-1 for none). */
+static void draw_rows(int width, int y, const struct page_row *rows, int count,
+                      int highlighted)
 {
     rv_color line = rv_gfx_color(RV_COLOR_SEPARATOR);
     for (int i = 0; i < count; i++, y += RV_GFX_ROW_HEIGHT) {
         struct rv_rect rule = {0, (int16_t)y, (int16_t)width, 1};
         rv_gfx_fill(&rule, line);
-        rv_gfx_row(y, width, rows[i].label, rows[i].value, 0);
+        rv_gfx_row(y, width, rows[i].label, rows[i].value, i == highlighted);
     }
 }
 
@@ -570,7 +579,7 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
     char text[72], names[128], counted[24], memory[40];
     int step = rv_gfx_line_height(RV_FONT_TEXT) + PARAGRAPH_SPACING;
     int across = width - 2 * LEFT;
-    struct page_row rows[3];
+    struct page_row rows[4];
     int count = 0;
 
     if (!refused(&e)) {
@@ -599,8 +608,16 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
         put_template(memory, memory + sizeof memory, RV_TEXT(peak), live, peak);
         rows[count++] = (struct page_row){rv_text(self, RV_TEXT(memory)), memory};
     }
+    int highlighted = -1;
+    int switch_state = logging(core_index[page]);
+    if (switch_state) {
+        highlighted = count;
+        rows[count++] = (struct page_row){
+            rv_text(self, RV_TEXT(logging)),
+            rv_text(self, switch_state == 2 ? RV_TEXT_STOCK(on) : RV_TEXT_STOCK(off))};
+    }
     int top = height - ROWS_FROM_BOTTOM(count);
-    draw_rows(width, top, rows, count);
+    draw_rows(width, top, rows, count, highlighted);
 
     if (refused(&e)) {
         rv_gfx_text(LEFT, TOP, RV_FONT_TITLE, rv_gfx_color(RV_COLOR_TEXT),
@@ -643,9 +660,13 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
 
 static int page_input(const struct rv_context *ctx, const struct rv_input *input)
 {
-    (void)ctx;
-    return input->button == RV_BUTTON_CENTER &&
-           (input->kind == RV_INPUT_PRESS || input->kind == RV_INPUT_RELEASE);
+    if (input->button != RV_BUTTON_CENTER)
+        return 0;
+    int state = page < listed_count ? logging(core_index[page]) : 0;
+    if (input->kind == RV_INPUT_PRESS && state && reprise_extension_set_logging &&
+        (reprise_extension_set_logging)(core_index[page], state != 2) == RV_OK)
+        rv_ui_invalidate(ctx->self, NULL);
+    return input->kind == RV_INPUT_PRESS || input->kind == RV_INPUT_RELEASE;
 }
 
 static void page_closed(const struct rv_context *ctx)

@@ -1,11 +1,11 @@
 id = "folder-sync"
 name = "Folder Sync"
 description = "Import music, TV episodes and playlists."
-version = "0.1.7"
+version = "0.1.8"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/repriseos-extensions"
-api = "2.20"
+api = "2.25"
 stability = "alpha"
 category = "media"
 

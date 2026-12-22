@@ -15,6 +15,8 @@ A category lists its extensions by name with their state. A running extension sh
 
 An extension's page shows its version, author, stability, note and description. It also shows why it fails to start, the libraries it uses, its file, and its current and peak memory. A library's page lists the running extensions that use it.
 
+If the extension declares a Logging switch and the core supports it, press Select on the extension’s page to turn logging on or off.
+
 Files RepriseOS refused at boot are listed under Other by file name:
 
 | State | Meaning |
