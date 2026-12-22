@@ -33,6 +33,9 @@ enum theme_result {
  * unavailable. */
 enum theme_result theme_open(const char *id, int dark, struct rv_file **file,
                              struct look *look, struct pack_place *pack);
+/* theme_open's checks on a header already read whole (RVT_HEADER_BYTES). */
+enum theme_result theme_header(const uint8_t *header, const char *id, int dark,
+                               struct look *look, struct pack_place *pack);
 /* Opens the file a look's pack is in without reading it: a theme's by id,
  * Classic's the `classic` asset. */
 int look_file_open(const struct look *look, struct rv_file **file);
@@ -40,6 +43,9 @@ int look_file_open(const struct look *look, struct rv_file **file);
  * sets look->header_crc and places the pack of look->dark; 0 when the file is
  * no theme of that id or lacks the pack. */
 int look_pack_place(struct rv_file *file, struct look *look, struct pack_place *pack);
+/* look_pack_place's checks on a header already read whole. */
+int look_header_place(const uint8_t *header, struct look *look,
+                      struct pack_place *pack);
 /* Whether theme `id`'s file is still the one whose header checksum is `crc`. */
 int theme_file_matches(const char *id, uint32_t crc);
 

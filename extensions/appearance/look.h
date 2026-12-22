@@ -61,8 +61,13 @@ const char *look_problem(enum look_pane pane);
 void look_select(const char *id);
 /* Theme `id`, or Classic in the `dark` or light appearance, with `accent`.
  * A theme whose file is missing shows Classic and says so under Theme; the
- * stored id stays, so the theme returns when its file does. */
+ * stored id stays, so the theme returns when its file does. The file's
+ * header is read on the core's reader task while the latch holds presses
+ * off; the switch finishes in the read's callback. */
 void look_switch(const char *id, int dark, unsigned accent, enum look_pane pane);
+/* look_switch reading on the UI task, for the look at load: the first screen
+ * shows it. */
+void look_switch_at_load(const char *id, int dark, unsigned accent);
 /* Another accent on the current look. */
 void look_accent(unsigned accent);
 /* A switch is writing settings; their change callbacks are its own. */
