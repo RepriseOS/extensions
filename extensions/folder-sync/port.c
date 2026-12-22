@@ -466,3 +466,29 @@ int ls_ensure_directory(const char *path)
     ls_closedir(dir);
     return 1;
 }
+
+/* The sync log goes to the core's log of the extension, a long line as
+ * continuation lines that start with "+ ". With no directory lock held, a line
+ * may write the waiting lines to disk. */
+void ls_diagnostic(const char *format, ...)
+{
+    enum { PART = 480 };
+    static char line[1536];
+    va_list args;
+    va_start(args, format);
+    uint32_t n = rv_vformat(line, sizeof line, format, args);
+    va_end(args);
+    uint32_t waiting = 0;
+    for (uint32_t at = 0; at < n || !n;) {
+        uint32_t end = n - at > PART ? at + PART : n;
+        while (end < n && end > at + 1 && ((uint8_t)line[end] & 0xc0) == 0x80) end--;
+        waiting = rv_log_info(sync_self, "%s%.*s", at ? "+ " : "", (int)(end - at), line + at);
+        if (!n) break;
+        at = end;
+    }
+    if (waiting > 2048) rv_log_flush(sync_self);
+}
+
+void ls_log_start(void) { rv_log_start(sync_self); }
+
+int ls_log_flush(void) { return rv_log_flush(sync_self) == RV_OK; }

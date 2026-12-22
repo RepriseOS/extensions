@@ -96,44 +96,13 @@ static int is_zero20(const uint8_t *p)
 }
 static int g_unsigned_db;           /* input iTunesDB has all-zero hash58 (e.g. QEMU SHA1_ZERO=1) */
 
-/* Logging is best effort. Never perform file I/O while a directory lock is held. */
-static int log_fd = -1;
-static _Alignas(32) char log_buffer[4096];
-static unsigned log_used;
+/* Logging is best effort. Log only while no directory lock is held: a line
+ * may write the log to disk. */
 static const char *stage;
 static char skip_reason[160];
+/* Present while the last sync changed nothing. */
+#define IDLE_MARK "/Reprise/Data/Extensions/folder-sync/last-sync-idle"
 
-static void flush_log(void)
-{
-    for (unsigned pos = 0; pos < log_used;) {
-        long n = ls_write(log_fd, log_buffer + pos, log_used - pos);
-        if (n <= 0) {
-            ls_close(log_fd);
-            log_fd = -1;
-            break;
-        }
-        pos += n;
-    }
-    log_used = 0;
-}
-
-void ls_diagnostic(const char *format, ...)
-{
-    if (log_fd < 0) return;
-    if (sizeof log_buffer - log_used < 1536) flush_log();
-    if (log_fd < 0) return;
-    static char line[1536];
-    va_list ap;
-    va_start(ap, format);
-#ifdef __arm__
-    rv_vformat(line, 1536, format, ap);
-#else
-    vsnprintf(line, 1536, format, ap);
-#endif
-    va_end(ap);
-    log_used += utf8_clean(log_buffer + log_used, 1536, line, LS_STRLEN(line));
-    log_buffer[log_used++] = '\n';
-}
 
 static void dir_failure(const char *path)
 {
@@ -4156,35 +4125,41 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
     return 0;
 }
 
-/* An uneventful auto-sync must not displace a useful report. */
-static void start_log(const char *root)
+static int last_sync_idle(const char *root)
 {
-    if (!ls_path(g_path, sizeof g_path, root, "/Reprise/FolderSync.log")) return;
-    int fd = ls_open_r(g_path);
-    if (fd >= 0) {
-        static const char idle[] = "idle=1\n";
-        long n = ls_fsize(fd), len = sizeof idle - 1;
-        int save = n >= len && ls_seek(fd, n - len) >= 0 &&
-                   ls_read(fd, log_buffer, len) == len && LS_MEMCMP(log_buffer, idle, len);
-        ls_close(fd);
-        if (save && ls_path(g_rel, sizeof g_rel, root, "/Reprise/FolderSync.previous.log")) {
-            ls_remove(g_rel);
-            ls_rename(g_path, g_rel);
-        }
+    if (!ls_path(g_rel, sizeof g_rel, root, IDLE_MARK)) return 0;
+    int fd = ls_open_r(g_rel);
+    if (fd < 0) return 0;
+    ls_close(fd);
+    return 1;
+}
+
+static void mark_idle(const char *root, int idle)
+{
+    static const char *const folders[] = {"/Reprise", "/Reprise/Data", "/Reprise/Data/Extensions",
+                                          "/Reprise/Data/Extensions/folder-sync"};
+    if (!idle) {
+        if (ls_path(g_rel, sizeof g_rel, root, IDLE_MARK)) ls_remove(g_rel);
+        return;
     }
-    /* Legacy mode 2 can leave the end of the previous report on FAT32. */
-    ls_remove(g_path);
-    log_fd = ls_open_w(g_path);
+    for (unsigned i = 0; i < sizeof folders / sizeof *folders; i++)
+        if (!ls_path(g_rel, sizeof g_rel, root, folders[i]) || !ls_ensure_directory(g_rel)) return;
+    if (!ls_path(g_rel, sizeof g_rel, root, IDLE_MARK)) return;
+    int fd = ls_open_w(g_rel);
+    if (fd >= 0) ls_close(fd);
 }
 
 int ls_sync(const struct ls_opts *o, void *mem, size_t memsz, struct ls_result *r)
 {
     source = rows = (struct reader){.fd = -1};
     buffered = 0;
-    peak = failed_request = log_used = 0;
+    peak = failed_request = 0;
     fat_names = o->filesystem && LS_STRLEN(o->filesystem) == 5 && !LS_MEMCMP(o->filesystem, "FAT32", 5);
     stage = "allocate arena";
-    start_log(o->root);
+    /* Syncs that change nothing share one file: they keep the last report. */
+    int was_idle = last_sync_idle(o->root);
+    if (!was_idle && !o->retry)
+        ls_log_start();
     ls_diagnostic("Folder Sync filesystem=%s free_heap=%u arena=%u", o->filesystem ? o->filesystem : "host",
                   o->free_bytes, (unsigned)memsz);
     int result = sync_library(o, mem, memsz, r);
@@ -4198,13 +4173,13 @@ int ls_sync(const struct ls_opts *o, void *mem, size_t memsz, struct ls_result *
                   r->folder_playlists, r->unmatched, r->unmatched_desktop, r->noalbum);
     ls_diagnostic("arena_peak=%u failed_request=%u input_db=%u staged_bytes=%u",
                   (unsigned)peak, (unsigned)failed_request, r->db_bytes, rows.size);
+    int idle = !result && !r->wrote && !r->skipped && !r->art_error && !r->deferred_playlists &&
+                !r->unmatched && !r->unmatched_desktop;
     ls_diagnostic("result=%d wrote=%d verified=%d music=%d videos=%d tracks=%d playlists=%d deferred_playlists=%d kept=%d added=%d updated=%d moved=%d removed=%d skipped=%d idle=%d",
                   result, r->wrote, r->verified, r->audio, r->videos, r->tracks, r->playlists, r->deferred_playlists,
-                  r->kept, r->added, r->updated, r->renamed, r->removed, r->skipped,
-                  !result && !r->wrote && !r->skipped && !r->art_error && !r->deferred_playlists &&
-                  !r->unmatched && !r->unmatched_desktop);
-    flush_log();
-    if (log_fd >= 0) ls_close(log_fd);
-    log_fd = -1;
+                  r->kept, r->added, r->updated, r->renamed, r->removed, r->skipped, idle);
+    r->logged = ls_log_flush();
+    /* A database signed for the other byte order is retried; that call marks the result. */
+    if (idle != was_idle && !r->badsig) mark_idle(o->root, idle);
     return result;
 }
