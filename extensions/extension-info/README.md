@@ -2,7 +2,7 @@
 
 Adds Extensions to Settings, after Legal. The list starts with Usage. A row follows for each category with an installed extension (Effects, Media, Codecs, System, Other) and for Libraries. A category this version does not know is listed under Other. Each row counts the extensions running in it.
 
-A category lists its extensions by name with their state. A running extension shows "On" and its memory. Otherwise the row shows why it is off.
+A category lists its extensions by name with their state. A running extension shows "On" and its memory. An unused library shows "Off" when the core leaves it unloaded. A failed extension shows why it is off.
 
 | State | Meaning |
 |---|---|
@@ -13,7 +13,9 @@ A category lists its extensions by name with their state. A running extension sh
 | Site mismatch | a hook site differs on this firmware |
 | Failed | any other load failure |
 
-An extension's page shows its version, author, stability, note and description. It also shows why it fails to start, the libraries it uses, its file, and its current and peak memory. A library's page lists the extensions that use it.
+An extension's page shows its version, author, stability, note and description. It also shows why it fails to start, the libraries it uses, its file, and its current and peak memory. A library's page lists the running extensions that use it.
+
+If the extension declares a Logging switch and the core supports it, press Select on the extension’s page to turn logging on or off.
 
 Files RepriseOS refused at boot are listed under Other by file name:
 

@@ -76,9 +76,12 @@ static int refused(const struct reprise_extension *e)
     return e->category == REPRISE_CATEGORY_NONE && !is_library(e);
 }
 
-static int running(const struct reprise_extension *e)
+/* Older cores start every library and report failures in state. */
+static int running(uint32_t index)
 {
-    return e->state == REPRISE_EXTENSION_RUNNING;
+    return RV_OPTIONAL(reprise_extension_loaded,
+                       listed[index].state == REPRISE_EXTENSION_RUNNING,
+                       core_index[index]);
 }
 
 /* Extension `index`'s Logging switch: 0 for none or an older core, 1 off, 2 on. */
@@ -251,7 +254,7 @@ static void update_category_meter(uint32_t which)
     struct category *c = &categories[which];
     uint32_t count = 0;
     for (uint32_t i = 0; i < c->count; i++)
-        count += running(&listed[c->first + i]);
+        count += running(c->first + i);
     put_counted(c->meter, c->meter + sizeof c->meter, RV_TEXT(active), count);
 }
 
@@ -263,8 +266,12 @@ static const char *entry_row(uint32_t index, const char **detail)
     if (!fetch(core_index[index], &e))
         e = listed[index];
     char state[40], size[16];
-    state_text(&e, state, state + sizeof state);
-    if (running(&e)) {
+    int active = running(index);
+    if (!active && e.state == REPRISE_EXTENSION_RUNNING)
+        put_text(state, state + sizeof state, rv_text(self, RV_TEXT_STOCK(off)));
+    else
+        state_text(&e, state, state + sizeof state);
+    if (active) {
         put_size(size, size + sizeof size, e.live);
         put_template(line, line + sizeof line, RV_TEXT(state_and_memory), state, size);
     } else {
@@ -454,7 +461,7 @@ static const char *refusal(const struct reprise_extension *e)
 static int library_running(const char *id)
 {
     for (uint32_t i = 0; i < listed_count; i++)
-        if (running(&listed[i]) && same(listed[i].id, id))
+        if (running(i) && same(listed[i].id, id))
             return 1;
     return 0;
 }
@@ -476,7 +483,7 @@ static void uses_text(uint32_t index, char *out, const char *end, uint32_t *coun
     }
 }
 
-/* The extensions whose manifest lists `library`, by name; their count in
+/* The running extensions whose manifest lists `library`, by name; their count in
  * *count. */
 static void users_text(const struct reprise_extension *library, char *out,
                        const char *end, uint32_t *count)
@@ -484,6 +491,8 @@ static void users_text(const struct reprise_extension *library, char *out,
     char *at = put_text(out, end, "");
     *count = 0;
     for (uint32_t i = 0; i < listed_count; i++) {
+        if (is_library(&listed[i]) || !running(i))
+            continue;
         const char *id;
         for (uint32_t n = 0; (id = (reprise_extension_library)(core_index[i], n, NULL));
              n++)
@@ -592,7 +601,7 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
                   : rv_text(self, RV_TEXT_STOCK(none))};
     }
     rows[count++] = (struct page_row){rv_text(self, RV_TEXT(file)), file_name(&e)};
-    if (running(&e)) {
+    if (running(page)) {
         char live[16], peak[16];
         put_size(live, live + sizeof live, e.live);
         put_size(peak, peak + sizeof peak, e.peak);
@@ -600,7 +609,7 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
         rows[count++] = (struct page_row){rv_text(self, RV_TEXT(memory)), memory};
     }
     int highlighted = -1;
-    int switch_state = running(&e) ? logging(core_index[page]) : 0;
+    int switch_state = logging(core_index[page]);
     if (switch_state) {
         highlighted = count;
         rows[count++] = (struct page_row){
