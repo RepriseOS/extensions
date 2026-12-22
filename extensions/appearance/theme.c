@@ -66,16 +66,10 @@ static int name_valid(const uint8_t *text, uint32_t size)
     return 1;
 }
 
-/* The header (RVT_HEADER_BYTES) with its fields checked: magic, version,
- * header size, checksum, fingerprint, appearances and name. The id is the
- * caller's to compare. */
-static int header_read(struct rv_file *file, uint8_t *header)
+/* The header's fields checked: magic, version, header size, checksum,
+ * fingerprint, appearances and name. The id is the caller's to compare. */
+static int header_valid(const uint8_t *header)
 {
-    uint32_t got = 0;
-    if (rv_file_seek(self, file, 0) != RV_OK ||
-        rv_file_read(self, file, header, RVT_HEADER_BYTES, &got) != RV_OK ||
-        got != RVT_HEADER_BYTES)
-        return 0;
     uint8_t zero[4] = {0};
     uint32_t computed = crc32_update(0xffffffffu, header, RVT_HEADER_CRC);
     computed = crc32_update(computed, zero, 4);
@@ -91,6 +85,15 @@ static int header_read(struct rv_file *file, uint8_t *header)
                    RVT_FINGERPRINT_BYTES) &&
            mask && !(mask & ~(uint32_t)(RVT_APPEARANCE_LIGHT | RVT_APPEARANCE_DARK)) &&
            name_valid(header + RVT_HEADER_NAME, RVT_NAME_BYTES);
+}
+
+/* The header (RVT_HEADER_BYTES) read and checked. */
+static int header_read(struct rv_file *file, uint8_t *header)
+{
+    uint32_t got = 0;
+    return rv_file_seek(self, file, 0) == RV_OK &&
+           rv_file_read(self, file, header, RVT_HEADER_BYTES, &got) == RV_OK &&
+           got == RVT_HEADER_BYTES && header_valid(header);
 }
 
 /* The light or dark pack's place from a checked header: 0 when the header
@@ -164,18 +167,23 @@ static int theme_file_open(const char *id, struct rv_file **file)
 int look_file_open(const struct look *look, struct rv_file **file)
 {
     if (look->id[0])
-        return theme_file_open(look->id, file);
+        return id_valid(look->id) && theme_file_open(look->id, file);
     return rv_asset_open(self, RESERVED_ID, file) == RV_OK;
+}
+
+int look_header_place(const uint8_t *header, struct look *look, struct pack_place *pack)
+{
+    if (!header_valid(header) ||
+        (look->id[0] && memcmp(header + RVT_HEADER_ID, look->id, RVT_ID_BYTES)))
+        return 0;
+    look->header_crc = le32(header + RVT_HEADER_CRC);
+    return pack_place(header, look->dark, pack);
 }
 
 int look_pack_place(struct rv_file *file, struct look *look, struct pack_place *pack)
 {
     uint8_t header[RVT_HEADER_BYTES];
-    if (!header_read(file, header) ||
-        (look->id[0] && memcmp(header + RVT_HEADER_ID, look->id, RVT_ID_BYTES)))
-        return 0;
-    look->header_crc = le32(header + RVT_HEADER_CRC);
-    return pack_place(header, look->dark, pack);
+    return header_read(file, header) && look_header_place(header, look, pack);
 }
 
 int theme_file_matches(const char *id, uint32_t crc)
@@ -255,24 +263,35 @@ uint32_t theme_scan(struct theme_entry *out, uint32_t capacity, int *overflow)
     return kept;
 }
 
+enum theme_result theme_header(const uint8_t *header, const char *id, int dark,
+                               struct look *look, struct pack_place *pack)
+{
+    enum theme_result result = THEME_OK;
+    if (!header_valid(header) || !header_look(header, id, look))
+        return THEME_UNAVAILABLE;
+    if (!(look->appearances & (dark ? RVT_APPEARANCE_DARK : RVT_APPEARANCE_LIGHT))) {
+        dark = !dark;
+        result = THEME_NOT_IN_APPEARANCE;
+    }
+    look->dark = dark;
+    return pack_place(header, dark, pack) ? result : THEME_UNAVAILABLE;
+}
+
 enum theme_result theme_open(const char *id, int dark, struct rv_file **file,
                              struct look *look, struct pack_place *pack)
 {
     uint8_t header[RVT_HEADER_BYTES];
-    enum theme_result result = THEME_OK;
+    uint32_t got = 0;
+    enum theme_result result = THEME_UNAVAILABLE;
     *file = NULL;
     if (!id_valid(id) || !theme_file_open(id, file))
         return THEME_UNAVAILABLE;
-    if (header_read(*file, header) && header_look(header, id, look)) {
-        if (!(look->appearances &
-              (dark ? RVT_APPEARANCE_DARK : RVT_APPEARANCE_LIGHT))) {
-            dark = !dark;
-            result = THEME_NOT_IN_APPEARANCE;
-        }
-        look->dark = dark;
-        if (pack_place(header, dark, pack))
-            return result;
-    }
+    if (rv_file_seek(self, *file, 0) == RV_OK &&
+        rv_file_read(self, *file, header, RVT_HEADER_BYTES, &got) == RV_OK &&
+        got == RVT_HEADER_BYTES)
+        result = theme_header(header, id, dark, look, pack);
+    if (result != THEME_UNAVAILABLE)
+        return result;
     rv_file_close(self, *file);
     *file = NULL;
     return THEME_UNAVAILABLE;
