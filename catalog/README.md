@@ -7,6 +7,8 @@ Keep your extension in your own public GitHub repository. Open one PR adding its
 repo = "your-name/my-extension"
 ```
 
+Use the SDK's names for every Apple function, data address, offset and resource id, as [Firmware symbols](https://github.com/RepriseOS/repriseos/blob/main/rvx-sdk/docs/firmware-symbols.md) describes. Add a missing name to RepriseOS/reversing first. From this repository, `SDK=/path/to/rvx-sdk python3 tests/test_firmware_bindings.py /path/to/extension` lists numeric addresses that have an SDK name. It also checks the manifest sites.
+
 In the PR, briefly describe the extension and link the source and release. The submission check validates the registry format, the tagged manifests, the package, its dependencies and its images.
 
 Publish a stable GitHub Release tagged `v1.0.0` with a `my-extension.rvx` asset. The tagged source must contain the matching SDK `manifest.toml` and a `listing.toml` alongside it. The SDK packs the Notice and Licence pages of `credits.toml` beside the manifest. Settings > RepriseOS Info shows them. The submission check warns about a package without a Notice page. For monorepos, set `path` and `tag_prefix` as in the first-party entries. Publish a higher version for subsequent updates, including artwork or copy changes.

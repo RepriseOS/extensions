@@ -32,7 +32,7 @@ struct osos_media_entry {
 };
 
 struct osos_media_record {
-    uint8_t reserved[0x24];
+    uint8_t reserved[MediaRecord_entries];
     struct osos_media_entry *entries;
 };
 
@@ -51,13 +51,24 @@ struct osos_playback_list {
 
 struct osos_player {
     uintptr_t *vtable;
-    uint8_t reserved[0x50];
+    uint8_t reserved[MediaPlayer_current_track - sizeof(uintptr_t *)];
     void *current, *prepared;
     int current_index;
     struct osos_playback_list playback;
-    uint8_t reserved_74[0x8d4];
+    uint8_t padding[MediaPlayer_playback_source - MediaPlayer_playback_view -
+                    sizeof(struct osos_playback_list)];
     void *playback_source;
 };
+
+#if UINTPTR_MAX == UINT32_MAX
+_Static_assert(offsetof(struct osos_player, current) == MediaPlayer_current_track, "current");
+_Static_assert(offsetof(struct osos_player, prepared) == MediaPlayer_prepared_track, "prepared");
+_Static_assert(offsetof(struct osos_player, current_index) == MediaPlayer_current_index, "index");
+_Static_assert(offsetof(struct osos_player, playback) == MediaPlayer_playback_view, "view");
+_Static_assert(sizeof(struct osos_playback_list) ==
+                   MediaPlayer_source_view - MediaPlayer_playback_view, "view size");
+_Static_assert(sizeof(struct osos_media_entry) == MediaEntry_size, "media entry");
+#endif
 
 struct osos_native_string {
     uintptr_t *vtable;
@@ -70,11 +81,11 @@ struct osos_path {
 };
 
 enum osos_media_text {
-    OSOS_MEDIA_TITLE = 0x50,
-    OSOS_MEDIA_ALBUM = 0x54,
-    OSOS_MEDIA_ARTIST = 0x58,
-    OSOS_MEDIA_GENRE = 0x60,
-    OSOS_MEDIA_COMPOSER = 0x64,
+    OSOS_MEDIA_TITLE = MediaItem_title_method,
+    OSOS_MEDIA_ALBUM = MediaItem_album_method,
+    OSOS_MEDIA_ARTIST = MediaItem_artist_method,
+    OSOS_MEDIA_GENRE = MediaItem_genre_method,
+    OSOS_MEDIA_COMPOSER = MediaItem_composer_method,
 };
 
 static inline uintptr_t osos_method(void *object, unsigned int offset)
@@ -84,50 +95,43 @@ static inline uintptr_t osos_method(void *object, unsigned int offset)
 
 static inline struct osos_player *osos_player_get(void)
 {
-    typedef struct osos_player *(*get_instance)(void);
-    return ((get_instance)ADDR_MediaPlayer_GetInstance)();
+    return MediaPlayer_GetInstance();
 }
 
 static inline int osos_media_item_valid(struct osos_media_item *item)
 {
-    typedef int (*fn)(struct osos_media_item *);
-    return ((fn)ADDR_MediaItem_IsValid)(item);
+    return MediaItem_IsValid((struct MediaItem *)item);
 }
 
 static inline struct osos_media_entry *osos_list_root(struct osos_media_list *list)
 {
-    return *(struct osos_media_entry **)((uint8_t *)list + 0x40);
+    return *(struct osos_media_entry **)((uint8_t *)list + MediaList_root);
 }
 
 static inline int osos_playback_list_valid(struct osos_playback_list *list)
 {
-    typedef int (*fn)(struct osos_playback_list *);
-    return ((fn)ADDR_MediaListView_IsValid)(list);
+    return MediaListView_IsValid(list);
 }
 
 static inline void osos_native_string_init(struct osos_native_string *string)
 {
-    typedef struct osos_native_string *(*fn)(struct osos_native_string *);
-    ((fn)ADDR_NativeString_InitEmpty)(string);
+    NativeString_InitEmpty((struct NativeString *)string);
 }
 
 static inline void osos_native_string_destroy(struct osos_native_string *string)
 {
-    typedef struct osos_native_string *(*fn)(struct osos_native_string *);
-    ((fn)ADDR_NativeString_Destroy)(string);
+    NativeString_Destroy((struct NativeString *)string);
 }
 
 static inline const char *osos_native_string_data(struct osos_native_string *string)
 {
-    typedef char *(*fn)(struct osos_native_string *);
-    return ((fn)ADDR_NativeString_GetUtf8)(string);
+    return NativeString_GetUtf8((struct NativeString *)string);
 }
 
 static inline void osos_native_string_assign_utf16(struct osos_native_string *string,
                                                    const uint16_t *text, int32_t units)
 {
-    typedef void (*fn)(struct osos_native_string *, const uint16_t *, int32_t);
-    ((fn)ADDR_NativeString_AssignUtf16)(string, text, units);
+    NativeString_AssignUtf16((struct NativeString *)string, text, units);
 }
 
 static inline void osos_media_item_text(struct osos_media_item *item,
@@ -141,47 +145,41 @@ static inline void osos_media_item_text(struct osos_media_item *item,
 static inline int osos_file_open(const struct osos_path *path, uint32_t mode,
                                  void **handle)
 {
-    typedef int (*fn)(const struct osos_path *, uint32_t, uint32_t, void **);
-    return ((fn)ADDR_File_OpenLegacyPath)(path, 0x64617461, mode, handle);
+    return File_OpenLegacyPath((void *)path, 0x64617461, mode, handle);
 }
 
 static inline int osos_file_read(void *handle, void *data, uint32_t bytes,
                                  uint32_t *read)
 {
-    typedef int (*fn)(void *, void *, uint32_t, uint32_t, uint32_t *);
-    return ((fn)ADDR_File_ReadLegacyHandle)(handle, data, bytes, 0, read);
+    return File_ReadLegacyHandle(handle, data, bytes, 0, read);
 }
 
 static inline int osos_file_write(void *handle, const void *data, uint32_t bytes,
                                   uint32_t *written)
 {
-    typedef int (*fn)(void *, const void *, uint32_t, uint32_t, uint32_t *);
-    return ((fn)ADDR_File_WriteLegacyHandle)(handle, data, bytes, 1, written);
+    return File_WriteLegacyHandle(handle, data, bytes, 1, written);
 }
 
 static inline int osos_file_seek(void *handle, uint64_t offset, int origin)
 {
-    typedef int (*fn)(void *, uint64_t, int);
-    return ((fn)ADDR_File_SeekLegacyHandle64)(handle, offset, origin);
+    return File_SeekLegacyHandle64(handle, offset, origin);
 }
 
 static inline void osos_file_close(void *handle)
 {
-    typedef int (*fn)(void *);
-    ((fn)ADDR_File_CloseLegacyHandle)(handle);
+    File_CloseLegacyHandle(handle);
 }
 
 static inline int osos_file_delete(const struct osos_path *path)
 {
-    typedef int (*fn)(const struct osos_path *);
-    return ((fn)ADDR_File_DeleteLegacyPath)(path);
+    return File_DeleteLegacyPath((void *)path);
 }
 
 static inline uint32_t osos_media_item_sample_rate(const struct osos_media_item *item)
 {
     if (!item->record)
         return 0;
-    uint32_t bits = *(const uint32_t *)((const uint8_t *)item->record + 0x74);
+    uint32_t bits = *(const uint32_t *)((const uint8_t *)item->record + MediaRecord_sample_rate);
     int exponent = (int)((bits >> 23) & 0xff) - 127;
     if (bits >> 31 || exponent < 0 || exponent > 23)
         return 0;
@@ -199,44 +197,37 @@ static inline void osos_path_init(struct osos_path *path, const char *name)
 
 static inline void osos_clock_read(void *clock)
 {
-    typedef void (*fn)(void *);
-    ((fn)ADDR_RTC_ReadDateTime)(clock);
+    RTC_ReadDateTime(clock);
 }
 
 static inline uint32_t osos_clock_seconds(void *clock)
 {
-    typedef uint32_t (*fn)(void *, int);
-    return ((fn)0x08088dfc)(clock, 1);
+    return DateTime_ToUnixSeconds(clock, 1);
 }
 
 static inline uint32_t osos_clock_mac_seconds(void *clock)
 {
-    typedef uint32_t (*fn)(void *, int);
-    return ((fn)0x0809ff40)(clock, 1);
+    return DateTime_ToHfsSeconds(clock, 1);
 }
 
 static inline uint32_t osos_playback_clock(void)
 {
-    typedef uint32_t (*fn)(void);
-    return ((fn)0x0802d368)();
+    return SocTimer_ReadCounter_thunk();
 }
 
 static inline int osos_player_is_shuffled(struct osos_player *player)
 {
-    typedef int (*fn)(struct osos_player *);
-    return ((fn)0x081730d0)(player);
+    return MediaPlayer_IsShuffleEnabled(player);
 }
 
 static inline int osos_player_is_repeat_one(struct osos_player *player)
 {
-    typedef int (*fn)(struct osos_player *);
-    return ((fn)ADDR_MediaPlayer_IsRepeatOne)(player);
+    return MediaPlayer_IsRepeatOne(player);
 }
 
 static inline int osos_player_is_repeat_all(struct osos_player *player)
 {
-    typedef int (*fn)(struct osos_player *);
-    return ((fn)ADDR_MediaPlayer_IsRepeatAll)(player);
+    return MediaPlayer_IsRepeatAll(player);
 }
 
 #define OSOS_MEDIA_GETTER(name, type, slot)                                            \
@@ -245,13 +236,13 @@ static inline int osos_player_is_repeat_all(struct osos_player *player)
         typedef type (*fn)(struct osos_media_item *);                                  \
         return ((fn)osos_method(item, slot))(item);                                    \
     }
-OSOS_MEDIA_GETTER(duration, uint32_t, 0xa0)
-OSOS_MEDIA_GETTER(bitrate, uint16_t, 0xb0)
-OSOS_MEDIA_GETTER(year, uint16_t, 0xb4)
-OSOS_MEDIA_GETTER(rating, int32_t, 0xb8)
-OSOS_MEDIA_GETTER(track, uint16_t, 0xbc)
-OSOS_MEDIA_GETTER(disc, uint16_t, 0xc0)
-OSOS_MEDIA_GETTER(play_count, uint32_t, 0xc4)
-OSOS_MEDIA_GETTER(skip_count, uint32_t, 0xcc)
+OSOS_MEDIA_GETTER(duration, uint32_t, MediaItem_duration_method)
+OSOS_MEDIA_GETTER(bitrate, uint16_t, MediaItem_bitrate_method)
+OSOS_MEDIA_GETTER(year, uint16_t, MediaItem_year_method)
+OSOS_MEDIA_GETTER(rating, int32_t, MediaItem_rating_method)
+OSOS_MEDIA_GETTER(track, uint16_t, MediaItem_track_number_method)
+OSOS_MEDIA_GETTER(disc, uint16_t, MediaItem_disc_number_method)
+OSOS_MEDIA_GETTER(play_count, uint32_t, MediaItem_play_count_method)
+OSOS_MEDIA_GETTER(skip_count, uint32_t, MediaItem_skip_count_method)
 
 #undef OSOS_MEDIA_GETTER
