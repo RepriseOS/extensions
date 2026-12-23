@@ -244,6 +244,19 @@ static uint32_t disk_mode_exit(const void *next)
     return rv_hook_next(next, 0, 0, 0, 0, 0, 0);
 }
 
+// Full sleep restarts the microsecond counter, so the old deadline is wrong.
+// Start the minute timer again and read the schedule one second after the wake.
+static uint32_t full_sleep(uint32_t mode, const void *next)
+{
+    uint32_t wake_flags = rv_hook_next(next, mode, 0, 0, 0, 0, 0);
+    if (timer) {
+        rv_timer_cancel(self, &timer);
+        timer = rv_timer_start(self, 60 * 1000, 1, tick, NULL);
+        rv_timer_start(self, 1000, 0, tick, NULL);
+    }
+    return wake_flags;
+}
+
 /* The hooks bound in every look, the Menu Covers and Now Playing Cover hooks
  * among them; the draw hooks are bound while a look is on. */
 static const struct rv_hook hooks[] = {
@@ -254,6 +267,7 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_AlbumArt_RendererDraw_call, flat_cover_renderer_draw),
     RV_HOOK_FILTER(RV_SITE_AlbumArt_EdgeLines_call, flat_cover_edge_lines),
     RV_HOOK_FILTER(RV_SITE_DiskModeExit_PopToMainScreen_call, disk_mode_exit),
+    RV_HOOK_FILTER(RV_SITE_Sleep_Request_call, full_sleep),
 };
 
 /* The core stops the timer itself as the module unloads. */
