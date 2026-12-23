@@ -86,9 +86,23 @@ static const char *pane_caption(const struct rv_context *ctx)
     return night_shift_caption();
 }
 
+// Full sleep restarts the microsecond counter, so the old deadline is wrong.
+// Start the minute timer again and read the schedule one second after the wake.
+static uint32_t full_sleep(uint32_t mode, const void *next)
+{
+    uint32_t wake_flags = rv_hook_next(next, mode, 0, 0, 0, 0, 0);
+    if (timer) {
+        rv_timer_cancel(self, &timer);
+        timer = rv_timer_start(self, 60 * 1000, 1, tick, NULL);
+        rv_timer_start(self, 1000, 0, tick, NULL);
+    }
+    return wake_flags;
+}
+
 static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_DisplayPipe_Init_SetGammaTables_call,
                    night_shift_init_gamma),
+    RV_HOOK_FILTER(RV_SITE_Sleep_Request_call, full_sleep),
 };
 
 static const struct rv_menu_entry entries[] = {
