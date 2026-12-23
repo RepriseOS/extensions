@@ -5,7 +5,6 @@
  * Alarms > Sleep Timer sets, and returns to Now Playing. While the timer runs,
  * Now Playing shows the minutes left and a moon before the shuffle icon. */
 
-#include "osos-2.0.5.h"
 #include "rv_api.h"
 #include "rv_libc.h"
 #include "rv_ui.h"
@@ -18,19 +17,18 @@ static uint32_t shown; /* minutes Now Playing shows, 0 for none */
 static char label[16];
 static char left[8];
 
-static void *service(void)
-{
-    return AlarmsService_Get();
-}
-
 static uint32_t active_choice(void)
 {
-    return RV_FIELD(service(), AlarmsService_sleep_timer_choice, uint32_t);
+    int choice = 0;
+    rv_sleep_timer_get(&choice, NULL);
+    return (uint32_t)choice;
 }
 
 static uint32_t remaining(void)
 {
-    return RV_FIELD(App, App_sleep_timer_remaining, uint32_t);
+    uint32_t minutes = 0;
+    rv_sleep_timer_get(NULL, &minutes);
+    return minutes;
 }
 
 static void tick(void *arg)
@@ -70,7 +68,7 @@ static const char *minutes_left(const struct rv_context *ctx)
 static uint32_t count(const struct rv_context *ctx)
 {
     (void)ctx;
-    return RV_FIELD(service(), AlarmsService_sleep_timer_choice_count, uint32_t);
+    return (uint32_t)rv_sleep_timer_count();
 }
 
 static const char *row(const struct rv_context *ctx, uint32_t index,
@@ -78,20 +76,17 @@ static const char *row(const struct rv_context *ctx, uint32_t index,
 {
     (void)ctx;
     *detail = NULL;
-    const uint8_t *choices =
-        RV_FIELD(service(), AlarmsService_sleep_timer_choices, const uint8_t *);
-    uint32_t minutes = RV_FIELD(choices + index * SleepTimerChoice_bytes,
-                                SleepTimerChoice_minutes, uint32_t);
-    if (!minutes)
+    int minutes = rv_sleep_timer_minutes((int)index);
+    if (minutes <= 0)
         return rv_text(self, RV_TEXT_STOCK(off));
-    rv_format(label, sizeof label, rv_text(self, RV_TEXT(minutes)), minutes);
+    rv_format(label, sizeof label, rv_text(self, RV_TEXT(minutes)), (uint32_t)minutes);
     return label;
 }
 
 static int choose(const struct rv_context *ctx, uint32_t index)
 {
     (void)ctx;
-    AlarmsService_SelectSleepTimer(service(), index);
+    rv_sleep_timer_set((int)index);
     rv_ui_refresh(self, NULL);
     return 1;
 }
