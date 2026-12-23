@@ -1,7 +1,7 @@
 id = "playback-log"
 name = "Playback Log"
 description = "Write a scrobbler log and detailed listening reports of what you play."
-version = "0.4.1"
+version = "0.4.2"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "sm1.h"
+#include "osos-2.0.5.h"
 #include "decode.h"
 #include "rv_api.h"
 #include "sm1_image.h"
@@ -20,7 +21,7 @@ uint32_t sm1_init_image(const void *next)
 {
     /* MeCCA's configure stores the actual stream id at singleton + 0x18.
      * The queued next track may already have an open parser here. */
-    const volatile uint32_t *id = (const volatile uint32_t *)0x220106f4;
+    const volatile uint32_t *id = (const volatile uint32_t *)(ADDR_MeCCADecoder_instance + MeCCADecoder_stream_id);
     uint32_t stream = *id;
     loading_id = UINT32_MAX;
     if (decoder_sm1_stream(stream)) {
@@ -35,7 +36,7 @@ uint32_t sm1_init_image(const void *next)
 
 uint32_t sm1_decode_image(const void *next)
 {
-    uint32_t id = *(const volatile uint32_t *)0x220106f4;
+    uint32_t id = *(const volatile uint32_t *)(ADDR_MeCCADecoder_instance + MeCCADecoder_stream_id);
     if (loading_id == id && decoder_sm1_stream(id)) {
         loading_id = UINT32_MAX;
         return (uint32_t)(uintptr_t)selected_image;

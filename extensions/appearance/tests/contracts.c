@@ -217,20 +217,20 @@ static uint8_t picker[View_bytes], selection_view[View_bytes];
 
 void *View_FindViewById(void *view, uint32_t id)
 {
-    assert(view == picker && id == 0x0dad0263);
+    assert(view == picker && id == RES_DateTimePicker_Focus);
     return selection_view;
 }
 
 /* The navigator's top controller, on the main menu while `on_main` is set. */
 static uint8_t host_navigator[Navigator_top_controller + 8];
-static uint8_t host_controller[MainMediaMenuController_screen_definition +
+static uint8_t host_controller[MainMediaMenuScreenController_screen_definition +
                                ScreenDefinition_screen + 4];
 static int on_main = 1;
 
 void *Navigator_Get(void)
 {
     RV_FIELD(host_navigator, Navigator_top_controller, uint8_t *) = host_controller;
-    RV_FIELD(host_controller + MainMediaMenuController_screen_definition,
+    RV_FIELD(host_controller + MainMediaMenuScreenController_screen_definition,
              ScreenDefinition_screen, uint32_t) =
         on_main ? RES_MainMenus_Main_Screen : RES_Settings_Legal_Screen;
     return host_navigator;

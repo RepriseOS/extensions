@@ -222,9 +222,9 @@ static int instance_plug_visible(void *view)
 
 static int any_plug_visible(void)
 {
-    int32_t count = RV_FIELD(PowerStatusView_Instances, PtrArray_count, int32_t);
+    int32_t count = RV_FIELD(PowerStatusView_Instances, Array_count, int32_t);
     void *const *items =
-        RV_FIELD(PowerStatusView_Instances, PtrArray_items, void *const *);
+        RV_FIELD(PowerStatusView_Instances, Array_storage, void *const *);
     if (!items)
         return 0;
     for (int32_t i = 0; i < count; i++) {
@@ -239,7 +239,7 @@ static uint8_t read_charge_mode(void *hint_view)
     int plug = hint_view ? instance_plug_visible(hint_view) : any_plug_visible();
     if (plug)
         return BATTERY_MODE_FULL;
-    uint32_t state = Power_GetChargeUiState();
+    uint32_t state = Power_GetChargeState();
     if (state == CHARGE_UI_FULL)
         return BATTERY_MODE_FULL;
     if (state == CHARGE_UI_CHARGING)
@@ -254,8 +254,8 @@ static int read_percent(void *hint_view, int force_sample)
         return estimator.displayed;
 
     uint32_t raw = 0;
-    int adc_ok = (Battery_ReadRawAdc(&raw) == 0 && raw <= BATTERY_ADC_MAX);
-    int high_load = Battery_IsHighLoadActive() != 0;
+    int adc_ok = (Battery_ReadAdc(&raw) == 0 && raw <= BATTERY_ADC_MAX);
+    int high_load = Battery_IsPmuReg1aBit0Set() != 0;
     int pct = battery_estimator_step(&estimator, raw, adc_ok, mode, high_load);
     if (pct >= 0)
         return pct;
@@ -339,9 +339,9 @@ static void fit_view(void *view)
 
 static void refresh_all_views(void)
 {
-    int32_t count = RV_FIELD(PowerStatusView_Instances, PtrArray_count, int32_t);
+    int32_t count = RV_FIELD(PowerStatusView_Instances, Array_count, int32_t);
     void *const *items =
-        RV_FIELD(PowerStatusView_Instances, PtrArray_items, void *const *);
+        RV_FIELD(PowerStatusView_Instances, Array_storage, void *const *);
     if (!items)
         return;
     for (int32_t i = 0; i < count; i++) {
@@ -359,9 +359,9 @@ static void refresh_all_views(void)
 static rv_color resolve_text_color(void *view)
 {
     uint32_t id = RV_FIELD(view, View_id, uint32_t);
-    if (id == RES_StatusBarWhite_Battery_View)
+    if (id == RES_StatusBarWhite_Battery)
         return rv_gfx_stock_text(0xff000000u);
-    if (id == RES_StatusBar_Battery_View) {
+    if (id == RES_NowPlaying_Battery_ImageView) {
         const uint8_t *bar = ResourceService_GetBitmap(UI_GetResourceService(),
                                                        RES_NowPlaying_StatusBar_Image);
         return battery_percent_dark_bar_color(bar, rv_gfx_color(RV_COLOR_TEXT),
@@ -468,7 +468,7 @@ static void setting_changed(uint16_t key)
 
     if (!poll_timer)
         poll_timer = rv_timer_start(self, POLL_MS, 1, poll_tick, NULL);
-    int32_t count = RV_FIELD(PowerStatusView_Instances, PtrArray_count, int32_t);
+    int32_t count = RV_FIELD(PowerStatusView_Instances, Array_count, int32_t);
     if (count > 0) {
         update_cached_percent(NULL, key == RV_SETTING_KEY_ALL);
         refresh_all_views();
