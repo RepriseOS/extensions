@@ -234,7 +234,7 @@ static int open_fat(struct fat_search *dir, void *disk, struct path *path)
     dir_error = "FAT search returned no entry";
     memcpy(path->name + length, "\\*.*", 5);
 
-    uint32_t pattern[2];
+    uint32_t pattern[NativePath_bytes / 4];
     NativePath_InitUtf8((void *)pattern, path->name);
     FatVolume_ToDrivePath(disk, (void *)pattern);
     dir->available = Fat_FindFirst(dir->record, NativeString_GetUtf8((void *)pattern));
@@ -246,7 +246,7 @@ static int open_hfs(struct hfs_search *dir, void *disk, const char *path)
 {
     /* The 108-byte catalog info takes an optional output pointer at +18. */
     _Alignas(4) uint8_t info[108] = {0};
-    uint32_t name[2];
+    uint32_t name[NativePath_bytes / 4];
     NativePath_InitUtf8((void *)name, path);
     int rc = HfsVolume_GetInfo(disk, (void *)name, info);
     NativePath_Destroy((void *)name);
@@ -415,23 +415,23 @@ void ls_closedir(void *handle)
     rv_free(sync_self, dir);
 }
 
-/* RTC DateTime layout: [0]=sec, [1]=min, [2]=hour, [3]=day, [4]=month, [6..7]=year LE. */
 uint32_t sync_time(void)
 {
-    uint8_t dt[16];
+    uint8_t dt[DateTime_bytes] __attribute__((aligned(4)));
     int y, m, d;
     long days;
     memset(dt, 0, sizeof dt);
     RTC_ReadDateTime((struct DateTime *)dt);
-    y = dt[6] | (dt[7] << 8);
-    m = dt[4];
-    d = dt[3];
+    y = dt[DateTime_year] | (dt[DateTime_year + 1] << 8);
+    m = dt[DateTime_month];
+    d = dt[DateTime_day];
     if (y < 1970) y = 2009;
     if (m < 1 || m > 12) m = 1;
     if (d < 1 || d > 31) d = 1;
     if (m <= 2) { y--; m += 12; }
     days = 365L * y + y / 4 - y / 100 + y / 400 + (153L * (m - 3) + 2) / 5 + d - 719469;
-    return (uint32_t)(days * 86400L + dt[2] * 3600L + dt[1] * 60L + dt[0]);
+    return (uint32_t)(days * 86400L + dt[DateTime_hour] * 3600L +
+                      dt[DateTime_minute] * 60L + dt[DateTime_second]);
 }
 
 

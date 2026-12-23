@@ -813,9 +813,9 @@ uint32_t decoder_on_select(uint32_t slot, uint32_t format, const void *hook)
     startup_format(live.format.rate, live.format.bits, live.format.rate >> live.rate.stages);
 
     uint32_t native[0x54 / sizeof(uint32_t)] = {0};
-    memcpy(native, (const void *)format, 0x2c);
+    memcpy(native, (const void *)format, AudioDecodeFormat_alac_config);
     uint8_t *fields = (uint8_t *)native;
-    native[0] = 3;
+    native[AudioDecodeFormat_codec / 4] = MediaTrackCodec_ALAC;
     raw_order = stream_pcm_order(live.stream_id);
     if (!live.native) {
         uint32_t cap = live.sm1_fir      ? SM1_FIR_FRAMES
@@ -825,7 +825,7 @@ uint32_t decoder_on_select(uint32_t slot, uint32_t format, const void *hook)
         if (live.per_read > cap)
             live.per_read = cap;
     }
-    native[0x28 / 4] = live.per_read;
+    native[AudioDecodeFormat_frames_per_read / 4] = live.per_read;
     fields[0x2c] = 16;
     fields[0x2d] = 40;
     fields[0x2e] = 10;

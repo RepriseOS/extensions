@@ -28,13 +28,6 @@ enum { FORMAT_SCROBBLER, FORMAT_DETAILED, FORMAT_BOTH };
 enum { FILE_TSV, FILE_CSV };
 
 #define LOG_VERSION "3"
-/* Native track session states: 5 = counted at the natural end, 6 = finished. */
-#define SESSION_PLAYED 5
-#define SESSION_FINISHED 6
-/* Song record field: iTunes persistent ID (64-bit). */
-#define RECORD_PERSISTENT_ID_OFFSET 0x110
-/* Native file object: size in bytes. */
-#define FILE_SIZE_OFFSET 0x20
 #define MAC_EPOCH_OFFSET 2082844800u
 #define NO_ROW 0xff
 
@@ -248,7 +241,7 @@ static int detailed_header_matches(const struct output *out,
     void *handle;
     if (osos_file_open(path, 1, &handle) != 0)
         return 0;
-    if (!*(uint32_t *)((uint8_t *)handle + FILE_SIZE_OFFSET)) {
+    if (!*(uint32_t *)((uint8_t *)handle + FileHandle_size)) {
         osos_file_close(handle);
         return 0;
     }
@@ -283,13 +276,13 @@ static void write_line(const struct output *out, unsigned output)
     uint32_t written = 0;
     if (osos_file_open(&path, 2, &handle) != 0)
         return;
-    if (!header_matches && *(uint32_t *)((uint8_t *)handle + FILE_SIZE_OFFSET)) {
+    if (!header_matches && *(uint32_t *)((uint8_t *)handle + FileHandle_size)) {
         failed_outputs |= output;
         osos_file_close(handle);
         return;
     }
     if (osos_file_seek(handle, 0, 2) == 0) {
-        if (!*(uint32_t *)((uint8_t *)handle + FILE_SIZE_OFFSET) &&
+        if (!*(uint32_t *)((uint8_t *)handle + FileHandle_size) &&
             (osos_file_write(handle, header, bytes, &written) != 0 ||
              written != bytes)) {
             failed_outputs |= output;
@@ -330,15 +323,19 @@ static void observe(struct osos_player *player)
     if (current != listening.object ||
         (current && current->item.record != listening.record) ||
         (current && listening.finalized &&
-         (current->state == 3 || current->state == 4))) {
+         (current->state == MediaTrackState_Started ||
+          current->state == MediaTrackState_StartedLoaded))) {
         listening.object = current;
         listening.record = current ? current->item.record : NULL;
         listening.listened_ms = listening.remainder = 0;
         listening.started = listening.finalized = 0;
     }
     const uint8_t *state = (const uint8_t *)player;
-    listening.running = current && !listening.finalized && state[0x93d] == 1 &&
-                        !state[0x93e] && (current->state == 3 || current->state == 4);
+    listening.running = current && !listening.finalized &&
+                        state[MediaPlayer_play_state] == 1 &&
+                        !state[MediaPlayer_scan_direction] &&
+                        (current->state == MediaTrackState_Started ||
+                         current->state == MediaTrackState_StartedLoaded);
     if (listening.running && !listening.started) {
         clock_now(&listening.start_local, &listening.start_utc);
         listening.started = 1;
@@ -439,7 +436,7 @@ static void detailed_column(unsigned column, const struct log_record *record)
                                                   : "change");
         break;
     case PLAYBACK_LOG_COLUMN_APPLE:
-        field_text(record->state == SESSION_PLAYED ||
+        field_text(record->state == MediaTrackState_Counted ||
                            record->plays > record->plays_before
                        ? "played"
                    : record->skips > record->skips_before ? "skipped"
@@ -507,8 +504,8 @@ static void detailed_column(unsigned column, const struct log_record *record)
         break;
     case PLAYBACK_LOG_COLUMN_PERSISTENT_ID:
         if (item->record) {
-            const uint32_t *id = (const uint32_t *)((uint8_t *)item->record +
-                                                    RECORD_PERSISTENT_ID_OFFSET);
+            const uint32_t *id =
+                (const uint32_t *)((uint8_t *)item->record + MediaRecord_dbid);
             hex(id[1]);
             hex(id[0]);
         }
@@ -550,7 +547,9 @@ static void log_session(struct osos_media_item *item, uint8_t state, uint32_t po
     uint32_t elapsed = listening.listened_ms;
     if (!elapsed)
         return;
-    uint32_t kind = item->record ? *(uint32_t *)((uint8_t *)item->record + 0xbc) : 0;
+    uint32_t kind =
+        item->record ? *(uint32_t *)((uint8_t *)item->record + MediaRecord_media_kind)
+                     : 0;
     if (!playback_log_includes(kind, out->podcasts, out->audiobooks))
         return;
     if (out->outputs & PLAYBACK_LOG_SCROBBLER)
@@ -601,7 +600,8 @@ static void finish(struct track_session *session_object, uint32_t position,
         tick(osos_playback_clock());
     int logged = on && session_object && session_object == player->current &&
                  session_object == listening.object && listening.started &&
-                 !listening.finalized && session_object->state != SESSION_FINISHED &&
+                 !listening.finalized &&
+                 session_object->state != MediaTrackState_Stopped &&
                  osos_media_item_valid(item);
     if (logged) {
         listening.running = 0;
@@ -613,8 +613,9 @@ static void finish(struct track_session *session_object, uint32_t position,
     /* The native finish updates the counters; the item outlives it in the caller. */
     rv_hook_next(next, (uintptr_t)session_object, position, 0, 0, 0, 0);
     if (logged)
-        log_session(item, state, position, state == SESSION_PLAYED ? ENDED_END : ending,
-                    plays, skips);
+        log_session(item, state, position,
+                    state == MediaTrackState_Counted ? ENDED_END : ending, plays,
+                    skips);
 }
 
 /* Next/previous: MediaPlayer_AdvanceTrack can finish the current track itself. */
@@ -662,13 +663,14 @@ static void on_complete(struct track_session *object, const void *next)
         tick(osos_playback_clock());
     int logged = on && object && object == osos_player_get()->current &&
                  object == listening.object && listening.started &&
-                 !listening.finalized && object->state == 4 &&
+                 !listening.finalized &&
+                 object->state == MediaTrackState_StartedLoaded &&
                  osos_media_item_valid(&object->item);
     rv_hook_next(next, (uintptr_t)object, 0, 0, 0, 0, 0);
-    if (logged && object->state == SESSION_PLAYED) {
+    if (logged && object->state == MediaTrackState_Counted) {
         listening.running = 0;
         listening.finalized = 1;
-        log_session(&object->item, SESSION_PLAYED,
+        log_session(&object->item, MediaTrackState_Counted,
                     osos_media_item_duration(&object->item), ENDED_END, 0, 0);
     }
 }

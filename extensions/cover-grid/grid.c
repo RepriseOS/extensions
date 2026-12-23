@@ -218,12 +218,12 @@ static void release_session(void)
  * them; never waits. */
 static const uint8_t *session_cover(int index)
 {
-    uint32_t image[10];
+    uint32_t image[ArtworkSessionImage_bytes / 4];
     uint8_t found = 0;
     if (!grid.session || index < 0)
         return NULL;
     ArtworkSession_GetImage(grid.session, image, index, &found, ArtworkFormat_Cover128);
-    return found ? (const uint8_t *)image[0] : NULL;
+    return found ? (const uint8_t *)image[ArtworkSessionImage_pixels / 4] : NULL;
 }
 
 /* Cover Flow's placeholder cover's pixels and row bytes, or NULL when the

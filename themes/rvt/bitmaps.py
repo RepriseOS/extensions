@@ -15,10 +15,10 @@ import struct
 import zlib
 from collections import Counter
 
-MASK4, MASK8 = 4, 8
-INDEXED8, INDEXED16 = 0x64, 0x65
-RGB565 = 0x565
-BGRA8888 = 0x1888
+MASK4, MASK8 = 4, 8  # BMapFormat_Mask4, BMapFormat_Mask8
+INDEXED8, INDEXED16 = 0x64, 0x65  # BMapFormat_Indexed8, BMapFormat_Indexed16
+RGB565 = 0x565  # BMapFormat_RGB565
+BGRA8888 = 0x1888  # BMapFormat_BGRA8888
 MASK_FORMATS = (MASK4, MASK8)
 PALETTE_FORMATS = (INDEXED8, INDEXED16)
 BGRA_FORMATS = (BGRA8888,)

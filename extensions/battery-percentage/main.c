@@ -175,7 +175,7 @@ static uint32_t preload_digits(uint32_t preloader, uint32_t kind, uint32_t incre
                                const void *next)
 {
     if (!font[0])
-        Font_Construct(font, "Helvetica", FONT_SIZE, 1);
+        Font_Construct(font, "Helvetica", FONT_SIZE, FontStyle_Bold);
     if (font[0] && !ink_h)
         preload_glyphs((void *)preloader, incremental, (void *)font[0], add_digits);
     return rv_hook_next(next, preloader, kind, incremental, 0, 0, 0);

@@ -5,8 +5,8 @@
 #include "reader.h"
 #include "covers.h"
 #include "jpeg/tjpgd.h"
-#ifdef __arm__
 #include "osos-2.0.5.h"
+#ifdef __arm__
 #include "rv_libc.h"
 #define snprintf rv_format
 #else
@@ -22,7 +22,8 @@ enum {
     MAX_SIDE = 8192,
     STRIDE = MAX_SIDE / 8
 };
-static const unsigned format[] = {1055, 1060, 1061, 1068};
+static const unsigned format[] = {ArtworkFormatId_1055, ArtworkFormatId_1060,
+                                  ArtworkFormatId_1061, ArtworkFormatId_1068};
 static const unsigned side[] = {128, 320, 56, 128};
 
 #include "png.h"
@@ -294,7 +295,7 @@ static int layout(struct reader *src, struct layout *out)
                     unsigned bytes = get(row + 20);
                     unsigned height = side[i];
                     /* Some Classic databases use a 56 by 55 small thumbnail. */
-                    if (id == 1061 && bytes == 56 * 55 * 2) height = 55;
+                    if (id == ArtworkFormatId_1061 && bytes == 56 * 55 * 2) height = 55;
                     if ((formats & (1u << i)) || bytes != side[i] * height * 2) {
                         ls_diagnostic("artwork format=%u bytes=%u duplicate=%u", id, bytes, (formats >> i) & 1);
                         return 0;

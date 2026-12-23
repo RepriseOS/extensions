@@ -67,7 +67,37 @@ _Static_assert(offsetof(struct osos_player, current_index) == MediaPlayer_curren
 _Static_assert(offsetof(struct osos_player, playback) == MediaPlayer_playback_view, "view");
 _Static_assert(sizeof(struct osos_playback_list) ==
                    MediaPlayer_source_view - MediaPlayer_playback_view, "view size");
+_Static_assert(offsetof(struct osos_media_entry, list) == MediaEntry_list,
+               "entry list");
+_Static_assert(offsetof(struct osos_media_entry, parent) == MediaEntry_parent,
+               "entry parent");
+_Static_assert(offsetof(struct osos_media_entry, next) == MediaEntry_next,
+               "entry next");
+_Static_assert(offsetof(struct osos_media_entry, previous) == MediaEntry_previous,
+               "entry previous");
+_Static_assert(offsetof(struct osos_media_entry, id) == MediaEntry_id, "entry id");
+_Static_assert(offsetof(struct osos_media_entry, flags) == MediaEntry_flags,
+               "entry flags");
+_Static_assert(offsetof(struct osos_media_entry, song.record) == MediaEntry_song_record,
+               "song record");
+_Static_assert(offsetof(struct osos_media_entry, song.shuffle_rank) ==
+                   MediaEntry_song_shuffle_rank,
+               "song shuffle rank");
+_Static_assert(offsetof(struct osos_media_entry, song.next_record_entry) ==
+                   MediaEntry_song_next_record_entry,
+               "song next record entry");
+_Static_assert(offsetof(struct osos_media_entry, group.first) == MediaEntry_group_first,
+               "group first");
+_Static_assert(offsetof(struct osos_media_entry, group.last) == MediaEntry_group_last,
+               "group last");
 _Static_assert(sizeof(struct osos_media_entry) == MediaEntry_size, "media entry");
+_Static_assert(offsetof(struct osos_media_record, entries) == MediaRecord_entries,
+               "record entries");
+_Static_assert(offsetof(struct osos_media_item, entry) == MediaItem_entry,
+               "item entry");
+_Static_assert(offsetof(struct osos_media_item, record) == MediaItem_record,
+               "item record");
+_Static_assert(sizeof(struct osos_media_item) == MediaItem_bytes, "media item");
 #endif
 
 struct osos_native_string {

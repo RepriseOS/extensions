@@ -205,9 +205,9 @@ static void date(const void *item, uint32_t slot, int present)
     uint16_t when[DateTime_bytes / 2];
     const uint8_t *w = (const uint8_t *)when;
     if (present && slot == MediaItem_release_date_method)
-        present = RV_FIELD(RV_FIELD(item, 0, void *), slot, release_getter)(item, when);
+        present = RV_METHOD(item, slot, release_getter)(item, when);
     else if (present)
-        RV_FIELD(RV_FIELD(item, 0, void *), slot, getter)(when, item);
+        RV_METHOD(item, slot, getter)(when, item);
     if (!present) {
         info.unknown = 1;
         return;

@@ -394,9 +394,6 @@ static int bind_display_background(int themed)
 
 /* Older cores expose only the per-pixel blend call. Keep its input colour
  * cached so a reflection never needs to look up the palette per pixel. */
-#ifndef RV_SITE_ArtworkReflection_Background_word
-#define RV_SITE_ArtworkReflection_Background_word 0x7aba078c
-#endif
 static struct rv_hook reflection_word =
     RV_HOOK_WORD(RV_SITE_ArtworkReflection_Background_word, 0xffff);
 static uint32_t reflection_blend(uint32_t pixel, uint32_t background, uint32_t weight,

@@ -3,10 +3,12 @@
 """Run battery percentage tests: python3 tests/run.py SDK."""
 
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 root = Path(__file__).resolve().parent
+sdk = Path(sys.argv[1]).resolve()
 with tempfile.TemporaryDirectory(prefix="battery-percentage-tests-") as name:
     executable = Path(name) / "contracts"
     subprocess.run(
@@ -17,6 +19,7 @@ with tempfile.TemporaryDirectory(prefix="battery-percentage-tests-") as name:
             "-Wextra",
             "-Werror",
             "-g",
+            f"-I{sdk}",
             "-fsanitize=address,undefined",
             str(root / "contracts.c"),
             "-o",
