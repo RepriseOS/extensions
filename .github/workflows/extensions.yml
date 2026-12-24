@@ -18,6 +18,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/rvx-sdk
+      - name: Check firmware names
+        run: python3 "$SDK/names.py" --header "$SDK/osos-2.0.5.h" --allow names.allow extensions themes tools
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: manz/x17

@@ -115,7 +115,7 @@ static void want_ui_script(void)
 
 static uintptr_t method(void *object, uint32_t offset)
 {
-    return RV_FIELD(RV_FIELD(object, 0, void *), offset, uintptr_t);
+    return RV_METHOD(object, offset, uintptr_t);
 }
 
 /* As the core builds its text pools: every open font up to MAX_FONT_SIZE
@@ -336,9 +336,9 @@ static uint32_t copy_faded(uint32_t graphics, const void *next, uint32_t cache,
             memcpy(&bits, bitmap + Bitmap_bits_per_pixel, sizeof bits);
             memcpy(&format, bitmap + Bitmap_format, sizeof format);
             memcpy(&stride, bitmap + Bitmap_stride, sizeof stride);
-            if (bits == 8 && format == 8 && bounds[0] == 0 && bounds[1] == 0 &&
-                from[2] <= bounds[2] && x + (end - first) <= bounds[3] &&
-                stride >= bounds[3])
+            if (bits == 8 && format == BMapFormat_Mask8 && bounds[0] == 0 &&
+                bounds[1] == 0 && from[2] <= bounds[2] &&
+                x + (end - first) <= bounds[3] && stride >= bounds[3])
                 memcpy(&pixels, bitmap + Bitmap_pixels, sizeof pixels);
         }
     }

@@ -50,7 +50,7 @@ static int measure(void *gc, const char *text, int size, int bold)
     GraphicsContext_SetFont(gc, font);
     int w = GraphicsContext_MeasureUtf8(gc, text);
     if (w <= 0) {
-        Font_Construct(font, "Helvetica", 58, 1);
+        Font_Construct(font, "Helvetica", 58, FontStyle_Bold);
         GraphicsContext_SetFont(gc, font);
         w = GraphicsContext_MeasureUtf8(gc, text);
     }

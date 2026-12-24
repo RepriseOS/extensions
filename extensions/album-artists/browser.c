@@ -123,7 +123,7 @@ static uint32_t token_view(void *track_data, uint32_t token, const uint16_t **te
 static uint32_t resolved_artist_token(const void *record)
 {
     const uint16_t *text;
-    void *track_data = RV_FIELD(record, 0, void *);
+    void *track_data = RV_FIELD(record, MediaRecord_track_data, void *);
     uint32_t token = fields_token(record);
     if (token && token_view(track_data, token, &text))
         return token;
@@ -321,8 +321,7 @@ static struct group *groups_of(void *browser)
 
 static uint32_t group_count(void *browser)
 {
-    return (uint32_t)(RV_FIELD(browser, MediaBrowser_artists + sizeof(void *),
-                               struct group *) -
+    return (uint32_t)(RV_FIELD(browser, MediaBrowser_artists_end, struct group *) -
                       groups_of(browser));
 }
 
@@ -522,10 +521,8 @@ static uint32_t build(void *browser)
     reorder(rows, tracks, groups);
     drop_rows(browser);
     RV_FIELD(browser, MediaBrowser_artists, struct group *) = rows;
-    RV_FIELD(browser, MediaBrowser_artists + sizeof(void *), struct group *) =
-        rows + groups;
-    RV_FIELD(browser, MediaBrowser_artists + 2 * sizeof(void *), struct group *) =
-        rows + groups;
+    RV_FIELD(browser, MediaBrowser_artists_end, struct group *) = rows + groups;
+    RV_FIELD(browser, MediaBrowser_artists_capacity, struct group *) = rows + groups;
     RV_FIELD(browser, MediaBrowser_artist_tokens, uint32_t *) = tokens;
     RV_FIELD(browser, MediaBrowser_artist_jump, uint32_t *) = jump;
     RV_FIELD(browser, MediaBrowser_artist_count, uint32_t) = groups;
@@ -785,7 +782,8 @@ uint32_t browser_album_key(const void *record)
 
 uint32_t browser_artist_sort_text(const void *record, const uint16_t **text)
 {
-    return artist_sort_view(RV_FIELD(record, 0, void *), record, text);
+    return artist_sort_view(RV_FIELD(record, MediaRecord_track_data, void *), record,
+                            text);
 }
 
 /* The album builders' accumulator, through the literals they load. ARM:

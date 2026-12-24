@@ -8,7 +8,7 @@ enum {
     icon_width = 13,
     icon_height = 29,
     palette_capacity = 70,
-    output_pixels = BMap_payload + 4 + palette_capacity * 4,
+    output_pixels = BMap_palette + palette_capacity * 4,
     output_size = output_pixels + icon_width * icon_height,
 };
 
@@ -46,12 +46,12 @@ const void *progress_bitmap(const uint8_t *source, unsigned variant)
         icon_word(source + BMap_bounds + 12) != icon_width ||
         icon_word(source + BMap_payload_bytes) != size - BMap_payload)
         return NULL;
-    unsigned colors = icon_word(source + BMap_payload);
-    unsigned pixels = BMap_payload + 4 + colors * 4;
+    unsigned colors = icon_word(source + BMap_colors);
+    unsigned pixels = BMap_palette + colors * 4;
     if (colors > 256 || pixels + 13 * 29 != size)
         return NULL;
     unsigned transparent = 0;
-    while (transparent < colors && source[BMap_payload + 4 + transparent * 4 + 3])
+    while (transparent < colors && source[BMap_palette + transparent * 4 + 3])
         transparent++;
     if (transparent == colors)
         return NULL;
@@ -73,7 +73,7 @@ const void *progress_bitmap(const uint8_t *source, unsigned variant)
     for (unsigned i = 0; i < icon_width * icon_height; i++)
         image[output_pixels + i] = source[pixels + i];
     half_icons[variant][BMap_payload_bytes / 4] = output_size - BMap_payload;
-    half_icons[variant][BMap_payload / 4] = palette_capacity;
+    half_icons[variant][BMap_colors / 4] = palette_capacity;
 
     unsigned top = variant < 2 ? 0 : 10;
     unsigned used = colors;
@@ -83,7 +83,7 @@ const void *progress_bitmap(const uint8_t *source, unsigned variant)
             if (!clear)
                 continue;
             unsigned pixel = output_pixels + (top + y) * icon_width + x + 6;
-            const uint8_t *color = source + BMap_payload + 4 + image[pixel] * 4;
+            const uint8_t *color = source + BMap_palette + image[pixel] * 4;
             unsigned alpha = (color[3] * (64 - clear) + 32) / 64;
             if (!alpha) {
                 image[pixel] = transparent;
@@ -91,13 +91,13 @@ const void *progress_bitmap(const uint8_t *source, unsigned variant)
             }
             unsigned match = 0;
             for (; match < used; match++) {
-                const uint8_t *candidate = image + BMap_payload + 4 + match * 4;
+                const uint8_t *candidate = image + BMap_palette + match * 4;
                 if (candidate[0] == color[0] && candidate[1] == color[1] &&
                     candidate[2] == color[2] && candidate[3] == alpha)
                     break;
             }
             if (match == used) {
-                uint8_t *added = image + BMap_payload + 4 + used++ * 4;
+                uint8_t *added = image + BMap_palette + used++ * 4;
                 for (unsigned i = 0; i < 3; i++)
                     added[i] = color[i];
                 added[3] = alpha;

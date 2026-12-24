@@ -1,0 +1,6 @@
+# Test records and synthetic resource IDs
+extensions/*/tests
+themes/tests
+
+# Vendored codec
+extensions/wavpack/libwavpack

@@ -75,6 +75,7 @@ ACCENT_ART = {
     "RVT_ROLE_ACCENT_TEXT": ("Settings_MainMenu_CheckmarkBlack_Image",),
     "ACCENT_HUE": ("Calendar_Active_Cell",),
 }
+# BMapFormat_Indexed8, BMapFormat_Indexed16 and BMapFormat_BGRA8888.
 RECOLORABLE_FORMATS = (0x64, 0x65, 0x1888)
 
 # Stock labels drawn in a fixed colour over art a theme may replace, by the
