@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "revision": 18,
-  "generated_at": "2026-12-24T14:43:09+00:00",
+  "revision": 19,
+  "generated_at": "2026-12-24T23:17:36+00:00",
   "extensions": [
     {
       "id": "album-artists",
@@ -7382,6 +7382,52 @@
         }
       ],
       "releases": [
+        {
+          "version": "1.0.3",
+          "api": "2.12",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.21",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 1708
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "3a61cfc7",
+                "76275515",
+                "c7748e4b"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/skip/e080ffc5c9242ac1c4fe36009fbb8625e2ddbb66d1f2f26ac11588f274b62ed7/skip.rvx",
+            "sha256": "e080ffc5c9242ac1c4fe36009fbb8625e2ddbb66d1f2f26ac11588f274b62ed7",
+            "size": 5416
+          },
+          "release": {
+            "tag": "v1.0.3",
+            "url": "https://github.com/matteosandrin/ipod-skip/releases/tag/v1.0.3",
+            "commit": "23b9b403cbd3af6831318f2a7ed3d305180a28b0",
+            "published_at": "2026-12-24T17:27:25Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "media",
+          "prerelease": false,
+          "changelog": "Updates Skip to work with RepriseOS 0.5.5. No feature changes.",
+          "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
         {
           "version": "1.0.2",
           "api": "2.6",
