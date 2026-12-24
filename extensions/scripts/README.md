@@ -6,7 +6,8 @@ Hebrew and emoji appear in menus, song lists, Cover Flow and File Info. You can 
 |---|---|
 | Default | On |
 | Settings | Settings > Appearance > Emoji, or Settings > Emoji when Appearance is off or missing |
-| Memory | The module takes 37,796 bytes. Scripts keeps up to 32 emoji in memory. Each uses 675 bytes in colour or 225 bytes in monochrome, plus its lookup record. |
+| Memory | 38,620 bytes for the module image. Up to 32 emoji stay in memory, 675 bytes each in colour and 225 bytes in Monochrome. Each emoji seen recently also keeps a record of up to 44 bytes, at most 96 records. Once Hebrew is selected or displayed, 4,871 bytes for outlines and up to 784 bytes for reordered labels. Allocator overhead is not included. |
+| Storage | 6.1 MB, mostly the three emoji files. Scripts reads them from disk while emoji show. |
 
 ## Emoji
 
@@ -27,9 +28,7 @@ Long Hebrew titles scroll from the right edge. Fixed rows show an ellipsis on th
 
 ## Building the emoji fonts
 
-Run `python3 tools/make_emoji.py DIRECTORY` from this folder. See the [converter](tools/make_emoji.py) for source files and versions.
-
-TODO: Include the required notices and licences for all three fonts and the Unicode emoji data in [Scripts credits (PR #53)](https://github.com/RepriseOS/extensions/pull/53). See [NOTICE](../../NOTICE) and [licence files](assets/).
+Run `python3 tools/make_emoji.py DIRECTORY` from this folder. See the [converter](tools/make_emoji.py) for source files and versions. Each emoji is a 15-pixel tile, the size of song titles. Smaller text averages the tile down to its size.
 
 ## Adding a script
 

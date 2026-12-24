@@ -20,6 +20,30 @@ license = "OFL-1.1"
 license_file = "assets/LICENSE.noto-sans-hebrew"
 
 [[part]]
+name = "Noto 3D"
+by = "Google Inc."
+source = "github.com/googlefonts/noto-emoji, commit 3f09871, 3D/fonts/Noto-3D-watch.ttf"
+used_for = "the 3D emoji in glyphs/emoji-colour.bin, converted to 15-pixel tiles"
+license = "OFL-1.1"
+license_file = "assets/LICENSE.emoji-colour"
+
+[[part]]
+name = "Noto Color Emoji"
+by = "Google Inc."
+source = "github.com/googlefonts/noto-emoji, commit 3f09871, 2D/fonts/NotoColorEmoji.ttf"
+used_for = "the 2D emoji in glyphs/emoji-flat.bin, converted to 15-pixel tiles"
+license = "OFL-1.1"
+license_file = "assets/LICENSE.emoji-colour"
+
+[[part]]
+name = "Noto Emoji"
+by = "Google LLC"
+source = "github.com/google/fonts, commit 99c71a0, ofl/notoemoji/NotoEmoji[wght].ttf"
+used_for = "the monochrome emoji in glyphs/emoji-mono.bin, converted to 15-pixel masks"
+license = "OFL-1.1"
+license_file = "assets/LICENSE.emoji-mono"
+
+[[part]]
 name = "FreeType"
 by = "David Turner, Robert Wilhelm, and Werner Lemberg"
 source = "freetype.org, 2.13.3, src/base/ftoutln.c"
@@ -32,6 +56,14 @@ name = "Unicode Character Database 16.0"
 by = "Unicode, Inc."
 source = "unicode.org/ucd"
 used_for = "the combining mark ranges in marks.inc and SheenBidi's lookup tables"
+license = "Unicode-3.0"
+license_file = "assets/LICENSE.unicode"
+
+[[part]]
+name = "Unicode Emoji 17.0"
+by = "Unicode, Inc."
+source = "unicode.org/Public/17.0.0/emoji/emoji-test.txt"
+used_for = "the emoji sequences in the emoji files and emoji_symbols.inc"
 license = "Unicode-3.0"
 license_file = "assets/LICENSE.unicode"
 

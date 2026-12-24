@@ -11,7 +11,7 @@
 #undef GraphicsContext_bitmap
 #define GraphicsContext_bitmap 80
 #include "emoji.c"
-#include "list_preload.h"
+#include "list_preload.c"
 
 static unsigned reads, redraws, live, peak, bytes_read;
 static int fail_timer;
@@ -98,6 +98,16 @@ int GraphicsContext_MeasureUtf8(void *gc, const char *str)
     return strlen(str) * 5;
 }
 
+int GraphicsContext_GetFontAscent(void *gc)
+{
+    return 12;
+}
+
+int GraphicsContext_GetFontDescent(void *gc)
+{
+    return 3;
+}
+
 static struct emoji_line line;
 static char visual[768];
 
@@ -135,7 +145,7 @@ static void paint_test(void)
     gc[GraphicsContext_color + 2] = 208;
     unsigned before = reads;
     assert(prepare("😀"));
-    emoji_paint(&line, gc, bounds, TextAlign_Left, NULL, 0, 0);
+    emoji_paint(&line, gc, bounds, TextAlign_Left, EMOJI_CENTRE, NULL);
     unsigned coverage = 0;
     for (int y = 0; y < 20; y++)
         for (int x = 0; x < 20; x++) {
@@ -148,13 +158,88 @@ static void paint_test(void)
             coverage++;
         }
     assert(coverage);
+
+    /* On a baseline at row 14 the tile spans the ascent and descent, rows 2
+     * to 16. */
+    int32_t open[] = {0, 0, 20, 20};
+    memcpy(gc + GraphicsContext_clip_top, open, sizeof open);
+    memset(pixels, 0, sizeof pixels);
+    emoji_paint(&line, gc, bounds, TextAlign_Left, 14, NULL);
+    int low = 20, high = -1;
+    for (int y = 0; y < 20; y++)
+        for (int x = 0; x < 20; x++)
+            if (pixels[y][x][3]) {
+                low = y < low ? y : low;
+                high = y > high ? y : high;
+            }
+    assert(low >= 2 && high <= 16 && low < high);
+
+    /* A 12 pixel line averages the tile: its coverage stays close to the
+     * 15 pixel tile's, scaled by area. */
+    unsigned native = 0, small = 0;
+    const uint8_t *mask = (const uint8_t *)line.marks[0].tile->pixels +
+                          (style == EMOJI_MONO ? 0 : RGB);
+    for (int k = 0; k < MASK; k++)
+        native += mask[k];
+    memset(pixels, 0, sizeof pixels);
+    int32_t narrow[] = {0, 0, 12, 20};
+    emoji_paint(&line, gc, narrow, TextAlign_Left, EMOJI_CENTRE, NULL);
+    for (int y = 0; y < 20; y++)
+        for (int x = 0; x < 20; x++)
+            small += pixels[y][x][3];
+    assert(small * 225 > native * 144 * 9 / 10 && small * 225 < native * 144 * 11 / 10);
+    memcpy(gc + GraphicsContext_clip_top, clip, sizeof clip);
+
     memset(pixels, 255, sizeof pixels);
     for (int h = 1; h <= 20; h++) {
         bounds[2] = h;
         RV_FIELD(gc, GraphicsContext_origin_x, int) = h - 10;
-        emoji_paint(&line, gc, bounds, TextAlign_Center, bounds, 15, h & 1);
+        struct emoji_marquee marquee = {bounds, 15, h & 1};
+        emoji_paint(&line, gc, bounds, TextAlign_Center, EMOJI_CENTRE, &marquee);
     }
     assert(before == reads);
+}
+
+/* Every smaller side reads inside the tile with weights of 256. A uniform
+ * tile keeps its colour and an opaque tile its opacity. Colour under zero
+ * coverage stays out of the average. */
+static void filter_test(void)
+{
+    uint16_t tile[MASK + MASK / 2 + 1];
+    uint8_t *mask = (uint8_t *)tile + RGB;
+    for (int side = 1; side < SIDE; side++) {
+        struct taps taps;
+        area_taps(&taps, side);
+        for (int i = 0; i < side; i++) {
+            unsigned sum = 0;
+            for (int k = 0; k < 3; k++) {
+                sum += taps.weight[i][k];
+                assert(!taps.weight[i][k] || taps.first[i] + k < SIDE);
+            }
+            assert(sum == 256);
+        }
+        for (int k = 0; k < MASK; k++) {
+            tile[k] = 0x7bef;
+            mask[k] = 255;
+        }
+        for (int row = 0; row < side; row++)
+            for (int col = 0; col < side; col++) {
+                unsigned rgb = 0;
+                assert(sample(tile, mask, 1, &taps, row, col, &rgb) == 255);
+                assert(rgb == 0x7bef);
+            }
+        for (int k = 0; k < MASK; k++) {
+            int odd = (k % SIDE + k / SIDE) & 1;
+            tile[k] = odd ? 0xffff : 0xf800;
+            mask[k] = odd ? 0 : 128;
+        }
+        for (int row = 0; row < side; row++)
+            for (int col = 0; col < side; col++) {
+                unsigned rgb = 0;
+                if (sample(tile, mask, 1, &taps, row, col, &rgb))
+                    assert(rgb == 0xf800);
+            }
+    }
 }
 
 static unsigned rows, fields;
@@ -257,6 +342,7 @@ int main(int argc, char **argv)
 {
     assert(argc == 2);
     root = argv[1];
+    filter_test();
     emoji_mode(NULL, EMOJI_COLOUR);
     assert(!prepare("Latin 123 שלום") && !head);
     assert(!prepare("\xed\xa0\xbc") && !prepare("\xf0\x9f") && !prepare("❤︎"));

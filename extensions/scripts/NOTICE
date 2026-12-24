@@ -12,9 +12,17 @@ SheenBidi by Muhammad Tayyab Akram. Source: github.com/Tehreer/SheenBidi, 2.9.0,
 
 Noto Sans Hebrew by The Noto Project Authors. Source: github.com/notofonts/hebrew, NotoSansHebrew-v3.001. Used for the Hebrew outlines in glyphs/hebr.outlines, converted from the Regular font. OFL-1.1.
 
+Noto 3D by Google Inc. Source: github.com/googlefonts/noto-emoji, commit 3f09871, 3D/fonts/Noto-3D-watch.ttf. Used for the 3D emoji in glyphs/emoji-colour.bin, converted to 15-pixel tiles. OFL-1.1.
+
+Noto Color Emoji by Google Inc. Source: github.com/googlefonts/noto-emoji, commit 3f09871, 2D/fonts/NotoColorEmoji.ttf. Used for the 2D emoji in glyphs/emoji-flat.bin, converted to 15-pixel tiles. OFL-1.1.
+
+Noto Emoji by Google LLC. Source: github.com/google/fonts, commit 99c71a0, ofl/notoemoji/NotoEmoji[wght].ttf. Used for the monochrome emoji in glyphs/emoji-mono.bin, converted to 15-pixel masks. OFL-1.1.
+
 FreeType by David Turner, Robert Wilhelm, and Werner Lemberg. Source: freetype.org, 2.13.3, src/base/ftoutln.c. Used for the adaptation of FT_Outline_EmboldenXY in font_glyphs.c for bold Hebrew text. GPL-2.0-or-later, used here under GPL-3.0-only.
 
 Unicode Character Database 16.0 by Unicode, Inc. Source: unicode.org/ucd. Used for the combining mark ranges in marks.inc and SheenBidi's lookup tables. Unicode-3.0.
+
+Unicode Emoji 17.0 by Unicode, Inc. Source: unicode.org/Public/17.0.0/emoji/emoji-test.txt. Used for the emoji sequences in the emoji files and emoji_symbols.inc. Unicode-3.0.
 
 Cupertino Icons by Vladimir Kharlampidi. Source: github.com/flutter/packages, CupertinoIcons.ttf. Used for the Settings icon. MIT.
 

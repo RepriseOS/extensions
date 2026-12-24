@@ -385,6 +385,82 @@ int emoji_prepare(struct emoji_line *line, const char *text, char *visual,
     return found == (UINT32_MAX >> (32 - line->count));
 }
 
+/* An output pixel of a smaller tile covers up to three tile pixels per
+ * axis while the side is 8 or more. first[i] is the first one.
+ * weight[i] holds their shares of 256. */
+struct taps {
+    uint8_t first[SIDE];
+    uint16_t weight[SIDE][3];
+};
+
+static void area_taps(struct taps *taps, int side)
+{
+    for (int i = 0; i < side; i++) {
+        /* Output i covers [i * SIDE, (i + 1) * SIDE) in units of 1 / side
+         * tile pixel. Below 8 pixels it takes the nearest tile pixel. */
+        int start = i * SIDE, end = start + SIDE, used = 0;
+        int first = side < 8 ? (start + end) / 2 / side : start / side;
+        taps->first[i] = (uint8_t)first;
+        for (int k = 0; k < 3; k++) {
+            int from = (first + k) * side, to = from + side;
+            int overlap = (end < to ? end : to) - (start > from ? start : from);
+            int share = side >= 8 && overlap > 0 && first + k < SIDE
+                            ? overlap * 256 / SIDE
+                            : 0;
+            taps->weight[i][k] = (uint16_t)share;
+            used += share;
+        }
+        taps->weight[i][0] += (uint16_t)(256 - used);
+    }
+}
+
+/* The tile's colour and coverage at output pixel (row, col). Colour is
+ * weighted by coverage. Transparent pixels add no colour. */
+static unsigned sample(const uint16_t *tile, const uint8_t *mask, int colour,
+                       const struct taps *taps, int row, int col, unsigned *rgb)
+{
+    if (!taps) {
+        unsigned k = row * SIDE + col;
+        if (colour)
+            *rgb = tile[k];
+        return mask[k];
+    }
+    /* Sums are in 1/65536 of a tile pixel's weight, exact for opaque tiles. */
+    unsigned coverage = 0, r = 0, g = 0, b = 0;
+    for (int y = 0; y < 3; y++) {
+        unsigned wy = taps->weight[row][y];
+        if (!wy)
+            continue;
+        unsigned base = (taps->first[row] + y) * SIDE + taps->first[col];
+        unsigned row_a = 0, row_r = 0, row_g = 0, row_b = 0;
+        for (int x = 0; x < 3; x++) {
+            unsigned wx = taps->weight[col][x];
+            unsigned a = wx ? wx * mask[base + x] : 0;
+            if (!a)
+                continue;
+            row_a += a;
+            if (colour) {
+                unsigned c = tile[base + x];
+                row_r += a * (c >> 11);
+                row_g += a * ((c >> 5) & 63);
+                row_b += a * (c & 31);
+            }
+        }
+        coverage += wy * row_a;
+        r += wy * row_r;
+        g += wy * row_g;
+        b += wy * row_b;
+    }
+    if (colour && coverage) {
+        /* One division per pixel; ARM9 divides in software. */
+        uint64_t inverse = UINT32_MAX / coverage;
+        *rgb = (unsigned)((r * inverse + (1ull << 31)) >> 32) << 11 |
+               (unsigned)((g * inverse + (1ull << 31)) >> 32) << 5 |
+               (unsigned)((b * inverse + (1ull << 31)) >> 32);
+    }
+    return (coverage + 32768) >> 16;
+}
+
 /* The scrolling mask starts with the view's left padding. Its width
  * includes that padding, while MeasureUtf8 returns just the text advance.
  * Use the full mask even when Apple copies only a wrapped fragment. */
@@ -395,10 +471,34 @@ static int marquee_left(void *graphics, const char *text, int cache_width,
     return destination_left - source_left + (inset > 0 ? inset : 0);
 }
 
+static void blend(uint8_t *p, unsigned r, unsigned g, unsigned b, unsigned a)
+{
+    /* Now Playing has a transparent text plane. */
+    if (a == 255 || !p[3]) {
+        p[0] = b;
+        p[1] = g;
+        p[2] = r;
+        p[3] = a;
+        return;
+    }
+    if (p[3] == 255) {
+        p[0] = (b * a + p[0] * (255 - a) + 127) / 255;
+        p[1] = (g * a + p[1] * (255 - a) + 127) / 255;
+        p[2] = (r * a + p[2] * (255 - a) + 127) / 255;
+        return;
+    }
+    unsigned under = (p[3] * (255 - a) + 127) / 255;
+    unsigned opacity = under + a;
+    p[0] = (b * a + p[0] * under) / opacity;
+    p[1] = (g * a + p[1] * under) / opacity;
+    p[2] = (r * a + p[2] * under) / opacity;
+    p[3] = opacity;
+}
+
 /* Apple draws the surrounding text. The prefix widths include its font
  * metrics and the same spaces used when building the scrolling mask. */
 void emoji_paint(struct emoji_line *line, void *graphics, const int32_t *bounds,
-                 int align, const int32_t *source, int cache_width, int rtl)
+                 int align, int baseline, const struct emoji_marquee *marquee)
 {
     uint8_t *gc = graphics;
     uint8_t *bitmap = RV_FIELD(gc, GraphicsContext_bitmap, uint8_t *);
@@ -420,29 +520,30 @@ void emoji_paint(struct emoji_line *line, void *graphics, const int32_t *bounds,
     int side = space < height ? space : height;
     if (side <= 0 || side > 80)
         return;
+    if (side > SIDE)
+        side = SIDE;
+    /* Centre the tile on the font's ascent and descent around the baseline. */
+    int top = bounds[0] + (height - side + 1) / 2;
+    if (baseline != EMOJI_CENTRE) {
+        int ascent = GraphicsContext_GetFontAscent(gc);
+        int descent = GraphicsContext_GetFontDescent(gc);
+        top = baseline - ascent + ((ascent + descent - side + 1) >> 1);
+    }
     int left = bounds[1];
-    if (source)
-        left = marquee_left(gc, line->text, cache_width, left, source[1]);
+    if (marquee)
+        left = marquee_left(gc, line->text, marquee->cache_width, left,
+                            marquee->source[1]);
     else if (align != TextAlign_Left) {
         int pad = width - GraphicsContext_MeasureUtf8(gc, line->text);
         if (pad > 0)
             left += align == TextAlign_Center ? pad / 2 : pad;
     }
     const uint8_t *ink = gc + GraphicsContext_color;
-    if (side > SIDE)
-        side = SIDE;
-    /* The song list uses the native strike. Only compact labels need
-     * a coordinate map, shared by every glyph on the line. */
-    static const uint8_t native[SIDE] = {0, 1, 2,  3,  4,  5,  6, 7,
-                                         8, 9, 10, 11, 12, 13, 14};
-    uint8_t compact[SIDE];
-    const uint8_t *sample = native;
-    if (side < SIDE) {
-        unsigned step = (SIDE << 12) / side;
-        for (int i = 0; i < side; i++)
-            compact[i] = (i * step + step / 2) >> 12;
-        sample = compact;
-    }
+    int colour = style != EMOJI_MONO;
+    /* The song list uses the native size. Smaller text averages the tile. */
+    struct taps taps;
+    if (side < SIDE)
+        area_taps(&taps, side);
     int first = clip[1] > 0 ? clip[1] : 0;
     int end = clip[3] < area[3] ? clip[3] : area[3];
     if (first < bounds[1] + x0)
@@ -456,7 +557,7 @@ void emoji_paint(struct emoji_line *line, void *graphics, const int32_t *bounds,
         *mark = 0;
         int x = left + GraphicsContext_MeasureUtf8(gc, line->text) + (space - side) / 2;
         *mark = ' ';
-        if (x + side > bounds[3] && !source)
+        if (x + side > bounds[3] && !marquee)
             continue;
         int start = first - (x + x0);
         int stop = end - (x + x0);
@@ -467,20 +568,18 @@ void emoji_paint(struct emoji_line *line, void *graphics, const int32_t *bounds,
         if (start >= stop)
             continue;
         const uint16_t *tile = line->marks[i].tile->pixels;
-        const uint8_t *mask = (const uint8_t *)tile + (style == EMOJI_MONO ? 0 : RGB);
+        const uint8_t *mask = (const uint8_t *)tile + (colour ? RGB : 0);
         for (int row = 0; row < side; row++) {
-            int y = bounds[0] + (height - side + 1) / 2 + row + y0;
+            int y = top + row + y0;
             if (y < 0 || y >= area[2] || y < clip[0] || y >= clip[2])
                 continue;
-            unsigned base = sample[row] * SIDE;
             uint8_t *p = pixels + (unsigned)y * stride + (x + x0 + start) * 4;
             for (int col = start; col < stop; col++, p += 4) {
-                unsigned k = base + sample[col];
-                unsigned a = mask[k];
-                if (!a)
-                    continue;
-                if (source) {
-                    int d = rtl ? x + col - bounds[1] : bounds[3] - 1 - x - col;
+                unsigned rgb = 0;
+                unsigned a = sample(tile, mask, colour, side < SIDE ? &taps : NULL,
+                                    row, col, &rgb);
+                if (marquee && a) {
+                    int d = marquee->rtl ? x + col - bounds[1] : bounds[3] - 1 - x - col;
                     static const uint8_t fade[] = {73, 110, 147, 184, 220};
                     if ((unsigned)d < sizeof fade)
                         a = a * fade[d] >> 8;
@@ -488,8 +587,7 @@ void emoji_paint(struct emoji_line *line, void *graphics, const int32_t *bounds,
                 if (!a)
                     continue;
                 unsigned r = ink[0], g = ink[1], b = ink[2];
-                if (style != EMOJI_MONO) {
-                    unsigned rgb = tile[k];
+                if (colour) {
                     r = (rgb >> 8) & 248;
                     g = (rgb >> 3) & 252;
                     b = (rgb << 3) & 248;
@@ -497,26 +595,7 @@ void emoji_paint(struct emoji_line *line, void *graphics, const int32_t *bounds,
                     g |= g >> 6;
                     b |= b >> 5;
                 }
-                /* Now Playing has a transparent text plane. */
-                if (a == 255 || !p[3]) {
-                    p[0] = b;
-                    p[1] = g;
-                    p[2] = r;
-                    p[3] = a;
-                    continue;
-                }
-                if (p[3] == 255) {
-                    p[0] = (b * a + p[0] * (255 - a) + 127) / 255;
-                    p[1] = (g * a + p[1] * (255 - a) + 127) / 255;
-                    p[2] = (r * a + p[2] * (255 - a) + 127) / 255;
-                    continue;
-                }
-                unsigned under = (p[3] * (255 - a) + 127) / 255;
-                unsigned opacity = under + a;
-                p[0] = (b * a + p[0] * under) / opacity;
-                p[1] = (g * a + p[1] * under) / opacity;
-                p[2] = (r * a + p[2] * under) / opacity;
-                p[3] = opacity;
+                blend(p, r, g, b, a > 255 ? 255 : a);
             }
         }
     }

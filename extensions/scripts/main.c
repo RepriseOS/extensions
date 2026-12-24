@@ -27,8 +27,7 @@
 #include "scripts.h"
 
 enum {
-    KEY_EMOJI_LEGACY = 1,
-    KEY_EMOJI = 2,
+    KEY_EMOJI = 1,
     MAX_FONT_SIZE = 80,
     READY_POLLS = 20,
     READY_POLL_MS = 250,
@@ -162,15 +161,6 @@ static void load_wanted(void *arg)
     static int initialised;
     if (!initialised) {
         initialised = 1;
-        /* Saved choices use the row index. Key 1 placed 2D after Off. */
-        static const uint8_t legacy[] = {EMOJI_COLOUR, EMOJI_MONO, EMOJI_OFF,
-                                         EMOJI_FLAT};
-        uint32_t value;
-        if (!rv_setting_read(self, KEY_EMOJI, &value, sizeof value) &&
-            rv_setting_read(self, KEY_EMOJI_LEGACY, &value, sizeof value) ==
-                sizeof value &&
-            value < sizeof legacy)
-            rv_setting_set_int(self, KEY_EMOJI, legacy[value]);
         emoji_mode(self, rv_setting_get_int(self, KEY_EMOJI));
     }
     want_ui_script();
@@ -268,6 +258,38 @@ struct marquee_draw {
 static struct marquee_draw *rtl_marquee;
 static struct marquee_draw *scrolling;
 
+/* Firmware 2.0.5 TextView layout, from TextView_DrawTextLayout. */
+enum {
+    TextView_baseline_shift = 0xeb,
+    LAYOUT_CENTER = 1 << 24,
+    LAYOUT_CENTER_ASCENT = 1 << 25,
+    LAYOUT_BOTTOM = 1 << 26,
+    LAYOUT_WRAP = 1 << 27
+};
+
+/* The baseline Apple gives one line of text in `rect`, or EMOJI_CENTRE
+ * for wrapped text. */
+static int text_baseline(const uint8_t *view, void *graphics, const int32_t *rect)
+{
+    uint32_t flags = RV_FIELD(view, View_flags, uint32_t);
+    if (flags & LAYOUT_WRAP)
+        return EMOJI_CENTRE;
+    int ascent = GraphicsContext_GetFontAscent(graphics);
+    int descent = GraphicsContext_GetFontDescent(graphics);
+    int height = rect[2] - rect[0], baseline;
+    if (flags & LAYOUT_CENTER)
+        baseline = rect[0] + (height - ascent - descent) / 2 + ascent;
+    else if (flags & LAYOUT_CENTER_ASCENT)
+        baseline = rect[0] + (height - ascent) / 2 + ascent;
+    else if (flags & LAYOUT_BOTTOM)
+        baseline = rect[2] - descent;
+    else
+        baseline = rect[0] + ascent;
+    return baseline - (int8_t)view[TextView_baseline_shift];
+}
+
+/* The marquee draws each line into its cache with the TextView layout rules,
+ * in the cache bounds. Each copy moves its rows to the destination. */
 static uint32_t copy_line(uint32_t graphics, uint32_t cache, uint32_t source,
                           uint32_t destination, const void *next, uint32_t alpha,
                           uint32_t mode)
@@ -278,10 +300,16 @@ static uint32_t copy_line(uint32_t graphics, uint32_t cache, uint32_t source,
         const int32_t *bounds =
             (const void *)(uintptr_t)(cache + MarqueeLine_cache_bounds -
                                       MarqueeLine_cache);
-        emoji_paint(&scrolling->line, (void *)(uintptr_t)graphics,
-                    (const void *)(uintptr_t)destination, 0,
-                    (const void *)(uintptr_t)source, bounds[3] - bounds[1],
-                    rtl_marquee != NULL);
+        const int32_t *from = (const void *)(uintptr_t)source;
+        const int32_t *to = (const void *)(uintptr_t)destination;
+        const uint8_t *view = (const void *)(uintptr_t)(graphics - TextView_context);
+        int baseline = text_baseline(view, (void *)(uintptr_t)graphics, bounds);
+        if (baseline != EMOJI_CENTRE)
+            baseline += to[0] - from[0];
+        struct emoji_marquee marquee = {from, bounds[3] - bounds[1],
+                                        rtl_marquee != NULL};
+        emoji_paint(&scrolling->line, (void *)(uintptr_t)graphics, to,
+                    TextAlign_Left, baseline, &marquee);
     }
     return result;
 }
@@ -355,7 +383,8 @@ static uint32_t draw_text(uint32_t view, uint32_t text, uint32_t style,
     }
     uint32_t result = rv_hook_next(next, view, (uintptr_t)display, style, 0, 0, 0);
     if (emoji && *display)
-        emoji_paint(&line, graphics, rect, native[TextView_align], NULL, 0, 0);
+        emoji_paint(&line, graphics, rect, native[TextView_align],
+                    text_baseline(native, graphics, rect), NULL);
     native[TextView_align] = alignment;
     return result;
 }
