@@ -28,3 +28,12 @@ by = "itstabish"
 source = "github.com/itstabish/ipod-car-mode, carmode/iap2_host_test.c at ed7880b"
 used_for = "the Audi MIB3 detect and SYN in the tests"
 license = "GPL-2.0-or-later"
+
+[[part]]
+name = "Cupertino Icons"
+by = "Vladimir Kharlampidi"
+source = "github.com/flutter/packages, CupertinoIcons.ttf"
+used_for = "the catalog icon"
+license = "MIT"
+copyright = ["2016 Vladimir Kharlampidi"]
+license_file = "assets/LICENSE.cupertino-icons"

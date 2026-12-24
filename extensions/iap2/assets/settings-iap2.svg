@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="78" height="121" viewBox="0 0 78 121" data-finish="fine-bevel">
-  <rect width="78" height="121" fill="black"/>
-  <g fill="white">
-    <rect x="4" y="27" width="24" height="24" rx="4"/>
-    <path d="M22 27 L38 13 Q42 10 42 15 V63 Q42 68 38 65 L22 51 Z"/>
-    <path d="M50 30 Q59 39 50 48 Q47 54 54 52 Q67 39 54 26 Q47 24 50 30 Z"/>
-    <path d="M59 20 Q78 39 59 58 Q56 64 63 62 Q86 39 63 16 Q56 14 59 20 Z"/>
-  </g>
-</svg>

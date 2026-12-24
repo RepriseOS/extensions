@@ -15,4 +15,6 @@ PodBox iAP2 by AnthonyF. Source: github.com/anthonyfletcher/podbox, firmware/usb
 
 ipod-car-mode by itstabish. Source: github.com/itstabish/ipod-car-mode, carmode/iap2_host_test.c at ed7880b. Used for the Audi MIB3 detect and SYN in the tests. GPL-2.0-or-later, used here under GPL-3.0-only.
 
+Cupertino Icons by Vladimir Kharlampidi. Source: github.com/flutter/packages, CupertinoIcons.ttf. Used for the catalog icon. MIT.
+
 The licence texts are in the LICENSE file.
