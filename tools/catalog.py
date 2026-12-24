@@ -502,6 +502,13 @@ def generate(sources, out, fetch, rules=None):
             else:
                 del entries[identifier]
 
+    # The installer offers a deprecated extension's update as its replacement.
+    for identifier, entry in entries.items():
+        for key in ("deprecated", "replacement"):
+            entry.pop(key, None)
+            if key in (rules or {}).get(identifier, {}):
+                entry[key] = rules[identifier][key]
+
     for files in pending.values():
         catalog_v2.write_assets(out, files)
     out.mkdir(parents=True, exist_ok=True)
@@ -720,7 +727,12 @@ def main():
         return 0
     fetch = partial(remote, rules=rules)
     if args.mode == "preview":
-        sources = {k: v for k, v in sources.items() if v["repo"] == FIRST_PARTY}
+        # A deprecated first-party source keeps only its published tag.
+        sources = {
+            k: v
+            for k, v in sources.items()
+            if v["repo"] == FIRST_PARTY and (ROOT / v.get("path", "")).is_dir()
+        }
 
         fetch = partial(preview, packages=args.packages)
 
