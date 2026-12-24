@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* Extension Info: Settings > Extensions, after Legal, opens the list of the
+/* Extensions: Settings > Extensions, after Legal, opens the list of the
  * installed extensions (browse.c, loaded while one of its screens is open).
  * The row's pane counts them: "4 Installed". */
 

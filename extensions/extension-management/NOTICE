@@ -7,6 +7,6 @@ Source: github.com/RepriseOS/extensions
 Contributors:
 paviro (Maintainer)
 
-Cupertino Icons by Vladimir Kharlampidi. Source: github.com/flutter/packages, CupertinoIcons.ttf. Used for the icons of Extension Info. MIT.
+Cupertino Icons by Vladimir Kharlampidi. Source: github.com/flutter/packages, CupertinoIcons.ttf. Used for the icons of Extensions. MIT.
 
 The licence texts are in the LICENSE file.
