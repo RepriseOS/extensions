@@ -5,7 +5,10 @@
  * PodBox is GPL-2.0-or-later; this version is GPL-3.0-only.
  * Modified by the RevolaOS authors, 2026.
  * From RevisionOS Car Audio by 0xAu (aurelian-th/ipod-things e2ced6c).
- * Modified by the RepriseOS authors, 2026: the media type of each item.
+ * Modified by the RepriseOS authors, 2026: the media type of each item, a new
+ * session per handshake, the battery, Now Playing per request, the car's
+ * library revision, the challenge length by key and
+ * AccessoryAuthenticationSerialNumber.
  */
 
 #include "session.h"
@@ -15,6 +18,7 @@
 #define IAP2_MSG_REQUEST_CHALLENGE_RESPONSE 0xAA02U
 #define IAP2_MSG_CHALLENGE_RESPONSE         0xAA03U
 #define IAP2_MSG_AUTHENTICATION_SUCCEEDED   0xAA05U
+#define IAP2_MSG_AUTHENTICATION_SERIAL_NUMBER 0xAA06U
 
 #define IAP2_MSG_START_IDENTIFICATION       0x1D00U
 #define IAP2_MSG_IDENTIFICATION_INFORMATION 0x1D01U
@@ -42,6 +46,7 @@
 
 #define IAP2_MSG_START_POWER_UPDATES        0xAE00U
 #define IAP2_MSG_POWER_UPDATE               0xAE01U
+#define IAP2_MSG_STOP_POWER_UPDATES         0xAE02U
 #define IAP2_MSG_POWER_SOURCE_UPDATE        0xAE03U
 
 #define IAP2_MSG_START_NOW_PLAYING          0x5000U
@@ -648,9 +653,41 @@ static bool send_usb_audio_rate(struct iap2_session *s, uint32_t rate)
     return true;
 }
 
-static void send_challenge(struct iap2_session *s, size_t cert_len)
+static bool has_bytes(const uint8_t *data, size_t len, const uint8_t *what, size_t what_len)
 {
-    const size_t n = (cert_len > 800U) ? 20U : 32U;
+    for (size_t i = 0U; data != NULL && i + what_len <= len; i++) {
+        size_t k = 0U;
+        while (k < what_len && data[i + k] == what[k]) {
+            k++;
+        }
+        if (k == what_len) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* The challenge fits the key of the accessory's certificate: 32 bytes for
+ * an ecPublicKey (P-256), 20 for rsaEncryption (RSA-1024). The EC key is
+ * looked for first, since a chain can hold an RSA certificate above it.
+ * Without either, a long certificate is an RSA one. */
+static size_t challenge_bytes(const uint8_t *cert, size_t len)
+{
+    static const uint8_t ec_key[] = {0x2AU, 0x86U, 0x48U, 0xCEU, 0x3DU, 0x02U, 0x01U};
+    static const uint8_t rsa_key[] = {0x2AU, 0x86U, 0x48U, 0x86U, 0xF7U,
+                                      0x0DU, 0x01U, 0x01U, 0x01U};
+    if (has_bytes(cert, len, ec_key, sizeof(ec_key))) {
+        return 32U;
+    }
+    if (has_bytes(cert, len, rsa_key, sizeof(rsa_key))) {
+        return 20U;
+    }
+    return (len > 800U) ? 20U : 32U;
+}
+
+static void send_challenge(struct iap2_session *s, const uint8_t *cert, size_t cert_len)
+{
+    const size_t n = challenge_bytes(cert, cert_len);
     if (s->prng_state == 0U) {
         uint32_t seed = (s->ops.random32 != NULL)
             ? s->ops.random32(s->ops.context)
@@ -702,6 +739,8 @@ static void take_identification(struct iap2_session *s,
     copy_param_str(s->summary.car_name, sizeof(s->summary.car_name), params, len, 0U);
     copy_param_str(s->summary.car_model, sizeof(s->summary.car_model), params, len, 1U);
     copy_param_str(s->summary.car_manufacturer, sizeof(s->summary.car_manufacturer), params, len, 2U);
+    copy_param_str(s->summary.car_firmware, sizeof(s->summary.car_firmware), params, len, 4U);
+    copy_param_str(s->summary.car_hardware, sizeof(s->summary.car_hardware), params, len, 5U);
 
     size_t list_len = 0U;
     const uint8_t *list = find_param(params, len, 7U, &list_len);
@@ -852,7 +891,8 @@ static void flush_power_updates(struct iap2_session *s)
         }
         uint8_t attr = order[i];
         if (attr == 5U) {
-            builder_u8(&b, attr, s->media.charging ? 1U : 2U);
+            /* BatteryChargingState: 0 disabled, 1 charging, 2 charged. */
+            builder_u8(&b, attr, s->media.charging ? 1U : s->media.charged ? 2U : 0U);
         } else if (attr == 0U) {
             uint16_t cur = (s->car_current_ma != 0U && s->car_current_ma < 1500U)
                 ? s->car_current_ma : 1500U;
@@ -1028,7 +1068,11 @@ static void flush_library(struct iap2_session *s)
         struct ctrl_tx_builder b;
         if (builder_begin(&b, s->link, IAP2_MSG_LIBRARY_UPDATE)) {
             builder_str(&b, 0U, IAP2_LIBRARY_ID);
-            builder_str(&b, 1U, (s->lib_rev[0] != '\0') ? s->lib_rev : "1");
+            /* The car's revision, which may name a playlist record. */
+            const char *rev = s->car_lib_rev[0] != '\0' ? s->car_lib_rev
+                              : s->lib_rev[0] != '\0'    ? s->lib_rev
+                                                         : "1";
+            builder_str(&b, 1U, rev);
             builder_u8(&b, 7U, 100U);
             if (builder_send(s, &b)) {
                 s->library_pending &= (uint8_t)~LIB_PEND_REV_DONE;
@@ -1229,6 +1273,7 @@ static void flush_artwork_file(struct iap2_session *s, uint32_t now_ms)
         }
         s->art_cancel_id = 0U;
         s->art_blank_id = 0U;
+        s->art_blank_end_id = 0U;
         return;
     }
 
@@ -1237,6 +1282,12 @@ static void flush_artwork_file(struct iap2_session *s, uint32_t now_ms)
             return;
         }
         s->art_cancel_id = 0U;
+    }
+    if (s->art_blank_end_id != 0U) {
+        if (!send_file_packet(s, s->art_blank_end_id, 0xC0U, NULL, 0U)) {
+            return;
+        }
+        s->art_blank_end_id = 0U;
     }
 
     if (s->art_late_pending && s->art_phase == IAP2_ART_IDLE) {
@@ -1550,7 +1601,7 @@ static void send_now_playing_full(struct iap2_session *s, bool include_media,
         if (s->media_mask & (1U << IAP2_MI_MEDIA_TYPE)) {
             builder_u8(&b, IAP2_MI_MEDIA_TYPE, s->media.media_type);
         }
-        if (s->media_mask & (1U << IAP2_MI_DURATION)) {
+        if ((s->media_mask & (1U << IAP2_MI_DURATION)) && s->media.duration_ms != 0U) {
             builder_u32(&b, IAP2_MI_DURATION, s->media.duration_ms);
         }
         if ((s->media_mask & (1U << IAP2_MI_ALBUM)) && s->media.album[0] != '\0') {
@@ -1642,7 +1693,9 @@ static void send_now_playing_full(struct iap2_session *s, bool include_media,
     s->np_modes = (uint8_t)((s->media.shuffle ? 4U : 0U) | (s->media.repeat_mode & 3U));
     s->np_elapsed_ms = s->media.elapsed_ms;
     s->np_tick_ms = now_ms;
-    s->np_full = false;
+    if (s->np_full) {
+        s->np_full--;
+    }
     if (include_media) {
         bool cancel_old = (s->art_phase == IAP2_ART_WAIT_START || s->art_phase == IAP2_ART_SENDING);
         abort_active_artwork(s, cancel_old);
@@ -1853,7 +1906,7 @@ static void take_hid_report(struct iap2_session *s, const uint8_t *r, size_t len
     }
     size_t slot = 0U;
     while (slot < IAP2_SESSION_MAX_HID_REPORTS &&
-           s->last_report_id[slot] != (uint8_t)(id + 1U)) {
+           s->last_report_id[slot] != (uint16_t)(id + 1U)) {
         slot++;
     }
     if (slot == IAP2_SESSION_MAX_HID_REPORTS) {
@@ -1862,7 +1915,7 @@ static void take_hid_report(struct iap2_session *s, const uint8_t *r, size_t len
                s->last_report_id[slot] != 0U) {
             slot++;
         }
-        s->last_report_id[slot] = (uint8_t)(id + 1U);
+        s->last_report_id[slot] = (uint16_t)(id + 1U);
         s_memset(s->last_report[slot], 0, sizeof(s->last_report[slot]));
     }
     uint8_t *last = s->last_report[slot];
@@ -1922,24 +1975,31 @@ static void record_rx_msg_id(struct iap2_session_summary *sum, uint16_t id)
     }
 }
 
+static void owe_full_now_playing(struct iap2_session *s)
+{
+    if (!s->np_full) {
+        s->np_full = 1U;
+    }
+}
+
 static bool suppress_connect_play_cmd(struct iap2_session *s, uint32_t now_ms)
 {
     if (s->identified &&
         (uint32_t)(now_ms - s->identified_ms) < IAP2_CONNECT_PLAY_GUARD_MS) {
         s->summary.play_cmd_suppressed++;
-        s->np_full = true;
+        owe_full_now_playing(s);
         return true;
     }
     if (s->lib_subscribed &&
         s->lib_phase != IAP2_LIB_IDLE && s->lib_phase != IAP2_LIB_DONE) {
         s->summary.play_cmd_suppressed++;
-        s->np_full = true;
+        owe_full_now_playing(s);
         return true;
     }
     if (s->lib_done_valid &&
         (uint32_t)(now_ms - s->lib_done_ms) < IAP2_LIB_DONE_PLAY_GUARD_MS) {
         s->summary.play_cmd_suppressed++;
-        s->np_full = true;
+        owe_full_now_playing(s);
         return true;
     }
     return false;
@@ -1959,12 +2019,22 @@ static void on_control_message(void *ctx_ptr, const struct iap2_control_message 
 
     switch (msg->id) {
     case IAP2_MSG_CERTIFICATE:
+        s->cert_seen = true;
         v = find_param(p, plen, 0U, &n);
-        send_challenge(s, (v != NULL) ? n : 0U);
+        send_challenge(s, v, (v != NULL) ? n : 0U);
+        break;
+    case IAP2_MSG_AUTHENTICATION_SERIAL_NUMBER:
+        /* The certificate follows a second request, as an iPhone sends it.
+         * The next tick sends it. */
+        if (!s->cert_seen && s->cert_requests < 2U) {
+            s->auth_requested = false;
+        }
         break;
     case IAP2_MSG_CHALLENGE_RESPONSE:
-        s->auth_due_armed = true;
-        s->auth_due_ms = now_ms + 20U;
+        if (!s->authenticated) {
+            s->auth_due_armed = true;
+            s->auth_due_ms = now_ms + 20U;
+        }
         break;
     case IAP2_MSG_IDENTIFICATION_INFORMATION:
         take_identification(s, p, plen, now_ms);
@@ -1972,14 +2042,20 @@ static void on_control_message(void *ctx_ptr, const struct iap2_control_message 
     case IAP2_MSG_START_POWER_UPDATES: {
         uint32_t mask = wanted_mask(p, plen, 0x00000073U);
         static const uint8_t order[5] = {4U, 5U, 0U, 1U, 6U};
+        s->power_mask = 0U;
         for (size_t i = 0U; i < 5U; i++) {
             if ((mask & (1U << order[i])) != 0U) {
                 s->power_pending_mask |= (uint8_t)(1U << i);
+                s->power_mask |= (uint8_t)(1U << i);
             }
         }
         flush_power_updates(s);
         break;
     }
+    case IAP2_MSG_STOP_POWER_UPDATES:
+        s->power_mask = 0U;
+        s->power_pending_mask = 0U;
+        break;
     case IAP2_MSG_POWER_SOURCE_UPDATE:
         v = find_param(p, plen, 0U, &n);
         if (v != NULL && n == 2U) {
@@ -2088,7 +2164,7 @@ static void on_control_message(void *ctx_ptr, const struct iap2_control_message 
                 s->last_play_items_target_id == target_id &&
                 s->last_play_items_count == cnt) {
                 s->summary.play_cmd_suppressed++;
-                s->np_full = true;
+                owe_full_now_playing(s);
                 break;
             }
             s->last_play_items_ms = now_ms;
@@ -2176,7 +2252,9 @@ static void on_control_message(void *ctx_ptr, const struct iap2_control_message 
         s->summary.media_mask = s->media_mask;
         s->summary.playback_mask = s->playback_mask;
         s->now_playing = true;
-        s->np_full = true;
+        if (s->np_full < 4U) {
+            s->np_full++;
+        }
         s->summary.now_playing_active = true;
         poll_now_playing(s, now_ms);
         break;
@@ -2230,13 +2308,23 @@ static void sync_link_state(struct iap2_session *s)
     if (s->link == NULL) {
         return;
     }
+    if (s->link->handshakes != s->link_handshakes) {
+        if (s->link_was_up || s->auth_requested) {
+            iap2_session_reset(s);
+        }
+        s->link_handshakes = s->link->handshakes;
+        s->link_gaps = s->link->rx_gaps;
+    }
     bool up = s->link->link_up && !s->link->tx_stale;
     if (!up && s->link_was_up) {
         iap2_session_reset(s);
+        s->link_handshakes = s->link->handshakes;
+        s->link_gaps = s->link->rx_gaps;
     }
     if (up && !s->auth_requested && link_can_queue(s->link)) {
         if (send_empty_ctrl(s, IAP2_MSG_REQUEST_CERTIFICATE)) {
             s->auth_requested = true;
+            s->cert_requests++;
             s->summary.phase = IAP2_SESSION_PHASE_AUTH_WAIT;
         }
     }
@@ -2337,6 +2425,14 @@ void iap2_session_set_media(struct iap2_session *session,
         return;
     }
     uint32_t new_rate = (media->sample_rate != 0U) ? media->sample_rate : 44100U;
+    /* BatteryChargingState and BatteryChargeLevel follow the battery. */
+    if (media->charging != session->media.charging ||
+        media->charged != session->media.charged) {
+        session->power_pending_mask |= (uint8_t)(session->power_mask & (1U << 1));
+    }
+    if (media->battery_pct != session->media.battery_pct) {
+        session->power_pending_mask |= (uint8_t)(session->power_mask & (1U << 4));
+    }
     session->media = *media;
     session->media_synced = true;
     session->media.device_name[sizeof(session->media.device_name) - 1U] = '\0';
@@ -2553,6 +2649,10 @@ void iap2_session_rx_payload(struct iap2_session *session,
         return;
     }
     sync_link_state(session);
+    if (session->link->rx_gaps != session->link_gaps) {
+        session->link_gaps = session->link->rx_gaps;
+        iap2_control_stream_reset(&session->control_stream);
+    }
 
     if (link_session == session->link->control_session) {
         struct dispatch_ctx ctx = { .session = session, .now_ms = now_ms };
@@ -2566,7 +2666,8 @@ void iap2_session_rx_payload(struct iap2_session *session,
         if (len >= 2U) {
             if (session->art_blank_id != 0U && payload[0] == session->art_blank_id) {
                 if (payload[1] == 0x01U) {
-                    (void)send_file_packet(session, session->art_blank_id, 0xC0U, NULL, 0U);
+                    session->art_blank_end_id = session->art_blank_id;
+                    flush_artwork_file(session, now_ms);
                 }
                 if (payload[1] == 0x01U || payload[1] == 0x02U) {
                     session->art_blank_id = 0U;

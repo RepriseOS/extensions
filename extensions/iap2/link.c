@@ -5,6 +5,9 @@
  * (commit 7a89c33d0ed49c93ba49a8198e822b8adb72d0a5).
  * PodBox is GPL-2.0-or-later; this version is GPL-3.0-only.
  * Modified by the RevolaOS authors, 2026.
+ * Modified by the RepriseOS authors, 2026: lost packets of a car that never
+ * resends, ACKs for resent packets, data on other sessions, the handshake
+ * count and SYN limits.
  */
 
 #include "link.h"
@@ -226,8 +229,9 @@ static iap2_status_t parse_syn_payload(const struct iap2_link *link,
     }
     uint16_t window = peer_win > IAP2_LINK_MAX_SLOTS ? IAP2_LINK_MAX_SLOTS : peer_win;
 
+    /* The iAP2 minimum. Below it no control message fits. */
     uint16_t peer_rx = (uint16_t)(((uint16_t)payload[2] << 8) | payload[3]);
-    if (peer_rx < IAP2_HEADER_LEN + 2) {
+    if (peer_rx < IAP2_LINK_MIN_PEER_PACKET) {
         return IAP2_STATUS_MALFORMED;
     }
     size_t peer_max = peer_rx > IAP2_LINK_MAX_PACKET ? IAP2_LINK_MAX_PACKET : peer_rx;
@@ -298,13 +302,22 @@ static iap2_status_t parse_syn_payload(const struct iap2_link *link,
     out->syn_ack[9] = payload[9];
 
     size_t syn_ack_len = 10;
+    bool ctrl_echoed = false, file_echoed = false;
     for (size_t s = 0; s < num_sessions; s++) {
         size_t off = IAP2_LINK_SYN_FIXED_LEN + s * 3;
         if (syn_ack_len + 3 <= sizeof(out->syn_ack)) {
             out->syn_ack[syn_ack_len++] = payload[off];
             out->syn_ack[syn_ack_len++] = payload[off + 1];
             out->syn_ack[syn_ack_len++] = payload[off + 2];
+            ctrl_echoed |= payload[off] == ctrl_id;
+            file_echoed |= file_id != 0 && payload[off] == file_id;
         }
+    }
+    if (!ctrl_echoed) {
+        return IAP2_STATUS_MALFORMED;
+    }
+    if (!file_echoed) {
+        file_id = 0; /* covers and lists need a file session the SYN|ACK confirms */
     }
 
     out->ctrl_id = ctrl_id;
@@ -340,6 +353,7 @@ static iap2_status_t take_syn(struct iap2_link *link,
     }
 
     reset_session(link);
+    link->handshakes++;
     link->my_seq = 1;
     link->syn_seq = link->my_seq;
     link->peer_seq = seq;
@@ -421,6 +435,7 @@ iap2_status_t iap2_link_receive_packet(struct iap2_link *link,
 
     out_result->packet_handled = false;
     out_result->has_payload = false;
+    out_result->gap = false;
     out_result->session = 0;
     out_result->payload = NULL;
     out_result->payload_len = 0;
@@ -525,12 +540,14 @@ iap2_status_t iap2_link_receive_packet(struct iap2_link *link,
             if (session != 0) {
                 return IAP2_STATUS_MALFORMED;
             }
-        } else if (session == 0 ||
-                   (session != link->control_session &&
-                    (link->file_session == 0 || session != link->file_session))) {
+        } else if (session == 0) {
             return IAP2_STATUS_MALFORMED;
         }
     }
+    /* Data on another session, such as external accessory, is acknowledged
+     * and dropped. */
+    bool served = session == link->control_session ||
+                  (link->file_session != 0 && session == link->file_session);
 
     if (control & IAP2_CTL_ACK) {
         take_ack(link, ack);
@@ -538,14 +555,25 @@ iap2_status_t iap2_link_receive_packet(struct iap2_link *link,
 
     /* EAK selective hints are ignored; retransmission uses the RTO. */
     if (!(control & IAP2_CTL_EAK) && view.payload_len > 0) {
-        if (link->link_up && seq == (uint8_t)(link->peer_seq + 1U)) {
+        /* A car whose SYN asks for no retransmission never resends a lost
+         * packet. The next one it sends is taken, so the link goes on. */
+        uint8_t ahead = (uint8_t)(seq - link->peer_seq - 1U);
+        bool gap = ahead != 0 && ahead < 128 && link->max_sends <= 1;
+        if (link->link_up && (ahead == 0 || gap)) {
             link->peer_seq = seq;
-            out_result->session = session;
-            out_result->payload = view.payload;
-            out_result->payload_len = view.payload_len;
-            out_result->has_payload = true;
+            if (gap) {
+                link->rx_gaps++;
+                out_result->gap = true;
+            }
+            if (served) {
+                out_result->session = session;
+                out_result->payload = view.payload;
+                out_result->payload_len = view.payload_len;
+                out_result->has_payload = true;
+            }
 
-            /* The pinned reference's zero-timeout peer stops reading on bare ACK. */
+            /* A car whose SYN sets no cumulative ACK timeout gets its ACKs on
+             * the iPod's data packets; a resent packet gets a bare ACK below. */
             if (link->cack_ms > 0) {
                 if (link->unacked == 0) {
                     link->unacked_since_ms = link->last_now_ms;
@@ -559,8 +587,8 @@ iap2_status_t iap2_link_receive_packet(struct iap2_link *link,
                     link->ack_req_seq++;
                 }
             }
-        } else if (link->link_up && link->cack_ms > 0 &&
-                   (uint8_t)(link->peer_seq - seq) < 128) {
+        } else if (link->link_up && (uint8_t)(link->peer_seq - seq) < 128) {
+            /* A resent packet: the car missed the ACK. */
             link->pending |= IAP2_LINK_PENDING_ACK;
             link->ack_req_seq++;
         }
@@ -750,7 +778,7 @@ iap2_status_t iap2_link_peek_tx(struct iap2_link *link,
         iap2_status_t st = iap2_encode_packet(link->ctl_buf,
                                               sizeof(link->ctl_buf),
                                               IAP2_CTL_ACK,
-                                              link->my_seq,
+                                              link->highest_sent_seq,
                                               link->peer_seq,
                                               0,
                                               NULL,
@@ -799,13 +827,12 @@ iap2_status_t iap2_link_peek_tx(struct iap2_link *link,
         return IAP2_STATUS_OK;
     }
 
-    if (link->link_up && link->cack_ms > 0 &&
-        (link->pending & IAP2_LINK_PENDING_ACK)) {
+    if (link->link_up && (link->pending & IAP2_LINK_PENDING_ACK)) {
         size_t enc_len = 0;
         iap2_status_t st = iap2_encode_packet(link->ctl_buf,
                                               sizeof(link->ctl_buf),
                                               IAP2_CTL_ACK,
-                                              link->my_seq,
+                                              link->highest_sent_seq,
                                               link->peer_seq,
                                               0,
                                               NULL,

@@ -46,6 +46,19 @@ static struct route_state state;
 static uint8_t reconnect_wanted, plug_reported;
 static uint32_t connection;
 static struct iap2_session_summary summary;
+/* The names the accessory sent on this plug, kept past a stall. */
+static char car_names[3][32];
+
+/* What an iAP2 connection ran with, for the log when it ends. */
+struct report {
+    struct iap2_session_summary session;
+    struct rv_accessory_status usb;
+    uint16_t window, retransmits, max_cacks;
+    uint32_t packet_bytes, rto_ms, cack_ms, handshakes, gaps;
+    uint8_t control_session, file_session;
+};
+static struct report ended;
+static uint8_t ended_pending;
 
 /* UI task. */
 static uint8_t audio_on, logged_route;
@@ -137,6 +150,29 @@ static void act(uint32_t actions, uint8_t before)
         trace_add(TRACE_ROUTE, after, NULL);
 }
 
+/* Accessory task. */
+static void take_report(void)
+{
+    struct report r = {
+        .session = session.summary,
+        .window = link.window,
+        .retransmits = (uint16_t)(link.max_sends ? link.max_sends - 1 : 0),
+        .max_cacks = link.max_cacks,
+        .packet_bytes = (uint32_t)link.peer_max,
+        .rto_ms = link.rto_ms,
+        .cack_ms = link.cack_ms,
+        .handshakes = link.handshakes,
+        .gaps = link.rx_gaps,
+        .control_session = link.control_session,
+        .file_session = link.file_session,
+    };
+    rv_accessory_status(self, accessory, &r.usb);
+    uint32_t irq = rv_irq_save();
+    ended = r;
+    ended_pending = 1;
+    rv_irq_restore(irq);
+}
+
 static void on_event(void *arg, enum rv_accessory_event event, uint32_t value)
 {
     (void)arg;
@@ -146,8 +182,10 @@ static void on_event(void *arg, enum rv_accessory_event event, uint32_t value)
         uint32_t irq = rv_irq_save();
         uint32_t actions = route_active(&state, us, passed);
         int new_plug = state.new_plug;
-        if (new_plug)
+        if (new_plug) {
             plug_reported = 0;
+            memset(car_names, 0, sizeof car_names);
+        }
         connection++;
         rv_irq_restore(irq);
         if (new_plug)
@@ -160,6 +198,8 @@ static void on_event(void *arg, enum rv_accessory_event event, uint32_t value)
         uint32_t actions = route_inactive(&state, us);
         reconnect_wanted = 0;
         rv_irq_restore(irq);
+        if (before == ROUTE_IAP2 || before == ROUTE_IAP2_UP)
+            take_report();
         trace_add(TRACE_INACTIVE, 0, NULL);
         act(actions, before);
     }
@@ -239,6 +279,11 @@ static void on_tick(void *arg, uint32_t ms)
     irq = rv_irq_save();
     uint32_t actions = route_tick(&state, ms, &l, passed);
     summary = session.summary;
+    if (summary.car_name[0] || summary.car_model[0]) {
+        memcpy(car_names[0], summary.car_manufacturer, sizeof car_names[0]);
+        memcpy(car_names[1], summary.car_model, sizeof car_names[1]);
+        memcpy(car_names[2], summary.car_name, sizeof car_names[2]);
+    }
     rv_irq_restore(irq);
     act(actions, route);
     pump();
@@ -272,36 +317,85 @@ static void log_trace(void)
 {
     struct trace_entry e;
     char line[LOG_LINE];
+    uint32_t clock[6];
+    GameSystem_GetDateTime(clock);
+    uint32_t now = clock_us() / 1000;
+    uint32_t day_ms = ((clock[2] * 60 + clock[1]) * 60 + clock[0]) * 1000;
     for (uint32_t seq = trace_first(); trace_get(&seq, &e);) {
-        trace_format(&e, line, sizeof line);
+        trace_format(&e, line, sizeof line, now, day_ms);
         if (rv_log_debug(self, "%s", line) >= LOG_FLUSH_BYTES)
             rv_log_flush(self);
     }
 }
 
-static void log_car(const struct iap2_session_summary *s)
+static const char *yes_no(int on)
 {
-    if (s->car_name[0] || s->car_model[0])
-        rv_log_info(self, "Accessory: %s %s (%s)", s->car_manufacturer, s->car_model, s->car_name);
+    return on ? "yes" : "no";
 }
 
-static void log_route(uint8_t route, uint8_t stall, uint8_t failure,
-                      const struct iap2_session_summary *s)
+/* The end of an iAP2 connection: what the accessory and the iPod agreed on
+ * and did, then the trace. */
+static void log_report(const struct report *r)
+{
+    const struct iap2_session_summary *s = &r->session;
+    rv_log_info(self, "iAP2 connection ended");
+    if (s->car_name[0] || s->car_model[0])
+        rv_log_info(self, "Accessory: %s %s (%s), firmware %s, hardware %s", s->car_manufacturer,
+                    s->car_model, s->car_name, s->car_firmware, s->car_hardware);
+    rv_log_info(self,
+                "Link: window %u, packets up to %lu bytes, retransmit after %lu ms up to %u "
+                "times, ACK after %lu ms or %u packets, sessions %u and %u, %lu handshakes, "
+                "%lu lost packets skipped",
+                r->window, r->packet_bytes, r->rto_ms, r->retransmits, r->cack_ms, r->max_cacks,
+                r->control_session, r->file_session, r->handshakes, r->gaps);
+    rv_log_info(self,
+                "Session: authenticated %s, identified %s, %lu messages in, %lu out, last in "
+                "%04x, last out %04x, %u mA offered",
+                yes_no(s->authenticated), yes_no(s->identified), s->rx_messages, s->tx_messages,
+                s->last_rx_msg_id, s->last_tx_msg_id, s->car_current_ma);
+    rv_log_info(self,
+                "Now Playing %s, fields %08lx and %08lx; library %08lx, %lu of %lu songs and "
+                "%u of %u playlists sent; %lu covers sent",
+                yes_no(s->now_playing_active), s->media_mask, s->playback_mask, s->library_mask,
+                s->lib_tracks_sent, s->lib_tracks_total, s->lib_playlists_sent,
+                s->lib_playlists_total, s->artwork_transfers);
+    rv_log_info(self,
+                "Controls: %u buttons, %u play requests, %u of them held back, last %04x",
+                s->hid_control_count, s->play_cmd_count, s->play_cmd_suppressed,
+                s->last_play_cmd_id);
+    rv_log_info(self,
+                "Audio: on %s, announced %lu Hz, iPod %lu Hz, car %lu Hz, car streaming %s, "
+                "high speed %s",
+                yes_no(s->audio_active), s->audio_rate, r->usb.sample_rate, r->usb.host_rate,
+                yes_no(r->usb.streaming), yes_no(r->usb.high_speed));
+    rv_log_info(self,
+                "USB: %lu messages in, %lu dropped, %lu sent, %lu failed, %lu to Apple's iAP",
+                r->usb.received, r->usb.dropped, r->usb.sent, r->usb.failed, r->usb.passed);
+}
+
+/* names: manufacturer, model and name. */
+static void log_car(char names[3][32])
+{
+    if (names[2][0] || names[1][0])
+        rv_log_info(self, "Accessory: %s %s (%s)", names[0], names[1], names[2]);
+}
+
+static void log_route(uint8_t route, uint8_t stall, uint8_t failure, char names[3][32])
 {
     if (route == ROUTE_IAP2_UP) {
         rv_log_info(self, "iAP2");
-        log_car(s);
+        log_car(names);
     } else if (route == ROUTE_IAP1 && stall == WHY_NONE) {
         rv_log_info(self, "iAP1");
     } else if (route == ROUTE_IAP1) {
         rv_log_warn(self, "iAP1 after iAP2 stalled: %s", route_why_text(stall));
-        log_car(s);
+        log_car(names);
         log_trace();
     } else {
         rv_log_error(self, "The accessory stayed silent: %s", route_why_text(failure));
         if (stall != WHY_NONE)
             rv_log_error(self, "iAP2 stalled before: %s", route_why_text(stall));
-        log_car(s);
+        log_car(names);
         log_trace();
     }
     rv_log_flush(self);
@@ -330,6 +424,7 @@ static void poll(void *arg)
 {
     (void)arg;
     static struct iap2_session_summary s;
+    static char names[3][32];
     uint32_t irq = rv_irq_save();
     uint8_t route = state.route, stall = state.stall, failure = state.failure;
     /* The accessory may have disconnected or answered since the last tick. */
@@ -337,6 +432,12 @@ static void poll(void *arg)
     uint8_t show = route == ROUTE_FAILED && !plug_reported;
     uint32_t c = connection;
     s = summary;
+    memcpy(names, car_names, sizeof names);
+    static struct report report;
+    uint8_t report_due = ended_pending;
+    if (report_due)
+        report = ended;
+    ended_pending = 0;
     reconnect_wanted = 0;
     if (show)
         plug_reported = 1;
@@ -350,12 +451,18 @@ static void poll(void *arg)
         rv_irq_restore(irq);
     }
 
+    if (report_due) {
+        log_report(&report);
+        log_trace();
+        rv_log_flush(self);
+    }
+
     media_poll(route == ROUTE_IAP2_UP, c, &s);
     follow_audio();
 
     int settled = route == ROUTE_IAP2_UP || route == ROUTE_IAP1 || route == ROUTE_FAILED;
     if (settled && (route != logged_route || c != logged_connection)) {
-        log_route(route, stall, failure, &s);
+        log_route(route, stall, failure, names);
         logged_route = route;
         logged_connection = c;
     }

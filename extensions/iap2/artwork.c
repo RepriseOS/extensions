@@ -2,7 +2,7 @@
 /*
  * From RevisionOS Car Audio by 0xAu (aurelian-th/ipod-things e2ced6c).
  * Modified by the RepriseOS authors, 2026: the image buffer comes from the
- * reader at the picture's size.
+ * reader at the picture's size, after its JPEG marker.
  */
 #include "artwork.h"
 
@@ -71,12 +71,13 @@ static bool valid_synchsafe32(const uint8_t *p, uint32_t *out)
 static bool read_picture(const struct iap2_art_reader *r, uint64_t off, uint64_t len,
                          size_t max_len, uint8_t **out_buf, size_t *out_len)
 {
-    if (len < 2ULL || len > (uint64_t)max_len) {
+    uint8_t magic[2];
+    if (len < 2ULL || len > (uint64_t)max_len || !seek_and_read(r, off, magic, 2U) ||
+        magic[0] != 0xFFU || magic[1] != 0xD8U) {
         return false;
     }
     uint8_t *buf = r->buffer(r->context, (size_t)len);
-    if (buf == NULL || !seek_and_read(r, off, buf, (size_t)len) ||
-        buf[0] != 0xFFU || buf[1] != 0xD8U) {
+    if (buf == NULL || !seek_and_read(r, off, buf, (size_t)len)) {
         return false;
     }
     *out_buf = buf;

@@ -52,7 +52,7 @@ enum {
     ROUTE_IDENTIFICATION_MS = 10000,
     ROUTE_SILENT_MS = 10000,
     ROUTE_SAME_PLUG_US = 3000000,
-    ROUTE_RECONNECT_US = 5000000,
+    ROUTE_RECONNECT_US = 30000000, /* a head unit can take long to enumerate again */
     ROUTE_ATTEMPTS = 2,
 };
 

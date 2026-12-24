@@ -102,9 +102,11 @@ uint32_t route_link_packet(struct route_state *r)
 }
 
 /* iAP2 stalled: iAP1 for the rest of the plug. */
-static uint32_t fall_back(struct route_state *r, uint8_t why)
+static uint32_t fall_back(struct route_state *r, uint8_t why, uint32_t passed)
 {
     r->fallback = 1;
+    /* Apple's iAP messages from before the stall do not count as iAP1. */
+    r->passed = passed;
     r->stall = why;
     r->route = ROUTE_WAITING;
     /* iAP1 gets its own ten seconds. */
@@ -112,7 +114,8 @@ static uint32_t fall_back(struct route_state *r, uint8_t why)
     return ACT_RELEASE_TX | ACT_RESET | ACT_RECONNECT;
 }
 
-static uint32_t watch_iap2(struct route_state *r, uint32_t ms, const struct route_link *l)
+static uint32_t watch_iap2(struct route_state *r, uint32_t ms, const struct route_link *l,
+                           uint32_t passed)
 {
     if (r->detect_due) {
         r->detect_due = 0;
@@ -133,7 +136,7 @@ static uint32_t watch_iap2(struct route_state *r, uint32_t ms, const struct rout
     if (l->exhausted && !r->exhausted) {
         r->exhausted = 1;
         if (++r->link_resets >= ROUTE_ATTEMPTS)
-            return fall_back(r, WHY_LINK_RETRIES);
+            return fall_back(r, WHY_LINK_RETRIES, passed);
     } else if (!l->exhausted) {
         r->exhausted = 0;
     }
@@ -144,11 +147,11 @@ static uint32_t watch_iap2(struct route_state *r, uint32_t ms, const struct rout
     if (r->route == ROUTE_IAP2_UP)
         return 0;
     if (!r->link_up && ms - r->detect_ms > ROUTE_SYN_MS)
-        return fall_back(r, WHY_NO_SYN);
+        return fall_back(r, WHY_NO_SYN, passed);
     if (r->link_up && !r->authenticated && ms - r->link_up_ms > ROUTE_AUTHENTICATION_MS)
-        return fall_back(r, WHY_NO_AUTHENTICATION);
+        return fall_back(r, WHY_NO_AUTHENTICATION, passed);
     if (r->link_up && ms - r->link_up_ms > ROUTE_IDENTIFICATION_MS)
-        return fall_back(r, WHY_NO_IDENTIFICATION);
+        return fall_back(r, WHY_NO_IDENTIFICATION, passed);
     return 0;
 }
 
@@ -167,7 +170,7 @@ uint32_t route_tick(struct route_state *r, uint32_t ms, const struct route_link 
         r->started_ms = ms;
     }
     if (r->route == ROUTE_IAP2 || r->route == ROUTE_IAP2_UP)
-        return watch_iap2(r, ms, link);
+        return watch_iap2(r, ms, link, passed);
     if (passed != r->passed) {
         r->route = ROUTE_IAP1;
         return 0;

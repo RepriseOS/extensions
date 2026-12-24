@@ -13,6 +13,10 @@ RevisionOS Car Audio by 0xAu. Source: github.com/aurelian-th/ipod-things, source
 
 PodBox iAP2 by AnthonyF. Source: github.com/anthonyfletcher/podbox, firmware/usbstack/usb_iap2.c and usb_iap2_control.c at 7a89c33. Used for the iAP2 packet framing, link and control session, through RevisionOS Car Audio. GPL-2.0-or-later, used here under GPL-3.0-only. Modified by the RevolaOS authors and by RepriseOS contributors, 2026.
 
+PodBox iAP2 fixes by AnthonyF. Source: github.com/anthonyfletcher/podbox, commits 76ca084, d3eaaae, a97559a, 1798a4e and e4e71c6. Used for a car that never resends a lost packet, repeated Now Playing requests, the library revision, a blank cover's last piece and HID report 255, in new code. GPL-2.0-or-later, used here under GPL-3.0-only. d3eaaae is co-authored by hirparak.
+
+RockWheel iAP2 fixes by ssarkisy. Source: github.com/ssarkisy/RockWheel, commits 7503547, a899845 and 5beff8f, through PodBox. Used for a car that never resends a lost packet, the answers a full link holds back and HID report 255, in new code. GPL-2.0-or-later, used here under GPL-3.0-only.
+
 ipod-car-mode by itstabish. Source: github.com/itstabish/ipod-car-mode, carmode/iap2_host_test.c at ed7880b. Used for the Audi MIB3 detect and SYN in the tests. GPL-2.0-or-later, used here under GPL-3.0-only.
 
 Cupertino Icons by Vladimir Kharlampidi. Source: github.com/flutter/packages, CupertinoIcons.ttf. Used for the catalog icon. MIT.

@@ -30,16 +30,18 @@ Extensions derived from the RepriseOS core and related work:
   core's settings-eq art.
 - Clicker Modes derives from the clicker modes by Alex Ball and lgreitis.
 - iAP Auth Bypass derives from the iAP auth bypass by RaduTek.
-- iAP2 Accessories adapts the iAP2 link, control session, library, Now Playing and
-  artwork code of RevisionOS Car Audio by 0xAu, aurelian-th/ipod-things,
-  source/firmware/extensions/iap2 at
-  e2ced6cea025851b2c60f1535ee9a073a1b41b94 (GPL-3.0-only). Its link and
-  control session come from PodBox by AnthonyF, anthonyfletcher/podbox,
-  firmware/usbstack/usb_iap2.c and usb_iap2_control.c at 7a89c33
-  (GPL-2.0-or-later). Its tests replay the Audi MIB3 detect and SYN from
-  itstabish's ipod-car-mode, carmode/iap2_host_test.c at
-  ed7880b9008efaf1a0ff627ed41e42392b1a3a7c (GPL-2.0-or-later). Podcasts and
-  audiobooks follow research by JoshuaMunoz in RepriseOS discussion #209.
+- iAP2 Accessories adapts the iAP2 link, control session, library, Now Playing
+  and artwork code of RevisionOS Car Audio by 0xAu, aurelian-th/ipod-things,
+  source/firmware/extensions/iap2 at e2ced6cea025851b2c60f1535ee9a073a1b41b94
+  (GPL-3.0-only). Its link and control session come from PodBox by AnthonyF,
+  anthonyfletcher/podbox, firmware/usbstack/usb_iap2.c and usb_iap2_control.c
+  at 7a89c33 (GPL-2.0-or-later). Its link and session follow the later PodBox
+  fixes 76ca084, d3eaaae (with hirparak), a97559a, 1798a4e and e4e71c6, three
+  of them from RockWheel by ssarkisy (GPL-2.0-or-later). Its tests replay the
+  Audi MIB3 detect and SYN from itstabish's ipod-car-mode,
+  carmode/iap2_host_test.c at ed7880b9008efaf1a0ff627ed41e42392b1a3a7c
+  (GPL-2.0-or-later). Podcasts and audiobooks follow research by JoshuaMunoz
+  in RepriseOS discussion #209.
 - Homebrew derives from the homebrew patch by lgreitis.
 - Appearance derives from Dark Mode by lgreitis and Alex Ball. The Classic
   theme it carries is built by the rvt compiler in themes/ (see themes/NOTICE).

@@ -23,6 +23,21 @@ license = "GPL-2.0-or-later"
 notice = "Modified by the RevolaOS authors and by RepriseOS contributors, 2026."
 
 [[part]]
+name = "PodBox iAP2 fixes"
+by = "AnthonyF"
+source = "github.com/anthonyfletcher/podbox, commits 76ca084, d3eaaae, a97559a, 1798a4e and e4e71c6"
+used_for = "a car that never resends a lost packet, repeated Now Playing requests, the library revision, a blank cover's last piece and HID report 255, in new code"
+license = "GPL-2.0-or-later"
+notice = "d3eaaae is co-authored by hirparak."
+
+[[part]]
+name = "RockWheel iAP2 fixes"
+by = "ssarkisy"
+source = "github.com/ssarkisy/RockWheel, commits 7503547, a899845 and 5beff8f, through PodBox"
+used_for = "a car that never resends a lost packet, the answers a full link holds back and HID report 255, in new code"
+license = "GPL-2.0-or-later"
+
+[[part]]
 name = "ipod-car-mode"
 by = "itstabish"
 source = "github.com/itstabish/ipod-car-mode, carmode/iap2_host_test.c at ed7880b"

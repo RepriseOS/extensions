@@ -19,6 +19,7 @@ TESTS = {
     "artwork": ["artwork.c"],
     "route": ["route.c"],
     "audi": ["session.c", "control.c", "link.c", "protocol.c"],
+    "trace": ["trace.c", "route.c", "$SDK/rv_libc.c"],
 }
 
 
@@ -29,7 +30,11 @@ def main():
     with tempfile.TemporaryDirectory(prefix="iap2-tests-") as tmp:
         for name, sources in TESTS.items():
             exe = Path(tmp) / name
-            files = [str(root / f"{name}.c")] + [str(ext / s) for s in sources]
+            files = [str(root / f"{name}.c")]
+            files += [
+                s.replace("$SDK", str(sdk)) if s.startswith("$SDK") else str(ext / s)
+                for s in sources
+            ]
             subprocess.run(["cc", *flags, *files, "-o", str(exe)], check=True)
             subprocess.run([str(exe)], check=True)
 

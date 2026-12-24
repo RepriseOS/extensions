@@ -1208,12 +1208,195 @@ static void test_queue_and_play_commands_and_reset(void)
     assert(find_msg_index(&cap, 0x5001U, 0U) >= 0);
 }
 
+static unsigned count_msgs(const struct host_capture *cap, uint16_t id)
+{
+    unsigned n = 0U;
+    for (unsigned i = 0U; i < cap->ctrl_count; i++) {
+        n += cap->ctrl_ids[i] == id;
+    }
+    return n;
+}
+
+/* Power follows the battery; each StartNowPlayingUpdates gets its full
+ * update (after PodBox d3eaaae); a new SYN starts the session again. */
+static void test_power_now_playing_and_new_link(void)
+{
+    struct iap2_link link;
+    struct iap2_session session;
+    struct iap2_control_stream host_ctrl;
+    uint8_t host_rx_buf[IAP2_SESSION_TX_CAPACITY];
+    static struct host_capture cap;
+    uint32_t now_ms = 1000U;
+    uint8_t host_seq = 0x40U;
+    setup_identified_session(&link, &session, &host_ctrl, host_rx_buf, sizeof(host_rx_buf),
+                             &cap, &now_ms, &host_seq);
+
+    struct iap2_media_state media = {
+        .battery_pct = 50U,
+        .has_track = true,
+        .track_id = 0x2222ULL,
+        .play_state = IAP2_PLAY_PLAYING,
+        .duration_ms = 0U,
+        .title = "Song",
+    };
+    iap2_session_set_media(&session, &media);
+
+    uint8_t msg[256];
+    size_t mlen = 0U;
+    cap.ctrl_count = 0U;
+    assert(iap2_control_start(msg, sizeof(msg), 0xAE00U, &mlen) == IAP2_STATUS_OK);
+    assert(iap2_control_append(msg, sizeof(msg), &mlen, 5U, NULL, 0U) == IAP2_STATUS_OK);
+    assert(iap2_control_append(msg, sizeof(msg), &mlen, 6U, NULL, 0U) == IAP2_STATUS_OK);
+    host_send_ctrl(&link, &session, msg, mlen, &host_seq, now_ms);
+    drain_device_to_host(&link, &session, &host_ctrl, &cap, &now_ms, &host_seq);
+    assert(count_msgs(&cap, 0xAE01U) == 1U);
+    /* Discharging and not full: BatteryChargingState 0. */
+    size_t plen5 = 0U;
+    const uint8_t *state = host_find_param(&cap, (unsigned)find_msg_index(&cap, 0xAE01U, 0U),
+                                           5U, &plen5);
+    assert(state != NULL && plen5 == 1U && state[0] == 0U);
+
+    cap.ctrl_count = 0U;
+    media.battery_pct = 40U;
+    iap2_session_set_media(&session, &media);
+    drain_device_to_host(&link, &session, &host_ctrl, &cap, &now_ms, &host_seq);
+    assert(count_msgs(&cap, 0xAE01U) == 1U);
+    iap2_session_set_media(&session, &media);
+    drain_device_to_host(&link, &session, &host_ctrl, &cap, &now_ms, &host_seq);
+    assert(count_msgs(&cap, 0xAE01U) == 1U);
+
+    /* After StopPowerUpdates the battery goes unreported. */
+    assert(iap2_control_start(msg, sizeof(msg), 0xAE02U, &mlen) == IAP2_STATUS_OK);
+    host_send_ctrl(&link, &session, msg, mlen, &host_seq, now_ms);
+    media.battery_pct = 30U;
+    iap2_session_set_media(&session, &media);
+    drain_device_to_host(&link, &session, &host_ctrl, &cap, &now_ms, &host_seq);
+    assert(count_msgs(&cap, 0xAE01U) == 1U);
+
+    /* Two StartNowPlayingUpdates before the iPod answers: two full updates. */
+    static const uint8_t np_m[] = { 0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00, 0x04 };
+    cap.ctrl_count = 0U;
+    assert(iap2_control_start(msg, sizeof(msg), 0x5000U, &mlen) == IAP2_STATUS_OK);
+    assert(iap2_control_append(msg, sizeof(msg), &mlen, 0U, np_m, sizeof(np_m)) == IAP2_STATUS_OK);
+    host_send_ctrl(&link, &session, msg, mlen, &host_seq, now_ms);
+    host_send_ctrl(&link, &session, msg, mlen, &host_seq, now_ms);
+    drain_device_to_host(&link, &session, &host_ctrl, &cap, &now_ms, &host_seq);
+    assert(count_msgs(&cap, 0x5001U) == 2U);
+
+    /* The car starts the link again without a detect. */
+    static const uint8_t syn_payload[] = {
+        0x01, 0x04, 0x04, 0x00, 0x03, 0xE8, 0x00, 0x14, 0x03, 0x03,
+        10U, 0U, 1U,
+        11U, 1U, 1U,
+    };
+    uint8_t pkt[128];
+    size_t plen = 0U;
+    cap.ctrl_count = 0U;
+    host_seq++;
+    assert(iap2_encode_packet(pkt, sizeof(pkt), IAP2_CTL_SYN, host_seq, 0U, 0U,
+                              syn_payload, sizeof(syn_payload), &plen) == IAP2_STATUS_OK);
+    struct iap2_link_rx_result rx;
+    assert(iap2_link_receive_packet(&link, pkt, plen, &rx) == IAP2_STATUS_OK);
+    drain_device_to_host(&link, &session, &host_ctrl, &cap, &now_ms, &host_seq);
+    assert(link.link_up);
+    assert(!session.identified);
+    assert(count_msgs(&cap, 0xAA00U) == 1U);
+
+    printf("ok   power, repeated Now Playing requests and a new link\n");
+}
+
+static void link_up_session(struct iap2_link *link, struct iap2_session *session,
+                            struct iap2_control_stream *host_ctrl, uint8_t *host_rx_buf,
+                            size_t host_rx_cap, struct host_capture *cap, uint32_t *now_ms,
+                            uint8_t *host_seq)
+{
+    assert(iap2_link_init(link, IAP2_LINK_MAX_RX_PACKET) == IAP2_STATUS_OK);
+    memset(cap, 0, sizeof(*cap));
+    struct iap2_session_ops ops = {.context = cap, .random32 = test_rng};
+    iap2_session_init(session, link, &ops);
+    iap2_control_stream_init(host_ctrl, host_rx_buf, host_rx_cap);
+    assert(iap2_link_handle_probe(link) == IAP2_STATUS_OK);
+    static const uint8_t syn_payload[] = {
+        0x01, 0x04, 0x04, 0x00, 0x03, 0xE8, 0x00, 0x14, 0x03, 0x03, 10U, 0U, 1U, 11U, 1U, 1U,
+    };
+    uint8_t pkt[128];
+    size_t plen = 0U;
+    assert(iap2_encode_packet(pkt, sizeof(pkt), IAP2_CTL_SYN, *host_seq, 0U, 0U, syn_payload,
+                              sizeof(syn_payload), &plen) == IAP2_STATUS_OK);
+    struct iap2_link_rx_result rx;
+    assert(iap2_link_receive_packet(link, pkt, plen, &rx) == IAP2_STATUS_OK);
+    drain_device_to_host(link, session, host_ctrl, cap, now_ms, host_seq);
+}
+
+/* The challenge length follows the certificate's key; AuthenticationSerial
+ * gets the certificate request again. */
+static void test_challenge_length_and_serial(void)
+{
+    struct iap2_link link;
+    struct iap2_session session;
+    struct iap2_control_stream host_ctrl;
+    uint8_t host_rx_buf[IAP2_SESSION_TX_CAPACITY];
+    static struct host_capture cap;
+    static const uint8_t ec_key[] = {0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01};
+    static const uint8_t rsa_key[] = {0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01};
+    static uint8_t cert[900];
+    static uint8_t msg[1024];
+    size_t mlen = 0U;
+
+    for (int round = 0; round < 2; round++) {
+        uint32_t now_ms = 1000U;
+        uint8_t host_seq = 0x10U;
+        link_up_session(&link, &session, &host_ctrl, host_rx_buf, sizeof(host_rx_buf), &cap,
+                        &now_ms, &host_seq);
+        assert(count_msgs(&cap, 0xAA00U) == 1U);
+
+        if (round == 0) {
+            assert(iap2_control_start(msg, sizeof(msg), 0xAA06U, &mlen) == IAP2_STATUS_OK);
+            host_send_ctrl(&link, &session, msg, mlen, &host_seq, now_ms);
+            now_ms += 20U;
+            drain_device_to_host(&link, &session, &host_ctrl, &cap, &now_ms, &host_seq);
+            assert(count_msgs(&cap, 0xAA00U) == 2U);
+        }
+
+        /* Round 0: a long certificate with a P-256 key. Round 1: a short one
+         * with an RSA key above an RSA signature. */
+        size_t cert_len = round == 0 ? 900U : 600U;
+        memset(cert, 0x30, sizeof(cert));
+        if (round == 0) {
+            memcpy(cert + 100, rsa_key, sizeof(rsa_key));
+            memcpy(cert + 400, ec_key, sizeof(ec_key));
+        } else {
+            memcpy(cert + 200, rsa_key, sizeof(rsa_key));
+        }
+        assert(iap2_control_start(msg, sizeof(msg), 0xAA01U, &mlen) == IAP2_STATUS_OK);
+        assert(iap2_control_append(msg, sizeof(msg), &mlen, 0U, cert, cert_len) ==
+               IAP2_STATUS_OK);
+        host_send_ctrl(&link, &session, msg, mlen, &host_seq, now_ms);
+        drain_device_to_host(&link, &session, &host_ctrl, &cap, &now_ms, &host_seq);
+        int ch = find_msg_index(&cap, 0xAA02U, 0U);
+        assert(ch >= 0);
+        assert(cap.ctrl_lens[ch] == 4U + (round == 0 ? 32U : 20U));
+
+        /* Once the certificate came, AccessoryAuthenticationSerialNumber
+         * asks for nothing. */
+        unsigned requests = count_msgs(&cap, 0xAA00U);
+        assert(iap2_control_start(msg, sizeof(msg), 0xAA06U, &mlen) == IAP2_STATUS_OK);
+        host_send_ctrl(&link, &session, msg, mlen, &host_seq, now_ms);
+        now_ms += 20U;
+        drain_device_to_host(&link, &session, &host_ctrl, &cap, &now_ms, &host_seq);
+        assert(count_msgs(&cap, 0xAA00U) == requests);
+    }
+    printf("ok   challenge length by key, AuthenticationSerial\n");
+}
+
 int main(void)
 {
     test_mib3_full_flow();
     test_artwork_transfers();
     test_library_streaming_and_playlists();
     test_queue_and_play_commands_and_reset();
+    test_power_now_playing_and_new_link();
+    test_challenge_length_and_serial();
     printf("iAP2 session flow tests passed\n");
     return 0;
 }

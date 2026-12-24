@@ -5,9 +5,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* The events of the current connection in RAM, for the log of a failed
- * connection. The accessory task adds them; the UI task writes them out.
- * The oldest go when the ring is full. */
+/* The events of the current plug in RAM, for the log. The accessory task
+ * adds them; the UI task writes them out. The first TRACE_HEAD events stay;
+ * after them a ring keeps the newest. */
 
 enum trace_kind {
     TRACE_ACTIVE,   /* a: 1 at high speed */
@@ -21,7 +21,10 @@ enum trace_kind {
     TRACE_ROUTE,    /* a: enum route, the protocol the connection runs */
     TRACE_STALL,    /* a: enum route_why, why iAP2 stalled */
     TRACE_FAILED,   /* a: enum route_why */
+    TRACE_SKIPPED,  /* a: events the ring dropped between the first and the newest */
 };
+
+enum { TRACE_HEAD = 192, TRACE_TAIL = 320 };
 
 struct trace_entry {
     uint32_t ms;
@@ -39,11 +42,14 @@ void trace_add(enum trace_kind kind, uint16_t a, const uint8_t *data);
 void trace_messages(enum trace_kind kind, const uint8_t *payload, size_t bytes);
 
 /* Reading: start at trace_first; trace_get takes entry *seq and moves *seq
- * on, past entries the ring dropped meanwhile; 0 past the newest. */
+ * on. Past dropped entries it gives one TRACE_SKIPPED entry. 0 past the
+ * newest. */
 uint32_t trace_first(void);
 int trace_get(uint32_t *seq, struct trace_entry *entry);
 
-/* One entry as text. */
-void trace_format(const struct trace_entry *entry, char *out, uint32_t capacity);
+/* One entry as text, stamped with the time of day: `now_ms` is the trace
+ * clock and `now_day_ms` the time of day, both read at the same moment. */
+void trace_format(const struct trace_entry *entry, char *out, uint32_t capacity, uint32_t now_ms,
+                  uint32_t now_day_ms);
 
 #endif

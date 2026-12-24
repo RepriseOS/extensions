@@ -5,6 +5,7 @@
  * (commit 7a89c33d0ed49c93ba49a8198e822b8adb72d0a5).
  * PodBox is GPL-2.0-or-later; this version is GPL-3.0-only.
  * Modified by the RevolaOS authors, 2026.
+ * Modified by the RepriseOS authors, 2026: the handshake and gap counts.
  */
 
 #ifndef IAP2_LINK_H
@@ -21,6 +22,7 @@
 #define IAP2_LINK_SYN_MAX        96
 #define IAP2_LINK_MAX_RX_PACKET  8192
 #define IAP2_LINK_SYN_FIXED_LEN  10
+#define IAP2_LINK_MIN_PEER_PACKET 24
 #define IAP2_LINK_MIN_RX_PACKET  (IAP2_HEADER_LEN + IAP2_LINK_SYN_ACK_MAX + 1)
 
 #define IAP2_LINK_PENDING_ECHO         (1U << 0)
@@ -47,6 +49,7 @@ typedef enum {
 struct iap2_link_rx_result {
     bool packet_handled;
     bool has_payload;
+    bool gap; /* the payload follows packets a car that never retransmits lost */
     uint8_t session;
     const uint8_t *payload;
     size_t payload_len;
@@ -92,6 +95,8 @@ struct iap2_link {
     bool link_up;
     bool syn_ack_sent;
     bool timeout_exhausted;
+    uint32_t handshakes; /* SYNs that started a new link */
+    uint32_t rx_gaps;    /* lost packets skipped, see iap2_link_rx_result.gap */
 
     uint8_t my_seq;
     uint8_t syn_seq;

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 /*
  * From RevisionOS Car Audio by 0xAu (aurelian-th/ipod-things e2ced6c).
- * Modified by the RepriseOS authors, 2026: the media type of each item.
+ * Modified by the RepriseOS authors, 2026: the media type of each item, the
+ * handshake and gap counts, the charge state and the owed updates.
  */
 #ifndef IAP2_SESSION_H
 #define IAP2_SESSION_H
@@ -92,6 +93,7 @@ struct iap2_media_state {
     char device_name[64];
     uint8_t battery_pct;
     bool charging;
+    bool charged; /* full on external power */
     uint32_t sample_rate;
     bool has_track;
     uint8_t play_state;
@@ -166,6 +168,8 @@ struct iap2_session_summary {
     char car_name[32];
     char car_model[32];
     char car_manufacturer[32];
+    char car_firmware[24];
+    char car_hardware[24];
     uint16_t rx_head_ids[IAP2_RX_LOG_HEAD];
     uint8_t rx_head_count;
     uint16_t rx_tail_ids[IAP2_RX_LOG_TAIL];
@@ -209,7 +213,11 @@ struct iap2_session {
     uint8_t control_rx_buf[IAP2_SESSION_RX_CAPACITY];
 
     bool link_was_up;
+    uint32_t link_handshakes; /* link->handshakes this session belongs to */
+    uint32_t link_gaps;       /* link->rx_gaps already handled */
     bool auth_requested;
+    bool cert_seen;
+    uint8_t cert_requests; /* RequestAuthenticationCertificate sent */
     bool authenticated;
     bool auth_due_armed;
     uint32_t auth_due_ms;
@@ -236,6 +244,7 @@ struct iap2_session {
 
     uint8_t post_ident_pending;
     uint8_t power_pending_mask;
+    uint8_t power_mask; /* the attributes StartPowerUpdates asked for, same bits */
     uint16_t bt_conn_pending_ids[4];
     uint8_t bt_conn_pending_count;
     uint8_t library_pending;
@@ -295,7 +304,7 @@ struct iap2_session {
     uint32_t rate_sent;
 
     bool now_playing;
-    bool np_full;
+    uint8_t np_full; /* full updates owed, one per StartNowPlayingUpdates */
     bool media_synced;
     uint32_t media_mask;
     uint32_t playback_mask;
@@ -311,6 +320,7 @@ struct iap2_session {
     uint8_t art_id;
     uint8_t art_cancel_id;
     uint8_t art_blank_id;
+    uint8_t art_blank_end_id; /* a blank cover whose closing piece is owed */
     bool art_announced_real;
     bool art_late_pending;
     uint64_t art_data_key;
@@ -323,7 +333,7 @@ struct iap2_session {
     bool hid_report_ids;
     struct iap2_hid_control hid_controls[IAP2_SESSION_MAX_HID_CONTROLS];
     size_t hid_control_count;
-    uint8_t last_report_id[IAP2_SESSION_MAX_HID_REPORTS];
+    uint16_t last_report_id[IAP2_SESSION_MAX_HID_REPORTS]; /* report id + 1, 0 free */
     uint8_t last_report[IAP2_SESSION_MAX_HID_REPORTS][IAP2_SESSION_MAX_HID_REPORT_LEN];
 
     uint32_t prng_state;

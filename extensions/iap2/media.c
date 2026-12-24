@@ -591,6 +591,16 @@ static void resume(void)
 
 static void dispatch_remote(uint32_t mask, int has_seek, uint32_t ms)
 {
+    /* Play with nothing loaded plays all songs, as after a restart. */
+    if ((mask & (1u << IAP2_REMOTE_PLAY_PAUSE | 1u << IAP2_REMOTE_PLAY)) && !player_has_track()) {
+        uint32_t irq = rv_irq_save();
+        if (play_kind == PLAY_NONE) {
+            play_kind = PLAY_SPECIAL;
+            play_start_item = 0;
+        }
+        rv_irq_restore(irq);
+        mask &= ~(1u << IAP2_REMOTE_PLAY_PAUSE | 1u << IAP2_REMOTE_PLAY);
+    }
     if (mask & 1u << IAP2_REMOTE_PLAY_PAUSE)
         GameAudio_TogglePlayPause(0);
     if ((mask & 1u << IAP2_REMOTE_PLAY) && !GameAudio_IsPlaying())
@@ -612,7 +622,9 @@ static void dispatch_remote(uint32_t mask, int has_seek, uint32_t ms)
     if (mask & 1u << IAP2_REMOTE_SHUFFLE_TOGGLE)
         GameAudio_SetPlaybackOrder(GameAudio_IsShuffleEnabled() ? 0 : 1);
     if (mask & 1u << IAP2_REMOTE_REPEAT_NEXT)
-        GameAudio_SetRepeatMode(GameAudio_IsRepeatOne() ? 2 : GameAudio_IsRepeatAll() ? 0 : 1);
+        GameAudio_SetRepeatMode(GameAudio_IsRepeatOne()   ? GameRepeatMode_All
+                                : GameAudio_IsRepeatAll() ? GameRepeatMode_Off
+                                                          : GameRepeatMode_One);
     if (has_seek)
         GameAudio_Seek(ms);
 }
@@ -775,6 +787,25 @@ static size_t list_records(struct MediaList *list, void *track_data)
     return n;
 }
 
+static uint32_t disc_and_track(const void *record)
+{
+    return (uint32_t)RV_FIELD(record, MediaRecord_disc_number, uint16_t) << 16 |
+           RV_FIELD(record, MediaRecord_track_number, uint16_t);
+}
+
+/* Sorts the first n matches, keeping the library's order for equal ones. */
+static void sort_by_disc_and_track(size_t n)
+{
+    for (size_t i = 1; i < n; i++) {
+        void *record = matched[i];
+        uint32_t key = disc_and_track(record);
+        size_t k = i;
+        for (; k > 0 && disc_and_track(matched[k - 1]) > key; k--)
+            matched[k] = matched[k - 1];
+        matched[k] = record;
+    }
+}
+
 static void dispatch_play(void)
 {
     uint32_t irq = rv_irq_save();
@@ -793,11 +824,15 @@ static void dispatch_play(void)
         return;
 
     /* Play on the current queue: the car's Play, and its "play the library"
-     * without a start track while a track is loaded. */
-    if (kind == PLAY_CURRENT || (kind == PLAY_SPECIAL && !start_item && player_has_track())) {
-        if (player_has_track())
+     * without a start track while a track is loaded. With nothing loaded
+     * both play all songs. */
+    if (kind == PLAY_CURRENT || (kind == PLAY_SPECIAL && !start_item)) {
+        if (player_has_track()) {
             resume();
-        return;
+            return;
+        }
+        kind = PLAY_SPECIAL;
+        start_item = 0;
     }
 
     void *td;
@@ -851,6 +886,10 @@ static void dispatch_play(void)
             record = RV_FIELD(record, MediaRecord_next, void *);
         }
         TrackData_ReleaseStringCaches(td);
+        /* The car lists an album by disc and track, and counts the start
+         * index in that order. */
+        if (type == 2)
+            sort_by_disc_and_track(n);
     } else if (kind == PLAY_SPECIAL) {
         /* All songs, from the start item when it lies past the first
          * PLAY_MATCH_CAP. */
@@ -905,13 +944,22 @@ static uint32_t record_rate(uint32_t bits)
     return hz >= 8000 && hz <= 48000 ? hz : 0;
 }
 
+/* Power_GetChargeState, as Battery Percentage reads it. */
+enum { CHARGE_CHARGING = 1, CHARGE_FULL = 3 };
+
 static void poll_media(struct iap2_media_state *out, char *path, size_t path_capacity,
                        void **record_out, uint32_t *gen_out, int want_path)
 {
     memset(out, 0, sizeof *out);
     copy_text(out->device_name, sizeof out->device_name, "iPod");
-    out->battery_pct = 100;
-    out->charging = true;
+    /* 0 to 22; negative before the gauge's first reading. */
+    int level = GameSystem_GetBatteryLevel();
+    if (level < 0 || level > GameSystem_BatteryLevelMax)
+        level = GameSystem_BatteryLevelMax;
+    out->battery_pct = (uint8_t)(level * 100 / GameSystem_BatteryLevelMax);
+    uint32_t charge = Power_GetChargeState();
+    out->charging = charge == CHARGE_CHARGING;
+    out->charged = charge == CHARGE_FULL;
     path[0] = 0;
     *record_out = NULL;
     *gen_out = 0;
@@ -976,8 +1024,6 @@ static void poll_media(struct iap2_media_state *out, char *path, size_t path_cap
 }
 
 /* ---- Cover art ---- */
-
-#define ART_FORK_DATA 0x64617461u
 
 struct legacy_path {
     uint16_t volume;
@@ -1046,7 +1092,8 @@ static int extract_artwork(const char *path, size_t *len)
             continue;
         void *handle = NULL;
         p->volume = 0;
-        if (File_OpenLegacyPath(p, ART_FORK_DATA, 1, &handle) || !handle)
+        if (File_OpenLegacyPath(p, FileFork_Data, FileOpenMode_Read, &handle) || !handle ||
+            handle == (void *)(uintptr_t)-1)
             continue;
         struct iap2_art_reader reader = {handle, art_read, art_seek, art_buffer};
         uint8_t *data = NULL;
@@ -1350,6 +1397,17 @@ void media_poll(int active, uint32_t connection, const struct iap2_session_summa
         ui_lib_done = 0;
         q_seen_sig = q_sent_sig = q_stable = last_q_connection = 0;
         q_from_car = 0;
+        /* A cover or list published after the unplug has no taker. */
+        irq = rv_irq_save();
+        if (art_state == SLOT_READY)
+            art_state = SLOT_IDLE;
+        if (lib_batch_state == SLOT_READY)
+            lib_batch_state = SLOT_IDLE;
+        if (pl_state == SLOT_READY)
+            pl_state = SLOT_IDLE;
+        if (q_state == SLOT_READY)
+            q_state = SLOT_IDLE;
+        rv_irq_restore(irq);
         free_idle((void **)&art_buf, &art_state);
         if (!art_buf)
             art_cap = 0;

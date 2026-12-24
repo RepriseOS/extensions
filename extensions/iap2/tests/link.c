@@ -890,14 +890,15 @@ static void test_bounded_input_and_malformed_syn_rejection(void)
     assert(!rx_res.packet_handled);
     assert(iap2_link_is_up(&link));
 
-    /* Payload on unnegotiated session rejected without advancing peer_seq */
+    /* Payload on a session this side does not serve: sequenced, not delivered */
     uint8_t bad_sess_data[] = {1, 2};
     uint8_t cur_peer_seq = link.peer_seq;
     build_test_packet(wire, sizeof(wire), IAP2_CTL_ACK, (uint8_t)(cur_peer_seq + 1U), 1, 99,
                       bad_sess_data, sizeof(bad_sess_data), &wire_len);
-    assert(iap2_link_receive_packet(&link, wire, wire_len, &rx_res) == IAP2_STATUS_MALFORMED);
-    assert(!rx_res.packet_handled);
-    assert(link.peer_seq == cur_peer_seq);
+    assert(iap2_link_receive_packet(&link, wire, wire_len, &rx_res) == IAP2_STATUS_OK);
+    assert(rx_res.packet_handled);
+    assert(!rx_res.has_payload);
+    assert(link.peer_seq == (uint8_t)(cur_peer_seq + 1U));
 
     printf("PASS: test_bounded_input_and_malformed_syn_rejection\n");
 }
@@ -930,16 +931,24 @@ static void test_cack_zero_no_bare_ack_and_piggyback(void)
     assert(iap2_link_peek_tx(&link, &frame, &len) == IAP2_STATUS_OK);
     assert(frame == NULL && len == 0);
 
-    /* Duplicate packet for cack_ms == 0 suppresses bare ACK. */
+    /* A resent packet means the car missed the ACK: a bare ACK answers it
+     * at any cumulative ACK timeout. */
     rx_res.has_payload = false;
     build_test_packet(wire, sizeof(wire), IAP2_CTL_ACK, link.peer_seq, 1, 1,
                       data, sizeof(data), &wire_len);
     assert(iap2_link_receive_packet(&link, wire, wire_len, &rx_res) == IAP2_STATUS_OK);
     assert(!rx_res.has_payload);
-    assert((link.pending & IAP2_LINK_PENDING_ACK) == 0);
+    assert((link.pending & IAP2_LINK_PENDING_ACK) != 0);
 
     assert(iap2_link_peek_tx(&link, &frame, &len) == IAP2_STATUS_OK);
-    assert(frame == NULL && len == 0);
+    assert(frame != NULL && len > 0);
+    struct iap2_packet_view ack_view;
+    assert(iap2_decode_packet(frame, len, &ack_view) == IAP2_STATUS_OK);
+    assert(ack_view.header.control == IAP2_CTL_ACK && ack_view.payload_len == 0);
+    assert(ack_view.header.ack == link.peer_seq);
+    assert(ack_view.header.seq == link.highest_sent_seq);
+    assert(iap2_link_finish_tx(&link, true) == IAP2_STATUS_OK);
+    assert((link.pending & IAP2_LINK_PENDING_ACK) == 0);
 
     /* Outgoing DATA must piggyback latest peer_seq. */
     uint8_t out_data[] = {0xAA, 0xBB};
@@ -1947,6 +1956,78 @@ static void test_peer_syn_ack_handshake_completion(void)
     printf("PASS: test_peer_syn_ack_handshake_completion\n");
 }
 
+/* After PodBox 76ca084: a car whose SYN asks for no retransmission never
+ * resends a lost packet, so the next one it sends is taken. */
+static void test_no_retransmit_gap_goes_on(void)
+{
+    struct iap2_link link;
+    establish_test_link(&link);
+    uint8_t wire[64];
+    size_t wire_len = 0;
+    struct iap2_link_rx_result rx_res;
+    uint8_t data[] = {1, 2};
+
+    /* A car that retransmits: a packet past a gap waits for the resend. */
+    uint8_t peer = link.peer_seq;
+    build_test_packet(wire, sizeof(wire), IAP2_CTL_ACK, (uint8_t)(peer + 2U), 1, 1,
+                      data, sizeof(data), &wire_len);
+    assert(iap2_link_receive_packet(&link, wire, wire_len, &rx_res) == IAP2_STATUS_OK);
+    assert(!rx_res.has_payload && !rx_res.gap);
+    assert(link.peer_seq == peer && link.rx_gaps == 0);
+
+    /* A car that never retransmits: the same packet is taken. */
+    link.max_sends = 1;
+    assert(iap2_link_receive_packet(&link, wire, wire_len, &rx_res) == IAP2_STATUS_OK);
+    assert(rx_res.has_payload && rx_res.gap);
+    assert(link.peer_seq == (uint8_t)(peer + 2U) && link.rx_gaps == 1);
+
+    /* An old packet is still a duplicate. */
+    build_test_packet(wire, sizeof(wire), IAP2_CTL_ACK, (uint8_t)(peer + 1U), 1, 1,
+                      data, sizeof(data), &wire_len);
+    assert(iap2_link_receive_packet(&link, wire, wire_len, &rx_res) == IAP2_STATUS_OK);
+    assert(!rx_res.has_payload && link.rx_gaps == 1);
+
+    printf("PASS: test_no_retransmit_gap_goes_on\n");
+}
+
+static void test_syn_limits_and_handshakes(void)
+{
+    struct iap2_link link;
+    establish_test_link(&link);
+    uint32_t handshakes = link.handshakes;
+    uint8_t wire[128];
+    size_t wire_len = 0;
+    struct iap2_link_rx_result rx_res;
+
+    /* Below the iAP2 minimum packet length no control message fits. */
+    uint8_t small[] = {1, 4, 0x00, 23, 0x00, 0xC8, 0x00, 0x32, 2, 3, 1, 0, 1};
+    build_test_packet(wire, sizeof(wire), IAP2_CTL_SYN, 0x30, 0, 0,
+                      small, sizeof(small), &wire_len);
+    assert(iap2_link_receive_packet(&link, wire, wire_len, &rx_res) == IAP2_STATUS_MALFORMED);
+    assert(link.handshakes == handshakes);
+
+    /* A new SYN on an up link starts a new link. */
+    small[3] = 24;
+    build_test_packet(wire, sizeof(wire), IAP2_CTL_SYN, 0x30, 0, 0,
+                      small, sizeof(small), &wire_len);
+    assert(iap2_link_receive_packet(&link, wire, wire_len, &rx_res) == IAP2_STATUS_OK);
+    assert(link.handshakes == handshakes + 1U);
+    assert(link.state == IAP2_LINK_STATE_SYN_RCVD);
+
+    /* A control session past the sessions the SYN|ACK holds is refused. */
+    uint8_t many[IAP2_LINK_SYN_FIXED_LEN + 13 * 3] = {1, 4, 0x04, 0x00, 0x00, 0xC8, 0x00, 0x32, 2, 3};
+    for (uint8_t i = 0; i < 13; i++) {
+        many[IAP2_LINK_SYN_FIXED_LEN + i * 3] = (uint8_t)(i + 1U);
+        many[IAP2_LINK_SYN_FIXED_LEN + i * 3 + 1] = (uint8_t)(i == 12 ? 0 : 2);
+        many[IAP2_LINK_SYN_FIXED_LEN + i * 3 + 2] = 1;
+    }
+    build_test_packet(wire, sizeof(wire), IAP2_CTL_SYN, 0x31, 0, 0,
+                      many, sizeof(many), &wire_len);
+    assert(iap2_link_receive_packet(&link, wire, wire_len, &rx_res) == IAP2_STATUS_MALFORMED);
+
+    printf("PASS: test_syn_limits_and_handshakes\n");
+}
+
 int main(void)
 {
     test_probe_lifecycle();
@@ -1957,6 +2038,8 @@ int main(void)
     test_peer_seq_duplicates_and_rx_payload();
     test_retransmission_and_timeout_exhaustion();
     test_no_retransmission_zero_rto();
+    test_no_retransmit_gap_goes_on();
+    test_syn_limits_and_handshakes();
     test_time_wrap_safe();
     test_mutation_fuzz_and_null_pointers();
 
