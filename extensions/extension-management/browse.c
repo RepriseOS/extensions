@@ -56,6 +56,7 @@ static int same(const char *a, const char *b)
 static struct reprise_extension listed[MAX_LISTED];
 static uint8_t core_index[MAX_LISTED]; /* each one's index for reprise_extension */
 static uint32_t listed_count;
+static int logging_selected;
 static uint32_t page = MAX_LISTED; /* the entry the page shows */
 static char title[40];
 
@@ -204,6 +205,9 @@ static const char *state_text(const struct reprise_extension *e, char *out,
 {
     rv_text_id text;
     switch (e->state) {
+    case REPRISE_EXTENSION_DISABLED:
+        text = RV_TEXT_STOCK(off);
+        break;
     case REPRISE_EXTENSION_RUNNING:
         text = RV_TEXT_STOCK(on);
         break;
@@ -267,6 +271,13 @@ static const char *entry_row(uint32_t index, const char **detail)
         e = listed[index];
     char state[40], size[16];
     int active = running(index);
+    if (RV_OPTIONAL(reprise_extension_pending, 0, core_index[index])) {
+        *detail = rv_text(
+            self, RV_OPTIONAL(reprise_extension_startup, 0, core_index[index]) == 2
+                      ? RV_TEXT(pending_on)
+                      : RV_TEXT(pending_off));
+        return label(&listed[index]);
+    }
     if (!active && e.state == REPRISE_EXTENSION_RUNNING)
         put_text(state, state + sizeof state, rv_text(self, RV_TEXT_STOCK(off)));
     else
@@ -285,6 +296,7 @@ static void open_page(uint32_t index)
 {
     if (index >= listed_count)
         return;
+    logging_selected = 0;
     page = index;
     put_text(title, title + sizeof title, label(&listed[index]));
     rv_ui_push(self, "extension", NULL);
@@ -392,7 +404,8 @@ CATEGORY_ROWS(CATEGORY_LIST)
  * as on Settings > About: the libraries it uses or the extensions using it,
  * its file and, while it runs, its memory and its Logging switch when it
  * declares one. A refused file's page says why the core refused it above its
- * File row. The Logging row is highlighted and Select turns it on or off.
+ * File row. The Enabled row is highlighted first and the wheel moves to the
+ * Logging row. Releasing Select turns the highlighted switch on or off.
  * Menu goes back. */
 
 /* The rows end at the bottom of the canvas. */
@@ -409,6 +422,7 @@ static const char *problem(const struct reprise_extension *e, char *out,
 {
     rv_text_id text;
     switch (e->state) {
+    case REPRISE_EXTENSION_DISABLED:
     case REPRISE_EXTENSION_RUNNING:
         return NULL;
     case REPRISE_EXTENSION_CONFLICT:
@@ -579,7 +593,7 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
     char text[72], names[128], counted[24], memory[40];
     int step = rv_gfx_line_height(RV_FONT_TEXT) + PARAGRAPH_SPACING;
     int across = width - 2 * LEFT;
-    struct page_row rows[4];
+    struct page_row rows[5];
     int count = 0;
 
     if (!refused(&e)) {
@@ -610,8 +624,16 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
     }
     int highlighted = -1;
     int switch_state = logging(core_index[page]);
-    if (switch_state) {
+    int startup = RV_OPTIONAL(reprise_extension_startup, 0, core_index[page]);
+    if (startup) {
         highlighted = count;
+        rows[count++] = (struct page_row){
+            rv_text(self, RV_TEXT(enabled)),
+            rv_text(self, startup == 2 ? RV_TEXT_STOCK(on) : RV_TEXT_STOCK(off))};
+    }
+    if (switch_state) {
+        if (!startup || logging_selected)
+            highlighted = count;
         rows[count++] = (struct page_row){
             rv_text(self, RV_TEXT(logging)),
             rv_text(self, switch_state == 2 ? RV_TEXT_STOCK(on) : RV_TEXT_STOCK(off))};
@@ -660,14 +682,47 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
 
 static int page_input(const struct rv_context *ctx, const struct rv_input *input)
 {
+    if (page >= listed_count)
+        return 0;
+    uint32_t index = core_index[page];
+    int startup = RV_OPTIONAL(reprise_extension_startup, 0, index);
+    int log_state = logging(index);
+    if (input->kind == RV_INPUT_WHEEL && startup && log_state) {
+        logging_selected = input->delta > 0;
+        rv_ui_invalidate(ctx->self, NULL);
+        return 1;
+    }
     if (input->button != RV_BUTTON_CENTER)
         return 0;
-    int state = page < listed_count ? logging(core_index[page]) : 0;
-    if (input->kind == RV_INPUT_PRESS && state && reprise_extension_set_logging &&
-        (reprise_extension_set_logging)(core_index[page], state != 2) == RV_OK)
+    if (input->kind != RV_INPUT_RELEASE)
+        return input->kind == RV_INPUT_PRESS;
+    if (startup && !logging_selected) {
+        if (RV_OPTIONAL(reprise_extension_set_startup, RV_NOT_FOUND, index,
+                        startup != 2) != RV_OK) {
+            rv_ui_push(self, "save-error", NULL);
+            return 1;
+        }
         rv_ui_invalidate(ctx->self, NULL);
-    return input->kind == RV_INPUT_PRESS || input->kind == RV_INPUT_RELEASE;
+        rv_ui_refresh(self, "extensions");
+        if (RV_OPTIONAL(reprise_restart_pending, 0))
+            rv_ui_push(self, "restart", NULL);
+    } else if (log_state && RV_OPTIONAL(reprise_extension_set_logging, RV_NOT_FOUND,
+                                        index, log_state != 2) == RV_OK)
+        rv_ui_invalidate(ctx->self, NULL);
+    return 1;
 }
+
+static int restart_chosen(const struct rv_context *ctx, uint32_t index)
+{
+    (void)ctx;
+    if (index)
+        return 1;
+    (void)RV_OPTIONAL(reprise_restart, RV_NOT_FOUND);
+    return rv_ui_push(self, "restart-error", NULL) != RV_OK;
+}
+
+static const rv_text_id restart_buttons[] = {RV_TEXT(restart_now), RV_TEXT_STOCK(later)};
+static const rv_text_id dismiss[] = {RV_TEXT(dismiss)};
 
 static void page_closed(const struct rv_context *ctx)
 {
@@ -695,6 +750,13 @@ static const char *title_text(const struct rv_context *ctx)
 }
 
 static const struct rv_screen screens[] = {
+    RV_SCREEN_DIALOG("restart", RV_TEXT(extensions), RV_TEXT(restart_question),
+                     RV_TEXT(restart_detail), restart_buttons, restart_chosen,
+                     .dialog.initial = 1),
+    RV_SCREEN_DIALOG("save-error", RV_TEXT(extensions), RV_TEXT(save_error), 0, dismiss,
+                     NULL),
+    RV_SCREEN_DIALOG("restart-error", RV_TEXT(extensions), RV_TEXT(restart_error), 0,
+                     dismiss, NULL),
     RV_SCREEN_DYNAMIC_LIST(
         "extensions", RV_TEXT(extensions), list_count, list_row,
         .dynamic.select = list_select, .dynamic.detail = RV_DETAIL_BELOW_SUBMENU,
