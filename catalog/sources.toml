@@ -219,3 +219,6 @@ repo = "DrRetroMod/lock-screen"
 
 [skip]
 repo = "matteosandrin/ipod-skip"
+
+[podcast-latest]
+repo = "matteosandrin/ipod-podcast-latest"
