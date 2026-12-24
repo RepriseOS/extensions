@@ -1,6 +1,7 @@
 [failed]
 title = "iAP2 Accessories"
 message = "Accessory Not Connected"
-log = "A log of the connection is in Reprise/Logs/iap2."
-ok = "OK"
-quiet = "Don't Show Again"
+detail = "The iPod could not talk to this accessory. Unplug it and connect it again."
+log = "The iPod could not talk to this accessory. Unplug it and connect it again.\n\nThe connection log is in Reprise/Logs/iap2."
+close = "Close"
+quiet = "Don't Show"
