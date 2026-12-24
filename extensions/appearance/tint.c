@@ -346,7 +346,9 @@ void tint_accent_art(const uint32_t *skip, uint32_t *touched)
     for (uint32_t i = 0; classic_dark && catalog_accent_art(i, &index, &role); i++) {
         if (index >= RVT_CATALOG_MAX || !bit_test(skip, index))
             continue;
-        if (role == RVT_ROLE_ACCENT_TEXT)
+        /* Classic dark substitutes white play and pause glyphs. Mono keeps
+         * them white; painting keeps their alpha. */
+        if (role == RVT_ROLE_ACCENT_TEXT || (role == ACCENT_PLAYBACK && !style_mono()))
             each_pixel(index, paint, style_color(RVT_ROLE_ACCENT_TEXT));
         else if (role == ACCENT_HUE && !style_mono())
             each_pixel(index, hue, style_color(RVT_ROLE_ACCENT_FILL));
@@ -376,6 +378,8 @@ void tint_accent_art(const uint32_t *skip, uint32_t *touched)
         } else if (role == ACCENT_HUE) {
             each_pixel(index, retint, style_color(RVT_ROLE_ACCENT_FILL));
         } else {
+            if (role == ACCENT_PLAYBACK)
+                role = RVT_ROLE_ACCENT_FILL;
             each_pixel(index, colorize, style_color((enum rvt_role)role));
         }
         bit_set(touched, index);

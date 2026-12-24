@@ -72,9 +72,12 @@ uint32_t catalog_calendar_cell(unsigned place);
 /* Stock blue art that follows the accent: entry i's index and role; 0 past the end. */
 int catalog_accent_art(uint32_t i, uint32_t *index, uint8_t *role);
 
-/* The accent art role of art that takes the hue of accent_fill and keeps its
- * lightness. */
-enum { ACCENT_HUE = RVT_ROLES };
+/* Accent art roles past the rvt roles. ACCENT_HUE art takes the hue of
+ * accent_fill and keeps its lightness. ACCENT_PLAYBACK art is the play and
+ * pause icons: Classic dark paints them in accent_text, other looks colorize
+ * them with accent_fill. */
+enum { ACCENT_HUE = RVT_ROLES, ACCENT_PLAYBACK };
+
 /* Labels drawn in a fixed colour over art: the entry (below
  * CATALOG_CONTRAST_TEXTS) a view id belongs to, -1 for other views, and the
  * art behind an entry. */
