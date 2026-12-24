@@ -24,11 +24,32 @@ struct iap2_control_param {
     size_t len;
 };
 
+/* A stream's room for messages longer than its storage. `grow` returns a
+ * block of `bytes` or NULL, and `release` takes it back after the message.
+ * Without a block, a message that `can_cut` accepts arrives cut to the
+ * storage: the parameter the cut runs through keeps its first bytes, and the
+ * parameters after it stay when they fit in IAP2_CONTROL_CUT_TAIL bytes. A
+ * cut needs storage of IAP2_CONTROL_CUT_MIN bytes. Any other message is
+ * skipped. */
+struct iap2_control_growth {
+    void *context;
+    uint8_t *(*grow)(void *context, size_t bytes);
+    void (*release)(void *context, uint8_t *block);
+    int (*can_cut)(void *context, uint16_t message_id);
+};
+
+#define IAP2_CONTROL_CUT_TAIL 128U
+#define IAP2_CONTROL_CUT_MIN  (IAP2_CONTROL_HEADER_LEN + IAP2_CONTROL_CUT_TAIL + 64U)
+
 struct iap2_control_stream {
     uint8_t *storage;
     size_t capacity;
-    size_t used;
-    size_t expected;
+    size_t used;        /* bytes of the message read, kept or not */
+    size_t expected;    /* the message's length */
+    uint8_t mode;       /* IAP2_CONTROL_WHOLE, _CUT or _SKIP */
+    uint8_t *base;      /* the stream's own storage */
+    size_t base_capacity;
+    struct iap2_control_growth growth;
 };
 
 typedef void (*iap2_control_handler)(void *context,
@@ -36,6 +57,9 @@ typedef void (*iap2_control_handler)(void *context,
 
 void iap2_control_stream_init(struct iap2_control_stream *stream,
                               uint8_t *storage, size_t capacity);
+void iap2_control_stream_set_growth(struct iap2_control_stream *stream,
+                                    const struct iap2_control_growth *growth);
+/* Drops the message in progress and gives back a grown block. */
 void iap2_control_stream_reset(struct iap2_control_stream *stream);
 iap2_status_t iap2_control_feed(struct iap2_control_stream *stream,
                                 const uint8_t *data, size_t len,

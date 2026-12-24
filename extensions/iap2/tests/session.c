@@ -4,6 +4,7 @@
  * code: every offered session echoed, one PowerUpdate. */
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "control.h"
@@ -53,6 +54,7 @@ struct host_capture {
     uint64_t play_items[8];
     size_t play_items_cnt;
     uint32_t play_items_start;
+    uint64_t play_items_last;
     unsigned play_coll_calls;
     uint64_t play_coll_id;
     uint8_t play_coll_type;
@@ -161,15 +163,32 @@ static void on_q_done(void *ctx, bool completed)
     cap->last_q_done_ok = completed;
 }
 
-static void on_play_items(void *ctx, const uint64_t *ids, size_t count, uint32_t start_idx)
+static void on_play_items(void *ctx, const uint8_t *ids, size_t count, uint32_t start_idx)
 {
     struct host_capture *cap = ctx;
     cap->play_items_calls++;
     cap->play_items_cnt = count;
     cap->play_items_start = start_idx;
     for (size_t i = 0U; i < count && i < 8U; i++) {
-        cap->play_items[i] = ids[i];
+        cap->play_items[i] = rd_be64(ids + i * 8U);
     }
+    cap->play_items_last = count ? rd_be64(ids + (count - 1U) * 8U) : 0U;
+}
+
+static unsigned host_allocs, host_frees;
+
+static void *host_alloc(void *ctx, size_t bytes)
+{
+    (void)ctx;
+    host_allocs++;
+    return malloc(bytes);
+}
+
+static void host_free(void *ctx, void *block)
+{
+    (void)ctx;
+    host_frees++;
+    free(block);
 }
 
 static void on_play_coll(void *ctx, uint64_t coll_id, uint8_t coll_type, uint32_t start_idx)
@@ -303,6 +322,17 @@ static void host_send_ctrl(struct iap2_link *link, struct iap2_session *session,
     assert(iap2_link_receive_packet(link, pkt, pkt_len, &rx) == IAP2_STATUS_OK);
     assert(rx.packet_handled && rx.has_payload);
     iap2_session_rx_payload(session, rx.session, rx.payload, rx.payload_len, now_ms);
+}
+
+/* A control message over several link packets of at most 1000 bytes. */
+static void host_send_ctrl_long(struct iap2_link *link, struct iap2_session *session,
+                                const uint8_t *ctrl_msg, size_t ctrl_len,
+                                uint8_t *host_seq, uint32_t now_ms)
+{
+    for (size_t off = 0U; off < ctrl_len; off += 1000U) {
+        size_t n = ctrl_len - off < 1000U ? ctrl_len - off : 1000U;
+        host_send_ctrl(link, session, ctrl_msg + off, n, host_seq, now_ms);
+    }
 }
 
 static void host_send_file(struct iap2_link *link, struct iap2_session *session,
@@ -1122,6 +1152,50 @@ static void test_queue_and_play_commands_and_reset(void)
     assert(cap.play_items_calls == 1U);
     assert(session.summary.play_cmd_suppressed == 2U);
 
+    /* 1000 ids, start 700, and a library id after them: longer than the
+     * receive buffer. With a block all arrive; without one the ids are cut
+     * and the start index stays. */
+    {
+        static uint8_t ids[1000U * 8U];
+        static uint8_t big[sizeof(ids) + 64U];
+        for (size_t i = 0U; i < 1000U; i++) {
+            memset(ids + i * 8U, 0, 8U);
+            ids[i * 8U + 6U] = (uint8_t)((0x2000U + i) >> 8);
+            ids[i * 8U + 7U] = (uint8_t)(0x2000U + i);
+        }
+        static const uint8_t start700[4] = { 0x00, 0x00, 0x02, 0xBC };
+        static const uint8_t uid[] = "LIB";
+        size_t blen = 0U;
+        assert(iap2_control_start(big, sizeof(big), 0x4C07U, &blen) == IAP2_STATUS_OK);
+        assert(iap2_control_append(big, sizeof(big), &blen, 0U, ids, sizeof(ids)) == IAP2_STATUS_OK);
+        assert(iap2_control_append(big, sizeof(big), &blen, 1U, start700, 4U) == IAP2_STATUS_OK);
+        assert(iap2_control_append(big, sizeof(big), &blen, 2U, uid, sizeof(uid)) == IAP2_STATUS_OK);
+
+        session.ops.alloc = host_alloc;
+        session.ops.free = host_free;
+        now_ms += 2000U;
+        host_send_ctrl_long(&link, &session, big, blen, &host_seq, now_ms);
+        assert(cap.play_items_calls == 2U && cap.play_items_cnt == 1000U);
+        assert(cap.play_items_start == 700U && cap.play_items_last == 0x2000U + 999U);
+        assert(host_allocs == 1U && host_frees == 1U);
+
+        session.ops.alloc = NULL;
+        session.ops.free = NULL;
+        now_ms += 2000U;
+        ids[7] ^= 1U; /* another first id, past the debounce */
+        blen = 0U;
+        assert(iap2_control_start(big, sizeof(big), 0x4C07U, &blen) == IAP2_STATUS_OK);
+        assert(iap2_control_append(big, sizeof(big), &blen, 0U, ids, sizeof(ids)) == IAP2_STATUS_OK);
+        assert(iap2_control_append(big, sizeof(big), &blen, 1U, start700, 4U) == IAP2_STATUS_OK);
+        assert(iap2_control_append(big, sizeof(big), &blen, 2U, uid, sizeof(uid)) == IAP2_STATUS_OK);
+        host_send_ctrl_long(&link, &session, big, blen, &host_seq, now_ms);
+        size_t kept = (IAP2_SESSION_RX_CAPACITY - IAP2_CONTROL_CUT_TAIL - 6U - 4U) / 8U;
+        assert(cap.play_items_calls == 3U && cap.play_items_cnt == kept);
+        assert(cap.play_items_start == 700U);
+        assert(cap.play_items_last == 0x2000U + kept - 1U);
+        now_ms += 2000U;
+    }
+
     static const uint8_t coll_id[8] = { 0x00, 0x00, 0x00, 0x00, 0xDE, 0xAD, 0xBE, 0xEF };
     static const uint8_t coll_type2[1] = { 2U };
     static const uint8_t start0[4] = { 0x00, 0x00, 0x00, 0x00 };
@@ -1140,7 +1214,7 @@ static void test_queue_and_play_commands_and_reset(void)
     host_send_ctrl(&link, &session, msg, mlen, &host_seq, now_ms);
     assert(cap.play_special_calls == 1U && cap.play_special_type == 1U);
     assert(cap.play_special_start_id == 0x55ULL);
-    assert(session.summary.play_cmd_count == 6U);
+    assert(session.summary.play_cmd_count == 8U);
     assert(session.summary.last_play_cmd_id == 0x4C09U);
     assert(session.summary.rx_head_count == 8U);
     assert(session.summary.rx_tail_count == 4U);
