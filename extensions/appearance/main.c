@@ -62,9 +62,6 @@ static const struct rv_setting settings[] = {
     RV_SETTING_BOOL(KEY_AVAILABLE, 0, 1),
 };
 
-static struct rv_timer *timer; /* the minute tick while Dark Mode is on Auto */
-static int zone_known;
-
 /* In Auto, the appearance the schedule asks for; a switch in progress, or
  * one whose latch is still closed, keeps the setting and waits a minute. */
 static void dark_follow(const struct schedule *s)
@@ -78,36 +75,6 @@ static void dark_follow(const struct schedule *s)
     rv_setting_read(self, KEY_THEME, id, sizeof id - 1);
     look_switch(id, night, (unsigned)rv_setting_get_int(self, KEY_ACCENT), PANE_DARK);
     menu_covers_follow(FOLLOW_SCHEDULE);
-}
-
-static void tick(void *arg)
-{
-    (void)arg;
-    struct schedule s;
-    schedule_read(&s);
-    dark_follow(&s);
-    if (zone_known != (s.state != SCHEDULE_NO_ZONE)) {
-        zone_known = !zone_known;
-        rv_ui_refresh(self, NULL);
-    }
-}
-
-/* The minute timer while Dark Mode is on Auto. At load the extension runs inside
- * Apple's preferences load, before the browser holds the preferences object
- * that names the time zone: a read that finds no zone is tried again from the
- * event loop a second later, so the first screen already follows Auto. */
-static void watch(int on)
-{
-    struct schedule s;
-    if (on && !timer) {
-        timer = rv_timer_start(self, 60 * 1000, 1, tick, NULL);
-        schedule_read(&s);
-        zone_known = s.state != SCHEDULE_NO_ZONE;
-        if (!zone_known)
-            rv_timer_start(self, 1000, 0, tick, NULL);
-    }
-    if (!on)
-        rv_timer_cancel(self, &timer);
 }
 
 /* The stored theme in appearance `dark` with `accent` is what the screen shows. */
@@ -136,7 +103,7 @@ static void setting_changed(uint16_t key)
     }
     if (key == RV_SETTING_KEY_ALL || key == KEY_DARK)
         dark_mode_set(rv_setting_get_int(self, KEY_DARK));
-    watch(dark_mode_auto());
+    schedule_watch(dark_mode_auto() ? dark_follow : NULL);
     if (look_busy())
         return;
     int dark = dark_mode_wanted();
@@ -244,19 +211,6 @@ static uint32_t disk_mode_exit(const void *next)
     return rv_hook_next(next, 0, 0, 0, 0, 0, 0);
 }
 
-// Full sleep restarts the microsecond counter, so the old deadline is wrong.
-// Start the minute timer again and read the schedule one second after the wake.
-static uint32_t full_sleep(uint32_t mode, const void *next)
-{
-    uint32_t wake_flags = rv_hook_next(next, mode, 0, 0, 0, 0, 0);
-    if (timer) {
-        rv_timer_cancel(self, &timer);
-        timer = rv_timer_start(self, 60 * 1000, 1, tick, NULL);
-        rv_timer_start(self, 1000, 0, tick, NULL);
-    }
-    return wake_flags;
-}
-
 /* The hooks bound in every look, the Menu Covers and Now Playing Cover hooks
  * among them; the draw hooks are bound while a look is on. */
 static const struct rv_hook hooks[] = {
@@ -267,13 +221,13 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_AlbumArt_RendererDraw_call, flat_cover_renderer_draw),
     RV_HOOK_FILTER(RV_SITE_AlbumArt_EdgeLines_call, flat_cover_edge_lines),
     RV_HOOK_FILTER(RV_SITE_DiskModeExit_PopToMainScreen_call, disk_mode_exit),
-    RV_HOOK_FILTER(RV_SITE_Sleep_Request_call, full_sleep),
+    RV_HOOK_FILTER(RV_SITE_Sleep_Request_call, schedule_sleep),
 };
 
-/* The core stops the timer itself as the module unloads. */
+/* The core stops the timers as the module unloads. */
 static void unload(void)
 {
-    timer = NULL;
+    schedule_unload();
     look_unload();
 }
 

@@ -214,10 +214,84 @@ static void schedule_contracts(void)
     clock_now[DateTime_hour] = 23, clock_now[DateTime_minute] = 0;
 }
 
+struct rv_timer {
+    void (*fire)(void *);
+    void *arg;
+};
+
+static struct rv_timer slots[2];
+static int fail_retry, checks;
+
+struct rv_timer *rv_timer_start(rv_extension_handle ext, uint32_t ms, int repeat,
+                                void (*callback)(void *), void *arg)
+{
+    assert(ext == self && ms == (repeat ? 60000 : 1000));
+    if (!repeat && fail_retry)
+        return NULL;
+    for (unsigned i = 0; i < 2; i++)
+        if (!slots[i].fire) {
+            slots[i] = (struct rv_timer){callback, arg};
+            return &slots[i];
+        }
+    abort();
+}
+
+void rv_timer_stop(rv_extension_handle ext, struct rv_timer *timer)
+{
+    assert(ext == self && timer->fire);
+    timer->fire = NULL;
+}
+
+void rv_ui_refresh(rv_extension_handle ext, const char *screen)
+{
+    (void)ext;
+    (void)screen;
+}
+
+static void record_schedule(const struct schedule *s)
+{
+    assert(schedule_night(s));
+    checks++;
+}
+
+static void wake_contracts(void)
+{
+    assert(schedule_sleep(1, NULL) == next_result && passed[0] == 1);
+    assert(!minute_timer && !retry_timer);
+    schedule_watch(record_schedule);
+    struct rv_timer *old = minute_timer;
+    assert(old && !retry_timer);
+    assert(schedule_sleep(1, NULL) == next_result);
+    assert(minute_timer == old && retry_timer && !checks);
+
+    /* A second wake before the check fires needs no second one-shot. */
+    struct rv_timer *pending = retry_timer;
+    schedule_sleep(1, NULL);
+    assert(retry_timer == pending);
+    struct rv_timer once = *retry_timer;
+    retry_timer->fire = NULL;
+    once.fire(once.arg);
+    assert(checks == 1 && !retry_timer);
+    old->fire(old->arg);
+    assert(checks == 2);
+
+    fail_retry = 1;
+    schedule_sleep(1, NULL);
+    assert(minute_timer == old && old->fire && !retry_timer);
+    fail_retry = 0;
+    schedule_sleep(1, NULL);
+    assert(minute_timer == old && retry_timer);
+    schedule_watch(NULL);
+    schedule_sleep(1, NULL);
+    for (unsigned i = 0; i < 2; i++)
+        assert(!slots[i].fire);
+}
+
 int main(void)
 {
     sun_contracts();
     night_shift_contracts();
     schedule_contracts();
+    wake_contracts();
     return 0;
 }

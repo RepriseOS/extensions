@@ -81,3 +81,60 @@ const char *schedule_caption(void)
     return rv_text(self, s.state == SCHEDULE_NO_ZONE ? RV_TEXT(set_a_time_zone)
                                                      : RV_TEXT(sunset_to_sunrise));
 }
+
+static struct rv_timer *minute_timer, *retry_timer;
+static void (*apply_schedule)(const struct schedule *);
+static int zone_known;
+
+static void schedule_tick(void *arg)
+{
+    if (arg)
+        retry_timer = NULL;
+    struct schedule s;
+    schedule_read(&s);
+    apply_schedule(&s);
+    if (zone_known != (s.state != SCHEDULE_NO_ZONE)) {
+        zone_known = !zone_known;
+        rv_ui_refresh(self, NULL);
+    }
+}
+
+static void check_soon(void)
+{
+    if (!retry_timer)
+        retry_timer = rv_timer_start(self, 1000, 0, schedule_tick, &retry_timer);
+}
+
+void schedule_watch(void (*follow)(const struct schedule *))
+{
+    apply_schedule = follow;
+    if (!follow) {
+        rv_timer_cancel(self, &minute_timer);
+        rv_timer_cancel(self, &retry_timer);
+    } else if (!minute_timer) {
+        minute_timer = rv_timer_start(self, 60000, 1, schedule_tick, NULL);
+        /* Preferences may still be loading at boot. Retry once the browser
+         * has the preferences object that names the time zone. */
+        struct schedule s;
+        schedule_read(&s);
+        zone_known = s.state != SCHEDULE_NO_ZONE;
+        if (!zone_known)
+            check_soon();
+    }
+}
+
+uint32_t schedule_sleep(uint32_t mode, const void *next)
+{
+    uint32_t flags = rv_hook_next(next, mode, 0, 0, 0, 0, 0);
+    /* The core resumes the minute timer. Check the clock on the event loop
+     * after the display resumes instead of waiting a full minute. */
+    if (apply_schedule)
+        check_soon();
+    return flags;
+}
+
+void schedule_unload(void)
+{
+    minute_timer = retry_timer = NULL;
+    apply_schedule = NULL;
+}

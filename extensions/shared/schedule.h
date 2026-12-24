@@ -3,6 +3,8 @@
 #ifndef SCHEDULE_H
 #define SCHEDULE_H
 
+#include <stdint.h>
+
 /* The Auto schedule Dark Mode and Night Shift follow: sunset to sunrise in
  * the city of the time zone set under Settings > Date & Time, by the iPod's
  * clock. Reading it is a few integer multiplies; an extension reads it once a
@@ -28,5 +30,10 @@ int schedule_night(const struct schedule *s);
 int schedule_minute(int value);
 /* "Sunset to Sunrise", or "Set a Time Zone" without a known zone. */
 const char *schedule_caption(void);
+
+/* Each extension has its own watch. Pass NULL to leave Auto. */
+void schedule_watch(void (*follow)(const struct schedule *));
+uint32_t schedule_sleep(uint32_t mode, const void *next);
+void schedule_unload(void);
 
 #endif
