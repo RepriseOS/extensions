@@ -175,7 +175,7 @@ static inline void osos_media_item_text(struct osos_media_item *item,
 static inline int osos_file_open(const struct osos_path *path, uint32_t mode,
                                  void **handle)
 {
-    return File_OpenLegacyPath((void *)path, 0x64617461, mode, handle);
+    return File_OpenLegacyPath((void *)path, FileFork_Data, mode, handle);
 }
 
 static inline int osos_file_read(void *handle, void *data, uint32_t bytes,

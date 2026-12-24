@@ -33,7 +33,7 @@ static int open_file(const char *path, int mode)
     for (unsigned i = 0; i < sizeof files / sizeof *files; i++) {
         if (files[i]) continue;
         void *file = NULL;
-        int rc = File_OpenLegacyPath(&p, 0x64617461, mode, &file);
+        int rc = File_OpenLegacyPath(&p, FileFork_Data, mode, &file);
         if (rc == LS_MISSING || rc == -120) return LS_MISSING; /* file or directory missing */
         if (rc || !file) return rc < 0 ? rc : -1;
         files[i] = file;
@@ -42,8 +42,8 @@ static int open_file(const char *path, int mode)
     return -1;
 }
 
-int ls_open_r(const char *path) { return open_file(path, 1); }
-int ls_open_w(const char *path) { return open_file(path, 2); }
+int ls_open_r(const char *path) { return open_file(path, FileOpenMode_Read); }
+int ls_open_w(const char *path) { return open_file(path, FileOpenMode_Write); }
 
 long ls_read(int fd, void *data, long size)
 {
@@ -96,8 +96,6 @@ int ls_remove(const char *path)
 enum {
     FAT_VOLUME = ADDR_FatVolume_vtable,
     HFS_VOLUME = ADDR_HfsVolume_vtable,
-    HFS_CATALOG = 0x218,
-    HFS_PLUS = 0x482b,
     HFS_END = 48,
     HFS_INDEX_LIMIT = 0x7fff,
 };
@@ -107,7 +105,8 @@ static uint32_t filesystem(void *disk)
     if (!disk) return 0;
     uint32_t table = RV_FIELD(disk, 0, uint32_t);
     if (table == FAT_VOLUME) return table;
-    if (table == HFS_VOLUME && RV_FIELD(disk, HFS_CATALOG + 2, uint16_t) == HFS_PLUS)
+    if (table == HFS_VOLUME &&
+        RV_FIELD(disk, HfsVolume_catalog + HfsCatalog_signature, uint16_t) == Hfs_PlusSignature)
         return table;
     return 0;
 }
@@ -157,7 +156,7 @@ int ls_rename(const char *from, const char *to)
  * while Folder Sync still needs to reopen files for verification. */
 int sync_flush(void)
 {
-    uint32_t lock[4];
+    uint32_t lock[VolumeAccess_bytes / sizeof(uint32_t)];
     void *disk = lock_disk(lock);
     int result = filesystem(disk) ? flush_disk(disk) : -1;
     unlock_disk(lock);
@@ -178,7 +177,7 @@ const char *sync_dir_error(int *code)
 int sync_mount(void)
 {
     mount_disk();
-    uint32_t lock[4];
+    uint32_t lock[VolumeAccess_bytes / sizeof(uint32_t)];
     void *disk = lock_disk(lock);
     int supported = filesystem(disk);
     volume_name = supported == HFS_VOLUME ? "HFS+" : "FAT32";
@@ -206,7 +205,7 @@ uint32_t fs_dos_mktime(uint16_t date, uint16_t time)
 }
 
 struct fat_search {
-    uint8_t record[0x300];
+    uint8_t record[FatSearch_bytes];
     int available;
 };
 
@@ -214,11 +213,11 @@ struct hfs_search {
     void *catalog;
     uint32_t folder;
     uint16_t count, index;
-    _Alignas(8) uint8_t record[0x238];
+    _Alignas(8) uint8_t record[CatalogRecord_bytes];
 };
 
 struct search {
-    uint32_t lock[4];
+    uint32_t lock[VolumeAccess_bytes / sizeof(uint32_t)];
     uint32_t volume;
     union {
         struct fat_search fat;
@@ -244,19 +243,19 @@ static int open_fat(struct fat_search *dir, void *disk, struct path *path)
 
 static int open_hfs(struct hfs_search *dir, void *disk, const char *path)
 {
-    /* The 108-byte catalog info takes an optional output pointer at +18. */
-    _Alignas(4) uint8_t info[108] = {0};
+    /* Leave the optional name pointer at HfsCatalogInfo_name null. */
+    _Alignas(4) uint8_t info[HfsCatalogInfo_bytes] = {0};
     uint32_t name[NativePath_bytes / 4];
     NativePath_InitUtf8((void *)name, path);
     int rc = HfsVolume_GetInfo(disk, (void *)name, info);
     NativePath_Destroy((void *)name);
     dir_error = rc ? "HFS catalog lookup" : "invalid folder or entry count";
     dir_code = rc;
-    if (rc || !(info[30] & 0x10)) return 0;
+    if (rc || !(info[HfsCatalogInfo_attributes] & 0x10)) return 0;
 
-    dir->catalog = (uint8_t *)disk + HFS_CATALOG;
-    dir->folder = RV_FIELD(info, 48, uint32_t); /* raw: HFS folder ID */
-    dir->count = RV_FIELD(info, 52, uint16_t); /* raw: HFS entry count */
+    dir->catalog = (uint8_t *)disk + HfsVolume_catalog;
+    dir->folder = RV_FIELD(info, HfsCatalogInfo_id, uint32_t);
+    dir->count = RV_FIELD(info, HfsCatalogInfo_valence, uint16_t);
     dir->index = 0;
     return dir->folder && dir->count < HFS_INDEX_LIMIT;
 }
@@ -302,14 +301,14 @@ static int read_fat(struct fat_search *dir, struct ls_dirent *entry)
     while (dir->available || Fat_FindNext(dir->record)) {
         dir->available = 0;
         uint8_t *r = dir->record;
-        uint8_t attr = r[0x11c];
+        uint8_t attr = r[FatSearch_attributes];
         if (attr & 0x0e) continue;
-        entry->name = (const char *)r + 0x0d; /* raw: FAT entry name */
+        entry->name = (const char *)r + FatSearch_name;
         entry->is_dir = !!(attr & 0x10);
         uint16_t date, time;
-        memcpy(&time, r + 0x11e, 2);
-        memcpy(&date, r + 0x120, 2);
-        memcpy(&entry->size, r + 0x124, 4);
+        memcpy(&time, r + FatSearch_time, 2);
+        memcpy(&date, r + FatSearch_date, 2);
+        memcpy(&entry->size, r + FatSearch_size, 4);
         entry->mtime = fs_dos_mktime(date, time);
         return 1;
     }
@@ -341,7 +340,8 @@ int sync_playlist_alias(char *path, uint32_t capacity, uint32_t size)
     int found = 0;
     while (dir->volume == FAT_VOLUME && read_fat(&dir->fat, &e)) {
         if (e.is_dir || e.size != size || strcmp(e.name, leaf)) continue;
-        const char *base = (const char *)dir->fat.record, *ext = base + 9;
+        const char *base = (const char *)dir->fat.record + FatSearch_short_name;
+        const char *ext = (const char *)dir->fat.record + FatSearch_extension;
         if (base[8] || ext[3] || !*base || !*ext || !usable_name(base) || !usable_name(ext))
             break;
         size_t n = strlen(base), m = strlen(ext);
@@ -375,23 +375,23 @@ static int read_hfs(struct hfs_search *dir, struct ls_dirent *entry)
         dir_code = rc;
         dir_error = "HFS catalog read or inconsistent record";
         if (dir->index > dir->count) return rc == HFS_END ? 0 : -1;
-        if (rc || RV_FIELD(r, 0x20c, uint32_t) != dir->folder) return -1; /* raw: HFS parent folder */
+        if (rc || RV_FIELD(r, CatalogRecord_parent, uint32_t) != dir->folder) return -1;
 
-        uint16_t type = RV_FIELD(r, 0, uint16_t);
+        uint16_t type = RV_FIELD(r, CatalogRecord_kind, uint16_t);
         if (type != 1 && type != 2) return -1;
-        if (RV_FIELD(r, 56, uint16_t) & 0x4000) continue; /* raw: HFS Finder invisible flag */
+        if (RV_FIELD(r, CatalogRecord_finder_flags, uint16_t) & 0x4000) continue; /* Finder invisible */
 
-        const char *name = RV_FIELD(r, 0x210, const char *); /* raw: HFS entry name */
+        const char *name = RV_FIELD(r, CatalogRecord_name, const char *);
         if (!name || !*name) return -1;
         if (!usable_name(name)) continue;
 
         /* OSOS file handles expose only the low word of the data fork length. */
-        if (type == 2 && RV_FIELD(r, 92, uint32_t)) continue; /* raw: HFS data fork length, high word */
+        if (type == 2 && RV_FIELD(r, CatalogRecord_data_length_high, uint32_t)) continue;
 
         entry->name = name;
         entry->is_dir = type == 1;
-        entry->size = entry->is_dir ? 0 : RV_FIELD(r, 88, uint32_t); /* raw: HFS data fork length, low word */
-        entry->mtime = RV_FIELD(r, 16, uint32_t) - LS_MAC_EPOCH; /* raw: HFS modification time */
+        entry->size = entry->is_dir ? 0 : RV_FIELD(r, CatalogRecord_data_length, uint32_t);
+        entry->mtime = RV_FIELD(r, CatalogRecord_modify_date, uint32_t) - LS_MAC_EPOCH;
         return 1;
     }
 }

@@ -6,6 +6,8 @@
 #include <string.h>
 
 rv_extension_handle sync_self;
+_Static_assert(FatSearch_bytes == 0x248, "FAT search record");
+_Static_assert(CatalogRecord_bytes == 0x238, "HFS catalog record");
 static _Alignas(8) uint8_t volume[1024];
 static int locks, records, flushes, flush_error, fat_closed;
 static uint16_t children, fail_at;
@@ -83,7 +85,7 @@ void *CatalogRecord_Init(void *record)
 {
     assert(!records);
     records++;
-    memset(record, 0, 568);
+    memset(record, 0, CatalogRecord_bytes);
     return record;
 }
 
@@ -130,7 +132,7 @@ int Fat_FindFirst(void *out, const char *pattern)
 {
     uint8_t *record = out;
     assert(!strcmp(pattern, "Music\\Album\\*.*"));
-    memset(record, 0, 0x300);
+    memset(record, 0, FatSearch_bytes);
     if (playlist_entry) {
         memcpy(record, playlist_entry == 2 ? "LUNCH~1 \0M3U" : "ZABRIS~2\0M3U", 13);
         memcpy(record + 13, " Zabriskie Point.m3u", sizeof " Zabriskie Point.m3u");

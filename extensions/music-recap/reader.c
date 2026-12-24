@@ -11,7 +11,7 @@ int reader_open(struct reader *r, int buffered, char *detail)
     } path = {0, "iPod_Control\\iTunes\\iTunesDB"};
 
     void *file = NULL;
-    int rc = File_OpenLegacyPath(&path, 0x64617461, 1, &file);
+    int rc = File_OpenLegacyPath(&path, FileFork_Data, FileOpenMode_Read, &file);
     if (rc || !file || file == (void *)(uintptr_t)-1) {
         rv_format(detail, DETAIL_BYTES, "Open failed (%d)", rc);
         return 0;

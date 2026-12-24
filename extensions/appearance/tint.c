@@ -192,10 +192,10 @@ int tint_bmap(void *bmap, uint32_t bytes, const uint8_t *color)
     if (bytes < BMap_payload || le32(b + BMap_payload_bytes) > bytes - BMap_payload)
         return 0;
     if (format == BMapFormat_Indexed8) {
-        uint32_t colors = le32(rows);
+        uint32_t colors = le32(b + BMap_colors);
         if (le32(b + BMap_payload_bytes) < 4 + colors * 4)
             return 0;
-        each_entry(rows + 4, colors, paint, color);
+        each_entry(b + BMap_palette, colors, paint, color);
         return 1;
     }
     if (format != BMapFormat_BGRA8888 || le16(b + BMap_depth) != 32 ||

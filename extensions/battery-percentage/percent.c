@@ -335,15 +335,17 @@ static int sample_bmap_luminance(const uint8_t *bmap)
     int32_t x = SAMPLE_X < w ? SAMPLE_X : w - 1;
     int32_t y = SAMPLE_Y < h ? SAMPLE_Y : h / 2;
     const uint8_t *payload = bmap + BMap_payload;
+    enum { palette_offset = BMap_palette - BMap_payload };
+    _Static_assert(BMap_colors == BMap_payload, "indexed bitmap color count");
 
     if (fmt == BMapFormat_Indexed8) {
         uint32_t colors = u32_le(payload);
         if (!colors || colors > 256u)
             return -1;
-        uint8_t idx = payload[4u + colors * 4u + (uint32_t)y * stride + (uint32_t)x];
+        uint8_t idx = payload[palette_offset + colors * 4u + (uint32_t)y * stride + (uint32_t)x];
         if (idx >= colors)
             return -1;
-        const uint8_t *bgra = payload + 4u + (uint32_t)idx * 4u;
+        const uint8_t *bgra = payload + palette_offset + (uint32_t)idx * 4u;
         return luminance_rgb(bgra[2], bgra[1], bgra[0]);
     }
     if (fmt == BMapFormat_Indexed16) {
@@ -351,13 +353,13 @@ static int sample_bmap_luminance(const uint8_t *bmap)
         if (!colors || colors > 65536u)
             return -1;
         const uint8_t *p =
-            payload + 4u + colors * 4u + (uint32_t)y * stride + (uint32_t)x * 2u;
+            payload + palette_offset + colors * 4u + (uint32_t)y * stride + (uint32_t)x * 2u;
         uint16_t idx = u16_le(p);
         if (raw_fmt & BMapFormat_ByteSwapped)
             idx = (uint16_t)((idx >> 8) | (idx << 8));
         if (idx >= colors)
             return -1;
-        const uint8_t *bgra = payload + 4u + (uint32_t)idx * 4u;
+        const uint8_t *bgra = payload + palette_offset + (uint32_t)idx * 4u;
         return luminance_rgb(bgra[2], bgra[1], bgra[0]);
     }
     if (fmt == BMapFormat_RGB565) {
