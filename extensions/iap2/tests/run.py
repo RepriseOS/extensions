@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Run the host tests with a staged SDK: python3 tests/run.py SDK."""
+
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+root = Path(__file__).resolve().parent
+ext = root.parent
+
+# Each test with the extension sources it links.
+TESTS = {
+    "protocol": ["protocol.c"],
+    "link": ["link.c", "protocol.c"],
+    "control": ["control.c", "protocol.c"],
+    "session": ["session.c", "control.c", "link.c", "protocol.c"],
+    "artwork": ["artwork.c"],
+    "route": ["route.c"],
+    "audi": ["session.c", "control.c", "link.c", "protocol.c"],
+}
+
+
+def main():
+    sdk = Path(sys.argv[1]).resolve()
+    flags = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-g"]
+    flags += ["-fsanitize=address,undefined", "-I", str(ext), "-I", str(sdk)]
+    with tempfile.TemporaryDirectory(prefix="iap2-tests-") as tmp:
+        for name, sources in TESTS.items():
+            exe = Path(tmp) / name
+            files = [str(root / f"{name}.c")] + [str(ext / s) for s in sources]
+            subprocess.run(["cc", *flags, *files, "-o", str(exe)], check=True)
+            subprocess.run([str(exe)], check=True)
+
+
+if __name__ == "__main__":
+    main()

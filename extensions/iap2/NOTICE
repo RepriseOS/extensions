@@ -1,0 +1,18 @@
+Copyright (C) RepriseOS contributors
+
+GPL-3.0-only. Provided as is, without warranty of any kind.
+
+Source: github.com/RepriseOS/extensions
+
+Contributors:
+paviro (Maintainer)
+
+Podcasts and audiobooks reach the car following the research of JoshuaMunoz in RepriseOS discussion #209.
+
+RevisionOS Car Audio by 0xAu. Source: github.com/aurelian-th/ipod-things, source/firmware/extensions/iap2 at e2ced6c. Used for the iAP2 link, control session, library, Now Playing, artwork and their tests. GPL-3.0-only. Modified by RepriseOS contributors, 2026.
+
+PodBox iAP2 by AnthonyF. Source: github.com/anthonyfletcher/podbox, firmware/usbstack/usb_iap2.c and usb_iap2_control.c at 7a89c33. Used for the iAP2 packet framing, link and control session, through RevisionOS Car Audio. GPL-2.0-or-later, used here under GPL-3.0-only. Modified by the RevolaOS authors and by RepriseOS contributors, 2026.
+
+ipod-car-mode by itstabish. Source: github.com/itstabish/ipod-car-mode, carmode/iap2_host_test.c at ed7880b. Used for the Audi MIB3 detect and SYN in the tests. GPL-2.0-or-later, used here under GPL-3.0-only.
+
+The licence texts are in the LICENSE file.

@@ -1,0 +1,30 @@
+[package]
+copyright = ["RepriseOS contributors"]
+contributors = ["paviro (Maintainer)"]
+notice = """
+Podcasts and audiobooks reach the car following the research of JoshuaMunoz in RepriseOS discussion #209.
+"""
+
+[[part]]
+name = "RevisionOS Car Audio"
+by = "0xAu"
+source = "github.com/aurelian-th/ipod-things, source/firmware/extensions/iap2 at e2ced6c"
+used_for = "the iAP2 link, control session, library, Now Playing, artwork and their tests"
+license = "GPL-3.0-only"
+copyright = ["2026 0xAu and contributors"]
+notice = "Modified by RepriseOS contributors, 2026."
+
+[[part]]
+name = "PodBox iAP2"
+by = "AnthonyF"
+source = "github.com/anthonyfletcher/podbox, firmware/usbstack/usb_iap2.c and usb_iap2_control.c at 7a89c33"
+used_for = "the iAP2 packet framing, link and control session, through RevisionOS Car Audio"
+license = "GPL-2.0-or-later"
+notice = "Modified by the RevolaOS authors and by RepriseOS contributors, 2026."
+
+[[part]]
+name = "ipod-car-mode"
+by = "itstabish"
+source = "github.com/itstabish/ipod-car-mode, carmode/iap2_host_test.c at ed7880b"
+used_for = "the Audi MIB3 detect and SYN in the tests"
+license = "GPL-2.0-or-later"
