@@ -49,4 +49,3 @@ iap2_status_t iap2_control_append(uint8_t *buf, size_t cap, size_t *used,
                                   size_t len);
 
 #endif /* IAP2_CONTROL_H */
-

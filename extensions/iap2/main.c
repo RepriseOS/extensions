@@ -43,7 +43,7 @@ static uint8_t sending;
 
 /* Shared under rv_irq_save. */
 static struct route_state state;
-static uint8_t reconnect_wanted, failed, plug_reported;
+static uint8_t reconnect_wanted, plug_reported;
 static uint32_t connection;
 static struct iap2_session_summary summary;
 
@@ -128,8 +128,6 @@ static void act(uint32_t actions, uint8_t before)
     uint8_t after = state.route, stall = state.stall, failure = state.failure;
     if (actions & ACT_RECONNECT)
         reconnect_wanted = 1;
-    if (actions & ACT_FAILED)
-        failed = 1;
     rv_irq_restore(irq);
     if (actions & ACT_RECONNECT)
         trace_add(TRACE_STALL, stall, NULL);
@@ -160,6 +158,7 @@ static void on_event(void *arg, enum rv_accessory_event event, uint32_t value)
         uint32_t irq = rv_irq_save();
         uint8_t before = state.route;
         uint32_t actions = route_inactive(&state, us);
+        reconnect_wanted = 0;
         rv_irq_restore(irq);
         trace_add(TRACE_INACTIVE, 0, NULL);
         act(actions, before);
@@ -333,11 +332,12 @@ static void poll(void *arg)
     static struct iap2_session_summary s;
     uint32_t irq = rv_irq_save();
     uint8_t route = state.route, stall = state.stall, failure = state.failure;
-    uint8_t reconnect = reconnect_wanted, show = failed && !plug_reported;
+    /* The accessory may have disconnected or answered since the last tick. */
+    uint8_t reconnect = reconnect_wanted && route == ROUTE_WAITING;
+    uint8_t show = route == ROUTE_FAILED && !plug_reported;
     uint32_t c = connection;
     s = summary;
     reconnect_wanted = 0;
-    failed = 0;
     if (show)
         plug_reported = 1;
     route_idle(&state, clock_us());

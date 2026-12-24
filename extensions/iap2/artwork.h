@@ -30,4 +30,3 @@ bool iap2_artwork_extract_jpeg(const struct iap2_art_reader *reader,
                                size_t *out_len);
 
 #endif /* IAP2_ARTWORK_H */
-

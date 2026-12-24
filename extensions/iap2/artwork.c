@@ -492,4 +492,3 @@ bool iap2_artwork_extract_jpeg(const struct iap2_art_reader *reader,
     }
     return false;
 }
-
