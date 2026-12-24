@@ -62,7 +62,7 @@ static uint8_t ended_pending;
 
 /* UI task. */
 static uint8_t audio_on, logged_route;
-static uint32_t audio_rate, logged_connection;
+static uint32_t logged_connection;
 
 static uint32_t clock_us(void)
 {
@@ -407,17 +407,13 @@ static void follow_audio(void)
     rv_accessory_status(self, accessory, &status);
     uint32_t rate = 0;
     int on = status.active && media_audio_wanted(&rate);
-    /* Apple's interface streams at the rate the car set. */
-    if (status.host_rate == 44100 || status.host_rate == 48000)
-        rate = status.host_rate;
-    if (rate != 48000)
-        rate = 44100;
-    if (on == audio_on && (!on || rate == audio_rate))
+    if (on == audio_on)
         return;
-    if (rv_accessory_audio(self, accessory, on, rate) == RV_OK || !on) {
+    /* Apple's player sets the rate of each track's playback once audio is on;
+     * the rate here only starts it. */
+    rate = rate == 48000 ? 48000 : 44100;
+    if (rv_accessory_audio(self, accessory, on, rate) == RV_OK || !on)
         audio_on = (uint8_t)on;
-        audio_rate = rate;
-    }
 }
 
 static void poll(void *arg)
@@ -457,7 +453,9 @@ static void poll(void *arg)
         rv_log_flush(self);
     }
 
-    media_poll(route == ROUTE_IAP2_UP, c, &s);
+    struct rv_accessory_status usb;
+    rv_accessory_status(self, accessory, &usb);
+    media_poll(route == ROUTE_IAP2_UP, c, &s, usb.audio ? usb.sample_rate : 0);
     follow_audio();
 
     int settled = route == ROUTE_IAP2_UP || route == ROUTE_IAP1 || route == ROUTE_FAILED;

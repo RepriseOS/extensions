@@ -944,6 +944,29 @@ static uint32_t record_rate(uint32_t bits)
     return hz >= 8000 && hz <= 48000 ? hz : 0;
 }
 
+/* The playback rate rv_accessory_status reports while digital audio is on;
+ * 0 while it is off. */
+static uint32_t playing_rate;
+
+/* The rate the car hears for a track at `track` Hz (0 when unknown). While
+ * digital audio is on it is the rate of the playback. Before, it is the rate
+ * Apple's player picks: 32, 44.1 or 48 kHz, with 8 and 16 kHz at 32 kHz,
+ * 11.025 and 22.05 kHz at 44.1 kHz, 12 and 24 kHz at 48 kHz. */
+static uint32_t playback_rate(uint32_t track, uint32_t fallback)
+{
+    if (playing_rate >= 8000 && playing_rate <= 48000)
+        return playing_rate;
+    if (!track)
+        return fallback;
+    if (track == 8000 || track == 16000)
+        return 32000;
+    if (track == 11025 || track == 22050)
+        return 44100;
+    if (track == 12000 || track == 24000)
+        return 48000;
+    return track <= 32000 ? 32000 : track <= 44100 ? 44100 : 48000;
+}
+
 /* Power_GetChargeState, as Battery Percentage reads it. */
 enum { CHARGE_CHARGING = 1, CHARGE_FULL = 3 };
 
@@ -988,8 +1011,7 @@ static void poll_media(struct iap2_media_state *out, char *path, size_t path_cap
         *gen_out = gen;
         out->has_track = true;
         uint32_t rate = record ? record_rate(RV_FIELD(record, MediaRecord_sample_rate, uint32_t)) : 0;
-        if (rate)
-            out->sample_rate = rate;
+        out->sample_rate = playback_rate(rate, out->sample_rate);
         out->track_id = record ? record_id(record) : ((uint64_t)gen << 32 | 1);
         out->media_type = (uint8_t)(media_type(record) > 0 ? media_type(record) : 0);
         out->duration_ms = rv_item_value(item, MediaItem_duration_method);
@@ -1378,8 +1400,10 @@ static void free_idle(void **block, uint8_t *state)
     }
 }
 
-void media_poll(int active, uint32_t connection, const struct iap2_session_summary *summary)
+void media_poll(int active, uint32_t connection, const struct iap2_session_summary *summary,
+                uint32_t playback)
 {
+    playing_rate = playback;
     uint32_t irq = rv_irq_save();
     uint32_t mask = actions;
     int has_seek = seek_valid;
