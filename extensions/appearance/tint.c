@@ -192,10 +192,10 @@ int tint_bmap(void *bmap, uint32_t bytes, const uint8_t *color)
     if (bytes < BMap_payload || le32(b + BMap_payload_bytes) > bytes - BMap_payload)
         return 0;
     if (format == BMapFormat_Indexed8) {
-        uint32_t colors = le32(rows);
+        uint32_t colors = le32(b + BMap_colors);
         if (le32(b + BMap_payload_bytes) < 4 + colors * 4)
             return 0;
-        each_entry(rows + 4, colors, paint, color);
+        each_entry(b + BMap_palette, colors, paint, color);
         return 1;
     }
     if (format != BMapFormat_BGRA8888 || le16(b + BMap_depth) != 32 ||
@@ -346,7 +346,9 @@ void tint_accent_art(const uint32_t *skip, uint32_t *touched)
     for (uint32_t i = 0; classic_dark && catalog_accent_art(i, &index, &role); i++) {
         if (index >= RVT_CATALOG_MAX || !bit_test(skip, index))
             continue;
-        if (role == RVT_ROLE_ACCENT_TEXT)
+        /* Classic dark substitutes white play and pause glyphs. Mono keeps
+         * them white; painting keeps their alpha. */
+        if (role == RVT_ROLE_ACCENT_TEXT || (role == ACCENT_PLAYBACK && !style_mono()))
             each_pixel(index, paint, style_color(RVT_ROLE_ACCENT_TEXT));
         else if (role == ACCENT_HUE && !style_mono())
             each_pixel(index, hue, style_color(RVT_ROLE_ACCENT_FILL));
@@ -376,6 +378,8 @@ void tint_accent_art(const uint32_t *skip, uint32_t *touched)
         } else if (role == ACCENT_HUE) {
             each_pixel(index, retint, style_color(RVT_ROLE_ACCENT_FILL));
         } else {
+            if (role == ACCENT_PLAYBACK)
+                role = RVT_ROLE_ACCENT_FILL;
             each_pixel(index, colorize, style_color((enum rvt_role)role));
         }
         bit_set(touched, index);

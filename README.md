@@ -57,12 +57,13 @@ Every codec uses the included [Codec library](extensions/codec/).
 | [Appearance](extensions/appearance/) | Adds Dark Mode with Auto, accent colours and themes from `/Reprise/Themes` that recolour the screens and replace the artwork. |
 | [Battery Percentage](extensions/battery-percentage/) | Shows the battery charge percentage beside the status bar battery icon. |
 | [Clicker Modes](extensions/clicker-modes/) | Lets Settings > Clicker choose the speaker, the headphones, both or off. |
-| [Extension Info](extensions/extension-info/) | Lists the installed extensions in Settings > Extensions with their state and memory. It also shows how the iPod's memory is used. |
+| [Extensions](extensions/extension-management/) | Lists the installed extensions in Settings > Extensions with their state and memory. Turns them on or off for the next boot. It also shows how the iPod's memory is used. |
 | [Homebrew](extensions/homebrew/) | Lists apps and games from `/Reprise/Apps` and `/Reprise/Games` under Extras and starts them without an Apple signature. |
+| [iAP2 Accessories](extensions/iap2/) | Connects to car stereos, receivers and docks that speak iAP2 over USB, with digital audio, Now Playing, cover art, remote buttons and library browsing. Accessories that speak iAP1 get Apple's iAP1. |
 | [iAP Auth Bypass](extensions/iap-auth-bypass/) | Lets accessories use authentication-gated iAP commands without an Apple authentication chip. |
 | [Languages](extensions/languages/) | Adds languages Apple lacks to Settings > Language, and regional variants of Apple's languages. Apple's menus, the core and the extensions switch to the chosen language. |
 | [Night Shift](extensions/night-shift/) | Warms the display, by hand or from sunset to sunrise. Its row sits in the Appearance menu when that extension runs. |
-| [Scripts](extensions/scripts/) | Draws Hebrew, right to left, in Apple's menus, song lists, Cover Flow, Now Playing and File Info. With Languages installed, Settings > Language offers Hebrew. [Adding a script](extensions/scripts/README.md#adding-a-script) describes how to add another. |
+| [Scripts](extensions/scripts/) | Shows Hebrew and emoji in menus and song titles. Choose 3D, 2D or monochrome emoji. [Languages](extensions/languages/) adds Hebrew to Settings > Language. |
 | [Sound Menu](extensions/sound-menu/) | Adds Settings > Sound with Apple's Volume Limit, EQ and Sound Check rows and the audio extensions' rows after them. |
 | [USB Debug](extensions/usb-debug/) | Lets a computer inspect and control the iPod over USB with `reprise debug`, for developers. Its Debugging row in Settings turns it on. Its Disk Mode row lets the iPod sync while Debugging is on. |
 

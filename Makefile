@@ -3,9 +3,9 @@ SDK ?= ../osos-lab/rvx-sdk
 OUT ?= build
 extensions := album-artists appearance balance bass-enhancement battery-percentage \
               channels chapter-marks chapter-menu clicker-modes codec compressor \
-              cover-grid crossfeed dsp equalizer eu-volume-limit extension-info \
+              cover-grid crossfeed dsp equalizer eu-volume-limit extension-management \
               fast-seek fatigue-reduction file-info flac folder-sync hires-alac hires-wav \
-              homebrew iap-auth-bypass languages library-sorting long-audio-fix \
+              homebrew iap-auth-bypass iap2 languages library-sorting long-audio-fix \
               music-recap night-shift opus playback-log playback-queue progress-indicator \
               scripts sleep-timer sound-menu surround usb-debug vorbis wavpack
 
@@ -49,6 +49,7 @@ check: check-credits
 	$(PYTHON) extensions/flac/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/folder-sync/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/hires-alac/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/iap2/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/library-sorting/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/music-recap/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/scripts/tests/run.py "$(abspath $(SDK))"

@@ -11,8 +11,6 @@
 
 #define LANGUAGES_MAX 32
 #define LANGUAGE_MAX_BYTES (256u << 10) /* MAX_POOL of apple_strings.py */
-/* What LanguageBanks_Build allocates per bank before ResourceBank_ConstructRom. */
-#define RESOURCE_BANK_BYTES 0x1c
 
 struct language {
     char locale[8];

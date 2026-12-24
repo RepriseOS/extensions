@@ -36,6 +36,7 @@ class CatalogTests(unittest.TestCase):
             k: v
             for k, v in catalog.registry(catalog.ROOT / "catalog/sources.toml").items()
             if v["repo"] == catalog.FIRST_PARTY
+            and (catalog.ROOT / v.get("path", "")).is_dir()
         }
         self.packages = catalog.ROOT / "build/Extensions"
 
@@ -49,6 +50,17 @@ class CatalogTests(unittest.TestCase):
                 "extensions"
             ]
         }
+
+    def test_v1_marks_a_deprecated_extension_with_its_replacement(self):
+        sources = {k: self.sources[k] for k in ("balance", "dsp")}
+        rules = {"balance": {"deprecated": "Renamed.", "replacement": "dsp"}}
+        self.assertEqual(catalog.generate(sources, self.out, self.preview, rules), [])
+        entries = self.entries()
+        self.assertEqual(entries["balance"]["deprecated"], "Renamed.")
+        self.assertEqual(entries["balance"]["replacement"], "dsp")
+        self.assertNotIn("deprecated", entries["dsp"])
+        self.assertEqual(catalog.generate(sources, self.out, self.preview), [])
+        self.assertNotIn("deprecated", self.entries()["balance"])
 
     def test_preview_packages_and_referenced_images(self):
         self.assertEqual(catalog.generate(self.sources, self.out, self.preview), [])

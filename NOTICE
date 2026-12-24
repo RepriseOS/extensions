@@ -30,6 +30,18 @@ Extensions derived from the RepriseOS core and related work:
   core's settings-eq art.
 - Clicker Modes derives from the clicker modes by Alex Ball and lgreitis.
 - iAP Auth Bypass derives from the iAP auth bypass by RaduTek.
+- iAP2 Accessories adapts the iAP2 link, control session, library, Now Playing
+  and artwork code of RevisionOS Car Audio by 0xAu, aurelian-th/ipod-things,
+  source/firmware/extensions/iap2 at e2ced6cea025851b2c60f1535ee9a073a1b41b94
+  (GPL-3.0-only). Its link and control session come from PodBox by AnthonyF,
+  anthonyfletcher/podbox, firmware/usbstack/usb_iap2.c and usb_iap2_control.c
+  at 7a89c33 (GPL-2.0-or-later). Its link and session follow the later PodBox
+  fixes 76ca084, d3eaaae (with hirparak), a97559a, 1798a4e and e4e71c6, three
+  of them from RockWheel by ssarkisy (GPL-2.0-or-later). Its tests replay the
+  Audi MIB3 detect and SYN from itstabish's ipod-car-mode,
+  carmode/iap2_host_test.c at ed7880b9008efaf1a0ff627ed41e42392b1a3a7c
+  (GPL-2.0-or-later). Podcasts and audiobooks follow research by JoshuaMunoz
+  in RepriseOS discussion #209.
 - Homebrew derives from the homebrew patch by lgreitis.
 - Appearance derives from Dark Mode by lgreitis and Alex Ball. The Classic
   theme it carries is built by the rvt compiler in themes/ (see themes/NOTICE).
@@ -100,7 +112,7 @@ Third-party work included or built upon:
   GPL-3.0-only.
 - Cupertino Icons (https://github.com/flutter/packages): the icons of Album
   Artists, Appearance, Chapter Marks, Chapter Menu, Clicker Modes, Cover Grid,
-  EU Volume Limit, Extension Info, Fast Seek, Fatigue Reduction, File Info,
+  EU Volume Limit, Extensions, Fast Seek, Fatigue Reduction, File Info,
   Homebrew, iAP Auth Bypass, Languages, Library Sorting, Long Audio Fix,
   Night Shift, Playback Queue, Progress Indicator, Scripts, Sleep Timer, Sound
   Menu and USB Debug. MIT, see
@@ -132,6 +144,22 @@ Third-party work included or built upon:
   extensions/scripts/glyphs/ come from its Regular font.
   Copyright 2022 The Noto Project Authors. SIL Open Font License 1.1, see
   extensions/scripts/assets/LICENSE.noto-sans-hebrew.
+- Scripts Emoji Colour (extensions/scripts/glyphs/emoji-colour.bin) is a
+  bitmap conversion of Noto-3D-watch.ttf, Copyright 2022 Google Inc.
+  https://github.com/googlefonts/noto-emoji/blob/3f09871afd5de7289104b2feb6192f5c196af32a/3D/fonts/Noto-3D-watch.ttf
+  SIL Open Font License 1.1, see extensions/scripts/assets/LICENSE.emoji-colour.
+- Scripts Emoji Flat (extensions/scripts/glyphs/emoji-flat.bin) is a
+  bitmap conversion of NotoColorEmoji.ttf, Copyright 2022 Google Inc.
+  https://github.com/googlefonts/noto-emoji/blob/3f09871afd5de7289104b2feb6192f5c196af32a/2D/fonts/NotoColorEmoji.ttf
+  SIL Open Font License 1.1, see extensions/scripts/assets/LICENSE.emoji-colour.
+- Scripts Emoji Mono (extensions/scripts/glyphs/emoji-mono.bin) is a
+  bitmap conversion of Noto Emoji, Copyright 2013 Google LLC.
+  https://github.com/google/fonts/blob/99c71a05dd6b9e1224bd42d3ecef52ad91f72f65/ofl/notoemoji/NotoEmoji%5Bwght%5D.ttf
+  SIL Open Font License 1.1, see extensions/scripts/assets/LICENSE.emoji-mono.
+- The emoji sequence keys and extensions/scripts/emoji_symbols.inc
+  come from Unicode Emoji 17.0,
+  https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt.
+  Unicode License v3, see extensions/scripts/assets/LICENSE.unicode.
 - The Unicode Character Database 16.0 (https://www.unicode.org/ucd/): the
   combining mark ranges in extensions/scripts/marks.inc. Unicode License v3,
   see extensions/scripts/assets/LICENSE.unicode.

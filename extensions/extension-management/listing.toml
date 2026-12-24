@@ -1,4 +1,4 @@
-details = "Open Settings > Extensions to see every installed extension by category with its state and memory. An extension's page shows its version, description, the libraries it uses, the reason when it fails to start, its file and its memory. Files the core refused at boot are listed under Other with the reason. Usage shows how the iPod's memory is split between the library, the playback cache, the core and the extensions."
+details = "Open Settings > Extensions to choose which extensions start after a restart and see every installed extension by category with its state and memory. An extension's page shows its version, description, the libraries it uses, the reason when it fails to start, its file and its memory. Files the core refused at boot are listed under Other with the reason. Usage shows how the iPod's memory is split between the library, the playback cache, the core and the extensions."
 
 icon = "assets/extensions.png"
 

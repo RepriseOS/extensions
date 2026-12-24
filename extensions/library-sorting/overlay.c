@@ -73,7 +73,7 @@ static int make_wide_box(void)
     uint32_t width =
         (uint32_t)(RV_FIELD(stock, BMap_bounds + Rect_right, int32_t) - left);
     uint32_t stride = RV_FIELD(stock, BMap_stride, uint16_t);
-    uint32_t palette = 4 + 4 * RV_FIELD(stock, BMap_payload, uint32_t);
+    uint32_t palette = 4 + 4 * RV_FIELD(stock, BMap_colors, uint32_t);
     uint32_t payload = RV_FIELD(stock, BMap_payload_bytes, uint32_t);
     if (!width || width >= WIDE_BOX_WIDTH || stride < width || palette > payload ||
         height * stride > payload - palette || BMap_payload + payload > bytes)
