@@ -3,6 +3,8 @@
 
 import hashlib
 import json
+import os
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -14,6 +16,53 @@ from rvt import rvtfile as format
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tools import bitmaps_doc  # noqa: E402
+
+HEADER = (
+    Path(os.environ.get("SDK", ROOT.parents[1] / "osos-lab" / "rvx-sdk"))
+    / "osos-2.0.5.h"
+)
+# Catalog names, from Apple's resource name table, whose ids the header names
+# differently. Theme files use the catalog names.
+HEADER_NAMES = {
+    "System_Submenu_Image": "RES_Menu_Chevron_Bitmap",
+    "Background_LightBlue_Image": "RES_ExtrasPreview_Background_Image",
+    "Extras_Games_Preview_Image": "RES_ExtrasPreview_Games_Image",
+    "AddressViewer_Preview_Image": "RES_ExtrasPreview_Contacts_Image",
+    "Alarms_Clock_Static_Image": "RES_ExtrasPreview_Alarms_Image",
+    "Settings_DateTime_Calendar_Image": "RES_ExtrasPreview_Calendars_Image",
+    "WorldClock_Map_Image": "RES_ExtrasPreview_Clocks_Overlay_Image",
+    "Podcasts_new_item_video_white_Image": "RES_MediaStatus_VideoSelected_Bitmap",
+    "Podcasts_new_item_video_Image": "RES_MediaStatus_Video_Bitmap",
+    "Podcasts_new_item_white_Image": "RES_MediaStatus_AudioSelected_Bitmap",
+    "Podcasts_new_item_Image": "RES_MediaStatus_Audio_Bitmap",
+    "Media_NowPlayingIcon_Black_Image": "RES_Menu_Playing_Bitmap",
+    "Media_NowPlayingIcon_White_Image": "RES_Menu_PlayingSelected_Bitmap",
+    "Notes_Preview_Image": "RES_ExtrasPreview_Notes_Image",
+    "Radio_Signal_Indicator_Dark_Image": "RES_MainMenuPreview_Radio_Badge_Image",
+    "Radio_Icon_Image": "RES_MainMenuPreview_Radio_Image",
+    "Settings_About_Band_Image": "RES_About_Band_Image",
+    "Settings_About_Capacity_AudioLegend_Image": "RES_Capacity_Audio_Swatch_Bitmap",
+    "Settings_About_Capacity_VideoLegend_Image": "RES_Capacity_Video_Swatch_Bitmap",
+    "Settings_About_Capacity_PhotosLegend_Image": "RES_Capacity_Photos_Swatch_Bitmap",
+    "Settings_About_Capacity_OtherLegend_Image": "RES_Capacity_Other_Swatch_Bitmap",
+    "CapacityView_Detailed_EmptyLeft_Image": "RES_Capacity_Free_Segment",
+    "CapacityView_Detailed_AudioLeft_Image": "RES_Capacity_Audio_Segment",
+    "CapacityView_Detailed_VideoLeft_Image": "RES_Capacity_Video_Segment",
+    "CapacityView_Detailed_PhotosLeft_Image": "RES_Capacity_Photos_Segment",
+    "CapacityView_Detailed_OtherLeft_Image": "RES_Capacity_Other_Segment",
+    "Settings_BasePanel_Image": "RES_SettingsPreview_Background_Image",
+    "Settings_MainMenu_CheckmarkBlack_Image": "RES_Menu_Checked_Bitmap",
+    "Settings_MainMenu_CheckmarkWhite_Image": "RES_Menu_CheckedSelected_Bitmap",
+}
+
+
+def header_values():
+    return {
+        name: int(value, 0)
+        for name, value in re.findall(
+            r"^#define (\w+) (0x[0-9a-fA-F]+|\d+)$", HEADER.read_text(), re.M
+        )
+    }
 
 
 class CatalogTests(unittest.TestCase):
@@ -41,6 +90,24 @@ class CatalogTests(unittest.TestCase):
             self.assertEqual(asset["address"], 0x08000000 + asset["offset"] - 0xB798)
         index = loaded.resolve("Background_LightBlue_Image", "x")
         self.assertEqual(loaded.resolve("0x0DAD012D", "x"), index)
+
+    def test_pinned_catalog_matches_the_firmware_header(self):
+        if not HEADER.is_file():
+            self.skipTest("set SDK to the RVX SDK checkout")
+        values = header_values()
+        document = json.loads(catalog.DEFAULT.read_text())
+        self.assertEqual(document["runtime_base"], values["OSOS_RUNTIME_BASE"])
+        self.assertEqual(
+            document["runtime_file_offset"], values["OSOS_RUNTIME_FILE_OFFSET"]
+        )
+        self.assertEqual(
+            min(a["address"] for a in document["bitmaps"]),
+            values["BMapPayloads_address"],
+        )
+        for asset in document["bitmaps"]:
+            with self.subTest(bitmap=asset["name"]):
+                name = HEADER_NAMES.get(asset["name"], "RES_" + asset["name"])
+                self.assertEqual(values.get(name), asset["id"])
 
     def test_bitmaps_page_is_the_generator_output(self):
         page = ROOT / "docs" / "bitmaps.md"
