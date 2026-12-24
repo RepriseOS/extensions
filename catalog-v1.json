@@ -857,7 +857,9 @@
           "alt": "Memory Usage: a bar of the memory used by the library and system, the playback cache, the core and the extensions, and the free memory."
         }
       ],
-      "min_repriseos": "0.5.4"
+      "min_repriseos": "0.5.4",
+      "deprecated": "Renamed to Extensions.",
+      "replacement": "extension-management"
     },
     {
       "id": "fast-seek",

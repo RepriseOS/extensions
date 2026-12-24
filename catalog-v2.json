@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "revision": 17,
-  "generated_at": "2026-12-20T19:19:30+00:00",
+  "revision": 18,
+  "generated_at": "2026-12-24T14:43:09+00:00",
   "extensions": [
     {
       "id": "album-artists",
@@ -3405,6 +3405,8 @@
           "alt": "Memory Usage: a bar of the memory used by the library and system, the playback cache, the core and the extensions, and the free memory."
         }
       ],
+      "deprecated": "Renamed to Extensions.",
+      "replacement": "extension-management",
       "releases": [
         {
           "version": "0.2.0",
