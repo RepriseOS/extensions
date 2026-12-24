@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import sys
+import tarfile
 import tempfile
 import tomllib
 import unittest
@@ -316,6 +317,56 @@ class CatalogTests(unittest.TestCase):
             catalog.submission_body(body.replace("/tag/v1.0.0", ""), "example/timer")
         with self.assertRaisesRegex(ValueError, "description"):
             catalog.submission_body("<!-- " + body + " -->", "example/timer")
+
+    def raw_value_report(self, files, links=()):
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
+            for name, text in files:
+                data = text.encode()
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+            for name, target in links:
+                info = tarfile.TarInfo(name)
+                info.type = tarfile.SYMTYPE
+                info.linkname = target
+                tar.addfile(info)
+        entry = {"repo": "a/b", "source_path": "ext", "release": {"commit": "abc"}}
+        output = io.StringIO()
+        with (
+            patch.object(catalog, "read_url", return_value=buffer.getvalue()),
+            contextlib.redirect_stdout(output),
+        ):
+            catalog.report_raw_values("demo", entry)
+        return output.getvalue().splitlines()
+
+    def test_raw_firmware_values_in_a_submission_are_notices(self):
+        header = Path(catalog.manifest.__file__).with_name("osos-2.0.5.h")
+        address = next(
+            line.split()[2]
+            for line in header.read_text().splitlines()
+            if line.startswith("#define ADDR_")
+        )
+        code = f"void *f = (void *){address};\n"
+        lines = self.raw_value_report(
+            [
+                ("repo-abc/ext/main.c", code),
+                ("repo-abc/ext/bad\n::error::x.c", code),
+                ("repo-abc/ext/vendor/lib.c", code),
+                ("repo-abc/ext/names.allow", "vendor\n"),
+                ("repo-abc/other/main.c", code),
+            ],
+            links=[("repo-abc/ext/link.c", "/etc/passwd")],
+        )
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(
+            lines[0].startswith("::notice title=demo firmware value::ext/bad%0A")
+        )
+        self.assertTrue(
+            lines[1].startswith("::notice title=demo firmware value::ext/main.c:1:")
+        )
+        self.assertIn("firmware values written as numbers: 2.", lines[2])
+        self.assertEqual(self.raw_value_report([]), [])
 
     def test_an_outside_package_without_a_notice_gets_a_warning(self):
         outside = {"repo": "creator/timer"}
