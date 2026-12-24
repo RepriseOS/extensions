@@ -237,10 +237,8 @@ static int focused_picker_value(uint32_t id, const void *view)
     if (id < RES_DateTimePicker_Value1 || id > RES_DateTimePicker_Value3)
         return 0;
 
-    enum { PICKER_SELECTION_VIEW = 0x0dad0263 };
-
     void *picker = RV_FIELD(view, View_parent, void *);
-    void *selection = picker ? View_FindViewById(picker, PICKER_SELECTION_VIEW) : NULL;
+    void *selection = picker ? View_FindViewById(picker, RES_DateTimePicker_Focus) : NULL;
     return selection && RV_FIELD(selection, View_bounds + Rect_left, int32_t) ==
                             RV_FIELD(view, View_bounds + Rect_left, int32_t);
 }
@@ -339,22 +337,10 @@ static uint32_t clear_color(uint32_t red, uint32_t green, uint32_t blue, uint32_
  * with its background register (DISP +0x24), which stock UI leaves white. Map
  * light greys there to the active theme's background so rapid transitions never
  * flash white, while keeping explicit black for video, photos and games. */
-#ifndef RV_SITE_DisplayPipe_SetBackgroundColor_slot
-#define RV_SITE_DisplayPipe_SetBackgroundColor_slot 0xff356e7a
-#endif
-
-#if defined(ADDR_DisplayPipe_SetBackgroundColor) || !defined(__arm__)
-int DisplayPipe_SetBackgroundColor(void *display, uint32_t color);
 static void apply_display_background(uint32_t color)
 {
     DisplayPipe_SetBackgroundColor(NULL, color);
 }
-#else
-static void apply_display_background(uint32_t color)
-{
-    ((int (*)(void *, uint32_t))(uintptr_t)0x08144818u)(NULL, color);
-}
-#endif
 
 static uint32_t stock_display_bg = 0xffffffffu;
 

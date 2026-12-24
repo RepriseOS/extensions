@@ -1,0 +1,10 @@
+[package]
+copyright = ["RepriseOS contributors"]
+contributors = ["paviro (Maintainer)"]
+
+[[part]]
+name = "Rockbox perceptual bass enhancement"
+by = "Chiwen Chang"
+source = "github.com/Rockbox/rockbox, lib/rbcodec/dsp/pbe.c"
+used_for = "the bass enhancement filters"
+license = "GPL-2.0-or-later"

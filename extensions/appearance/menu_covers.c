@@ -151,7 +151,7 @@ static int on_main_menu(void)
 {
     uint8_t *top = RV_FIELD(Navigator_Get(), Navigator_top_controller, uint8_t *);
     return top &&
-           RV_FIELD(top + MainMediaMenuController_screen_definition,
+           RV_FIELD(top + MainMediaMenuScreenController_screen_definition,
                     ScreenDefinition_screen, uint32_t) == RES_MainMenus_Main_Screen;
 }
 

@@ -217,20 +217,20 @@ static uint8_t picker[View_bytes], selection_view[View_bytes];
 
 void *View_FindViewById(void *view, uint32_t id)
 {
-    assert(view == picker && id == 0x0dad0263);
+    assert(view == picker && id == RES_DateTimePicker_Focus);
     return selection_view;
 }
 
 /* The navigator's top controller, on the main menu while `on_main` is set. */
 static uint8_t host_navigator[Navigator_top_controller + 8];
-static uint8_t host_controller[MainMediaMenuController_screen_definition +
+static uint8_t host_controller[MainMediaMenuScreenController_screen_definition +
                                ScreenDefinition_screen + 4];
 static int on_main = 1;
 
 void *Navigator_Get(void)
 {
     RV_FIELD(host_navigator, Navigator_top_controller, uint8_t *) = host_controller;
-    RV_FIELD(host_controller + MainMediaMenuController_screen_definition,
+    RV_FIELD(host_controller + MainMediaMenuScreenController_screen_definition,
              ScreenDefinition_screen, uint32_t) =
         on_main ? RES_MainMenus_Main_Screen : RES_Settings_Legal_Screen;
     return host_navigator;
@@ -314,6 +314,48 @@ int rv_file_read(rv_extension_handle s, struct rv_file *f, void *out, uint32_t b
     f->at += n;
     *got = n;
     return RV_OK;
+}
+
+/* A read calls back at once, or with reads_wait set, waits for read_deliver. */
+static int reads_wait;
+
+static struct {
+    struct rv_file *file;
+    void *out;
+    uint32_t bytes;
+    void (*done)(void *arg, int result, uint32_t got);
+    void *arg;
+} read_waiting;
+
+int rv_file_read_async(rv_extension_handle s, struct rv_file *f, void *out,
+                       uint32_t bytes,
+                       void (*done)(void *arg, int result, uint32_t got), void *arg)
+{
+    uint32_t got;
+    assert(!read_waiting.file);
+    if (!reads_wait) {
+        int result = rv_file_read(s, f, out, bytes, &got);
+        done(arg, result, got);
+        return RV_OK;
+    }
+    read_waiting.file = f;
+    read_waiting.out = out;
+    read_waiting.bytes = bytes;
+    read_waiting.done = done;
+    read_waiting.arg = arg;
+    return RV_OK;
+}
+
+/* The waiting read's callback with `result`, the bytes read on RV_OK. */
+static void read_deliver(int result)
+{
+    uint32_t got = 0;
+    struct rv_file *f = read_waiting.file;
+    assert(f);
+    read_waiting.file = NULL;
+    if (result == RV_OK)
+        rv_file_read(NULL, f, read_waiting.out, read_waiting.bytes, &got);
+    read_waiting.done(read_waiting.arg, result, got);
 }
 
 int rv_file_seek(rv_extension_handle s, struct rv_file *f, uint32_t offset)
@@ -451,6 +493,8 @@ void rv_file_close(rv_extension_handle s, struct rv_file *file)
         return;
     }
     assert((file == &opened_file || file == &classic_file) && open_files == 1);
+    if (read_waiting.file == file)
+        read_waiting.file = NULL; /* the read goes without its callback */
     open_files--;
 }
 
@@ -867,7 +911,7 @@ static uint8_t classic_prefix[2][RVT_STYLE_BYTES];
 
 static void classic_load(void)
 {
-    static uint8_t file[131072];
+    static uint8_t file[262144];
     FILE *f = fopen(CLASSIC_RVT, "rb");
     assert(f);
     size_t size = fread(file, 1, sizeof file, f);
@@ -3261,6 +3305,82 @@ static void look_contracts(void)
     provided = NULL;
 }
 
+/* A switch waits for its header read with the latch closed and the screen
+ * unchanged, and finishes in the callback; a failed read reads again on the
+ * UI task; unload closes the file and drops the read. */
+static void waiting_contracts(void)
+{
+    char id[RVT_ID_BYTES] = "example";
+    memset(&look_state, 0, sizeof look_state);
+    style_reset();
+    set_dark(0);
+    style_set_accent(ACCENT_DEFAULT);
+    strcpy(theme_id_setting, "");
+    rv_setting_set_int(NULL, KEY_DARK, DARK_OFF);
+    setting_ints[KEY_ACCENT] = ACCENT_DEFAULT;
+    setting_ints[KEY_AVAILABLE] = 1;
+    unreadable = NULL;
+    provided = NULL;
+    redraws = 0;
+    reads_wait = 1;
+    look_switch(id, 0, ACCENT_DEFAULT, PANE_THEME);
+    assert(read_waiting.file && open_files == 1 && latch_held() && allocations == 1);
+    assert(!look_state.active.id[0] && !redraws && !module_loaded);
+    /* A press meanwhile changes nothing. */
+    look_switch("", 1, ACCENT_DEFAULT, PANE_DARK);
+    assert(read_waiting.file && !look_state.active.dark &&
+           setting_ints[KEY_DARK] == DARK_OFF);
+    read_deliver(RV_OK);
+    assert(!strcmp(look_state.active.id, "example") &&
+           !strcmp(theme_id_setting, "example"));
+    assert(redraws == 1 && !open_files && !allocations && !look_problem(PANE_THEME));
+    latch_unload();
+    /* Classic dark reads its asset's header the same way. */
+    look_switch("", 1, ACCENT_DEFAULT, PANE_DARK);
+    assert(read_waiting.file == &classic_file && look_state.active.id[0]);
+    read_deliver(RV_OK);
+    assert(!look_state.active.id[0] && look_state.active.dark && !open_files &&
+           !look_problem(PANE_DARK));
+    latch_unload();
+    /* A failed read: the switch reads the file again here. */
+    look_switch(id, 1, ACCENT_DEFAULT, PANE_THEME);
+    read_deliver(RV_NOT_FOUND);
+    assert(!strcmp(look_state.active.id, "example") && look_state.active.dark &&
+           !open_files && !allocations);
+    latch_unload();
+    /* Dark Mode back to Off and an accent while Dark Mode On waits: the
+     * settings follow the dark look once it is on the screen. */
+    rv_setting_set_int(NULL, KEY_DARK, DARK_OFF);
+    look_switch(id, 0, ACCENT_DEFAULT, PANE_DARK);
+    read_deliver(RV_OK);
+    latch_unload();
+    rv_setting_set_int(NULL, KEY_DARK, DARK_ON);
+    look_switch(id, 1, ACCENT_DEFAULT, PANE_DARK);
+    rv_setting_set_int(NULL, KEY_DARK, DARK_OFF);
+    look_switch(id, 0, ACCENT_DEFAULT, PANE_DARK);
+    setting_ints[KEY_ACCENT] = ACCENT_FIRST;
+    look_accent(ACCENT_FIRST);
+    assert(setting_ints[KEY_DARK] == DARK_OFF &&
+           setting_ints[KEY_ACCENT] == ACCENT_FIRST);
+    read_deliver(RV_OK);
+    assert(look_state.active.dark && setting_ints[KEY_DARK] == DARK_ON &&
+           setting_ints[KEY_ACCENT] == ACCENT_DEFAULT && !open_files && !allocations);
+    latch_unload();
+    /* Unload while the read waits. */
+    look_switch("", 0, ACCENT_DEFAULT, PANE_THEME);
+    assert(read_waiting.file && open_files == 1);
+    look_unload();
+    assert(!read_waiting.file && !open_files && !allocations && bank_is_stock() &&
+           !binds);
+    /* At load the switch reads here. */
+    look_switch_at_load(id, 0, ACCENT_DEFAULT);
+    assert(!read_waiting.file && !strcmp(look_state.active.id, "example") &&
+           !open_files);
+    latch_unload();
+    look_unload();
+    reads_wait = 0;
+}
+
 /* Sunrise and sunset against NOAA's formula in double precision, in UTC. */
 /* The schedule: night from the sunset minute to the sunrise minute, by the
  * clock in the time zone's city; the polar states; no zone is day. */
@@ -3532,7 +3652,8 @@ int main(void)
     bind_contracts();
     puts("PASS: tinted art, flat cover, latch, theme list, hook binding");
     look_contracts();
-    puts("PASS: look fallback and unload");
+    waiting_contracts();
+    puts("PASS: look fallback, waiting switch and unload");
     schedule_contracts();
     dark_mode_contracts();
     puts("PASS: schedule, Dark Mode");

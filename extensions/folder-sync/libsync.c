@@ -40,6 +40,8 @@
 #define LS_F_NOARTIST 4
 #define LS_F_NO_COVER 8
 #define LS_F_ART_CHECKED 16 /* retry misses cached by the old tag reader once */
+#define LS_F_TRACK_ART 32 /* cover selected per track, not inherited from a sibling */
+#define LS_F_EMBEDDED 64
 
 void ls_qsort(void *base, size_t n, size_t size,
               int (*cmp)(const void *, const void *))
@@ -94,44 +96,13 @@ static int is_zero20(const uint8_t *p)
 }
 static int g_unsigned_db;           /* input iTunesDB has all-zero hash58 (e.g. QEMU SHA1_ZERO=1) */
 
-/* Logging is best effort. Never perform file I/O while a directory lock is held. */
-static int log_fd = -1;
-static _Alignas(32) char log_buffer[4096];
-static unsigned log_used;
+/* Logging is best effort. Log only while no directory lock is held: a line
+ * may write the log to disk. */
 static const char *stage;
 static char skip_reason[160];
+/* Present while the last sync changed nothing. */
+#define IDLE_MARK "/Reprise/Data/Extensions/folder-sync/last-sync-idle"
 
-static void flush_log(void)
-{
-    for (unsigned pos = 0; pos < log_used;) {
-        long n = ls_write(log_fd, log_buffer + pos, log_used - pos);
-        if (n <= 0) {
-            ls_close(log_fd);
-            log_fd = -1;
-            break;
-        }
-        pos += n;
-    }
-    log_used = 0;
-}
-
-void ls_diagnostic(const char *format, ...)
-{
-    if (log_fd < 0) return;
-    if (sizeof log_buffer - log_used < 1536) flush_log();
-    if (log_fd < 0) return;
-    static char line[1536];
-    va_list ap;
-    va_start(ap, format);
-#ifdef __arm__
-    rv_vformat(line, 1536, format, ap);
-#else
-    vsnprintf(line, 1536, format, ap);
-#endif
-    va_end(ap);
-    log_used += utf8_clean(log_buffer + log_used, 1536, line, LS_STRLEN(line));
-    log_buffer[log_used++] = '\n';
-}
 
 static void dir_failure(const char *path)
 {
@@ -336,12 +307,45 @@ static void rnd8(uint8_t out[8])
 }
 
 /* ---------------- text ---------------- */
+/* FAT short entries have no code page field. Use the DOS default only
+ * for 8.3 names that are not already valid native UTF-8. */
+static const uint16_t dos437[] = {
+    0x00c7, 0x00fc, 0x00e9, 0x00e2, 0x00e4, 0x00e0, 0x00e5, 0x00e7,
+    0x00ea, 0x00eb, 0x00e8, 0x00ef, 0x00ee, 0x00ec, 0x00c4, 0x00c5,
+    0x00c9, 0x00e6, 0x00c6, 0x00f4, 0x00f6, 0x00f2, 0x00fb, 0x00f9,
+    0x00ff, 0x00d6, 0x00dc, 0x00a2, 0x00a3, 0x00a5, 0x20a7, 0x0192,
+    0x00e1, 0x00ed, 0x00f3, 0x00fa, 0x00f1, 0x00d1, 0x00aa, 0x00ba,
+    0x00bf, 0x2310, 0x00ac, 0x00bd, 0x00bc, 0x00a1, 0x00ab, 0x00bb,
+    0x2591, 0x2592, 0x2593, 0x2502, 0x2524, 0x2561, 0x2562, 0x2556,
+    0x2555, 0x2563, 0x2551, 0x2557, 0x255d, 0x255c, 0x255b, 0x2510,
+    0x2514, 0x2534, 0x252c, 0x251c, 0x2500, 0x253c, 0x255e, 0x255f,
+    0x255a, 0x2554, 0x2569, 0x2566, 0x2560, 0x2550, 0x256c, 0x2567,
+    0x2568, 0x2564, 0x2565, 0x2559, 0x2558, 0x2552, 0x2553, 0x256b,
+    0x256a, 0x2518, 0x250c, 0x2588, 0x2584, 0x258c, 0x2590, 0x2580,
+    0x03b1, 0x00df, 0x0393, 0x03c0, 0x03a3, 0x03c3, 0x00b5, 0x03c4,
+    0x03a6, 0x0398, 0x03a9, 0x03b4, 0x221e, 0x03c6, 0x03b5, 0x2229,
+    0x2261, 0x00b1, 0x2265, 0x2264, 0x2320, 0x2321, 0x00f7, 0x2248,
+    0x00b0, 0x2219, 0x00b7, 0x221a, 0x207f, 0x00b2, 0x25a0, 0x00a0,
+};
+
+/* Keep native short names intact for disk access. Decode only the library text. */
+static int fat_names;
+static unsigned filename_next(const uint8_t *s, size_t n, uint32_t *cp)
+{
+    unsigned k = utf8_next(s, n, cp);
+    if (fat_names && *cp == 0xfffd && !(k == 3 && !LS_MEMCMP(s, "\xef\xbf\xbd", 3))) {
+        *cp = dos437[*s - 128];
+        return 1;
+    }
+    return k;
+}
+
 /* UTF-8 to UTF-16LE, '/' to ':' if colon. out NULL only counts. Returns bytes. */
 static uint32_t u8to16(const uint8_t *s, int n, uint8_t *out, int colon)
 {
     uint32_t w = 0, cp;
     while (n > 0) {
-        int k = utf8_next(s, n, &cp);
+        int k = colon ? filename_next(s, n, &cp) : utf8_next(s, n, &cp);
         s += k; n -= k;
         if (colon && cp == '/')
             cp = ':';
@@ -1072,6 +1076,7 @@ static int defer_directory(const char *path)
 
 static int is_m3u(const char *n);
 static int add_playlist(const de_t *e, int ext);
+static int folder_playlist(const char **members, int count);
 
 /* Scan order as os.walk: a folder's files (sorted), then its subfolders (sorted). */
 static int scan(int rl, int depth)
@@ -1113,6 +1118,18 @@ static int scan(int rl, int depth)
         return depth ? defer_directory(g_rel) : fail("directory read failed");
     }
     ls_qsort(DE + start, DET - start, sizeof *DE, de_cmp);
+    const char **members = NULL;
+    static const char prefix[] = "/MUSIC/PLAYLISTS/";
+    if (!g_video && !playlists_only && rl >= (int)sizeof prefix &&
+        key_is((const uint8_t *)g_rel, sizeof prefix - 1, prefix)) {
+        int count = 0;
+        for (i = start; i < DET; i++) {
+            if (DE[i].is_dir) continue;
+            if (is_m3u(DE[i].name)) { count = 0; break; }
+            if (is_media_name(DE[i].name)) count++;
+        }
+        if (count) NEW(members, count * sizeof *members);
+    }
     for (i = start; i < DET; i++) {
         size_t n = LS_STRLEN(DE[i].name);
         char *p;
@@ -1184,8 +1201,10 @@ static int scan(int rl, int depth)
         if (fadd(p, DE[i].size, DE[i].mtime, first + 1) < 0) return -1;
         FCL->e[FCL->n - 1].cover = cover;
         FCL->e[FCL->n - 1].row = NULL;
+        if (members) members[first] = p;
         first++;
     }
+    if (members && first && folder_playlist(members, first) < 0) return -1;
     for (i = start; i < DET; i++) {
         size_t n = LS_STRLEN(DE[i].name);
         if (!DE[i].is_dir) continue;
@@ -1295,6 +1314,22 @@ static int lookup_path(struct path_index *idx, int n, int *found)
     return 0;
 }
 
+static void report_unmatched(const uint16_t *key, int n)
+{
+    if (!root_matches((const uint8_t *)key, 2 * n, ":music:")) return;
+    if (++R->unmatched_desktop > 20) return;
+    size_t pos = 0;
+    for (int j = 0; j < n && pos + 4 < sizeof g_path; j++) {
+        uint32_t cp = key[j];
+        if (cp >= 0xd800 && cp <= 0xdbff && j + 1 < n &&
+            key[j + 1] >= 0xdc00 && key[j + 1] <= 0xdfff)
+            cp = 0x10000 + ((cp - 0xd800) << 10) + key[++j] - 0xdc00;
+        pos += utf8_encode((uint8_t *)g_path + pos, cp == ':' ? '/' : cp);
+    }
+    g_path[pos] = 0;
+    ls_diagnostic("preserved unmarked track absent from scan | %s", g_path);
+}
+
 static int match_files(void)
 {
     if (!NF || !NOT) return 0;
@@ -1304,7 +1339,10 @@ static int match_files(void)
     for (int i = 0; i < NOT; i++) {
         int f, n = track_key(&OT[i], idx.key);
         if (n < 0 || lookup_path(&idx, n, &f) < 0) return -1;
-        if (f < 0) continue;
+        if (f < 0) {
+            if (!OT[i].ours) report_unmatched(idx.key, n);
+            continue;
+        }
         F[f].old = OT[i].ours ? i : -2;
         OT[i].used = 1;
     }
@@ -1327,6 +1365,17 @@ static void pick_title(const struct fent *f, const struct tags *tg, const uint8_
             if (k == dot) dot = l;
         }
         *title = (const uint8_t *)f->path + base; *titlen = dot - base; *fromname = 1;
+        if (fat_names && l - base <= 12) {
+            static uint8_t name[36];
+            int pos = 0;
+            for (int i = 0; i < *titlen;) {
+                uint32_t cp;
+                i += filename_next(*title + i, *titlen - i, &cp);
+                pos += utf8_encode(name + pos, cp);
+            }
+            *title = name;
+            *titlen = pos;
+        }
     }
 }
 
@@ -1763,7 +1812,7 @@ static int make_video(const struct fent *f, uint32_t id, const struct trk *old)
       + mhod_len(u8to16((const uint8_t *)album, albn, NULL, 0))
       + mhod_len(2 * (uint32_t)epn)
       + mhod_len(2 * (sizeof ftype - 1))
-      + mhod_len(u8to16((const uint8_t *)f->path, (int)LS_STRLEN(f->path), NULL, 0));
+      + mhod_len(u8to16((const uint8_t *)f->path, (int)LS_STRLEN(f->path), NULL, 1));
     if (stage_rows) TNEW(h, hl + n);
     else NEW(h, hl + n);
     LS_MEMSET(h, 0, hl);
@@ -1823,38 +1872,85 @@ static int make_video(const struct fent *f, uint32_t id, const struct trk *old)
 static int needs_art(const struct fent *f, const struct trk *old)
 {
     if (!f->cover) return 0;
-    if (f->cover->stamp != old->info->stamp) return 1;
-    return !old->info->art && !(old->info->flags & LS_F_ART_CHECKED);
+    const struct imported *row = old->info;
+    if (!(row->flags & LS_F_ART_CHECKED)) return 1;
+    if (row->art && !(row->flags & LS_F_TRACK_ART)) return 1;
+    return !(row->flags & LS_F_EMBEDDED) && f->cover->stamp != row->stamp;
 }
 
-static void embedded_cover(const struct fent *f, const struct audio_info *ai)
+struct embedded {
+    struct cover image;
+    const struct cover *folder;
+    uint64_t hash;
+    struct embedded *next;
+};
+static struct embedded *pictures[256];
+
+/* Tags have been copied to the row. Reuse their scratch buffer to compare
+ * pictures without retaining image data for the entire library. */
+static int embedded_cover(struct fent *f)
 {
-    if (!picture_size || !f->cover || f->cover->path) return;
-    if (!ai->is_flac && ai->filetype != FT_MP3 && ai->filetype != FT_M4A && ai->filetype != FT_M4B)
-        return;
-    f->cover->path = f->path;
-    f->cover->offset = picture_offset;
-    f->cover->size = picture_size;
+    if (!picture_size || !f->cover) return 1;
+    if (picture_offset > INT32_MAX || picture_size > INT32_MAX - picture_offset) return 0;
+    int fd = ls_open_r(g_path);
+    if (fd < 0) return 0;
+    uint64_t hash = 14695981039346656037ULL;
+    uint32_t left = picture_size;
+    if (ls_seek(fd, picture_offset) == (long)picture_offset) {
+        while (left) {
+            long n = ls_read(fd, tagbuf, left < 16384 ? left : 16384);
+            if (n <= 0) break;
+            if (left == picture_size && f->cover->path && n >= 8 &&
+                LS_MEMCMP(tagbuf, "\xff\xd8", 2) && LS_MEMCMP(tagbuf, "\x89PNG\r\n\x1a\n", 8)) {
+                ls_close(fd);
+                ls_diagnostic("unsupported embedded image, using folder cover | %s", f->path);
+                return 1;
+            }
+            for (long i = 0; i < n; i++) hash = (hash ^ tagbuf[i]) * 1099511628211ULL;
+            left -= n;
+        }
+    }
+    if (ls_close(fd) || left) return 0;
+    struct embedded **bucket = &pictures[(hash ^ ((uintptr_t)f->cover >> 3)) & 255];
+    for (struct embedded *p = *bucket; p; p = p->next) {
+        if (p->folder == f->cover && p->hash == hash && p->image.size == picture_size) {
+            f->cover = &p->image;
+            return 1;
+        }
+    }
+    struct embedded *p = amem(sizeof *p);
+    if (!p) return 0;
+    *p = (struct embedded){.folder = f->cover, .hash = hash, .next = *bucket,
+        .image = {.path = f->path, .offset = picture_offset, .size = picture_size,
+                  .stamp = f->cover->stamp, .next = covers}};
+    *bucket = p;
+    f->cover = covers = &p->image;
+    return 1;
+}
+
+static void artwork_failed(struct fent *f)
+{
+    ls_diagnostic("cannot read embedded artwork | %s", f->path);
+    R->art_error = "Cannot read embedded artwork";
+    f->cover = NULL;
 }
 
 /* Retry an earlier failed artwork save without rebuilding the track or its history. */
-static int recover_cover(const struct fent *f)
+static int recover_cover(struct fent *f)
 {
     struct tags tags;
     struct audio_info ai;
-    if (f->cover->path) return 1;
     if (!has_ext(f->path, ".flac") && !has_ext(f->path, ".mp3") &&
-        !has_ext(f->path, ".m4a") && !has_ext(f->path, ".m4b")) return 1;
+        !has_ext(f->path, ".m4a") && !has_ext(f->path, ".m4b") && !has_ext(f->path, ".mp4")) return 1;
     LS_SNPRINTF(g_path, sizeof g_path, "%s%s", OP->root, f->path);
     picture_size = 0;
     if (read_audio(g_path, &ai, &tags) < 0) return 0;
-    embedded_cover(f, &ai);
-    return 1;
+    return embedded_cover(f);
 }
 
 /* Builds the entry for f as flacsync.py add_track() does. old, if set, is the entry replaced:
    its id, dbid, dates, counts, rating and artwork carry over. Returns 1 added, 0 skipped, -1 error. */
-static int make_track(const struct fent *f, uint32_t id, const struct trk *old)
+static int make_track(struct fent *f, uint32_t id, const struct trk *old)
 {
     struct tags tg;
     struct audio_info ai;
@@ -1871,7 +1967,6 @@ static int make_track(const struct fent *f, uint32_t id, const struct trk *old)
     picture_size = 0;
     if (read_audio(g_path, &ai, &tg) < 0)
         return 0;
-    embedded_cover(f, &ai);
     sr = ai.sr;
     ns = ai.ns;
     ms = ai.ms ? ai.ms : (sr ? (uint32_t)(ns * 1000 / sr) : 1000u);
@@ -1890,7 +1985,7 @@ static int make_track(const struct fent *f, uint32_t id, const struct trk *old)
      * mhod 22 = album artist (when present). Compatible with album-artists.rvx
      * without repurposing mhod 8 (comment). */
     n = mhod_len(u8to16(title, titlen, NULL, 0))
-      + mhod_len(u8to16((const uint8_t *)f->path, (int)LS_STRLEN(f->path), NULL, 0))
+      + mhod_len(u8to16((const uint8_t *)f->path, (int)LS_STRLEN(f->path), NULL, 1))
       + mhod_len(u8to16((const uint8_t *)ai.kind, kindlen, NULL, 0));
     for (int j = 0; j < NTAGS; j++)
         if ((j == T_ALBUM || j == T_GENRE || j == T_COMPOSER) && tg.n[j])
@@ -1969,6 +2064,7 @@ static int make_track(const struct fent *f, uint32_t id, const struct trk *old)
     q = put_mhod(q, 2, (const uint8_t *)f->path, (int)LS_STRLEN(f->path), 1); n++;
     p32(h + 8, (uint32_t)(q - h));
     p32(h + 12, n);
+    if (!embedded_cover(f)) artwork_failed(f);
     return save_row(t, h);
 }
 
@@ -2524,6 +2620,7 @@ struct plf {
     uint8_t existing, seen, deferred;
     int ntix;
     uint32_t *tix;
+    const char **members;
 };
 static struct plf *PL;
 static int NPL, pl_cap, pl_changed, pl_missing, music_missing;
@@ -2578,6 +2675,32 @@ static int add_playlist(const de_t *e, int ext)
     name[n - ext] = 0;
     PL[NPL++] = (struct plf){.path = path, .name = name, .nameln = (int)n - ext,
                             .mtime = e->mtime, .size = e->size, .id = pl_id(path)};
+    return 0;
+}
+
+/* A named folder under Music/Playlists contributes its direct songs in
+ * filename order. An explicit M3U in the same folder takes precedence. */
+static int folder_playlist(const char **members, int count)
+{
+    if (NPL == MAXPL) {
+        partial_music = 1;
+        R->deferred_playlists++;
+        ls_diagnostic("playlist limit %d | %s", MAXPL, g_rel);
+        return 0;
+    }
+    if (reserve_playlist() < 0) return -1;
+    char *path;
+    size_t len = LS_STRLEN(g_rel);
+    NEW(path, len + 1);
+    LS_MEMCPY(path, g_rel, len + 1);
+    size_t base = len;
+    while (base && path[base - 1] != '/') base--;
+    uint32_t stamp = 2166136261u;
+    for (int i = 0; i < count; i++)
+        stamp = (stamp ^ (uint32_t)pl_id(members[i])) * 16777619u;
+    PL[NPL++] = (struct plf){.path = path, .name = path + base, .nameln = (int)(len - base),
+        .mtime = stamp | 1, .size = count, .id = pl_id(path), .members = members};
+    R->folder_playlists++;
     return 0;
 }
 
@@ -2719,9 +2842,10 @@ static int playlist_line(struct playlist_reader *r, const struct plf *pl, size_t
         lookup_path(r->idx, path_key(r->path, r->idx->key), &track) < 0) return -1;
     if (track < 0 && !absolute && playlist_path(r->path, "/Music", 6, line) &&
         lookup_path(r->idx, path_key(r->path, r->idx->key), &track) < 0) return -1;
-    if (track < 0)
+    if (track < 0) {
+        R->unmatched++;
         ls_diagnostic("playlist %s | unresolved | %s", pl->path, line);
-    else if (r->count == PL_ITEMS) {
+    } else if (r->count == PL_ITEMS) {
         ls_diagnostic("skip playlist exceeds %d playable entries | %s", PL_ITEMS, pl->path);
         return 1;
     } else r->items[r->count++] = (uint32_t)track;
@@ -2781,9 +2905,14 @@ static int read_m3u(struct plf *pl, struct playlist_reader *r)
         ls_diagnostic("skip playlist open code=%d | %s", fd, pl->path);
         return 1;
     }
+    int before = R->unmatched;
     int rc = stream_playlist(r, pl, fd);
     ls_close(fd);
     if (rc) return rc;
+    if (pl->existing && pl->ntix && !r->count && R->unmatched > before) {
+        ls_diagnostic("no entries matched, keeping previous playlist | %s", pl->path);
+        return 1;
+    }
     if (*r->title) {
         size_t len = LS_STRLEN(r->title);
         char *title;
@@ -2811,6 +2940,19 @@ static int pl_resolve(void)
     r->idx = &idx;
     for (int i = 0; i < NPL; i++) {
         if (PL[i].deferred) continue;
+        struct plf *pl = &PL[i];
+        if (pl->members) {
+            pl->ntix = 0;
+            NEW(pl->tix, pl->size * sizeof *pl->tix);
+            for (uint32_t j = 0; j < pl->size; j++) {
+                int track;
+                if (lookup_path(&idx, path_key(pl->members[j], idx.key), &track) < 0) return -1;
+                if (track >= 0) pl->tix[pl->ntix++] = track;
+                else R->unmatched++;
+            }
+            ls_diagnostic("folder playlist %s tracks=%d/%u", pl->path, pl->ntix, pl->size);
+            continue;
+        }
         size_t saved = t_used;
         uint32_t count = PL[i].size / 2 + 1;
         if (count > PL_ITEMS) count = PL_ITEMS;
@@ -3199,9 +3341,9 @@ static int emit_db_body(uint32_t *ix, const uint8_t *al_used)
                             p32(prefix + LS_MARK + 12, info->stamp);
                             if (info->art_changed) {
                                 p32(prefix + 0x160, info->art);
-                                p16(prefix + 0x7c, 1);
+                                p16(prefix + 0x7c, info->art ? 1 : 0);
                                 p32(prefix + 0x80, info->art_size);
-                                prefix[0xa4] = 1;
+                                prefix[0xa4] = info->art ? 1 : 2;
                             }
                         }
                         oput(prefix, n);
@@ -3620,6 +3762,7 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
     LS_MEMCPY(r_seed, o->seed, 8); r_ctr = 0;
     NPL = NT = NOT = NAL = NF = DET = 0; AL = 0; OT = 0; FC0 = FCL = 0; t_used = 0; ON = 0;
     covers = NULL;
+    LS_MEMSET(pictures, 0, sizeof pictures);
     DE = 0; tagbuf = 0; tagbuf_cap = 0;
 
     if (!mem || !m_size) {
@@ -3736,7 +3879,7 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
         NF = count;
     }
 
-    if (o->progress) o->progress(0, NF);
+    ls_status("Checking for moved songs");
     tsave_tag = t_used;
     avail = m_size - m_used - t_used;
     if (avail >= (size_t)TAGLIM + (256u << 10)) tagbuf_cap = TAGLIM;
@@ -3772,6 +3915,8 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
                 }
         if (!todo && !r->removed && !pl_changed && !unordered) {
             r->kept += NF;
+            for (int j = 0; j < NF; j++)
+                if (OT[F[j].old].info->flags & LS_F_NOALBUM) r->noalbum++;
             r->tracks = NOT;
             if (o->progress) o->progress(NF, NF);
             t_used = tsave_tag;
@@ -3816,6 +3961,7 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
     if (load_albums() < 0)
         return -1;
     stage = "parse tracks";
+    if (o->progress) o->progress(0, NF);
     /* Reserve space for indexes as well as variable-length metadata. */
     stage_rows = (size_t)todo > (m_size - m_used - t_used) / 4096;
     ls_diagnostic("to_parse=%d staging=%s", todo, stage_rows ? "disk" : "memory");
@@ -3829,9 +3975,10 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
         if (same && !old->info->rebuild) {
             F[f].row = &T[NT];
             old->info->path = F[f].path;
-            if (needs_art(&F[f], old) && !recover_cover(&F[f])) {
-                ls_diagnostic("cannot read embedded artwork | %s", F[f].path);
-                r->art_error = "Cannot read embedded artwork";
+            if (needs_art(&F[f], old)) {
+                if (!recover_cover(&F[f])) artwork_failed(&F[f]);
+            } else if (old->info->flags & LS_F_EMBEDDED) {
+                F[f].cover = NULL;
             }
             T[NT++] = *old;
             r->kept++;
@@ -3876,6 +4023,12 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
     t_used = tsave_tag;
     tagbuf = 0;
 
+    if (old_audio && r->removed && r->skipped) {
+        int audio = 0;
+        for (int j = 0; j < NT; j++)
+            if (T[j].ours && T[j].info->type != M4V_TYPE) audio++;
+        if (!audio) return fail("no readable songs, keeping library");
+    }
     stage = "verify temporary tracks";
     if (reopen_rows() < 0) return -1;
     if (o->progress) o->progress(NF, NF);
@@ -3888,12 +4041,11 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
             struct imported *row = F[f].row ? F[f].row->info : NULL;
             if (!c || !row) continue;
             uint32_t art = row->art;
-            if (art && row->stamp == c->stamp) {
+            if (art && (row->flags & LS_F_TRACK_ART) && !c->offset && row->stamp == c->stamp) {
                 c->id = art;
                 c->size = row->art_size;
             } else if (c->path && !c->owner &&
-                       (!(row->flags & LS_F_ART_CHECKED) ||
-                        row->stamp != c->stamp)) {
+                       (!(row->flags & LS_F_TRACK_ART) || c->offset || row->stamp != c->stamp)) {
                 c->owner = F[f].row->dbid;
                 pending++;
             }
@@ -3908,15 +4060,16 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
             struct imported *row = F[f].row ? F[f].row->info : NULL;
             if (!c || !row || (!c->id && r->art_error)) continue;
             uint16_t flags = row->flags;
-            uint16_t checked = flags | LS_F_ART_CHECKED;
+            uint16_t checked = (flags | LS_F_ART_CHECKED | LS_F_TRACK_ART) & ~LS_F_EMBEDDED;
+            if (c->offset && c->id) checked |= LS_F_EMBEDDED;
             if (c->id)
                 checked &= ~LS_F_NO_COVER;
             else
                 checked |= LS_F_NO_COVER;
             int changed = flags != checked || row->stamp != c->stamp;
-            if (c->id && row->art != c->id) {
+            if (row->art != c->id) {
                 row->art = c->id;
-                row->art_size = c->size;
+                row->art_size = c->id ? c->size : 0;
                 row->art_changed = 1;
                 changed = 1;
             }
@@ -3972,17 +4125,41 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
     return 0;
 }
 
+static int last_sync_idle(const char *root)
+{
+    if (!ls_path(g_rel, sizeof g_rel, root, IDLE_MARK)) return 0;
+    int fd = ls_open_r(g_rel);
+    if (fd < 0) return 0;
+    ls_close(fd);
+    return 1;
+}
+
+static void mark_idle(const char *root, int idle)
+{
+    static const char *const folders[] = {"/Reprise", "/Reprise/Data", "/Reprise/Data/Extensions",
+                                          "/Reprise/Data/Extensions/folder-sync"};
+    if (!idle) {
+        if (ls_path(g_rel, sizeof g_rel, root, IDLE_MARK)) ls_remove(g_rel);
+        return;
+    }
+    for (unsigned i = 0; i < sizeof folders / sizeof *folders; i++)
+        if (!ls_path(g_rel, sizeof g_rel, root, folders[i]) || !ls_ensure_directory(g_rel)) return;
+    if (!ls_path(g_rel, sizeof g_rel, root, IDLE_MARK)) return;
+    int fd = ls_open_w(g_rel);
+    if (fd >= 0) ls_close(fd);
+}
+
 int ls_sync(const struct ls_opts *o, void *mem, size_t memsz, struct ls_result *r)
 {
     source = rows = (struct reader){.fd = -1};
     buffered = 0;
-    peak = failed_request = log_used = 0;
+    peak = failed_request = 0;
+    fat_names = o->filesystem && LS_STRLEN(o->filesystem) == 5 && !LS_MEMCMP(o->filesystem, "FAT32", 5);
     stage = "allocate arena";
-    if (ls_path(g_path, sizeof g_path, o->root, "/Reprise/FolderSync.log")) {
-        /* Legacy mode 2 can leave the end of the previous report on FAT32. */
-        ls_remove(g_path);
-        log_fd = ls_open_w(g_path);
-    }
+    /* Syncs that change nothing share one file: they keep the last report. */
+    int was_idle = last_sync_idle(o->root);
+    if (!was_idle && !o->retry)
+        ls_log_start();
     ls_diagnostic("Folder Sync filesystem=%s free_heap=%u arena=%u", o->filesystem ? o->filesystem : "host",
                   o->free_bytes, (unsigned)memsz);
     int result = sync_library(o, mem, memsz, r);
@@ -3992,13 +4169,17 @@ int ls_sync(const struct ls_opts *o, void *mem, size_t memsz, struct ls_result *
     if (rows.data) ls_remove(row_path);
     if (r->art_error) ls_diagnostic("artwork %s", r->art_error);
     if (result) ls_diagnostic("error stage=%s | %s", stage, r->msg);
+    ls_diagnostic("folder_playlists=%d unmatched_entries=%d unmarked_absent=%d no_album=%d",
+                  r->folder_playlists, r->unmatched, r->unmatched_desktop, r->noalbum);
     ls_diagnostic("arena_peak=%u failed_request=%u input_db=%u staged_bytes=%u",
                   (unsigned)peak, (unsigned)failed_request, r->db_bytes, rows.size);
-    ls_diagnostic("result=%d wrote=%d verified=%d music=%d videos=%d tracks=%d playlists=%d deferred_playlists=%d kept=%d added=%d updated=%d moved=%d removed=%d skipped=%d",
+    int idle = !result && !r->wrote && !r->skipped && !r->art_error && !r->deferred_playlists &&
+                !r->unmatched && !r->unmatched_desktop;
+    ls_diagnostic("result=%d wrote=%d verified=%d music=%d videos=%d tracks=%d playlists=%d deferred_playlists=%d kept=%d added=%d updated=%d moved=%d removed=%d skipped=%d idle=%d",
                   result, r->wrote, r->verified, r->audio, r->videos, r->tracks, r->playlists, r->deferred_playlists,
-                  r->kept, r->added, r->updated, r->renamed, r->removed, r->skipped);
-    flush_log();
-    if (log_fd >= 0) ls_close(log_fd);
-    log_fd = -1;
+                  r->kept, r->added, r->updated, r->renamed, r->removed, r->skipped, idle);
+    r->logged = ls_log_flush();
+    /* A database signed for the other byte order is retried; that call marks the result. */
+    if (idle != was_idle && !r->badsig) mark_idle(o->root, idle);
     return result;
 }

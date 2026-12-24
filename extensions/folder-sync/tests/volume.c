@@ -47,10 +47,11 @@ static int flush_disk(void *disk)
     return flush_error;
 }
 
-static void init_path(void *path, const char *text)
+struct NativePath *NativePath_InitUtf8(struct NativePath *path, const char *text)
 {
     assert(path && !path_text);
     path_text = text;
+    return path;
 }
 
 struct NativePath *NativePath_Destroy(struct NativePath *path)
@@ -66,8 +67,9 @@ char *NativeString_GetUtf8(struct NativeString *path)
     return (char *)path_text;
 }
 
-static int hfs_info(void *disk, void *path, uint8_t *info)
+int HfsVolume_GetInfo(void *disk, struct NativeString *path, void *out)
 {
+    uint8_t *info = out;
     assert(locks && disk == volume && path);
     assert(!memcmp(info + 18, "\0\0\0\0", 4));
     if (strcmp(path_text, "Music\\Album")) return 7;
@@ -77,18 +79,20 @@ static int hfs_info(void *disk, void *path, uint8_t *info)
     return 0;
 }
 
-static void hfs_init(uint8_t *record)
+void *CatalogRecord_Init(void *record)
 {
     assert(!records);
     records++;
     memset(record, 0, 568);
+    return record;
 }
 
-static void hfs_destroy(uint8_t *record)
+void *CatalogRecord_Destroy(void *record)
 {
     assert(records == 1);
     records--;
     free(RV_FIELD(record, 528, char *));
+    return record;
 }
 
 static const char song[] = "Cafe\u0301 - 日本語 - a long catalog name.flac";
@@ -96,8 +100,8 @@ static const char *names[] = {
     "Hidden", "._ignored", "bad:name", "bad\\name", "Disc 1", song, "oversized.m4v"
 };
 
-static int hfs_read(void *catalog, uint32_t folder, uint16_t index, uint8_t *record,
-                    uint32_t *id, uint16_t *type)
+int Catalog_ReadFolderEntry(void *catalog, uint32_t folder, uint16_t index,
+                            void *record, uint32_t *id, uint16_t *type)
 {
     assert(locks && records && catalog == volume + 536);
     assert(folder == 12345 && index && id && type);
@@ -116,14 +120,15 @@ static int hfs_read(void *catalog, uint32_t folder, uint16_t index, uint8_t *rec
     return 0;
 }
 
-static void fat_pattern(void *disk, void *path)
+void FatVolume_ToDrivePath(void *disk, struct NativeString *path)
 {
     assert(disk == volume && path && locks);
 }
 
 static int playlist_entry;
-static int fat_first(uint8_t *record, const char *pattern)
+int Fat_FindFirst(void *out, const char *pattern)
 {
+    uint8_t *record = out;
     assert(!strcmp(pattern, "Music\\Album\\*.*"));
     memset(record, 0, 0x300);
     if (playlist_entry) {
@@ -135,13 +140,13 @@ static int fat_first(uint8_t *record, const char *pattern)
     return 1;
 }
 
-static int fat_next(void *record)
+int Fat_FindNext(void *record)
 {
     assert(record && locks);
     return 0;
 }
 
-static void fat_close(void *record)
+void Fat_CloseSearch(void *record)
 {
     assert(record && locks);
     fat_closed++;
@@ -149,12 +154,39 @@ static void fat_close(void *record)
 
 #include "../port.c"
 
+static char lfn[256];
+
+uint32_t rv_hook_next(const void *next, uint32_t dst, uint32_t capacity,
+                      uint32_t entries, uint32_t slots, uint32_t e, uint32_t f)
+{
+    assert(next == lfn && dst == (uint32_t)(uintptr_t)(lfn + strlen(lfn)));
+    assert(capacity == sizeof lfn - strlen(lfn));
+    assert(entries == 123 && slots == 2 && !e && !f);
+    return 17;
+}
+
+static void check_split_name(const char *prefix, unsigned slots)
+{
+    strcpy(lfn, prefix);
+    unsigned offset = slots * 13;
+    assert(sync_fat_lfn_continue(lfn + offset, sizeof lfn - offset, 123, 2, lfn) == 17);
+}
+
 int main(void)
 {
+    check_split_name("Cafe-piano-mi", 1);
+    check_split_name("Café-piano-mi", 1);
+    check_split_name("東京音楽-Piano-Te", 1);
+    check_split_name("01 - Demo Mix" " Café Étude -" " Orchestra Li", 3);
+    memset(lfn, 'x', sizeof lfn);
+    lfn[252] = 0;
+    assert(sync_fat_lfn_continue(lfn + 208, 48, 123, 2, lfn) ==
+           (uint32_t)(uintptr_t)(lfn + 252));
+
     struct ls_dirent e;
     const char *path = "/Music/Album";
     assert(!sync_mount() && !ls_opendir(path) && sync_flush() && !flushes);
-    RV_FIELD(volume, 0, uint32_t) = 0x0899488c;
+    RV_FIELD(volume, 0, uint32_t) = ADDR_HfsVolume_vtable;
     RV_FIELD(volume, 538, uint16_t) = 0x4244;
     assert(!sync_mount() && !ls_opendir(path) && sync_flush() && !flushes);
     RV_FIELD(volume, 538, uint16_t) = 0x482b;
@@ -198,7 +230,7 @@ int main(void)
     assert(dir && ls_readdir(dir, &e) == -1);
     ls_closedir(dir);
 
-    RV_FIELD(volume, 0, uint32_t) = 0x089947e0;
+    RV_FIELD(volume, 0, uint32_t) = ADDR_FatVolume_vtable;
     flush_error = 0;
     assert(sync_mount() && !sync_flush() && flushes == 3);
     assert(!strcmp(sync_filesystem(), "FAT32"));

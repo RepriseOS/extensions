@@ -151,7 +151,7 @@ static void setting_changed(uint16_t key)
         memset(id, 0, sizeof id);
         rv_setting_read(self, KEY_THEME, id, sizeof id - 1);
         if (!on_screen(id, dark, accent))
-            look_switch(id, dark, accent, PANE_THEME);
+            look_switch_at_load(id, dark, accent);
         break;
     case KEY_DARK:
         /* The stored theme, not the active one: while Classic stands in for a

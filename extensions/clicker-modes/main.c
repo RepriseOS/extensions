@@ -58,7 +58,7 @@ static uint32_t on_action(uint32_t controller, uint32_t name, uint32_t argument,
         break;
     }
     clicker_set(preferences, value);
-    void *model = *(void **)(controller + ScreenController_settings_model);
+    void *model = *(void **)(controller + SettingsMenuListController_settings_model);
     notify(model, SettingsProperty_ClickerValue);
     notify(model, SettingsProperty_ClickerDescription);
     notify(model, SettingsProperty_ClickerImage);

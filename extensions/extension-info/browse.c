@@ -76,9 +76,18 @@ static int refused(const struct reprise_extension *e)
     return e->category == REPRISE_CATEGORY_NONE && !is_library(e);
 }
 
-static int running(const struct reprise_extension *e)
+/* Older cores start every library and report failures in state. */
+static int running(uint32_t index)
 {
-    return e->state == REPRISE_EXTENSION_RUNNING;
+    return RV_OPTIONAL(reprise_extension_loaded,
+                       listed[index].state == REPRISE_EXTENSION_RUNNING,
+                       core_index[index]);
+}
+
+/* Extension `index`'s Logging switch: 0 for none or an older core, 1 off, 2 on. */
+static int logging(uint32_t index)
+{
+    return reprise_extension_logging ? (reprise_extension_logging)(index) : 0;
 }
 
 /* The file name of an entry's path. */
@@ -245,7 +254,7 @@ static void update_category_meter(uint32_t which)
     struct category *c = &categories[which];
     uint32_t count = 0;
     for (uint32_t i = 0; i < c->count; i++)
-        count += running(&listed[c->first + i]);
+        count += running(c->first + i);
     put_counted(c->meter, c->meter + sizeof c->meter, RV_TEXT(active), count);
 }
 
@@ -257,8 +266,12 @@ static const char *entry_row(uint32_t index, const char **detail)
     if (!fetch(core_index[index], &e))
         e = listed[index];
     char state[40], size[16];
-    state_text(&e, state, state + sizeof state);
-    if (running(&e)) {
+    int active = running(index);
+    if (!active && e.state == REPRISE_EXTENSION_RUNNING)
+        put_text(state, state + sizeof state, rv_text(self, RV_TEXT_STOCK(off)));
+    else
+        state_text(&e, state, state + sizeof state);
+    if (active) {
         put_size(size, size + sizeof size, e.live);
         put_template(line, line + sizeof line, RV_TEXT(state_and_memory), state, size);
     } else {
@@ -377,9 +390,10 @@ CATEGORY_ROWS(CATEGORY_LIST)
  * author with the stability unless stable, the manifest's note when it has
  * one, the description and what keeps it from running. Rows close the page,
  * as on Settings > About: the libraries it uses or the extensions using it,
- * its file and, while it runs, its memory. A refused file's page says why the
- * core refused it above its File row. Select does nothing and Menu goes
- * back. */
+ * its file and, while it runs, its memory and its Logging switch when it
+ * declares one. A refused file's page says why the core refused it above its
+ * File row. The Logging row is highlighted and Select turns it on or off.
+ * Menu goes back. */
 
 /* The rows end at the bottom of the canvas. */
 #define TOP 10
@@ -447,7 +461,7 @@ static const char *refusal(const struct reprise_extension *e)
 static int library_running(const char *id)
 {
     for (uint32_t i = 0; i < listed_count; i++)
-        if (running(&listed[i]) && same(listed[i].id, id))
+        if (running(i) && same(listed[i].id, id))
             return 1;
     return 0;
 }
@@ -469,7 +483,7 @@ static void uses_text(uint32_t index, char *out, const char *end, uint32_t *coun
     }
 }
 
-/* The extensions whose manifest lists `library`, by name; their count in
+/* The running extensions whose manifest lists `library`, by name; their count in
  * *count. */
 static void users_text(const struct reprise_extension *library, char *out,
                        const char *end, uint32_t *count)
@@ -477,6 +491,8 @@ static void users_text(const struct reprise_extension *library, char *out,
     char *at = put_text(out, end, "");
     *count = 0;
     for (uint32_t i = 0; i < listed_count; i++) {
+        if (is_library(&listed[i]) || !running(i))
+            continue;
         const char *id;
         for (uint32_t n = 0; (id = (reprise_extension_library)(core_index[i], n, NULL));
              n++)
@@ -505,14 +521,16 @@ struct page_row {
     const char *label, *value;
 };
 
-/* `count` rows from `y` down, each under a line in the separator colour. */
-static void draw_rows(int width, int y, const struct page_row *rows, int count)
+/* `count` rows from `y` down, each under a line in the separator colour,
+ * row `highlighted` on the stock highlight (-1 for none). */
+static void draw_rows(int width, int y, const struct page_row *rows, int count,
+                      int highlighted)
 {
     rv_color line = rv_gfx_color(RV_COLOR_SEPARATOR);
     for (int i = 0; i < count; i++, y += RV_GFX_ROW_HEIGHT) {
         struct rv_rect rule = {0, (int16_t)y, (int16_t)width, 1};
         rv_gfx_fill(&rule, line);
-        rv_gfx_row(y, width, rows[i].label, rows[i].value, 0);
+        rv_gfx_row(y, width, rows[i].label, rows[i].value, i == highlighted);
     }
 }
 
@@ -561,7 +579,7 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
     char text[72], names[128], counted[24], memory[40];
     int step = rv_gfx_line_height(RV_FONT_TEXT) + PARAGRAPH_SPACING;
     int across = width - 2 * LEFT;
-    struct page_row rows[3];
+    struct page_row rows[4];
     int count = 0;
 
     if (!refused(&e)) {
@@ -583,15 +601,23 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
                   : rv_text(self, RV_TEXT_STOCK(none))};
     }
     rows[count++] = (struct page_row){rv_text(self, RV_TEXT(file)), file_name(&e)};
-    if (running(&e)) {
+    if (running(page)) {
         char live[16], peak[16];
         put_size(live, live + sizeof live, e.live);
         put_size(peak, peak + sizeof peak, e.peak);
         put_template(memory, memory + sizeof memory, RV_TEXT(peak), live, peak);
         rows[count++] = (struct page_row){rv_text(self, RV_TEXT(memory)), memory};
     }
+    int highlighted = -1;
+    int switch_state = logging(core_index[page]);
+    if (switch_state) {
+        highlighted = count;
+        rows[count++] = (struct page_row){
+            rv_text(self, RV_TEXT(logging)),
+            rv_text(self, switch_state == 2 ? RV_TEXT_STOCK(on) : RV_TEXT_STOCK(off))};
+    }
     int top = height - ROWS_FROM_BOTTOM(count);
-    draw_rows(width, top, rows, count);
+    draw_rows(width, top, rows, count, highlighted);
 
     if (refused(&e)) {
         rv_gfx_text(LEFT, TOP, RV_FONT_TITLE, rv_gfx_color(RV_COLOR_TEXT),
@@ -634,9 +660,13 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
 
 static int page_input(const struct rv_context *ctx, const struct rv_input *input)
 {
-    (void)ctx;
-    return input->button == RV_BUTTON_CENTER &&
-           (input->kind == RV_INPUT_PRESS || input->kind == RV_INPUT_RELEASE);
+    if (input->button != RV_BUTTON_CENTER)
+        return 0;
+    int state = page < listed_count ? logging(core_index[page]) : 0;
+    if (input->kind == RV_INPUT_PRESS && state && reprise_extension_set_logging &&
+        (reprise_extension_set_logging)(core_index[page], state != 2) == RV_OK)
+        rv_ui_invalidate(ctx->self, NULL);
+    return input->kind == RV_INPUT_PRESS || input->kind == RV_INPUT_RELEASE;
 }
 
 static void page_closed(const struct rv_context *ctx)

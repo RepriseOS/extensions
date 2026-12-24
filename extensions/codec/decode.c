@@ -780,9 +780,9 @@ uint32_t decoder_sm1_controller(const void *next)
     static const void *const methods[] = {[7] = native_fetch, [8] = native_release};
     static const void *const *const proxy = methods;
     uint32_t lr = rv_hook_added(next);
-    uint32_t id = *(const volatile uint32_t *)0x220106f4;
-    if ((lr == 0x22006220 && decoder_sm1_stream(id)) ||
-        (lr == 0x22006594 && id != UINT32_MAX && id == synthetic_id))
+    uint32_t id = *(const volatile uint32_t *)(ADDR_MeCCADecoder_instance + MeCCADecoder_stream_id);
+    if ((lr == (SITE_MeCCADecoder_StreamControllerFirst_call + 4) && decoder_sm1_stream(id)) ||
+        (lr == (SITE_MeCCADecoder_StreamControllerSecond_call + 4) && id != UINT32_MAX && id == synthetic_id))
         return (uint32_t)(uintptr_t)&proxy;
     return rv_hook_next(next, 0, 0, 0, 0, 0, 0);
 }

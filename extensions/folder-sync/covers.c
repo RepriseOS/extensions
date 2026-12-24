@@ -242,8 +242,8 @@ struct layout {
     unsigned height[FORMATS];
 };
 
-/* Leave unfamiliar databases alone, including photo relationships and
- * thumbnail layouts other than the four Classic sizes. */
+/* Preserve unknown formats. Only append when the Classic full-size
+ * thumbnail and a smaller rendition are both available. */
 static int layout(struct reader *src, struct layout *out)
 {
     uint32_t bytes = src->size;
@@ -295,7 +295,10 @@ static int layout(struct reader *src, struct layout *out)
                     unsigned height = side[i];
                     /* Some Classic databases use a 56 by 55 small thumbnail. */
                     if (id == 1061 && bytes == 56 * 55 * 2) height = 55;
-                    if ((formats & (1u << i)) || bytes != side[i] * height * 2) return 0;
+                    if ((formats & (1u << i)) || bytes != side[i] * height * 2) {
+                        ls_diagnostic("artwork format=%u bytes=%u duplicate=%u", id, bytes, (formats >> i) & 1);
+                        return 0;
+                    }
                     out->height[i] = height;
                     formats |= 1u << i;
                 }
@@ -305,7 +308,8 @@ static int layout(struct reader *src, struct layout *out)
         if (off != len) return 0;
         p += len;
     }
-    return seen == 14 && formats == 15 && out->next < 0x7fffffff - MAX_COVERS;
+    if (formats != 15) ls_diagnostic("artwork sections=%u classic_formats=%u", seen, formats);
+    return seen == 14 && (formats & 2) && (formats & 13) && out->next < 0x7fffffff - MAX_COVERS;
 }
 
 struct shard {
@@ -317,12 +321,14 @@ struct shard {
 static unsigned image(uint8_t *row, const struct cover *c, struct shard *files, unsigned index)
 {
     node(row, "mhii", 152, 0);
-    put(row + 12, FORMATS + 1);
+    unsigned children = 1;
     put(row + 16, c->id);
     memcpy(row + 20, c->owner, 8);
     put(row + 48, c->size);
     uint8_t *p = row + 152;
     for (int i = 0; i < FORMATS; i++) {
+        if (!files[i].height) continue;
+        children++;
         unsigned namesize = 2 * strlen(files[i].name);
         unsigned padding = (4 - namesize % 4) % 4;
         unsigned record = 36 + namesize + padding;
@@ -351,6 +357,7 @@ static unsigned image(uint8_t *row, const struct cover *c, struct shard *files, 
     put(p + 12, 6);
     node(p + 24, "mhaf", 96, 60);
     unsigned bytes = p + 120 - row;
+    put(row + 12, children);
     put(row + 8, bytes);
     return bytes;
 }
@@ -363,8 +370,9 @@ static int write_pixels(struct raster *r, struct shard *files)
     static const unsigned order[FORMATS] = {0, 3, 1, 2};
     for (int index = 0; index < FORMATS; index++) {
         unsigned i = order[index], width = side[i], height = files[i].height;
+        if (!height) continue;
         const uint16_t *pixels = r->pixels;
-        if (i == 3)
+        if (i == 3 && files[0].height)
             pixels = r->small;
         else if (width != SIDE) {
             for (unsigned y = 0; y < height; y++) {
@@ -629,14 +637,18 @@ static const char *process_covers(const struct ls_opts *options, struct cover *c
     } else
         return "Cannot open artwork index";
     struct layout info = {0};
-    if (!layout(src, &info))
+    if (!layout(src, &info)) {
+        ls_diagnostic("artwork index bytes=%u images=%u next=%u", src->size, info.count, info.next);
         return "Unsupported artwork index";
+    }
     unsigned initial = info.next;
     unsigned number = initial;
     for (;;) {
         int i;
         for (i = 0; i < FORMATS; i++) {
             files[i].height = info.height[i];
+            files[i].fd = -1;
+            if (!files[i].height) continue;
             snprintf(files[i].name, sizeof files[i].name, ":F%u_%u.ithmb", format[i], number);
             shard_path(i);
             if (exists(path)) break;
@@ -659,6 +671,7 @@ static const char *process_covers(const struct ls_opts *options, struct cover *c
         }
         if (decoded && !opened) {
             for (int i = 0; i < FORMATS; i++) {
+                if (!files[i].height) continue;
                 shard_path(i);
                 files[i].fd = ls_open_w(path);
                 if (files[i].fd < 0) { ok = 0; break; }
@@ -675,7 +688,8 @@ static const char *process_covers(const struct ls_opts *options, struct cover *c
         yield_if_due(r);
     }
 
-    for (int i = 0; i < opened; i++) {
+    for (int i = 0; i < FORMATS; i++) {
+        if (files[i].fd < 0) continue;
         if (ls_close(files[i].fd)) ok = 0;
         shard_path(i);
         int check = ls_open_r(path);
@@ -698,7 +712,8 @@ static const char *process_covers(const struct ls_opts *options, struct cover *c
     if (!error) return unreadable ? "Artwork read failed" : NULL;
     for (struct cover *c = covers; c; c = c->next)
         if (c->id >= initial && c->owner) c->id = 0;
-    for (int i = 0; i < opened; i++) {
+    for (int i = 0; i < FORMATS; i++) {
+        if (files[i].fd < 0) continue;
         shard_path(i);
         ls_remove(path);
     }

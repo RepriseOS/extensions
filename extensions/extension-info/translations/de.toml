@@ -56,6 +56,7 @@ playback_cache = "Wiedergabe-Cache"
 core = "Kern"
 needs_a_library = "Benötigt eine Bibliothek"
 needs_a_newer_library = "Benötigt eine neuere Bibliothek"
+logging = "Protokollierung"
 
 ["@manifest"]
 name = "Erweiterungsinfo"

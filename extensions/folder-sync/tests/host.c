@@ -2,12 +2,14 @@
 #define _DARWIN_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #include "../libsync.h"
+#include "../../shared/utf8.h"
 #include "flac.h"
 #include "wav.h"
 #include <assert.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,6 +24,11 @@ int ls_open_r(const char *p)
 {
     if (getenv("MISSING_OPEN") && strstr(p, getenv("MISSING_OPEN"))) return LS_MISSING;
     if (getenv("FAIL_OPEN") && strstr(p, getenv("FAIL_OPEN"))) return -1;
+    if (getenv("FAT_NAMES") && strstr(p, "/M\x99$Q.wav")) {
+        char name[1024];
+        snprintf(name, sizeof name, "%.*sShort.wav", (int)(strrchr(p, '/') + 1 - p), p);
+        return open(name, O_RDONLY);
+    }
     if (getenv("CESU_NAMES") && strstr(p, "\xed\xa0\xbc\xed\xbd\x94.wav")) {
         char name[1024];
         snprintf(name, sizeof name, "%.*sBurger.wav", (int)(strrchr(p, '/') + 1 - p), p);
@@ -139,6 +146,7 @@ int ls_readdir(void *d, struct ls_dirent *e)
     if (fstatat(dirfd(d), next->d_name, &s, 0)) return -1;
     if (getenv("SHORT_READ") && !strcmp(next->d_name, getenv("SHORT_READ"))) s.st_size++;
     *e = (struct ls_dirent){next->d_name, S_ISDIR(s.st_mode), s.st_size, s.st_mtime};
+    if (getenv("FAT_NAMES") && !strcmp(e->name, "Short.wav")) e->name = "M\x99$Q.wav";
     if (getenv("CESU_NAMES")) {
         if (!strcmp(e->name, "Burger.wav") && getenv("HIDE_BURGER")) return 0;
         if (!strcmp(e->name, "Burger.wav")) e->name = "\xed\xa0\xbc\xed\xbd\x94.wav";
@@ -149,6 +157,78 @@ int ls_readdir(void *d, struct ls_dirent *e)
 void ls_closedir(void *d) { closedir(d); }
 
 void ls_status(const char *s) { (void)s; }
+
+/* The core's log as the host sees it: Reprise/Logs/folder-sync/<n>.log, a new file after
+ * ls_log_start, a run's first line continuing the newest file, the newest 5 kept. */
+static const char *log_root;
+static FILE *log_file;
+static int log_fresh, log_failed;
+
+static int log_folder(char *path, size_t size)
+{
+    snprintf(path, size, "%s/Reprise", log_root);
+    mkdir(path, 0700);
+    snprintf(path, size, "%s/Reprise/Logs", log_root);
+    mkdir(path, 0700);
+    snprintf(path, size, "%s/Reprise/Logs/folder-sync", log_root);
+    mkdir(path, 0700);
+    struct stat st;
+    return !stat(path, &st) && S_ISDIR(st.st_mode);
+}
+
+static void log_open(int fresh)
+{
+    char folder[1024], path[1100];
+    if (log_file) fclose(log_file);
+    log_file = NULL;
+    if (!log_folder(folder, sizeof folder)) {
+        log_failed = 1;
+        return;
+    }
+    int newest = 0;
+    DIR *d = opendir(folder);
+    for (struct dirent *e; d && (e = readdir(d));)
+        if (atoi(e->d_name) > newest) newest = atoi(e->d_name);
+    if (d) closedir(d);
+    if (!fresh && newest) {
+        snprintf(path, sizeof path, "%s/%d.log", folder, newest);
+        log_file = fopen(path, "a");
+    } else {
+        for (int n = newest - 4; n > 0 && n > newest - 40; n--) {
+            snprintf(path, sizeof path, "%s/%d.log", folder, n);
+            unlink(path);
+        }
+        snprintf(path, sizeof path, "%s/%d.log", folder, newest + 1);
+        log_file = fopen(path, "w");
+    }
+    if (!log_file) log_failed = 1;
+    else fputs("host folder-sync\n", log_file);
+}
+
+void ls_diagnostic(const char *format, ...)
+{
+    if (log_failed) return;
+    if (!log_file || log_fresh) {
+        log_open(log_fresh);
+        log_fresh = 0;
+        if (!log_file) return;
+    }
+    char line[1536], clean[4700];
+    va_list ap;
+    va_start(ap, format);
+    vsnprintf(line, sizeof line, format, ap);
+    va_end(ap);
+    size_t n = utf8_clean(clean, sizeof clean, line, strlen(line));
+    fprintf(log_file, "I %.*s\n", (int)n, clean);
+}
+
+void ls_log_start(void)
+{
+    log_fresh = 1;
+    log_failed = 0;
+}
+
+int ls_log_flush(void) { return log_file && !log_failed && !fflush(log_file); }
 static int parsed, total;
 static int covers, cover_total;
 static void art_progress(int count, int maximum)
@@ -217,6 +297,7 @@ int main(int argc, char **argv)
     void *arena = malloc(size ? size : 1);
     assert(arena);
     struct ls_opts options = {.root = argv[1], .now = 1700000000, .progress = progress,
+                              .filesystem = getenv("FAT_NAMES") ? "FAT32" : NULL,
                               .art_progress = art_progress,
                               .probe = getenv("NOCODEC") ? NULL : probe, .fwid = {1,2,3,4,5,6,7,8}};
     pid_t pid = getpid();
@@ -234,7 +315,10 @@ int main(int argc, char **argv)
         assert(pwrite(fd, hash, 20, 0x58) == 20);
         close(fd);
     }
-    int rc = ls_sync(&options, arena, size, &r);
+    log_root = argv[1];
+    int runs = getenv("RUNS") ? atoi(getenv("RUNS")) : 1, rc = 0;
+    for (int i = 0; i < runs; i++)
+        rc = ls_sync(&options, arena, size, &r);
     if (!rc && getenv("CHECK_IMAGE")) {
         char path[1024];
         snprintf(path, sizeof path, "%s/iPod_Control/iTunes/iTunesDB", argv[1]);

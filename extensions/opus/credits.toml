@@ -1,0 +1,36 @@
+[package]
+copyright = ["RepriseOS contributors"]
+contributors = ["lgreitis (Maintainer)", "paviro (Maintainer)"]
+
+[[part]]
+name = "libopus"
+by = "the Xiph.Org Foundation, Skype Limited, CSIRO, Jean-Marc Valin, Timothy B. Terriberry, Gregory Maxwell and contributors, ported to Rockbox by Frederik M.J. Vestre and Nils Wallménius, with ARM routines by Michael Giacomelli"
+source = "github.com/Rockbox/rockbox, lib/rbcodec/codecs/libopus"
+used_for = "decoding Opus"
+license = "BSD-3-Clause"
+license_file = "libopus/COPYING"
+notice_file = "assets/NOTICE.silk"
+
+[[part]]
+name = "Opus two-clause BSD sources"
+by = "the Xiph.Org Foundation and contributors"
+source = "github.com/Rockbox/rockbox, lib/rbcodec/codecs/libopus"
+used_for = "the CELT decoder, KISS FFT, ARM routines and shared headers"
+license = "BSD-2-Clause"
+license_file = "assets/LICENSE.celt"
+
+[[part]]
+name = "Native codec playback"
+by = "morgenman"
+source = "github.com/RepriseOS/repriseos/pull/110"
+used_for = "reading Ogg Opus files through Apple's player"
+license = "GPL-3.0-only"
+
+[[part]]
+name = "Opus logo"
+by = "Xiph.Org Foundation"
+source = "wiki.xiph.org/Logos"
+used_for = "the catalog icon"
+license = "CC-BY-3.0"
+copyright = ["Xiph.Org Foundation"]
+notice = "Adapted by RepriseOS contributors, 2026."

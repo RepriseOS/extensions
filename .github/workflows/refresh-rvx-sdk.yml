@@ -25,6 +25,8 @@ jobs:
           fetch-depth: 0
       - name: Check RVX SDK revision
         id: pin
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
@@ -41,11 +43,24 @@ jobs:
           next=$(git -C "$source_dir" log -1 --first-parent --format=%H -- "${paths[@]}")
           [[ "$next" =~ ^[0-9a-f]{40}$ ]]
           git -C "$source_dir" merge-base --is-ancestor "$current" "$next"
+          # Read both peer files at one immutable revision.
+          peer=$(gh api repos/RepriseOS/eapp-sdk/commits/main --jq .sha)
+          pinned=$(git -C "$source_dir" show "$next:rvx-sdk/reversing.lock" | jq -er .commit)
+          [[ "$pinned" =~ ^[0-9a-f]{40}$ ]]
+          peer_pin=$(gh api "repos/RepriseOS/eapp-sdk/contents/reversing.lock?ref=$peer" -H 'Accept: application/vnd.github.raw' --jq .commit)
+          if [[ "$peer_pin" != "$pinned" ]]; then
+            echo "::notice::Waiting for RepriseOS/eapp-sdk to reach RepriseOS/reversing@$pinned."
+            echo "hold=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          gh api "repos/RepriseOS/eapp-sdk/contents/firmware/osos-2.0.5.h?ref=$peer" -H 'Accept: application/vnd.github.raw' > "$RUNNER_TEMP/peer.h"
+          git -C "$source_dir" show "$next:rvx-sdk/osos-2.0.5.h" | cmp - "$RUNNER_TEMP/peer.h"
           sed -i "s/ref: $current\$/ref: $next/" .github/actions/rvx-sdk/action.yml
           grep -q "ref: $next$" .github/actions/rvx-sdk/action.yml
           git diff --check
           echo "revision=$next" >> "$GITHUB_OUTPUT"
       - name: Maintain one update PR
+        if: steps.pin.outputs.hold != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           REVISION: ${{ steps.pin.outputs.revision }}
@@ -55,6 +70,13 @@ jobs:
           set -euo pipefail
           pr=$(gh pr list --base main --head "$BRANCH" --state open --json number,isCrossRepository \
             --jq '.[] | select(.isCrossRepository == false) | .number')
+          previous="refs/remotes/origin/$BRANCH"
+          if git show-ref --verify --quiet "$previous" && ! git merge-base --is-ancestor "$previous" HEAD; then
+            if [[ $(git log -1 --format=%ae "$previous") != '41898282+github-actions[bot]@users.noreply.github.com' ]]; then
+              echo "::error::Manual changes on $BRANCH. Please review."
+              exit 1
+            fi
+          fi
           if [[ -z "$REVISION" ]]; then
             if [[ -n "$pr" ]]; then gh pr close "$pr"; fi
             exit 0
@@ -65,15 +87,10 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -- .github/actions/rvx-sdk/action.yml
           parents=(-p HEAD)
-          previous="refs/remotes/origin/$BRANCH"
           if git show-ref --verify --quiet "$previous"; then
             if git diff --cached --quiet "$previous" && [[ -n "$pr" ]]; then exit 0; fi
             # Keep previous automation commits as parents so every push is fast-forward.
             if ! git merge-base --is-ancestor "$previous" HEAD; then
-              if [[ $(git log -1 --format=%ae "$previous") != '41898282+github-actions[bot]@users.noreply.github.com' ]]; then
-                echo "::error::Manual changes on $BRANCH. Please review."
-                exit 1
-              fi
               parents=(-p HEAD -p "$previous")
             fi
           fi

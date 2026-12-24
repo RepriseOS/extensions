@@ -1,0 +1,10 @@
+[package]
+copyright = ["RepriseOS contributors"]
+contributors = ["lgreitis (Maintainer)", "paviro (Maintainer)"]
+
+[[part]]
+name = "Rockbox channel modes"
+by = "Thom Johansen and Michael Sevakis"
+source = "github.com/Rockbox/rockbox, lib/rbcodec/dsp/channel_mode.c"
+used_for = "the channel modes"
+license = "GPL-2.0-or-later"

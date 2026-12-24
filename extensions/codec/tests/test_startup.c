@@ -6,7 +6,7 @@
 
 _Alignas(4) uint8_t AudioOutputQueue[64];
 static uint32_t kinds[20], args[20], n, locked;
-volatile uint32_t Power_CurrentState, Power_ActivityFlags, Power_AudioLimit;
+uint32_t CpuSpeed_level, CpuSpeed_state[6];
 static uint32_t now, hold, changes;
 
 uint32_t Clock_GetMicroseconds(void)
@@ -14,16 +14,18 @@ uint32_t Clock_GetMicroseconds(void)
     return now;
 }
 
-void Power_RequestTimedPerformance(uint32_t value)
+uint32_t CpuSpeed_Boost(uint32_t value)
 {
     hold = value;
+    return 0;
 }
 
-void Power_ApplyClockProfile(void)
+uint32_t CpuSpeed_Apply(void)
 {
     assert(!locked);
-    Power_CurrentState = Power_AudioLimit;
+    CpuSpeed_level = CpuSpeed_state[CpuSpeedState_queue_level / 4];
     ++changes;
+    return 0;
 }
 
 static void sample(uint32_t frames)
@@ -140,8 +142,8 @@ int main(void)
     assert(args[5] == 50 && args[6] == 30 && args[7] == 50);
     sink = 0;
     now = UINT32_MAX - 100000;
-    Power_ActivityFlags = 1;
-    Power_CurrentState = Power_AudioLimit = 3;
+    CpuSpeed_state[CpuSpeedState_requests / 4] = 1;
+    CpuSpeed_level = CpuSpeed_state[CpuSpeedState_queue_level / 4] = 3;
     startup_boost();
     assert(hold == 250);
     sample(300);
@@ -149,27 +151,27 @@ int main(void)
     assert(!changes);
     sample(800);
     sample(480);
-    assert(Power_CurrentState == 2);
+    assert(CpuSpeed_level == 2);
     sample(500);
-    assert(Power_CurrentState == 2);
+    assert(CpuSpeed_level == 2);
     sample(400);
-    assert(Power_CurrentState == 1);
+    assert(CpuSpeed_level == 1);
     now += 100000;
     hold = 0;
     sample(300);
     assert(power.limit == 0 && hold == 250 && changes == 2);
-    Power_CurrentState = 0;
+    CpuSpeed_level = 0;
     for (int i = 0; i < 61; i++)
         sample(900);
     assert(power.limit == 1);
-    Power_CurrentState = Power_AudioLimit = 3;
-    Power_ActivityFlags = 0;
+    CpuSpeed_level = CpuSpeed_state[CpuSpeedState_queue_level / 4] = 3;
+    CpuSpeed_state[CpuSpeedState_requests / 4] = 0;
     sample(480);
-    assert(Power_AudioLimit == 3 && changes == 2);
-    Power_ActivityFlags = 1;
-    Power_AudioLimit = 0;
+    assert(CpuSpeed_state[CpuSpeedState_queue_level / 4] == 3 && changes == 2);
+    CpuSpeed_state[CpuSpeedState_requests / 4] = 1;
+    CpuSpeed_state[CpuSpeedState_queue_level / 4] = 0;
     sample(460);
-    assert(!Power_AudioLimit && changes == 2);
+    assert(!CpuSpeed_state[CpuSpeedState_queue_level / 4] && changes == 2);
     startup_boost();
     assert(!power.primed && power.limit == 3);
     return 0;

@@ -1,0 +1,21 @@
+[package]
+copyright = ["RepriseOS contributors"]
+contributors = ["paviro (Maintainer)", "lgreitis (Maintainer)"]
+notice = """
+The catalog icon adapts the monochrome WavPack logo by rjamorim, SVG by Denisko (https://www.wavpack.com/wavpacklogo.svg). Wikimedia Commons classifies the design as public domain and notes possible trademark restrictions (https://commons.wikimedia.org/wiki/File:WavPack_logo.svg).
+"""
+
+[[part]]
+name = "libwavpack"
+by = "Conifer Software, ported to Rockbox by Christian Gmeiner"
+source = "github.com/Rockbox/rockbox, lib/rbcodec/codecs/libwavpack"
+used_for = "decoding WavPack"
+license = "BSD-3-Clause"
+license_file = "libwavpack/LICENSE"
+
+[[part]]
+name = "Rockbox WavPack ARM routines"
+by = "David Bryant"
+source = "github.com/Rockbox/rockbox, lib/rbcodec/codecs/libwavpack/arm.S and arml.S"
+used_for = "the decorrelation filters"
+license = "GPL-2.0-or-later"

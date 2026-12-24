@@ -133,7 +133,6 @@ static void import_library(enum ls_request request)
     void *arena = NULL;
     while (size >= 3 && !(arena = rv_alloc(sync_self, size * mb))) size--;
     if (!arena) size = 0;
-    static char log_line[96];
     struct ls_opts options = {.root = "", .filesystem = sync_filesystem(),
                               .free_bytes = free_bytes, .now = sync_time(), .probe = probe,
                               .progress = progress, .art_progress = art_progress};
@@ -146,39 +145,41 @@ static void import_library(enum ls_request request)
     int rc = ls_sync(&options, arena, size * mb, &result);
     if (rc < 0 && result.badsig) {
         for (int i = 0; i < 8; i++) options.fwid[i] = info[0x38 + i];
+        options.retry = 1;
         rc = ls_sync(&options, arena, size * mb, &result);
     }
     if (arena) rv_free(sync_self, arena);
-    rv_format(log_line, sizeof log_line, "iTunesDB %u bytes, free %u MiB, arena %u MiB",
-              (unsigned)result.db_bytes, free_mb, size);
-    rv_log(log_line);
+    rv_log_info(sync_self, "iTunesDB %u bytes, free %u MiB, arena %u MiB",
+                (unsigned)result.db_bytes, free_mb, size);
     if (result.wrote && sync_flush()) {
         ls_status("Library flush failed");
-        rv_log(status);
+        rv_log_error(sync_self, "%s", status);
         return;
     }
     if (rc < 0) {
         progress(0, 0);
         ls_status(result.msg);
-        rv_log(status);
+        rv_log_error(sync_self, "%s", status);
         return;
     }
 
-    rv_format(log_line, sizeof log_line, "%d added, %d updated, %d moved, %d removed, %d skipped",
-              result.added, result.updated, result.renamed, result.removed, result.skipped);
-    rv_log(log_line);
+    rv_log_info(sync_self, "%d added, %d updated, %d moved, %d removed, %d skipped",
+                result.added, result.updated, result.renamed, result.removed, result.skipped);
 
     if (result.art_error) {
-        rv_log(result.art_error);
+        rv_log_warn(sync_self, "%s", result.art_error);
         ls_status(result.art_error);
         return;
     }
 
     char summary[96];
-    if (result.deferred_playlists) {
-        rv_format(summary, sizeof summary, "%d added, check sync log", result.added);
+    if ((result.deferred_playlists || result.unmatched || result.unmatched_desktop) &&
+        result.logged) {
+        rv_format(summary, sizeof summary, "%d added, see Reprise/Logs", result.added);
     } else if (result.skipped) {
         rv_format(summary, sizeof summary, "%d added, %d skipped", result.added, result.skipped);
+    } else if (result.removed || result.renamed) {
+        rv_format(summary, sizeof summary, "%d moved, %d removed", result.renamed, result.removed);
     } else if (result.added) {
         rv_format(summary, sizeof summary, "%d added", result.added);
     } else {
@@ -217,6 +218,7 @@ static uint32_t load_music(uint32_t task, const void *next)
     if (request != LS_IDLE) {
         requested = LS_IDLE;
         import_library(request);
+        rv_log_flush(sync_self);
     }
     return rv_hook_next(next, task, 0, 0, 0, 0, 0);
 }
@@ -242,6 +244,7 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_RAW_SITE(0), loading),
     RV_HOOK_FILTER(RV_RAW_SITE(1), load_music),
     RV_HOOK_FILTER(RV_RAW_SITE(3), preload_sync_text),
+    RV_HOOK_FILTER(RV_RAW_SITE(4), sync_fat_lfn_continue),
 };
 
 static const struct rv_screen screens[] = {
@@ -256,9 +259,14 @@ static const struct rv_menu_entry entries[] = {
                                   .bitmap = RV_BITMAP("settings-folder-sync"))),
 };
 
+static const struct rv_setting settings[] = {
+    RV_SETTING_LOGGING(1),
+};
+
 static const struct rv_descriptor extension = {
     .size = sizeof extension,
     RV_HOOKS(hooks),
+    RV_SETTINGS(settings),
     RV_SCREENS(screens),
     RV_ENTRIES(entries),
 };
