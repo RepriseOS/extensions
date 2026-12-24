@@ -25,10 +25,10 @@ The USB device descriptor reports USB 2.10 with a BOS descriptor, as Mercedes he
 - A list past 512 songs needs 1 MiB of free memory to spare. With less, it is cut short and keeps the song the accessory picked. An album cut short plays from the start of its list.
 - A queue past these limits reaches the accessory without its song list.
 - With under 128 KiB free, the songs the accessory picks stop at 494 and play from the first.
-- The cover is the JPEG in the song file, up to 512 KiB. PNG covers are left out.
+- The cover is the JPEG in the song file, up to 512 KiB. Other covers, PNG and larger ones among them, come from the iPod's artwork database at up to 320 × 320 pixels.
 
 | | |
 |---|---|
 | Default | off |
-| Memory | 65 KiB image and state; the core's accessory buffers, 20.5 KiB, from the first plug-in until restart; library and cover buffers while a car is connected |
+| Memory | 68 KiB image and state; the core's accessory buffers, 20.5 KiB, from the first plug-in until restart; library and cover buffers while a car is connected |
 | Settings | Logging |

@@ -17,6 +17,7 @@ TESTS = {
     "control": ["control.c", "protocol.c"],
     "session": ["session.c", "control.c", "link.c", "protocol.c"],
     "artwork": ["artwork.c"],
+    "jpeg": ["jpeg.c"],
     "route": ["route.c"],
     "audi": ["session.c", "control.c", "link.c", "protocol.c"],
     "trace": ["trace.c", "route.c", "$SDK/rv_libc.c"],
