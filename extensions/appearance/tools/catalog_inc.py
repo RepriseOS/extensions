@@ -21,7 +21,9 @@ from pathlib import Path
 # white art of highlighted rows, painted only while on_accent is not white. The
 # accent-text group is art Classic dark paints in its accent text colour. There
 # it takes the picked accent's. The ACCENT_HUE group is art tinted toward the
-# stock blue. It takes the hue of accent_fill and keeps its lightness.
+# stock blue. It takes the hue of accent_fill and keeps its lightness. The
+# ACCENT_PLAYBACK group is the play and pause icons. Classic dark swaps in white
+# glyphs, painted in the accent text colour for every accent but Mono.
 ACCENT_ART = {
     "RVT_ROLE_SELECTION": (
         "OptionBar_White_Thumb_LeftCap_Image",
@@ -51,12 +53,14 @@ ACCENT_ART = {
         "NowPlaying_Blue_Star_Image",
         "NowPlaying_Large_Blue_Star_Image",
         "StatusBarWhite_PlayStatus_Image",
-        "NowPlaying_White_Play_Image",
-        "NowPlaying_White_Pause_Image",
         "NowPlaying_White_FF_Image",
         "NowPlaying_White_Rew_Image",
         "Radio_Preset_Image",
         "Radio_Signal_Indicator_Light_Image",
+    ),
+    "ACCENT_PLAYBACK": (
+        "NowPlaying_White_Play_Image",
+        "NowPlaying_White_Pause_Image",
     ),
     "RVT_ROLE_ON_ACCENT": (
         "System_Submenu_Image",

@@ -1781,6 +1781,27 @@ static void switch_contracts(void)
     assert(switch_to(&b, &dark_mono) == SWITCH_OK && !memcmp(cell_art, dark_cell, 8));
     assert(switch_to(&classic, &stock) == SWITCH_OK && bank_is_stock());
 
+    /* Classic dark replaces the blue playback art with a white glyph. Theme
+     * and Red paint it in the accent text colour and keep its coverage. Mono
+     * leaves it white. */
+    uint8_t glyph[24] = {255, 255, 255, 128, 255, 255, 255, 255};
+    struct rec playback = pixels(WIDE, glyph);
+    build_file_at(&b, "test", "Test", RVT_HEADER_BYTES, NULL, 0, &playback, 1, NULL,
+                  classic_prefix[1]);
+    const uint8_t *icon = catalog_data(WIDE) + at_data(WIDE);
+    struct look *painted[] = {&dark_theme, &dark_red};
+    for (unsigned i = 0; i < 2; i++) {
+        assert(switch_to(&b, painted[i]) == SWITCH_OK);
+        const uint8_t *ink = style_color(RVT_ROLE_ACCENT_TEXT);
+        assert(ink[0] != 255 || ink[1] != 255 || ink[2] != 255);
+        assert(icon[0] == ink[2] && icon[1] == ink[1] && icon[2] == ink[0] &&
+               icon[3] == 128);
+        assert(!memcmp(icon, icon + 4, 3) && icon[7] == 255);
+    }
+    assert(switch_to(&b, &dark_mono) == SWITCH_OK &&
+           !memcmp(icon, glyph, sizeof glyph));
+    assert(switch_to(&classic, &stock) == SWITCH_OK && bank_is_stock());
+
     /* White highlight art takes on_accent while on_accent is not white: Mono
      * on Classic dark paints it, Classic light's white leaves it, another
      * accent restores it, and a theme's tint keeps it. */
