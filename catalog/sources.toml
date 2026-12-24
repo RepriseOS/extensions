@@ -73,6 +73,11 @@ repo = "RepriseOS/repriseos-extensions"
 path = "extensions/iap-auth-bypass"
 tag_prefix = "iap-auth-bypass/v"
 
+[iap2]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/iap2"
+tag_prefix = "iap2/v"
+
 [eu-volume-limit]
 repo = "RepriseOS/repriseos-extensions"
 path = "extensions/eu-volume-limit"
