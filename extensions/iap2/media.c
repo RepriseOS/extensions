@@ -10,6 +10,7 @@
 
 #include "media.h"
 #include "artwork.h"
+#include "jpeg.h"
 #include "osos-2.0.5.h"
 #include "rv_libc.h"
 #include "rv_media.h"
@@ -37,6 +38,11 @@ enum {
      * reports it. */
     PLAY_GRACE = 15,
     SEEK_STEP_MS = 10000,
+    COVER_QUALITY = 85,
+    COVER_MAX = 1024,
+    /* The most a cover's JPEG takes; a larger one falls back to a smaller
+     * thumbnail. */
+    COVER_JPEG_MAX = 64 * 1024,
 };
 
 /* Accessory task to UI task. */
@@ -1384,6 +1390,62 @@ static int extract_artwork(const char *path, size_t *len)
     return 0;
 }
 
+/* The cover in the iPod's artwork database as a JPEG in the art buffer:
+ * the 320 x 320 thumbnail, else a smaller one. The database holds
+ * covers of any source format as RGB565, PNG ones too. */
+static int database_cover(uint64_t persistent_id, size_t *len)
+{
+    static const int16_t formats[] = {ArtworkFormatId_1060, ArtworkFormatId_1055,
+                                      ArtworkFormatId_1061};
+    *len = 0;
+    if (!persistent_id)
+        return 0;
+    int32_t library = GameMetadata_ArtworkLibraryCreate();
+    if (library < 0)
+        return 0;
+    int32_t image = GameMetadata_ArtworkLibraryGetTrackImage(library, persistent_id);
+    for (size_t i = 0; image >= 0 && !*len && i < sizeof formats / sizeof formats[0]; i++) {
+        int32_t data = GameMetadata_ImageGetThumbAt(image, formats[i], 1, 0);
+        if (data < 0)
+            continue;
+        uint32_t raw[GameImageFormat_bytes / 4];
+        void *format = raw;
+        GameMetadata_ImageDataGetFormat(format, data);
+        /* A thumbnail that did not load has no header, and its pixel pointer
+         * and byte count are not valid. */
+        const uint8_t *pixels = GameMetadata_ImageDataGetLoadedHeader(data)
+                                    ? GameMetadata_ImageDataGetPixels(data)
+                                    : NULL;
+        uint32_t width = RV_FIELD(format, GameImageFormat_width, uint32_t);
+        uint32_t height = RV_FIELD(format, GameImageFormat_height, uint32_t);
+        uint32_t row = RV_FIELD(format, GameImageFormat_row_bytes, uint32_t);
+        uint32_t bits = RV_FIELD(format, GameImageFormat_bits_per_pixel, uint32_t);
+        uint8_t order = RV_FIELD(format, GameImageFormat_pixel_format, uint8_t);
+        if (pixels && bits == 16 && order == GameImagePixelFormat_RGB565 && width && height &&
+            width <= COVER_MAX && height <= COVER_MAX && row >= width * 2 &&
+            row <= COVER_MAX * 4 && GameMetadata_ImageDataGetByteCount(data) >= row * height) {
+            /* Encoded into a passing block; the art buffer keeps only the JPEG. */
+            size_t scratch_bytes = (iap2_jpeg_scratch_bytes() + 7) & ~(size_t)7;
+            uint8_t *work = rv_alloc(self, (uint32_t)(scratch_bytes + COVER_JPEG_MAX));
+            size_t n = work ? iap2_jpeg_encode_rgb565(pixels, row, width, height, COVER_QUALITY,
+                                                      work + scratch_bytes, COVER_JPEG_MAX, work)
+                            : 0;
+            uint8_t *out = n ? art_buffer(NULL, n) : NULL;
+            if (out) {
+                memcpy(out, work + scratch_bytes, n);
+                *len = n;
+            }
+            if (work)
+                rv_free(self, work);
+        }
+        GameMetadata_ImageDataDestroy(data);
+    }
+    if (image >= 0)
+        GameMetadata_ImageDestroy(image);
+    GameMetadata_ArtworkLibraryDestroy(library);
+    return *len != 0;
+}
+
 /* ---- Library ---- */
 
 static void populate_item(struct iap2_library_item *to, void *record)
@@ -1739,7 +1801,9 @@ void media_poll(int active, uint32_t connection, const struct iap2_session_summa
             int idle = art_state == SLOT_IDLE;
             rv_irq_restore(irq);
             if (idle) {
-                art_ready = extract_artwork(path, &len);
+                /* The song file's JPEG, else the iPod's copy of the cover. */
+                art_ready = extract_artwork(path, &len) ||
+                            database_cover(read_u64(record, MediaRecord_dbid), &len);
                 last_art_record = record;
                 last_art_gen = gen;
                 last_art_connection = connection;
