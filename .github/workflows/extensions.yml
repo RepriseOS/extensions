@@ -18,6 +18,21 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/rvx-sdk
+      - name: Fetch the checker for SDKs that predate names.py
+        if: hashFiles('.sdk/rvx-sdk/names.py') == ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: RepriseOS/reversing
+          ref: ba328be3331051baf17152167cb10d4516d339ba
+          path: .firmware-check
+          sparse-checkout: tools/names.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Check firmware names
+        run: |
+          checker="$SDK/names.py"
+          if [[ ! -f "$checker" ]]; then checker=.firmware-check/tools/names.py; fi
+          python3 "$checker" --header "$SDK/osos-2.0.5.h" --allow names.allow extensions themes tools
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: manz/x17

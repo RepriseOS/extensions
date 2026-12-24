@@ -255,8 +255,8 @@ static int open_hfs(struct hfs_search *dir, void *disk, const char *path)
     if (rc || !(info[30] & 0x10)) return 0;
 
     dir->catalog = (uint8_t *)disk + HFS_CATALOG;
-    dir->folder = RV_FIELD(info, 48, uint32_t);
-    dir->count = RV_FIELD(info, 52, uint16_t);
+    dir->folder = RV_FIELD(info, 48, uint32_t); /* raw: HFS folder ID */
+    dir->count = RV_FIELD(info, 52, uint16_t); /* raw: HFS entry count */
     dir->index = 0;
     return dir->folder && dir->count < HFS_INDEX_LIMIT;
 }
@@ -304,7 +304,7 @@ static int read_fat(struct fat_search *dir, struct ls_dirent *entry)
         uint8_t *r = dir->record;
         uint8_t attr = r[0x11c];
         if (attr & 0x0e) continue;
-        entry->name = (const char *)r + 0x0d;
+        entry->name = (const char *)r + 0x0d; /* raw: FAT entry name */
         entry->is_dir = !!(attr & 0x10);
         uint16_t date, time;
         memcpy(&time, r + 0x11e, 2);
@@ -375,23 +375,23 @@ static int read_hfs(struct hfs_search *dir, struct ls_dirent *entry)
         dir_code = rc;
         dir_error = "HFS catalog read or inconsistent record";
         if (dir->index > dir->count) return rc == HFS_END ? 0 : -1;
-        if (rc || RV_FIELD(r, 0x20c, uint32_t) != dir->folder) return -1;
+        if (rc || RV_FIELD(r, 0x20c, uint32_t) != dir->folder) return -1; /* raw: HFS parent folder */
 
         uint16_t type = RV_FIELD(r, 0, uint16_t);
         if (type != 1 && type != 2) return -1;
-        if (RV_FIELD(r, 56, uint16_t) & 0x4000) continue; /* Finder invisible */
+        if (RV_FIELD(r, 56, uint16_t) & 0x4000) continue; /* raw: HFS Finder invisible flag */
 
-        const char *name = RV_FIELD(r, 0x210, const char *);
+        const char *name = RV_FIELD(r, 0x210, const char *); /* raw: HFS entry name */
         if (!name || !*name) return -1;
         if (!usable_name(name)) continue;
 
         /* OSOS file handles expose only the low word of the data fork length. */
-        if (type == 2 && RV_FIELD(r, 92, uint32_t)) continue;
+        if (type == 2 && RV_FIELD(r, 92, uint32_t)) continue; /* raw: HFS data fork length, high word */
 
         entry->name = name;
         entry->is_dir = type == 1;
-        entry->size = entry->is_dir ? 0 : RV_FIELD(r, 88, uint32_t);
-        entry->mtime = RV_FIELD(r, 16, uint32_t) - LS_MAC_EPOCH;
+        entry->size = entry->is_dir ? 0 : RV_FIELD(r, 88, uint32_t); /* raw: HFS data fork length, low word */
+        entry->mtime = RV_FIELD(r, 16, uint32_t) - LS_MAC_EPOCH; /* raw: HFS modification time */
         return 1;
     }
 }
