@@ -11,7 +11,7 @@ The iPod picks the protocol on each plug-in:
 - An accessory that speaks only iAP1 gets Apple's iAP1, as without the extension.
 - A computer mounts the iPod and syncs as usual.
 
-When an accessory sends nothing the iPod understands, the iPod shows "Accessory Not Connected" once per plug-in. Don't Show Again turns the dialog off until Reset All Settings.
+When an accessory sends nothing the iPod understands, the iPod shows "Accessory Not Connected" once per plug-in. Don't Show turns the dialog off until Reset All Settings.
 
 The log in `/Reprise/Logs/iap2/` names the protocol of each connection. When an iAP2 connection ends, the log holds a report and the connection's trace. The report names the accessory and lists what the link, the session, the audio and USB did. The trace lists the USB events and the iAP2 packets and messages, each with the iPod's time of day. It holds the first 192 and the last 320 events of a connection. For an accessory that stalled or stayed silent, the log holds the trace and the step that failed. The Logging switch on the extension's page in Settings > Extensions turns the log off.
 

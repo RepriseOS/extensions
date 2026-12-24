@@ -48,7 +48,7 @@ During the tests, note the time on the iPod's clock whenever something goes wron
 | 15 | Look for a battery level for the iPod in the car. | The iPod's level, when the car shows one. |
 | 16 | Connect the iPod to a computer. | It mounts and syncs as usual. |
 
-When the iPod shows "Accessory Not Connected", choose OK and note the time. Then try the remaining tests.
+When the iPod shows "Accessory Not Connected", choose Close and note the time. Then try the remaining tests.
 
 ## What to send
 

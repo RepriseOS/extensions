@@ -483,11 +483,12 @@ static int failed_chosen(const struct rv_context *ctx, uint32_t index)
     return 1;
 }
 
-static const rv_text_id failed_buttons[] = {RV_TEXT(failed, ok), RV_TEXT(failed, quiet)};
+static const rv_text_id failed_buttons[] = {RV_TEXT(failed, close), RV_TEXT(failed, quiet)};
 
 static const struct rv_screen screens[] = {
-    RV_SCREEN_DIALOG("failed", RV_TEXT(failed, title), RV_TEXT(failed, message), 0,
-                     failed_buttons, failed_chosen, .dialog.detail_text = failed_detail),
+    RV_SCREEN_DIALOG("failed", RV_TEXT(failed, title), RV_TEXT(failed, message),
+                     RV_TEXT(failed, detail), failed_buttons, failed_chosen,
+                     .dialog.detail_text = failed_detail),
 };
 
 static const struct rv_setting settings[] = {
