@@ -19,14 +19,16 @@ The USB device descriptor reports USB 2.10 with a BOS descriptor, as Mercedes he
 
 ## Limits
 
-- The accessory lists at most 32 playlists.
-- A list of songs the accessory picks plays at most 256 of them.
-- An album, artist, genre, composer or all songs plays at most 512 songs.
-- The accessory shows the queue while it holds at most 256 songs.
+- The accessory lists at most 96 playlists.
+- A list holds at most 16,384 songs. This covers an album, an artist, a genre, a composer, all songs, a playlist and the queue the accessory shows.
+- The songs the accessory picks stop at about 8,180, the most one request holds.
+- A list past 512 songs needs 1 MiB of free memory to spare. With less, it is cut short and keeps the song the accessory picked. An album cut short plays from the start of its list.
+- A queue past these limits reaches the accessory without its song list.
+- With under 128 KiB free, the songs the accessory picks stop at 494 and play from the first.
 - The cover is the JPEG in the song file, up to 512 KiB. PNG covers are left out.
 
 | | |
 |---|---|
 | Default | off |
-| Memory | 80 KiB image and state; the core's accessory buffers, 20.5 KiB, from the first plug-in until restart; library and cover buffers while a car is connected |
+| Memory | 65 KiB image and state; the core's accessory buffers, 20.5 KiB, from the first plug-in until restart; library and cover buffers while a car is connected |
 | Settings | Logging |
