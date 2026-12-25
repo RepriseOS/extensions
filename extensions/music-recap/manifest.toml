@@ -1,11 +1,11 @@
 id = "music-recap"
 name = "Music Recap"
 description = "Explore your music and listening stats every December."
-version = "0.2.2"
+version = "0.2.3"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.12"
+api = "2.38"
 stability = "beta"
 category = "media"
 

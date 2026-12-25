@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #ifndef RECAP_H
 #define RECAP_H
+#include "rv_api.h"
 #include "rv_libc.h"
 
 enum { MAX_PAGES = 10, NAME_BYTES = 160 };
@@ -27,6 +28,7 @@ struct recap_date {
 };
 
 struct library {
+    rv_extension_handle self;
     struct scan *scan;
     int buffered;
     const char *error;

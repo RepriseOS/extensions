@@ -1,11 +1,11 @@
 id = "usb-audio-in"
 name = "USB Audio In"
 description = "Use the iPod as a USB audio output for a computer. Choose Ask, Disk or USB Audio in Settings. The computer's audio plays without the iPod's EQ and sound effects."
-version = "0.1.1"
+version = "0.1.2"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.37"
+api = "2.38"
 stability = "beta"
 category = "system"
 
