@@ -52,19 +52,24 @@ Characters a font lacks draw in Helvetica. Inter, Roboto, Open Sans, Comfortaa a
 
 ### Your own fonts
 
-Copy TrueType or OpenType files (`.ttf`, `.otf`) to `/Reprise/Fonts/`. The Font screen lists them after the bundled fonts, one row for each family. They appear shortly after the screen opens. The list holds 64 fonts from up to 128 files.
+1. Copy the regular and the bold file of a font to `/Reprise/Fonts/`. Both `.ttf` and `.otf` files work.
+2. Open Settings > Appearance > Font. Your fonts are at the end of the list and appear after a moment.
 
-The regular file nearest to weight 400 draws normal text. The bold file nearest to weight 700 draws bold text. Most menu text is bold. A family without a bold file draws bold text in its regular one. An italic file is used only when a family has no upright one.
+The files can have any name. The iPod reads the font's name and weight from the file.
 
-A file the iPod can't use is listed by its file name with the caption "Can't Use This Font". Choosing it changes nothing. The extension's log has the reason. A usable file:
+Most menu text is bold. If there is no bold file, bold text uses the regular one.
 
-- holds one font and is not a collection, WOFF or WOFF2
-- is at most 4 MiB and has at most 16,384 glyphs
-- has outlines and no embedded bitmaps
-- has a Unicode character map and a family name
-- has a file name of at most 95 bytes
+If a font has more than two weights, the iPod uses the ones closest to 400 and 700. It uses italic files only if there are no others. The list shows up to 64 fonts and reads up to 128 files.
 
-If the files of the chosen font are missing or damaged, Helvetica draws the text and Font says "Font unavailable". The font returns once its files are back.
+If a file doesn't work, the list shows its file name and "Can't Use This Font". The reason is in the extension's log. A font file must:
+
+- contain a single font. Collections, WOFF and WOFF2 don't work
+- be 4 MiB or smaller, with at most 16,384 glyphs
+- have outlines and no embedded bitmaps
+- have a Unicode character map and a family name
+- have a file name of at most 95 bytes
+
+If you delete the files of the font you use, the iPod shows Helvetica and "Font unavailable". Copy them back to get the font back.
 
 Fonts from a folder are based on [RevisionOS Appearance](https://github.com/aurelian-th/ipod-things/tree/30bf79b/source/firmware/extensions/appearance) by 0xAu.
 
