@@ -897,7 +897,9 @@
         "height": 121
       },
       "screenshots": [],
-      "min_repriseos": "0.5.4"
+      "min_repriseos": "0.5.4",
+      "deprecated": "Part of Firmware Fixes.",
+      "replacement": "firmware-fixes"
     },
     {
       "id": "fatigue-reduction",
@@ -1426,7 +1428,9 @@
         "height": 121
       },
       "screenshots": [],
-      "min_repriseos": "0.5.4"
+      "min_repriseos": "0.5.4",
+      "deprecated": "Part of Firmware Fixes.",
+      "replacement": "firmware-fixes"
     },
     {
       "id": "music-recap",

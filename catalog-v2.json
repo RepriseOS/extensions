@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "revision": 19,
-  "generated_at": "2026-12-24T23:17:36+00:00",
+  "revision": 20,
+  "generated_at": "2026-12-25T23:21:26+00:00",
   "extensions": [
     {
       "id": "album-artists",
@@ -3639,6 +3639,8 @@
         "height": 121
       },
       "screenshots": [],
+      "deprecated": "Part of Firmware Fixes.",
+      "replacement": "firmware-fixes",
       "releases": [
         {
           "version": "0.2.0",
@@ -5872,6 +5874,8 @@
         "height": 121
       },
       "screenshots": [],
+      "deprecated": "Part of Firmware Fixes.",
+      "replacement": "firmware-fixes",
       "releases": [
         {
           "version": "0.2.0",
