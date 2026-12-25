@@ -3,8 +3,8 @@
 
 Save Noto-3D-watch.ttf as color.ttf (use the Git LFS download), NotoColorEmoji.ttf
 as flat.ttf and Noto Emoji as mono.ttf alongside Unicode 17.0 emoji-test.txt.
-Both colour fonts use assets/LICENSE.emoji-colour. The other licences are
-assets/LICENSE.emoji-mono and assets/LICENSE.unicode.
+The fonts are under OFL-1.1, in LICENSE. The licence of emoji-test.txt is
+assets/LICENSE.unicode.
 
 Build with fontTools 4.69.1, uharfbuzz 0.57.0 and Pillow 13.0.0
 (FreeType 2.14.3, RAQM 0.11.0, HarfBuzz 14.5.0).

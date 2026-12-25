@@ -203,7 +203,7 @@ Characters a font lacks draw in Helvetica. The compiler warns when a font lacks 
 
 Text in the font sits where Helvetica's would: the font takes Helvetica's ascent, descent and line height at every size. Glyphs taller than Helvetica's line lose their top.
 
-The iPod reads the font from the theme file while it builds glyphs, and the file stays on disk. Settings > Appearance > Font on Theme draws the theme's font. Its other values draw Helvetica or a font of the extension. Credit a font in the theme folder as a `[[part]]` of `credits.toml` with its licence file, such as `OFL-1.1` and the font's `OFL.txt`.
+The iPod reads the font from the theme file while it builds glyphs, and the file stays on disk. Settings > Appearance > Font on Theme draws the theme's font. Its other values draw Helvetica or a font of the extension. Credit a font in the theme folder as a `[[part]]` of `credits.toml` with its licence, such as `OFL-1.1`, and the copyright line of its `OFL.txt`, reserved font name included.
 
 #### Preparing a font
 
@@ -260,7 +260,7 @@ license_file = "LICENSE.example-icons"   # optional: the upstream licence file
 The SDK's `docs/credits.md` is the full reference: every key, the rules and the layout of both pages. Extensions and eApps use the same file. In short:
 
 - A copyright value is the text after "Copyright (C)", which the compiler writes.
-- The compiler has the texts of the GPL and LGPL family, MPL-2.0, Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, 0BSD, Zlib, CC-BY-3.0, CC-BY-4.0, CC-BY-SA-4.0 and CC0-1.0. Any other licence and every `LicenseRef-<Name>` need `license_file`, a file in the theme folder. Set `license_file` too when the upstream wording differs from the template, such as a named organisation in BSD-3-Clause.
+- The compiler has the texts of the GPL and LGPL family, MPL-2.0, Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, 0BSD, Zlib, OFL-1.1, CC-BY-3.0, CC-BY-4.0, CC-BY-SA-4.0 and CC0-1.0. Any other licence and every `LicenseRef-<Name>` need `license_file`, a file in the theme folder. Set `license_file` too when the upstream wording differs from the template, such as a named organisation in BSD-3-Clause.
 - The header's licence field holds 31 characters. A `WITH` exception does not fit: write the licence's id and put the exception in its `license_file`.
 - The Notice page starts with the copyright lines, the licence and the repository. The package's `notice` follows, then one paragraph per part and a pointer to the Licence page.
 - The Licence page starts with the package licence. Other licence texts follow from smallest to largest. Each section shows the text's title, the names it covers with their copyright lines, then the text.
