@@ -24,6 +24,7 @@
 #include "ext.h"
 #include "assets.h"
 #include "flat_cover.h"
+#include "fonts.h"
 #include "latch.h"
 #include "look.h"
 #include "lz.h"
@@ -59,6 +60,8 @@ static const struct rv_setting settings[] = {
                       menu_covers_labels, .captions = menu_covers_captions),
     RV_SETTING_CHOICE(KEY_NOW_PLAYING_COVER, RV_TEXT(now_playing_cover), NP_COVER_THEME,
                       now_playing_cover_labels, .captions = now_playing_cover_captions),
+    RV_SETTING_CHOICE(KEY_FONT, RV_TEXT(font, label), FONT_THEME, font_labels,
+                      .captions = font_captions, .caption_text = fonts_caption),
     RV_SETTING_BOOL(KEY_AVAILABLE, 0, 1),
 };
 
@@ -132,6 +135,11 @@ static void setting_changed(uint16_t key)
         migrate_switch(self, first_load, KEY_DARK, 0x4b524144, 0x314b5244, DARK_ON,
                        DARK_OFF, RV_SETTING_TYPE_INT);
         importing = 0;
+        if (first_load) {
+            memset(id, 0, sizeof id);
+            rv_setting_read(self, KEY_THEME, id, sizeof id - 1);
+            fonts_boot(id, rv_setting_get_int(self, KEY_FONT) == FONT_THEME);
+        }
         first_load = 0;
     }
     if (key == RV_SETTING_KEY_ALL || key == KEY_DARK)
@@ -215,6 +223,7 @@ static const struct rv_row rows[] = {
     RV_ROW_SETTING(RV_TEXT(menu_covers), KEY_MENU_COVERS, .id = "menu-covers"),
     RV_ROW_SETTING(RV_TEXT(now_playing_cover), KEY_NOW_PLAYING_COVER,
                    .id = "now-playing-cover"),
+    RV_ROW_SETTING(RV_TEXT(font, label), KEY_FONT, .id = "font"),
 };
 static const struct rv_pane panes[] = {
     {.caption_text = theme_caption, .bitmap = RV_BITMAP("settings-theme")},
@@ -222,6 +231,7 @@ static const struct rv_pane panes[] = {
     {.caption_text = dark_pane, .bitmap = RV_BITMAP("settings-moon")},
     {.caption_setting = KEY_MENU_COVERS, .bitmap = RV_BITMAP("settings-covers")},
     {.caption_setting = KEY_NOW_PLAYING_COVER, .bitmap = RV_BITMAP("settings-cover")},
+    {.caption_setting = KEY_FONT, .bitmap = RV_BITMAP("settings-font")},
 };
 static const struct rv_screen screens[] = {
     RV_SCREEN_LIST_PANES("appearance", RV_TEXT(appearance), rows, panes),

@@ -3,6 +3,7 @@
 #include "theme.h"
 #include "crc.h"
 #include "ext.h"
+#include "fonts.h"
 #include "pixel.h"
 #include "rv_libc.h"
 #include <stddef.h>
@@ -120,6 +121,8 @@ static int header_look(const uint8_t *header, const char *id, struct look *look)
     memcpy(look->id, header + RVT_HEADER_ID, RVT_ID_BYTES);
     memcpy(look->name, header + RVT_HEADER_NAME, RVT_NAME_BYTES);
     look->appearances = le32(header + RVT_HEADER_APPEARANCES);
+    look->fonts = (le32(header + RVT_HEADER_FONT_REGULAR_BYTES) ? 1u << FONT_REGULAR : 0) |
+                  (le32(header + RVT_HEADER_FONT_BOLD_BYTES) ? 1u << FONT_BOLD : 0);
     look->header_crc = le32(header + RVT_HEADER_CRC);
     return 1;
 }
@@ -184,6 +187,27 @@ int look_pack_place(struct rv_file *file, struct look *look, struct pack_place *
 {
     uint8_t header[RVT_HEADER_BYTES];
     return header_read(file, header) && look_header_place(header, look, pack);
+}
+
+int theme_font(const char *id, uint32_t font, struct rv_file **file, uint32_t *offset,
+               uint32_t *bytes, uint32_t *crc)
+{
+    uint8_t header[RVT_HEADER_BYTES];
+    if (!id[0] || !id_valid(id) || !theme_file_open(id, file))
+        return 0;
+    const uint8_t *field = header + RVT_HEADER_FONT_REGULAR_OFFSET +
+                           font * (RVT_HEADER_FONT_BOLD_OFFSET - RVT_HEADER_FONT_REGULAR_OFFSET);
+    if (header_read(*file, header) && !memcmp(header + RVT_HEADER_ID, id, RVT_ID_BYTES)) {
+        *offset = le32(field);
+        *bytes = le32(field + 4);
+        *crc = le32(header + RVT_HEADER_CRC);
+        if (*offset && *offset % 4 == 0 &&
+            *offset >= le16(header + RVT_HEADER_HEADER_BYTES) && *bytes &&
+            *bytes <= RVT_FONT_MAX && *bytes <= 0xffffffffu - *offset)
+            return 1;
+    }
+    rv_file_close(self, *file);
+    return 0;
 }
 
 int theme_file_matches(const char *id, uint32_t crc)

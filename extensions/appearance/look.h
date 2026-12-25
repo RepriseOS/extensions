@@ -15,6 +15,7 @@ struct look {
     char id[RVT_ID_BYTES]; /* empty for Classic */
     char name[RVT_NAME_BYTES];
     uint32_t appearances; /* RVT_APPEARANCE_* bits the theme file has */
+    uint32_t fonts;       /* bit FONT_REGULAR, FONT_BOLD: the fonts it has */
     int dark;
     unsigned accent;
     uint32_t header_crc; /* the header checksum word of the look's file */

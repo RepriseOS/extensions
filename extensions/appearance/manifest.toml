@@ -1,11 +1,11 @@
 id = "appearance"
 name = "Appearance"
 description = "Dark Mode, Accent and themes that recolour the screens and replace the artwork."
-version = "0.2.2"
+version = "0.3.0"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.26"
+api = "2.35"
 stability = "beta"
 category = "system"
 content = "Themes"
@@ -20,6 +20,13 @@ trigger = "always"
 [[module]]
 name = "switch"
 trigger = "manual"
+
+[[site]]
+name = "font_open"
+address = "SITE_FontFile_Construct_FT_New_Face_call"
+expected = 0xebfabc34
+kind = "call"
+argc = 4
 
 [[asset]]
 name = "settings-appearance"
@@ -49,6 +56,11 @@ kind = "icon"
 [[asset]]
 name = "settings-cover"
 file = "assets/settings-cover.png"
+kind = "icon"
+
+[[asset]]
+name = "settings-font"
+file = "assets/settings-font.png"
 kind = "icon"
 
 [[asset]]

@@ -46,6 +46,11 @@ int look_pack_place(struct rv_file *file, struct look *look, struct pack_place *
 /* look_pack_place's checks on a header already read whole. */
 int look_header_place(const uint8_t *header, struct look *look,
                       struct pack_place *pack);
+/* Opens theme `id` and places its font `font` (0 regular, 1 bold), with the
+ * header checksum word in *crc: the file is the caller's to close. 0 without
+ * the theme or that font. */
+int theme_font(const char *id, uint32_t font, struct rv_file **file, uint32_t *offset,
+               uint32_t *bytes, uint32_t *crc);
 /* Whether theme `id`'s file is still the one whose header checksum is `crc`. */
 int theme_file_matches(const char *id, uint32_t crc);
 

@@ -2,7 +2,7 @@
 
 Derives from the core's former Dark Mode (payload/dark_mode.c, 01c89f6) by lgreitis and Alex Ball (alexballvideos-netizen). The Classic theme's dark background is the core's former themes/dark/background-dark-image.png by lgreitis.
 
-Adds Settings > Appearance, after Brightness, with five rows:
+Adds Settings > Appearance, after Brightness, with six rows:
 
 | Row | Does |
 |---|---|
@@ -11,16 +11,19 @@ Adds Settings > Appearance, after Brightness, with five rows:
 | Dark Mode | turns the look dark: Auto, On or Off |
 | Menu Covers | shows the highlighted row's cover in the Main and Music menus. Its Theme value uses the theme's choice, on for Classic. Off also frees the covers these menus keep in memory |
 | Now Playing Cover | shows the Now Playing cover tilted with its reflection, or flat. Its Theme value uses the theme's choice, tilted for Classic |
+| Font | draws text in the theme's font or in Helvetica. A change applies after a restart |
 
 Turning Menu Covers back on offers a library reload. Reload shows the covers right away. Later reloads once the main menu has sat a minute with nothing playing.
 
-Other extensions can add rows after any of these. Their ids are `theme`, `accent`, `dark-mode`, `menu-covers` and `now-playing-cover`. Night Shift's row follows Dark Mode.
+Other extensions can add rows after any of these. Their ids are `theme`, `accent`, `dark-mode`, `menu-covers`, `now-playing-cover` and `font`. Night Shift's row follows Dark Mode.
 
 ## Themes
 
 Themes are `<id>.rvt` files in `/Reprise/Themes/`. Build them with the compiler in the [themes directory](../../themes/README.md), which also holds the Classic theme. The Theme row lists Classic and up to 64 themes by name. A theme with the id `classic` is skipped.
 
 A theme may have a light appearance, a dark one or both. With only one, Dark Mode shows that one and the pane says "Theme only supports dark mode" or "Theme only supports light mode". If the chosen theme's file is missing, Classic shows and Theme says "Theme unavailable". The theme returns once the file is back.
+
+A theme may have its own font. Font on Theme draws the text of the menus and screens in it from the next restart. The theme's bold font draws bold text; without one, bold text stays Helvetica Bold. Characters the font lacks draw in Helvetica. Glyphs of a larger font take more memory. Font on Helvetica keeps Apple's font.
 
 If a theme fails to load, the row you changed shows the error. Turning the extension off restores the stock look.
 
@@ -57,4 +60,4 @@ The accents are Blue, Teal, Green, Yellow, Orange, Red, Pink, Purple, Graphite a
 |---|---|
 | Default | off |
 | Memory | the main module; more while a theme is on, while the look changes and while the Theme list is open |
-| Settings | theme, Accent, Dark Mode, Menu Covers, Now Playing Cover |
+| Settings | theme, Accent, Dark Mode, Menu Covers, Now Playing Cover, Font |
