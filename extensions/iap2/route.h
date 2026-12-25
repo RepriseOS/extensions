@@ -10,6 +10,9 @@
  * at a missed deadline, or when the car resets USB or starts over during iAP2
  * twice, or when it stops reading. Then the detect goes unanswered for the
  * rest of the plug and USB reconnects.
+ * iAP2 that was up for ten seconds works with this car. When it stalls later,
+ * USB reconnects and the next detect gets iAP2 again. Two reconnects without
+ * ten good seconds after them end in iAP1.
  * The car falls back to iAP1 on Apple's code. A connection without an iAP
  * message for twenty seconds failed; a detect, a link packet or an iAP1 message
  * later still connects. An interface back within three seconds of
@@ -38,6 +41,7 @@ enum route_why {
     WHY_NO_MESSAGES,
     WHY_DETECTS,
     WHY_BLOCKED,
+    WHY_DEAF,
 };
 
 /* What the caller does after a call, as bits. */
@@ -60,17 +64,22 @@ enum {
     ROUTE_FAILED_PLUG_US = 60000000, /* the car's next try after a failed iAP2 */
     ROUTE_RECONNECT_US = 30000000, /* a head unit can take long to enumerate again */
     ROUTE_ATTEMPTS = 2,
+    ROUTE_WORKS_MS = 10000,
 };
 
 /* The link's state at a tick. */
 struct route_link {
-    uint8_t up, authenticated, identified, exhausted;
+    uint8_t up, authenticated, identified, exhausted, deaf;
+    uint32_t heard_ms; /* the last sign that the car hears the iPod */
 };
 
 struct route_state {
     uint8_t route;
     uint8_t fallback;     /* the detect goes unanswered on this plug */
     uint8_t attempts;     /* iAP2 connections the car ended while iAP2 was not up */
+    uint8_t works;        /* iAP2 was up for ROUTE_WORKS_MS on this plug */
+    uint8_t recoveries;   /* reconnects for iAP2 since then */
+    uint8_t reconnect_due; /* USB is about to reconnect: the car's packets start nothing */
     uint8_t restarts;     /* detects after the link was up, before it identified */
     uint8_t reconnecting; /* the next interface follows a reconnect */
     uint8_t started, link_up, authenticated, exhausted, link_resets;
@@ -80,7 +89,7 @@ struct route_state {
     uint8_t detect_due;   /* the next tick stamps detect_ms */
     uint32_t inactive_us, reconnect_us;
     uint32_t ended_us; /* the last connection ended */
-    uint32_t started_ms, detect_ms, link_up_ms;
+    uint32_t started_ms, detect_ms, link_up_ms, up_ms;
     uint32_t passed;      /* Apple's message count at the start */
 };
 
@@ -103,7 +112,8 @@ uint32_t route_link_packet(struct route_state *r);
  * With the cable in, a plug where iAP2 failed goes on. */
 void route_idle(struct route_state *r, uint32_t us, int cable);
 
-/* UI task: the car did not read what the iPod sent, and USB reconnects. */
+/* UI task: the car did not read what the iPod sent, and USB reconnects. The
+ * protocol after it follows the rule for stalls. */
 void route_blocked(struct route_state *r);
 
 /* The English text of a reason, for the log. */

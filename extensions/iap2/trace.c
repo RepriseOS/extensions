@@ -124,8 +124,8 @@ void trace_format(const struct trace_entry *e, char *out, uint32_t capacity, uin
         rv_format(out, capacity, "%s %s", s, e->a < 6 ? routes[e->a] : "?");
         break;
     case TRACE_STALL:
-        rv_format(out, capacity, "%s iAP2 stalled: %s, reconnecting for iAP1", s,
-                  route_why_text((uint8_t)e->a));
+        rv_format(out, capacity, "%s iAP2 stalled: %s, reconnecting for %s", s,
+                  route_why_text((uint8_t)e->a), d[0] ? "iAP2" : "iAP1");
         break;
     case TRACE_SKIPPED:
         rv_format(out, capacity, "%s [%u events left out]", s, e->a);

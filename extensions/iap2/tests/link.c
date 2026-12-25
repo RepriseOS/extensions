@@ -2062,8 +2062,119 @@ static void test_syn_limits_and_handshakes(void)
     printf("PASS: test_syn_limits_and_handshakes\n");
 }
 
+/* The link of a 2023 Ram 1500: window 4, 2 s and 30 retries, an ACK for each
+ * packet. */
+static void uconnect_link(struct iap2_link *link)
+{
+    static const uint8_t syn[] = {1, 4, 0x04, 0x00, 0x07, 0xd0, 0x03, 0xe8, 30, 1, 10, 0, 1, 11, 2, 1};
+    uint8_t wire[128];
+    size_t len = 0;
+    const uint8_t *frame;
+    struct iap2_link_rx_result rx;
+    assert(iap2_link_init(link, 4096) == IAP2_STATUS_OK);
+    build_test_packet(wire, sizeof wire, IAP2_CTL_SYN, 100, 0, 0, syn, sizeof syn, &len);
+    assert(iap2_link_receive_packet(link, wire, len, &rx) == IAP2_STATUS_OK);
+    iap2_link_peek_tx(link, &frame, &len);
+    iap2_link_finish_tx(link, true);
+    build_test_packet(wire, sizeof wire, IAP2_CTL_ACK, 100, 1, 0, NULL, 0, &len);
+    assert(iap2_link_receive_packet(link, wire, len, &rx) == IAP2_STATUS_OK);
+    assert(link->link_up);
+}
+
+static void send_all(struct iap2_link *link)
+{
+    const uint8_t *frame;
+    size_t len;
+    while (iap2_link_peek_tx(link, &frame, &len) == IAP2_STATUS_OK && frame)
+        iap2_link_finish_tx(link, true);
+}
+
+/* Runs 20 s with a packet from the iPod every `send` ms. The car sends one packet
+ * again every `resend` ms, 0 for never, and acknowledges all every `ack` ms.
+ * Returns when the link went down. */
+static uint32_t run_uconnect(struct iap2_link *link, uint32_t send, uint32_t resend, uint32_t ack)
+{
+    uconnect_link(link);
+    uint8_t wire[64], byte = 0x55;
+    size_t len;
+    struct iap2_link_rx_result rx;
+    for (uint32_t ms = 20; ms < 20000; ms += 20) {
+        if (resend && ms % resend == 0) {
+            build_test_packet(wire, sizeof wire, IAP2_CTL_ACK, 101, link->last_ack, 10, &byte, 1, &len);
+            assert(iap2_link_receive_packet(link, wire, len, &rx) == IAP2_STATUS_OK);
+        }
+        if (ack && ms % ack == 0) {
+            build_test_packet(wire, sizeof wire, IAP2_CTL_ACK, 101, link->highest_sent_seq, 0, NULL, 0, &len);
+            assert(iap2_link_receive_packet(link, wire, len, &rx) == IAP2_STATUS_OK);
+        }
+        if (send && ms % send == 0 && link->count < 4)
+            assert(iap2_link_queue_payload(link, 10, &byte, 1) == IAP2_STATUS_OK);
+        iap2_link_tick(link, ms);
+        send_all(link);
+        if (!link->link_up)
+            return ms;
+    }
+    return 0;
+}
+
+static void test_deaf_car(void)
+{
+    static struct iap2_link link;
+    uint32_t at = run_uconnect(&link, 500, 2000, 0);
+    assert(at >= 8000 && at <= 9100);
+    assert(link.timeout_exhausted && link.deaf && link.lost.deaf);
+    assert(link.lost.acked == 1 && link.lost.sent == 5 && link.lost.heard == 101);
+    assert(link.lost.waiting == 4 && link.lost.resent == 3 && link.lost.sends >= 4);
+    /* A parked car reads nothing and sends nothing. */
+    assert(run_uconnect(&link, 500, 0, 0) == 0 && !link.deaf);
+    /* A car that loses ACKs, and still gets some. */
+    assert(run_uconnect(&link, 500, 500, 6000) == 0 && !link.deaf);
+    /* The iPod has nothing to say. */
+    at = run_uconnect(&link, 0, 2000, 0);
+    assert(at >= 12000 && at <= 12100 && link.deaf && link.lost.waiting == 0);
+    /* Three resends long ago, then a packet nobody acknowledges. */
+    static const uint32_t quiet[] = {600000, 604000, 608100, 612000};
+    uint8_t wire[64], byte = 0x55;
+    size_t len;
+    struct iap2_link_rx_result rx;
+    uconnect_link(&link);
+    iap2_link_tick(&link, 100);
+    for (int i = 0; i < 4; i++) {
+        build_test_packet(wire, sizeof wire, IAP2_CTL_ACK, 101, 1, 10, &byte, 1, &len);
+        assert(iap2_link_receive_packet(&link, wire, len, &rx) == IAP2_STATUS_OK);
+    }
+    assert(link.resent == 3);
+    iap2_link_tick(&link, 599980);
+    assert(iap2_link_queue_payload(&link, 10, &byte, 1) == IAP2_STATUS_OK);
+    for (int i = 0; i < 4; i++) {
+        iap2_link_tick(&link, quiet[i]);
+        send_all(&link);
+        assert(link.link_up);
+    }
+    /* A send left unread for 20 s, then the ACK. */
+    assert(run_uconnect(&link, 500, 0, 0) == 0);
+    link.resent = 3;
+    link.last_resent_ms = 39000;
+    iap2_link_tick(&link, 40000);
+    assert(link.link_up);
+    build_test_packet(wire, sizeof wire, IAP2_CTL_ACK, 101, link.highest_sent_seq, 0, NULL, 0, &len);
+    assert(iap2_link_receive_packet(&link, wire, len, &rx) == IAP2_STATUS_OK);
+    for (uint32_t ms = 40020; ms < 50000; ms += 20)
+        iap2_link_tick(&link, ms);
+    assert(link.link_up);
+    /* Three quick resends long ago. */
+    uconnect_link(&link);
+    link.resent = 3;
+    link.first_resent_ms = 100;
+    link.last_resent_ms = 400;
+    iap2_link_tick(&link, 60000);
+    assert(link.link_up);
+    printf("PASS: test_deaf_car\n");
+}
+
 int main(void)
 {
+    test_deaf_car();
     test_probe_lifecycle();
     test_syn_parameter_validation();
     test_handshake_and_syn_ack();

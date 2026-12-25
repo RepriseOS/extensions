@@ -6,19 +6,23 @@
 
 #include "route.h"
 
-static const struct route_link down = {0, 0, 0, 0};
-static const struct route_link up = {1, 0, 0, 0};
-static const struct route_link authenticated = {1, 1, 0, 0};
-static const struct route_link identified = {1, 1, 1, 0};
+static const struct route_link down = {0, 0, 0, 0, 0, 0};
+static const struct route_link up = {1, 0, 0, 0, 0, 0};
+static const struct route_link authenticated = {1, 1, 0, 0, 0, 0};
+static const struct route_link identified = {1, 1, 1, 0, 0, 0};
 
 /* Ticks every 20 ms from `from` to `to`; the actions of the last one that
  * had any. */
+static uint32_t deaf_since; /* 0: the car hears the iPod */
+
 static uint32_t run(struct route_state *r, uint32_t from, uint32_t to,
                     const struct route_link *l, uint32_t passed)
 {
     uint32_t seen = 0;
     for (uint32_t ms = from; ms <= to; ms += 20) {
-        uint32_t a = route_tick(r, ms, l, passed);
+        struct route_link now = *l;
+        now.heard_ms = deaf_since && ms > deaf_since ? deaf_since : ms;
+        uint32_t a = route_tick(r, ms, &now, passed);
         if (a)
             seen = a;
     }
@@ -102,7 +106,7 @@ static void stalls(void)
 static void link_retries(void)
 {
     struct route_state r;
-    struct route_link l = {1, 1, 0, 1};
+    struct route_link l = {1, 1, 0, 1, 0, 0};
     route_init(&r);
     route_active(&r, 1000000, 0);
     route_detect(&r);
@@ -346,6 +350,87 @@ static void blocked_send(void)
     printf("ok   a car that stops reading gets iAP1\n");
 }
 
+/* One plug: iAP2 up for `ms`, then the car hears nothing. The link notices
+ * after eleven seconds. */
+static uint32_t go_deaf(struct route_state *r, uint32_t ms)
+{
+    struct route_link deaf = {0, 0, 0, 1, 1, ms};
+    assert(route_detect(r) & ACT_ANSWER);
+    deaf_since = ms;
+    assert(run(r, 0, ms + 11000, &identified, 0) == 0);
+    deaf_since = 0;
+    uint32_t actions = route_tick(r, ms + 11020, &deaf, 0);
+    /* The car goes on sending until USB is down. */
+    assert(route_link_packet(r) == 0 && route_detect(r) == 0 && r->route == ROUTE_WAITING);
+    return actions;
+}
+
+static void reconnected(struct route_state *r, uint32_t us)
+{
+    route_reconnecting(r, us, 1);
+    route_inactive(r, us + 100);
+    route_active(r, us + 600000, 0);
+    assert(!r->new_plug);
+}
+
+/* iAP2 that worked comes back after a stall; two reconnects that lead nowhere
+ * end in iAP1. */
+static void recovery(void)
+{
+    const uint32_t again = ACT_RELEASE_TX | ACT_RESET | ACT_RECONNECT;
+    struct route_state r;
+    route_init(&r);
+    route_active(&r, 1000000, 0);
+    for (uint32_t i = 1; i < 6; i++) {
+        assert(go_deaf(&r, ROUTE_WORKS_MS + 100) == again);
+        assert(!r.fallback && r.stall == WHY_DEAF && r.recoveries == 1);
+        reconnected(&r, i * 20000000);
+    }
+    /* A link that ran out of retries, with no new SYN. */
+    route_detect(&r);
+    run(&r, 0, ROUTE_WORKS_MS + 100, &identified, 0);
+    assert(route_tick(&r, 11000, &down, 0) == ACT_MEDIA);
+    assert(run(&r, 11020, 11020 + ROUTE_SYN_MS + 100, &down, 0) == again);
+    assert(!r.fallback && r.stall == WHY_NO_SYN);
+    reconnected(&r, 200000000);
+    /* It identifies and goes deaf at once. */
+    assert(go_deaf(&r, 1000) == again && !r.fallback);
+    reconnected(&r, 220000000);
+    assert(go_deaf(&r, 1000) == again && r.fallback);
+    reconnected(&r, 240000000);
+    assert(route_detect(&r) == 0);
+    /* A send left unread follows the same rule. */
+    route_inactive(&r, 260000000);
+    route_active(&r, 270000000, 0);
+    route_detect(&r);
+    run(&r, 0, ROUTE_WORKS_MS + 100, &identified, 0);
+    route_blocked(&r);
+    assert(!r.fallback && r.recoveries == 1 && route_tick(&r, 20000, &identified, 0) == 0);
+    /* Two sends left unread before it identifies: no USB reset of the car's. */
+    r.recoveries = 0;
+    reconnected(&r, 280000000);
+    for (uint32_t i = 1; i <= ROUTE_ATTEMPTS; i++) {
+        assert(route_detect(&r) & ACT_ANSWER);
+        run(&r, 0, 500, &up, 0);
+        route_blocked(&r);
+        assert(!r.fallback && r.recoveries == i);
+        reconnected(&r, 280000000 + i * 10000000);
+        assert(!r.fallback && r.stall == WHY_BLOCKED && !r.attempts);
+    }
+    /* A reconnect that USB refused leaves the car its next try. */
+    route_init(&r);
+    route_active(&r, 1000000, 0);
+    assert(go_deaf(&r, ROUTE_WORKS_MS + 100) == again);
+    route_reconnecting(&r, 2000000, 0);
+    assert(route_detect(&r) & ACT_ANSWER);
+    /* The next plug starts over. */
+    route_inactive(&r, 300000000);
+    route_active(&r, 300000000 + ROUTE_SAME_PLUG_US + 1, 0);
+    assert(r.new_plug && !r.works && !r.recoveries);
+    assert(go_deaf(&r, 1000) == again && r.fallback);
+    printf("ok   iAP2 that worked reconnects as iAP2\n");
+}
+
 int main(void)
 {
     iap2_car();
@@ -369,6 +454,7 @@ int main(void)
     old_failures_expire();
     repeated_detects();
     blocked_send();
+    recovery();
     printf("iAP2 route tests passed\n");
     return 0;
 }

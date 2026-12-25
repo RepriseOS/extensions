@@ -19,7 +19,8 @@ enum trace_kind {
     TRACE_MESSAGE_TX,
     TRACE_BAD,      /* a: bytes of a claimed message the link rejected; data: its first bytes */
     TRACE_ROUTE,    /* a: enum route, the protocol the connection runs */
-    TRACE_STALL,    /* a: enum route_why, why iAP2 stalled */
+    TRACE_STALL,    /* a: enum route_why, why iAP2 stalled; data: 1 when USB
+                    * reconnects for iAP2 again */
     TRACE_FAILED,   /* a: enum route_why */
     TRACE_SKIPPED,  /* a: events the ring dropped between the first and the newest */
 };

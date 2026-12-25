@@ -89,6 +89,7 @@ static void reset_session(struct iap2_link *link)
     link->highest_sent_seq = link->my_seq;
     link->has_deferred_ack = false;
     link->deferred_ack = 0;
+    link->resent = 0;
 
     if (link->tx_in_flight) {
         link->tx_stale = true;
@@ -142,7 +143,7 @@ void iap2_link_disconnect(struct iap2_link *link)
     link->syn_seq = 0;
     link->last_ack = 1;
     link->highest_sent_seq = 1;
-    link->timeout_exhausted = false;
+    link->timeout_exhausted = link->deaf = false;
     link->control_session = 0;
     link->file_session = 0;
     link->window = 1;
@@ -190,7 +191,7 @@ iap2_status_t iap2_link_handle_probe(struct iap2_link *link)
         return IAP2_STATUS_INVALID_ARG;
     }
     reset_session(link);
-    link->timeout_exhausted = false;
+    link->timeout_exhausted = link->deaf = false;
     link->pending |= IAP2_LINK_PENDING_ECHO;
     return IAP2_STATUS_OK;
 }
@@ -360,7 +361,7 @@ static iap2_status_t take_syn(struct iap2_link *link,
     link->last_sent_peer_ack = seq;
     link->last_ack = link->my_seq;
     link->highest_sent_seq = link->my_seq;
-    link->timeout_exhausted = false;
+    link->timeout_exhausted = link->deaf = false;
     link->syn_ack_sent = false;
     link->control_session = ps.ctrl_id;
     link->file_session = ps.file_id;
@@ -409,6 +410,8 @@ static void take_ack(struct iap2_link *link, uint8_t ack)
 
     if (delta > 0 && delta <= span) {
         link->last_ack = ack;
+        link->resent = 0;
+        link->heard_ms = link->last_now_ms;
         drop_acked(link);
         return;
     }
@@ -561,6 +564,9 @@ iap2_status_t iap2_link_receive_packet(struct iap2_link *link,
         bool gap = ahead != 0 && ahead < 128 && link->max_sends <= 1;
         if (link->link_up && (ahead == 0 || gap)) {
             link->peer_seq = seq;
+            /* A new packet, with none of the iPod's waiting: the car goes on. */
+            if (link->count == 0)
+                link->resent = 0;
             if (gap) {
                 link->rx_gaps++;
                 out_result->gap = true;
@@ -589,6 +595,9 @@ iap2_status_t iap2_link_receive_packet(struct iap2_link *link,
             }
         } else if (link->link_up && (uint8_t)(link->peer_seq - seq) < 128) {
             /* A resent packet: the car missed the ACK. */
+            if (link->resent++ == 0)
+                link->first_resent_ms = link->last_now_ms;
+            link->last_resent_ms = link->last_now_ms;
             link->pending |= IAP2_LINK_PENDING_ACK;
             link->ack_req_seq++;
         }
@@ -598,13 +607,36 @@ iap2_status_t iap2_link_receive_packet(struct iap2_link *link,
     return IAP2_STATUS_OK;
 }
 
+static void lose(struct iap2_link *link, const struct iap2_link_slot *oldest, bool deaf)
+{
+    link->lost = (struct iap2_link_lost){
+        .deaf = deaf,
+        .acked = link->last_ack,
+        .sent = link->highest_sent_seq,
+        .heard = link->peer_seq,
+        .waiting = (uint16_t)link->count,
+        .sends = oldest ? oldest->tries : 0,
+        .resent = link->resent,
+        .silent_ms = link->last_now_ms - (oldest ? oldest->first_ms : link->first_resent_ms),
+    };
+    iap2_link_reset(link);
+    link->timeout_exhausted = true;
+    link->deaf = deaf;
+    link->pending |= IAP2_LINK_PENDING_RST;
+}
+
 iap2_status_t iap2_link_tick(struct iap2_link *link, uint32_t now_ms)
 {
     if (!link) {
         return IAP2_STATUS_INVALID_ARG;
     }
 
+    if (now_ms - link->last_now_ms > IAP2_LINK_GAP_MS)
+        link->gap_ms = now_ms;
     link->last_now_ms = now_ms;
+    if (link->count == 0 && link->resent == 0)
+        link->heard_ms = now_ms;
+    bool steady = now_ms - link->gap_ms >= IAP2_LINK_GRACE_MS;
 
     if (link->unacked > 0 && link->cack_ms > 0) {
         if (link_time_after_eq(now_ms, link->unacked_since_ms + link->cack_ms)) {
@@ -613,7 +645,20 @@ iap2_status_t iap2_link_tick(struct iap2_link *link, uint32_t now_ms)
         }
     }
 
+    if (steady && link->link_up && link->count == 0 && link->resent >= IAP2_LINK_DEAF_RESENT &&
+        link->last_resent_ms - link->first_resent_ms >= IAP2_LINK_DEAF_MS) {
+        lose(link, NULL, true);
+        return IAP2_STATUS_OK;
+    }
+
     if (link->link_up && link->count > 0 && link->rto_ms > 0) {
+        const struct iap2_link_slot *oldest = &link->slots[link->head];
+        if (steady && oldest->tries > 1 && link->resent >= IAP2_LINK_DEAF_RESENT &&
+            now_ms - link->last_resent_ms < IAP2_LINK_DEAF_RECENT_MS &&
+            link_time_after_eq(now_ms, oldest->first_ms + IAP2_LINK_DEAF_MS)) {
+            lose(link, oldest, true);
+            return IAP2_STATUS_OK;
+        }
         unsigned limit = link->count < link->window ? link->count : link->window;
         for (unsigned i = 0; i < limit; i++) {
             struct iap2_link_slot *s = &link->slots[(link->head + i) % IAP2_LINK_MAX_SLOTS];
@@ -623,9 +668,7 @@ iap2_status_t iap2_link_tick(struct iap2_link *link, uint32_t now_ms)
             if (s->tries > 0 && !s->queued && !s->in_flight) {
                 if (link_time_after_eq(now_ms, s->sent_ms + link->rto_ms)) {
                     if (s->tries >= link->max_sends) {
-                        iap2_link_reset(link);
-                        link->timeout_exhausted = true;
-                        link->pending |= IAP2_LINK_PENDING_RST;
+                        lose(link, s, false);
                         break;
                     } else {
                         s->queued = true;
@@ -951,6 +994,9 @@ iap2_status_t iap2_link_finish_tx(struct iap2_link *link, bool success)
                 s->queued = false;
                 if (s->tries == 0) {
                     link->highest_sent_seq = s->seq;
+                    s->first_ms = link->last_now_ms;
+                    if (s == &link->slots[link->head])
+                        link->resent = 0; /* counted from the oldest packet on */
                 }
                 s->tries++;
                 s->sent_ms = link->last_now_ms;
