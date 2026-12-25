@@ -139,7 +139,7 @@ def run(*expected, fail=False, **env):
     result = subprocess.run(
         [exe, root], env={**os.environ, **env}, text=True, stdout=subprocess.PIPE
     )
-    assert result.returncode == int(fail), result.stdout
+    assert result.returncode == int(fail), (result.returncode, result.stdout)
     for field in expected:
         assert field in result.stdout.split(), (field, result.stdout)
     return result.stdout.strip()
@@ -175,25 +175,30 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     subprocess.run([volume], check=True)
     print("Folder Sync HFS+ and FAT32 volume checks passed")
 
-    subprocess.run(
-        [
-            *compiler,
-            f"-I{extension.parent / 'codec'}",
-            f"-I{flac_src}",
-            f"-iquote{flac_src / 'include'}",
-            f"-I{flac_src / 'libffmpegFLAC'}",
-            f"-I{wav_src}",
-            flac_src / "flac.c",
-            wav_src / "wav.c",
-            extension / "libsync.c",
-            extension / "covers.c",
-            extension / "jpeg/tjpgd.c",
-            extension / "tests/host.c",
-            "-o",
-            exe,
-        ],
-        check=True,
-    )
+    small_batches = root / "host-small-batches"
+    builds = []
+    for target, flags in ((exe, []), (small_batches, ["-DCOVER_BATCH=2"])):
+        builds.append(subprocess.Popen(
+            [
+                *compiler,
+                *flags,
+                f"-I{extension.parent / 'codec'}",
+                f"-I{flac_src}",
+                f"-iquote{flac_src / 'include'}",
+                f"-I{flac_src / 'libffmpegFLAC'}",
+                f"-I{wav_src}",
+                flac_src / "flac.c",
+                wav_src / "wav.c",
+                extension / "libsync.c",
+                extension / "covers.c",
+                extension / "jpeg/tjpgd.c",
+                extension / "tests/host.c",
+                "-o",
+                target,
+            ]
+        ))
+    for build in builds:
+        assert build.wait() == 0, build.args
 
     # The pending path fills the 1024-byte buffer without room for the terminator.
     long_root = "x" * (1024 - len("/iPod_Control/iTunes/Play Counts.rfs-pending"))
@@ -219,7 +224,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     assert any(first[0x58:0x6C])
     ids = [first[pos : pos + 8] for pos in (0x18, 0x24, 0x48)]
     assert len(set(ids)) == 3 and bytes(8) not in ids
-    run("kept=1", "wrote=0", EJECT="1")
+    run("kept=1", "wrote=0")
     assert db.read_bytes() == first
     wav(music / "Second.wav")
     run("kept=1", "added=1", "verified=1", CHECK_IMAGE="1", SIGNED_IMAGE="1")
@@ -248,7 +253,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     lists = root / "Playlists"
     lists.mkdir()
     (lists / "Mix.m3u").write_text("/Music/First.wav\n")
-    run("added=2", "playlists=1", "verified=1", "wrote=1", EJECT="1")
+    run("added=2", "playlists=1", "verified=1", "wrote=1")
     assert not staged.exists() and not backup.exists()
     data = db.read_bytes()
     assert data.count(b"mhyp") == 4
@@ -268,22 +273,11 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     music.mkdir()
     wav(music / "First.wav")
     flac(music / "Desktop.flac")
-    reboot = root / "iPod_Control/Device/RepriseReboot1.req"
-    reboot.parent.mkdir()
-    reboot.write_bytes(b"RBR1")
-    run("reboot=1", EJECT="1")
-    assert db.read_bytes() == library() and reboot.read_bytes() == b"RBR1"
     run("wrote=0", "db_reads=2", "mismatch", fail=True, DB_BAD_READS="2")
     assert db.read_bytes() == library()
     run("added=2", "verified=1", "progress=2/2", "db_reads=2", DB_BAD_READS="1")
-    assert reboot.read_bytes() == b"RBR1"
-    for invalid in (b"", b"RBR", b"RBR2", b"RBR1\n"):
-        reboot.write_bytes(invalid)
-        run("tracks=2", EJECT="1")
-        assert reboot.read_bytes() == invalid
-    reboot.unlink()
-    run("wrote=0", "probes=0", EJECT="1")
-    print("Reboot request and manual sync checks passed")
+    run("wrote=0", "probes=0")
+    print("Database readback retry passed")
     original = db.read_bytes()
     run("wrote=0", "removed=0", fail=True, PARTIAL="1")
     assert db.read_bytes() == original
@@ -329,6 +323,11 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     changes = counts.read_bytes()
     run(fail=True, FAIL_SWAP="1")
     assert counts.read_bytes() == changes and db.read_bytes() == data
+    # A failed read that the firmware reports as "not found" changes nothing.
+    for path in ("Play Counts", "iTunesDB"):
+        run("wrote=0", fail=True, MISSING_OPEN=path)
+        assert "does not confirm" in log.read_text()
+        assert counts.read_bytes() == changes and db.read_bytes() == data
     db.rename(db.with_suffix(".rfs-old"))
     counts.rename(pending)
     run("moved=1", "verified=1", "tracks=2", "playlists=1")
@@ -706,6 +705,53 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     assert "cannot confirm deletion" in log.read_text()
     print("Native CESU-8, strict logs, Windows paths and folder recovery passed")
 
+    root = original_root / "moves"
+    db = root / "iPod_Control/iTunes/iTunesDB"
+    counts = db.with_name("Play Counts")
+    log = SyncLog(root)
+    for name, fault in (
+        ("file", {"FAIL_OPEN": "C/One.wav"}),
+        ("folder", {"FAIL_DIR": "/Music/C"}),
+    ):
+        shutil.rmtree(root, ignore_errors=True)
+        log.parent.mkdir(parents=True)
+        for folder in ("A", "B", "C"):
+            (root / "Music" / folder).mkdir(parents=True)
+        wav(root / "Music/A/One.wav")
+        wav(root / "Music/B/Two.wav", rate=48000)
+        wav(root / "Music/B/Three.wav", channels=1)
+        run("added=3")
+        before = db.read_bytes()
+        (root / "Music/A/One.wav").rename(root / "Music/C/One.wav")
+        (root / "Music/B/Three.wav").unlink()
+        run(f"removed={0 if name == 'folder' else 1}", "added=0", "moved=0", **fault)
+        run("moved=1", "added=0", f"removed={1 if name == 'folder' else 0}")
+        after = db.read_bytes()
+        ids = [struct.unpack_from("<Q", row, 0x70)[0] for row in before.split(b"mhit")[1:]]
+        kept = [struct.unpack_from("<Q", row, 0x70)[0] for row in after.split(b"mhit")[1:]]
+        assert len(kept) == 2 and set(kept) < set(ids), name
+        run("wrote=0", "kept=2")
+
+    # Two songs of one size: the readable one is matched, the unread one waits.
+    shutil.rmtree(root)
+    log.parent.mkdir(parents=True)
+    (root / "Music/A").mkdir(parents=True)
+    wav(root / "Music/A/One.wav")
+    wav(root / "Music/A/Two.wav")
+    run("added=2")
+    ids = {row[0x70:0x78] for row in db.read_bytes().split(b"mhit")[1:]}
+    (root / "Music/A").rename(root / "Music/C")
+    run("moved=1", "added=0", "removed=0", "skipped=1", FAIL_OPEN="C/One.wav")
+    run("moved=1", "added=0", "removed=0")
+    assert {row[0x70:0x78] for row in db.read_bytes().split(b"mhit")[1:]} == ids
+
+    # A readable file that is no media keeps no deleted song.
+    size = (root / "Music/C/One.wav").stat().st_size
+    (root / "Music/C/One.wav").unlink()
+    (root / "Music/C/Broken.wav").write_bytes(b"x" * size)
+    run("removed=1", "added=0", "skipped=1")
+    print("Moves into an unread file or folder keep their history")
+
     root = original_root / "short-names"
     album = root / "Music"
     album.mkdir(parents=True)
@@ -842,7 +888,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
         if count == 4000:
             run("wrote=0", SIGN="1")
             desktop = db.read_bytes()
-        run("wrote=0", f"tracks={count}", EJECT="1", MB="3")
+        run("wrote=0", f"tracks={count}", MB="3")
         assert db.read_bytes() == desktop
         folder = root / "Music/One"
         folder.mkdir(parents=True)
@@ -1055,6 +1101,74 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     assert "Unsupported artwork index" in run("added=1", "verified=1")
     assert index.read_bytes() == invalid
     print("Mixed embedded covers, legacy migration and partial Classic indexes passed")
+
+    # Two covers fit a batch: one sync writes all six and tries the damaged one once.
+    root = original_root / "artwork-batches"
+    db = root / "iPod_Control/iTunes/iTunesDB"
+    index = root / "iPod_Control/Artwork/ArtworkDB"
+    for i in range(7):
+        folder = root / f"Music/{i}"
+        folder.mkdir(parents=True)
+        wav(folder / "Track.wav")
+        (folder / "cover.jpg").write_bytes(b"damaged" if i == 2 else jpeg)
+    full, exe = exe, small_batches
+    run("added=7", "artwork=7/7", "verified=1")
+    ids = cover_ids()
+    assert ids.count(0) == 1 and len(set(ids)) == 7
+    assert index.read_bytes().count(b"mhii") == 6
+    assert len(list(index.parent.glob("F1060_*.ithmb"))) == 3
+    run("wrote=0", "artwork=0/0")
+    exe = full
+    run("wrote=0", "artwork=0/0")
+    (root / "Music/7").mkdir()
+    wav(root / "Music/7/Track.wav")
+    (root / "Music/7/cover.jpg").write_bytes(jpeg)
+    before = index.read_bytes()
+    run("added=1", "artwork=0/1", "verified=1", MISSING_OPEN="ArtworkDB")
+    assert index.read_bytes() == before
+    run("wrote=1", "artwork=1/1")
+    assert cover_ids().count(0) == 1
+    print("Artwork in batches passed")
+
+    # A computer takes the disk at any point. The old library stays, or the new
+    # one goes in with the covers so far, and the next sync does the rest.
+    base = original_root / "stop"
+    for i in range(6):
+        folder = base / f"Music/{i}"
+        folder.mkdir(parents=True)
+        wav(folder / "Track.wav")
+        (folder / "cover.jpg").write_bytes(jpeg)
+        if i == 1:
+            root = base
+            run("added=2", "artwork=2/2", "verified=1")
+    (base / "Music/0/Track.wav").rename(base / "Music/0/Moved.wav")
+    before = (base / "iPod_Control/iTunes/iTunesDB").read_bytes()
+    ended = partial = at = 0
+    while True:
+        at += 1
+        root = original_root / "stopped"
+        shutil.copytree(base, root)
+        db = root / "iPod_Control/iTunes/iTunesDB"
+        result = subprocess.run([exe, root], env={**os.environ, "STOP_AT": str(at)},
+                                text=True, stdout=subprocess.PIPE)
+        stopped = "Stopped," in result.stdout
+        incomplete = "Artwork continues" in result.stdout
+        assert result.returncode == int(stopped), result.stdout
+        assert (db.read_bytes() == before) == stopped, (at, result.stdout)
+        assert not list(root.rglob("*.rfs-new")), at
+        if stopped or incomplete:
+            assert not (stopped and partial), "stopped after artwork began"
+            ended += stopped
+            partial += incomplete
+            run("tracks=6", "removed=0", "verified=1")
+        run("tracks=6", "wrote=0", "artwork=0/0")
+        ids = cover_ids()
+        assert all(ids) and len(set(ids)) == 6, (at, ids)
+        shutil.rmtree(root)
+        if not (stopped or incomplete):
+            break
+    assert ended > 10 and partial == 5, (ended, partial)
+    print(f"Stops at {at - 1} points passed")
 
     root = original_root
     if os.getenv("FOLDER_SYNC_STRESS"):

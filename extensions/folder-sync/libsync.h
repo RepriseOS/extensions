@@ -14,10 +14,7 @@ struct ls_dirent {
     uint32_t mtime;      /* seconds since 1970 as the file system reports it */
 };
 
-enum ls_request { LS_IDLE, LS_EJECT, LS_MANUAL };
-
 int ls_path(char *out, size_t capacity, const char *base, const char *suffix);
-int ls_skip_for_reboot(enum ls_request request, const char *root);
 
 struct ls_opts {
     const char *root;    /* prefix for every path, "" on the iPod */
@@ -30,8 +27,11 @@ struct ls_opts {
     int (*probe)(const char *path, uint32_t *rate, uint64_t *frames);
     void (*progress)(int parsed, int total);
     void (*art_progress)(int processed, int total);
-    int retry;           /* 1 for the second signature attempt: it continues the first one's log */
+    int (*stop)(void);   /* nonzero once a computer waits for the disk */
 };
+
+/* What the screen says about a failed sync. msg has the exact reason, for the log. */
+enum ls_error { LS_FAILED, LS_NO_MEMORY, LS_NO_MUSIC, LS_OTHER_IPOD, LS_STOPPED };
 
 struct ls_result {
     uint32_t db_bytes;
@@ -48,7 +48,7 @@ struct ls_result {
     int playcounts;      /* 1 if Play Counts were merged in */
     int playlists, folder_playlists, unmatched, unmatched_desktop;
     int deferred_playlists; /* unreadable M3Us to retry on the next sync */
-    int badsig;          /* the database isn't signed with this fwid, nothing written */
+    enum ls_error error;
     const char *art_error;
     int logged;          /* 1 when the sync log is on disk */
     char msg[96];        /* error, or empty */
@@ -69,7 +69,8 @@ int ls_verify(const uint8_t *db, uint32_t len, const uint8_t fwid[8], int marker
 
 /* Port layer: implemented by host.c and by the plugin. */
 enum { LS_MISSING = -43 };
-int  ls_open_r(const char *path); /* LS_MISSING only on a confirmed missing path */
+int  ls_open_r(const char *path); /* LS_MISSING may hide a disk error, see ls_absent */
+int  ls_absent(const char *path); /* 1 once a complete folder listing lacks the file */
 int  ls_open_w(const char *path);   /* create or overwrite, remove old file first to truncate */
 long ls_read(int fd, void *buf, long n);
 long ls_write(int fd, const void *buf, long n);
@@ -79,6 +80,7 @@ int  ls_close(int fd);
 int  ls_remove(const char *path);
 int  ls_rename(const char *from, const char *to);
 int  ls_ensure_directory(const char *path);
+int  ls_open_known(const char *path); /* libsync.c: LS_MISSING only when it is certain */
 void *ls_opendir(const char *path);
 int  ls_readdir(void *dir, struct ls_dirent *e);   /* 1 entry, 0 end, -1 error */
 void ls_closedir(void *dir);
@@ -88,6 +90,10 @@ void ls_qsort(void *base, size_t n, size_t size, int (*cmp)(const void *, const 
 void ls_diagnostic(const char *format, ...);
 void ls_log_start(void);
 int  ls_log_flush(void);
-void ls_status(const char *msg);   /* progress line for the screen */
+enum ls_progress {
+    LS_SCANNING_MUSIC, LS_SCANNING_SHOWS, LS_CHECKING_MOVES, LS_PREPARING_ARTWORK,
+    LS_SAVING_ARTWORK, LS_WRITING_LIBRARY,
+};
+void ls_status(enum ls_progress now);   /* progress line for the screen */
 
 #endif

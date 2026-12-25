@@ -3,7 +3,7 @@ icon = "assets/settings-folder-sync.png"
 
 [[screenshots]]
 file = "screenshots/syncing.png"
-alt = "Folder Sync shows a progress bar with 2,904 of 6,000 songs parsed."
+alt = "Folder Sync shows a progress bar with 2,904 of 6,000 songs read."
 
 [[screenshots]]
 file = "screenshots/settings.png"

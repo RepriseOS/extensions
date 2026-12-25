@@ -100,6 +100,7 @@ static int g_unsigned_db;           /* input iTunesDB has all-zero hash58 (e.g. 
  * may write the log to disk. */
 static const char *stage;
 static char skip_reason[160];
+static int no_decoder;   /* the last probe found no enabled decoder */
 /* Present while the last sync changed nothing. */
 #define IDLE_MARK "/Reprise/Data/Extensions/folder-sync/last-sync-idle"
 
@@ -154,8 +155,13 @@ static int fail(const char *m)
         LS_SNPRINTF(R->msg, sizeof R->msg, "%s", m);
     return -1;
 }
-#define NEW(p, n) do { if (!((p) = amem(n))) return fail("out of memory"); } while (0)
-#define TNEW(p, n) do { if (!((p) = tmem(n))) return fail("out of memory"); } while (0)
+static int no_memory(void)
+{
+    R->error = LS_NO_MEMORY;
+    return fail("out of memory");
+}
+#define NEW(p, n) do { if (!((p) = amem(n))) return no_memory(); } while (0)
+#define TNEW(p, n) do { if (!((p) = tmem(n))) return no_memory(); } while (0)
 
 /* ---------------- SHA-1 and hash58 ---------------- */
 struct sha1 { uint32_t h[5]; uint64_t n; uint8_t b[64]; };
@@ -634,12 +640,19 @@ struct alb {
     uint32_t offset, len, id;
     const uint8_t *k[2];
     uint32_t kn[2];
+    int next;               /* next album in its bucket, -1 at the end */
 };
 struct fent { const char *path; uint32_t size, mtime; int old; int renamed; int video; int ord; struct cover *cover; struct trk *row; };   /* ord: 1-based place among its folder's files */
 typedef struct ls_dirent de_t;
 struct fchunk { struct fchunk *next; int n; struct fent e[FCHUNK]; };
 
 static const struct ls_opts *OP;
+static int stopped(void) { return OP->stop && OP->stop(); }
+static int stop_sync(void)
+{
+    R->error = LS_STOPPED;
+    return fail("Stopped, a computer needs the disk");
+}
 static struct reader source, rows;
 /* Offsets below 128 MiB belong to iTunesDB. The high bit selects staged rows. */
 #define STAGED_ROW 0x80000000u
@@ -652,6 +665,8 @@ static struct sec S[16]; static int NS;
 static struct trk *OT; static int NOT;          /* tracks as read */
 static struct trk *T; static int NT;            /* tracks as written */
 static struct alb *AL; static int NAL, CAPAL;
+#define ALBUM_BUCKETS 1024u                     /* a power of two */
+static int *ALB; static uint32_t album_top;     /* first album of each bucket; highest album id */
 static struct fent *F; static int NF;
 static struct fchunk *FC0, *FCL;                /* files as the scan finds them, compacted into F */
 static de_t *DE; static int DET;
@@ -743,7 +758,7 @@ static int disk_strings(uint32_t pos, uint32_t bytes, const uint32_t *types, int
             }
             uint8_t *value = temp ? tmem(n + 2) : amem(n + 2);
             if (!value)
-                return fail("out of memory");
+                return no_memory();
             if (db_copy(pos + 40, value, n) < 0)
                 return -1;
             strings[i] = value;
@@ -971,6 +986,25 @@ static int parse_db(void)
     return 0;
 }
 
+/* Bucket of an album by its title and artist, both UTF-16 (FNV-1a). */
+static uint32_t album_bucket(const uint8_t *title, uint32_t tn, const uint8_t *artist, uint32_t an)
+{
+    uint32_t h = 2166136261u;
+    for (uint32_t i = 0; i < tn; i++) h = (h ^ title[i]) * 16777619u;
+    h = (h ^ 0xff) * 16777619u;
+    for (uint32_t i = 0; i < an; i++) h = (h ^ artist[i]) * 16777619u;
+    return (h ^ h >> 16) & (ALBUM_BUCKETS - 1);
+}
+
+static void album_link(int i)
+{
+    struct alb *a = &AL[i];
+    int *first = &ALB[album_bucket(a->k[0], a->kn[0], a->k[1], a->kn[1])];
+    a->next = *first;
+    *first = i;
+    if (a->id > album_top) album_top = a->id;
+}
+
 static int load_albums(void)
 {
     NAL = 0;
@@ -978,6 +1012,9 @@ static int load_albums(void)
     if (ALS >= 0)
         CAPAL += S[ALS].count;
     NEW(AL, CAPAL * sizeof *AL);
+    NEW(ALB, ALBUM_BUCKETS * sizeof *ALB);
+    for (uint32_t i = 0; i < ALBUM_BUCKETS; i++) ALB[i] = -1;
+    album_top = 0;
     if (ALS < 0)
         return 0;
 
@@ -997,6 +1034,8 @@ static int load_albums(void)
             return -1;
         pos += tl;
     }
+    /* From the end, so that the first of two equal albums is found first. */
+    for (int i = NAL; i--;) album_link(i);
     return 0;
 }
 
@@ -1050,6 +1089,7 @@ static int compact_files(void)
     return 0;
 }
 static int playlists_only, partial_music, partial_lists;
+static int unread_music;   /* a folder of songs was not read to its end */
 struct unreadable {
     struct unreadable *next;
     int units;
@@ -1058,7 +1098,7 @@ struct unreadable {
 static struct unreadable *unreadable;
 static int path_key(const char *path, uint16_t *key);
 
-static int defer_directory(const char *path)
+static int defer_directory(const char *path, int unread)
 {
     if (playlists_only) partial_lists = 1;
     else {
@@ -1068,6 +1108,7 @@ static int defer_directory(const char *path)
         dir->next = unreadable;
         unreadable = dir;
         if (!g_video) partial_music = 1;
+        if (unread) unread_music = 1;
     }
     R->skipped++;
     ls_diagnostic("defer folder, preserving previous entries | %s", path);
@@ -1086,11 +1127,12 @@ static int scan(int rl, int depth)
     struct cover *cover = NULL;
     size_t tsave = t_used;
     void *d;
+    if (stopped()) return stop_sync();
     LS_SNPRINTF(g_path, sizeof g_path, "%s%s", OP->root, g_rel);
     d = ls_opendir(g_path);
     if (!d) {
         dir_failure(g_rel);
-        if (depth) return defer_directory(g_rel);
+        if (depth) return defer_directory(g_rel, 1);
         size_t l = LS_STRLEN(g_rel);
         LS_SNPRINTF(R->msg, sizeof R->msg, "can't open %s%.70s", l > 70 ? "..." : "", g_rel + (l > 70 ? l - 70 : 0));
         return -1;
@@ -1105,7 +1147,7 @@ static int scan(int rl, int depth)
             ls_diagnostic("scan limit %d | %s", MAXDE, g_rel);
             return fail("too many entries in one folder");
         }
-        if (!(nm = tmem(n + 1))) { ls_closedir(d); return fail("out of memory"); }
+        if (!(nm = tmem(n + 1))) { ls_closedir(d); return no_memory(); }
         LS_MEMCPY(nm, e.name, n + 1);
         DE[DET].name = nm; DE[DET].size = e.size; DE[DET].mtime = e.mtime; DE[DET].is_dir = e.is_dir ? 1 : 0;
         DET++;
@@ -1115,7 +1157,7 @@ static int scan(int rl, int depth)
         dir_failure(g_rel);
         DET = start;
         t_used = tsave;
-        return depth ? defer_directory(g_rel) : fail("directory read failed");
+        return depth ? defer_directory(g_rel, 1) : fail("directory read failed");
     }
     ls_qsort(DE + start, DET - start, sizeof *DE, de_cmp);
     const char **members = NULL;
@@ -1214,7 +1256,7 @@ static int scan(int rl, int depth)
         if (depth >= MAXDEPTH || rl + 1 + n > 255) {
             if (depth >= MAXDEPTH) ls_diagnostic("depth limit %d | %s", MAXDEPTH, g_rel);
             else ls_diagnostic("skip path exceeds 255 bytes | %s", g_rel);
-            if (defer_directory(g_rel) < 0) return -1;
+            if (defer_directory(g_rel, 0) < 0) return -1;
         } else if (scan(rl + 1 + (int)n, depth + 1) < 0) return -1;
         g_rel[rl] = 0;
     }
@@ -1439,6 +1481,47 @@ static int tag_eq(const struct trk *t, uint32_t type, const uint8_t *v, int n, u
     u8to16(v, n, u16, 0);
     return !LS_MEMCMP(u16, s, sn);
 }
+/* Forgets the files marked with an entry of -2. */
+static void drop_files(void)
+{
+    int count = 0;
+    for (int f = 0; f < NF; f++)
+        if (F[f].old != -2) F[count++] = F[f];
+    NF = count;
+}
+
+/* The entry of a missing track stays as it is for this sync. */
+static void keep_missing(struct trk *t)
+{
+    t->used = t->deferred = 1;
+    R->kept++;
+}
+
+static int reads_fully(const char *path, uint32_t size)
+{
+    int fd = ls_open_r(path);
+    if (fd < 0) return 0;
+    while (size && !stopped()) {
+        long n = ls_read(fd, tagbuf, size < tagbuf_cap ? (long)size : (long)tagbuf_cap);
+        if (n <= 0) break;
+        size -= (uint32_t)n;
+    }
+    ls_close(fd);
+    return !size;
+}
+
+/* 1 with the media's fields, 0 for a file that is no media, -1 when the disk
+ * or a decoder that is off keeps that open. */
+static int read_candidate(const char *path, uint32_t size, struct audio_info *ai, struct tags *tg)
+{
+    for (int i = 0; i < 2; i++) {
+        no_decoder = 0;
+        if (read_audio(path, ai, tg) >= 0) return 1;
+        if (no_decoder || !reads_fully(path, size)) return -1;
+    }
+    return 0;
+}
+
 /* A move keeps its format, byte count and samples. Never transfer history
  * to an arbitrary copy when multiple missing tracks match. */
 static int match_renames(void)
@@ -1462,8 +1545,15 @@ static int match_renames(void)
         const char *base;
         int titlen, fromname, bn, kn;
         if (F[f].old >= 0 || F[f].video) continue;     /* a moved video is added again */
+        /* Reading tags opens the file: only for one as large as a missing track. */
+        for (i = 0; i < nrem; i++)
+            if (rem[i] >= 0 && OT[rem[i]].info->bytes == F[f].size) break;
+        if (i == nrem) continue;
+        if (stopped()) return stop_sync();
         LS_SNPRINTF(g_path, sizeof g_path, "%s%s", OP->root, F[f].path);
-        if (read_audio(g_path, &ai, &tg) < 0) continue;
+        int read = read_candidate(g_path, F[f].size, &ai, &tg);
+        if (read < 0) F[f].old = -2;
+        if (read <= 0) continue;
         ns = ai.ns;
         pick_title(&F[f], &tg, &title, &titlen, &fromname);
         for (base = F[f].path, bn = 0; F[f].path[bn]; bn++) if (F[f].path[bn] == '/') base = F[f].path + bn + 1;
@@ -1506,19 +1596,51 @@ static int match_renames(void)
             rem[match] = -1;
         }
     }
+    /* An unread file may be any track of its size that found no other file.
+     * Leave them for a sync that can tell. */
+    for (f = 0; f < NF; f++) {
+        if (F[f].old != -2) continue;
+        int kept = 0;
+        for (i = 0; i < nrem; i++) {
+            if (rem[i] < 0 || OT[rem[i]].info->bytes != F[f].size) continue;
+            if (!OT[rem[i]].used) keep_missing(&OT[rem[i]]);
+            kept = 1;
+        }
+        if (kept) {
+            ls_diagnostic("skip unread file as large as a missing track | %s", F[f].path);
+            R->skipped++;
+        } else F[f].old = -1;
+    }
     t_used = tsave;
     return 0;
 }
 
-static int missing_file(const char *path)
+static int not_found(const char *path)
 {
     int fd = ls_open_r(path);
     if (fd >= 0) ls_close(fd);
     return fd == LS_MISSING;
 }
 
-/* FAT enumeration can end without reporting an error. Confirm apparent
- * deletions by opening the original paths before dropping their records. */
+/* A library file whose absence decides what happens to the library: LS_MISSING
+ * only when it is certain. */
+int ls_open_known(const char *path)
+{
+    int fd = ls_open_r(path);
+    if (fd != LS_MISSING || ls_absent(path)) return fd;
+    ls_diagnostic("not found, but its folder does not confirm it | %s", path);
+    return -1;
+}
+
+static int missing_file(const char *path)
+{
+    int fd = ls_open_known(path);
+    if (fd >= 0) ls_close(fd);
+    return fd == LS_MISSING;
+}
+
+/* The scan listed every folder in full or kept the songs of the folder. Open the
+ * original path as well: the scan skips some files that still exist. */
 static int missing_track(const struct trk *track, const char *moved_to)
 {
     const uint8_t *s;
@@ -1567,7 +1689,7 @@ static int missing_track(const struct trk *track, const char *moved_to)
         }
         if (!left && !right) return 1; /* FAT case-only rename */
     }
-    if (missing_file(g_path) && (!paired || missing_file(g_rel))) return 1;
+    if (not_found(g_path) && (!paired || not_found(g_rel))) return 1;
     ls_diagnostic("cannot confirm deletion | %s", g_path);
     return 0;
 }
@@ -1586,12 +1708,6 @@ static int u16eq(const uint8_t *a, uint32_t an, const uint8_t *b, uint32_t bn)
 {
     return an == bn && (!an || !LS_MEMCMP(a, b, an));
 }
-static uint32_t max_album_id(void)
-{
-    uint32_t m = 0;
-    for (int i = 0; i < NAL; i++) if (AL[i].id > m) m = AL[i].id;
-    return m;
-}
 /* album id for (album, album artist or artist), new mhia if needed */
 static int album_for(const uint8_t *al, int aln, const uint8_t *ar, int arn, uint32_t *id)
 {
@@ -1601,7 +1717,7 @@ static int album_for(const uint8_t *al, int aln, const uint8_t *ar, int arn, uin
     size_t tsave = t_used;
     TNEW(tk0, n0 + 2); TNEW(tk1, n1 + 2);
     u8to16(al, aln, tk0, 0); u8to16(ar, arn, tk1, 0);
-    for (int i = 0; i < NAL; i++) {
+    for (int i = ALB[album_bucket(tk0, n0, tk1, n1)]; i >= 0; i = AL[i].next) {
         if (u16eq(AL[i].k[0], AL[i].kn[0], tk0, n0) && u16eq(AL[i].k[1], AL[i].kn[1], tk1, n1)) {
             *id = AL[i].id;
             t_used = tsave;
@@ -1615,7 +1731,7 @@ static int album_for(const uint8_t *al, int aln, const uint8_t *ar, int arn, uin
     t_used = tsave;
     NEW(a, len);
     LS_MEMSET(a, 0, 88);
-    *id = max_album_id() + 1;
+    *id = album_top + 1;
     LS_MEMCPY(a, "mhia", 4);
     p32(a + 4, 88); p32(a + 8, len); p32(a + 12, nm); p32(a + 16, *id);
     rnd8(a + 20);
@@ -1625,7 +1741,7 @@ static int album_for(const uint8_t *al, int aln, const uint8_t *ar, int arn, uin
     if (arn > 0) q = put_mhod(q, 201, ar, arn, 0);
     AL[NAL].p = a; AL[NAL].len = len; AL[NAL].id = *id;
     AL[NAL].k[0] = k0; AL[NAL].kn[0] = n0; AL[NAL].k[1] = k1; AL[NAL].kn[1] = n1;
-    NAL++;
+    album_link(NAL++);
     return 0;
 }
 
@@ -1732,14 +1848,9 @@ static void tv_name(const char *path, struct tvname *v)
     v->title = last + i; v->titlen = n - i;
     if (!i) { v->title = last; v->titlen = n; }
 }
-/* a file the iPod would not play: one line in the log (sync: ...), and no entry. 0, as a skip */
-static int not_playable(const struct fent *f, const char *why, int add)
+/* a file the iPod may not play: 0, as a skip, whose reason the caller logs */
+static int not_playable(const char *why)
 {
-    char m[220];
-    size_t l = LS_STRLEN(f->path);
-    LS_SNPRINTF(m, sizeof m, "%s%s: %s%s  <-- CHECK", l > 90 ? "..." : "", f->path + (l > 90 ? l - 90 : 0),
-                why, add ? "" : ", not added");
-    ls_status(m);
     LS_SNPRINTF(skip_reason, sizeof skip_reason, "%s", why);
     return 0;
 }
@@ -1751,29 +1862,29 @@ static const char *fourcc(uint32_t v, char *s)
 }
 /* The iPod Classic plays H.264 Baseline up to level 3.0 or MPEG-4 Simple, at most 640x480,
    with AAC sound; a file outside that gets the player's black screen at 0:00 */
-static int video_ok(const struct fent *f, const struct mp4info *vi)
+static int video_ok(const struct mp4info *vi)
 {
     char why[96], cc[5];
     if (!vi->vcodec || !vi->w || !vi->h) return 0;
     if (vi->vcodec != 0x61766331 && vi->vcodec != 0x6d703476) {
         LS_SNPRINTF(why, sizeof why, "video codec %s (the iPod plays H.264 avc1 or MPEG-4 mp4v)", fourcc(vi->vcodec, cc));
-        return not_playable(f, why, 0);
+        return not_playable(why);
     }
     if (vi->w > 640 || vi->h > 480) {
         LS_SNPRINTF(why, sizeof why, "%ux%u (the iPod plays up to 640x480)", (unsigned)vi->w, (unsigned)vi->h);
-        return not_playable(f, why, 0);
+        return not_playable(why);
     }
     if (vi->vcodec == 0x61766331 && vi->prof != 66) {
         LS_SNPRINTF(why, sizeof why, "H.264 profile %u (the iPod plays Baseline, 66)", (unsigned)vi->prof);
-        return not_playable(f, why, 0);
+        return not_playable(why);
     }
     if (vi->vcodec == 0x61766331 && vi->lvl > 30) {
         LS_SNPRINTF(why, sizeof why, "H.264 level %u.%u, above 3.0: may not play", (unsigned)vi->lvl / 10, (unsigned)vi->lvl % 10);
-        return not_playable(f, why, 0);
+        return not_playable(why);
     }
     if (vi->acodec && vi->acodec != 0x6d703461) {
         LS_SNPRINTF(why, sizeof why, "sound %s (the iPod plays AAC with video): silent", fourcc(vi->acodec, cc));
-        return not_playable(f, why, 0);
+        return not_playable(why);
     }
     return 1;
 }
@@ -1793,8 +1904,8 @@ static int make_video(const struct fent *f, uint32_t id, const struct trk *old)
     LS_SNPRINTF(g_path, sizeof g_path, "%s%s", OP->root, f->path);
     if (read_mp4(g_path, &ms, &sr, &vi) < 0)
         return 0;
-    if (sr > 48000) return not_playable(f, "audio rate above 48000 Hz", 0);
-    if (!video_ok(f, &vi))
+    if (sr > 48000) return not_playable("audio rate above 48000 Hz");
+    if (!video_ok(&vi))
         return 0;
     tv_name(f->path, &v);
     if (!v.episode) v.episode = (uint32_t)f->ord;   /* no number in the name: its place in the folder */
@@ -2095,7 +2206,7 @@ static void apply_counts(uint8_t *h, const uint8_t *e)
 
 static int merge_playcounts(const char *path)
 {
-    int fd = ls_open_r(path);
+    int fd = ls_open_known(path);
     if (fd == LS_MISSING) return 0;
     if (fd < 0) {
         ls_diagnostic("open %s code=%d", path, fd);
@@ -2129,7 +2240,7 @@ static int merge_playcounts(const char *path)
             uint8_t *copy = amem(keep);
             if (!copy) {
                 ls_close(fd);
-                return fail("out of memory");
+                return no_memory();
             }
             LS_MEMCPY(copy, e, keep);
             OT[i].counts = copy;
@@ -3694,13 +3805,13 @@ static void empty_library(void)
  * iTunesDB is absent, so the active DB tells recovery which order won. */
 static int restore_library(void)
 {
-    int fd = ls_open_r(dbp);
+    int fd = ls_open_known(dbp);
     if (fd < 0 && fd != LS_MISSING) {
         ls_diagnostic("open %s code=%d", dbp, fd);
         return -1;
     }
     if (fd == LS_MISSING) {
-        int backup = ls_open_r(bak);
+        int backup = ls_open_known(bak);
         if (backup == LS_MISSING) {
             if (missing_file(pending) && missing_file(pcp)) return LS_MISSING;
             ls_diagnostic("missing iTunesDB and backup, Play Counts or pending counts present or unreadable");
@@ -3709,14 +3820,14 @@ static int restore_library(void)
         ls_diagnostic("restore %s open=%d", bak, backup);
         if (backup < 0 || ls_close(backup) < 0) return -1;
     }
-    int staged = ls_open_r(pending);
+    int staged = ls_open_known(pending);
     if (staged != LS_MISSING) ls_diagnostic("recover %s open=%d", pending, staged);
     if (staged >= 0) {
         ls_close(staged);
         if (fd >= 0) {
             if (ls_remove(pending) < 0) { ls_close(fd); return -1; }
         } else {
-            int existing = ls_open_r(pcp);
+            int existing = ls_open_known(pcp);
             if (existing >= 0) ls_close(existing);
             if (existing != LS_MISSING || ls_rename(pending, pcp) < 0) return -1;
         }
@@ -3732,26 +3843,10 @@ static int restore_library(void)
     return fd;
 }
 
-/* Match the firmware's disk-mode check. Only the firmware consumes the request. */
-int ls_skip_for_reboot(enum ls_request request, const char *root)
-{
-    if (request != LS_EJECT) return 0;
-
-    LS_SNPRINTF(g_path, sizeof g_path, "%s/iPod_Control/Device/RepriseReboot1.req", root);
-    int fd = ls_open_r(g_path);
-    if (fd < 0) return 0;
-
-    char magic[4];
-    int valid = ls_fsize(fd) == 4 && ls_read(fd, magic, 4) == 4 &&
-                !LS_MEMCMP(magic, "RBR1", 4);
-    ls_close(fd);
-    return valid;
-}
-
 static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
                         struct ls_result *r)
 {
-    int fd, i, old_audio = 0, nours_old = 0, todo = 0, done = 0, unordered = 0;
+    int fd, i, old_audio = 0, nours_old = 0, todo = 0, unordered = 0;
     void *tv;
     uint32_t next_id = 0;
     size_t tsave_scan, tsave_tag, avail;
@@ -3767,7 +3862,7 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
 
     if (!mem || !m_size) {
         failed_request = 3u << 20;
-        return fail("Not enough memory");
+        return no_memory();
     }
     if (!ls_path(dbp, sizeof dbp, o->root, "/iPod_Control/iTunes/iTunesDB") ||
         !ls_path(row_path, sizeof row_path, dbp, ".rfs-rows") ||
@@ -3805,13 +3900,13 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
     if (!fresh) r_ctr = next_id;
 
     stage = "scan folders";
-    playlists_only = pl_changed = music_missing = partial_music = partial_lists = 0;
+    playlists_only = pl_changed = music_missing = partial_music = partial_lists = unread_music = 0;
     unreadable = NULL;
     PL = NULL;
     pl_cap = 0;
     tsave_scan = t_used;
     TNEW(DE, MAXDE * sizeof *DE);
-    ls_status("Scanning /Music");
+    ls_status(LS_SCANNING_MUSIC);
     LS_SNPRINTF(g_path, sizeof g_path, "%s/Music", o->root);
     if ((tv = ls_opendir(g_path))) {
         ls_closedir(tv);
@@ -3828,7 +3923,7 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
     LS_SNPRINTF(g_path, sizeof g_path, "%s/TV Shows", o->root);
     if ((tv = ls_opendir(g_path))) {
         ls_closedir(tv);
-        ls_status("Scanning /TV Shows");
+        ls_status(LS_SCANNING_SHOWS);
         LS_SNPRINTF(g_rel, sizeof g_rel, "/TV Shows");
         g_video = 1;
         if (scan(9, 0) < 0) return -1;
@@ -3854,6 +3949,7 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
     if (compact_files() < 0) return -1;
     if (!r->audio && old_audio && !partial_music) {
         /* An empty or missing /Music is more likely a read failure than an intent to drop the library. */
+        r->error = LS_NO_MUSIC;
         LS_SNPRINTF(r->msg, sizeof r->msg, "no music found, keeping %d tracks", old_audio);
         return -1;
     }
@@ -3873,13 +3969,10 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
                 if (OT[i].ours && OT[i].info->type != M4V_TYPE && !OT[i].deferred)
                     return fail("incomplete directory scan");
         }
-        int count = 0;
-        for (int f = 0; f < NF; f++)
-            if (F[f].old != -2) F[count++] = F[f];
-        NF = count;
+        drop_files();
     }
 
-    ls_status("Checking for moved songs");
+    ls_status(LS_CHECKING_MOVES);
     tsave_tag = t_used;
     avail = m_size - m_used - t_used;
     if (avail >= (size_t)TAGLIM + (256u << 10)) tagbuf_cap = TAGLIM;
@@ -3890,6 +3983,13 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
     {
         stage = "check moves";
         if (match_renames() < 0) return -1;
+        drop_files();
+        /* A track missing elsewhere may have moved into a folder that was not read. */
+        for (i = 0; unread_music && i < NOT; i++)
+            if (OT[i].ours && !OT[i].used) {
+                ls_diagnostic("keep missing track %u, a folder was not read", (unsigned)OT[i].id);
+                keep_missing(&OT[i]);
+            }
         for (int f = 0; f < NF; f++) {
             const struct trk *t = F[f].old >= 0 ? &OT[F[f].old] : NULL;
             size_t check = t_used;
@@ -3935,6 +4035,7 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
         h58_init(&hash, o->fwid);
         for (uint32_t pos = 0; pos < source.size; pos += WINDOW) {
             uint32_t len = source.size - pos;
+            if (stopped()) return stop_sync();
             if (len > WINDOW)
                 len = WINDOW;
             const uint8_t *data = db_at(pos, len);
@@ -3943,7 +4044,7 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
             h58_upd(&hash, pos, data, len);
         }
         h58_fin(&hash, hs);
-        if (LS_MEMCMP(hs, DB + 0x58, 20)) { r->badsig = 1; return fail("iTunesDB signature doesn't match this iPod"); }
+        if (LS_MEMCMP(hs, DB + 0x58, 20)) { r->error = LS_OTHER_IPOD; return fail("iTunesDB signature doesn't match this iPod"); }
     }
     if (tmpl_hl < LS_MARK + 16)
         return fail("iTunesDB track header too short");
@@ -3976,6 +4077,7 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
             F[f].row = &T[NT];
             old->info->path = F[f].path;
             if (needs_art(&F[f], old)) {
+                if (stopped()) return stop_sync();
                 if (!recover_cover(&F[f])) artwork_failed(&F[f]);
             } else if (old->info->flags & LS_F_EMBEDDED) {
                 F[f].cover = NULL;
@@ -3985,11 +4087,7 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
             if (old->info->flags & LS_F_NOALBUM) r->noalbum++;
             continue;
         }
-        if (!(done++ & 7)) {
-            char m[48];
-            LS_SNPRINTF(m, sizeof m, "Reading tags %d/%d", done, todo);
-            ls_status(m);
-        }
+        if (stopped()) return stop_sync();
         size_t saved = t_used;
         struct trk previous;
         if (old) {
@@ -4051,7 +4149,7 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
             }
         }
         if (pending) {
-            ls_status("Preparing artwork");
+            ls_status(LS_PREPARING_ARTWORK);
             const char *error = write_covers(o, covers, m_base + m_used, m_size - m_used);
             if (error) r->art_error = error;
         }
@@ -4089,7 +4187,7 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
     if (pl_resolve() < 0) return -1;
     if (!tracks_changed && !pl_changed) return 0;
     stage = "build indexes";
-    ls_status("Writing iTunesDB");
+    ls_status(LS_WRITING_LIBRARY);
     if (build_db(tmp) < 0) {
         ls_remove(tmp);
         return -1;
@@ -4105,8 +4203,8 @@ static int sync_library(const struct ls_opts *o, void *mem, size_t memsz,
         source.fd = -1;
         if (close_result)
             return fail("cannot close library");
-        ls_remove(bak);
-        if (ls_rename(dbp, bak) < 0) {
+        /* A rename onto an existing file fails or doubles its entry. */
+        if ((ls_remove(bak) < 0 && !missing_file(bak)) || ls_rename(dbp, bak) < 0) {
             ls_remove(tmp);
             return fail("cannot move the old iTunesDB");
         }
@@ -4158,7 +4256,7 @@ int ls_sync(const struct ls_opts *o, void *mem, size_t memsz, struct ls_result *
     stage = "allocate arena";
     /* Syncs that change nothing share one file: they keep the last report. */
     int was_idle = last_sync_idle(o->root);
-    if (!was_idle && !o->retry)
+    if (!was_idle)
         ls_log_start();
     ls_diagnostic("Folder Sync filesystem=%s free_heap=%u arena=%u", o->filesystem ? o->filesystem : "host",
                   o->free_bytes, (unsigned)memsz);
@@ -4179,7 +4277,6 @@ int ls_sync(const struct ls_opts *o, void *mem, size_t memsz, struct ls_result *
                   result, r->wrote, r->verified, r->audio, r->videos, r->tracks, r->playlists, r->deferred_playlists,
                   r->kept, r->added, r->updated, r->renamed, r->removed, r->skipped, idle);
     r->logged = ls_log_flush();
-    /* A database signed for the other byte order is retried; that call marks the result. */
-    if (idle != was_idle && !r->badsig) mark_idle(o->root, idle);
+    if (idle != was_idle) mark_idle(o->root, idle);
     return result;
 }

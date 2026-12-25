@@ -14,11 +14,16 @@
 #include <string.h>
 #endif
 
+/* The host tests build with small batches. */
+#ifndef COVER_BATCH
+#define COVER_BATCH 4096
+#endif
+
 enum {
     SIDE = 320,
     FORMATS = 4,
     WORK = 16384,
-    MAX_COVERS = 4096,
+    MAX_COVERS = COVER_BATCH,
     MAX_SIDE = 8192,
     STRIDE = MAX_SIDE / 8
 };
@@ -599,8 +604,16 @@ static int needs_cover(const struct cover *c)
     return !c->id && c->owner && c->size;
 }
 
+/* Where write_covers is in the list. Each cover is tried once. */
+struct art_run {
+    struct cover *next;
+    int total, processed, unreadable, stopped;
+};
+
+/* Writes up to MAX_COVERS covers and installs an index that lists them. */
 static const char *process_covers(const struct ls_opts *options, struct cover *covers,
-                                  void *memory, size_t capacity, struct reader *src)
+                                  void *memory, size_t capacity, struct reader *src,
+                                  struct art_run *run)
 {
     const char *root = options->root;
     struct raster *r = memory;
@@ -608,11 +621,6 @@ static const char *process_covers(const struct ls_opts *options, struct cover *c
         return "Not enough artwork memory";
     if (strlen(root) > 900) return "Artwork path too long";
     r->last_yield = 0;
-    int total = 0, processed = 0;
-    for (struct cover *c = covers; c; c = c->next)
-        if (needs_cover(c)) total++;
-    if (!total) return NULL;
-    if (options->art_progress) options->art_progress(0, total);
     if (!ls_path(directory, sizeof directory, root, "/iPod_Control/Artwork") ||
         !ls_path(current, sizeof current, directory, "/ArtworkDB") ||
         !ls_path(backup, sizeof backup, current, ".rfs-old") ||
@@ -621,8 +629,13 @@ static const char *process_covers(const struct ls_opts *options, struct cover *c
     if (!ls_ensure_directory(directory)) return "Artwork folder unavailable";
 
     src->data = aligned_buffer(r + 1);
-    src->fd = ls_open_r(current);
-    if (src->fd == LS_MISSING && exists(backup)) {
+    src->fd = ls_open_known(current);
+    int saved = src->fd == LS_MISSING ? ls_open_known(backup) : LS_MISSING;
+    if (saved >= 0)
+        ls_close(saved);
+    else if (saved != LS_MISSING)
+        return "Cannot open artwork backup";
+    if (saved >= 0) {
         if (!move_file(backup, current)) return "Artwork restore failed";
         src->fd = ls_open_r(current);
         if (src->fd < 0)
@@ -660,14 +673,19 @@ static const char *process_covers(const struct ls_opts *options, struct cover *c
 
     uint32_t added = 0;
     unsigned count = 0;
-    int ok = 1, opened = 0, unreadable = 0;
-    for (struct cover *c = covers; c && count < MAX_COVERS; c = c->next) {
+    int ok = 1, opened = 0;
+    struct cover *c = run->next;
+    for (; c && count < MAX_COVERS; c = c->next) {
         if (!needs_cover(c)) continue;
+        if (options->stop && options->stop()) {
+            run->stopped = 1;
+            break;
+        }
         int decoded = decode(r, root, c);
         if (decoded <= 0)
             ls_diagnostic("artwork %s | %s", decoded < 0 ? "read failed" : "unsupported or invalid image", c->path);
         if (decoded < 0) {
-            unreadable = 1;
+            run->unreadable = 1;
             decoded = 0;
         }
         if (decoded && !opened) {
@@ -684,10 +702,11 @@ static const char *process_covers(const struct ls_opts *options, struct cover *c
             c->id = info.next++;
             added += image((uint8_t *)r->small, c, files, count++);
         }
-        processed++;
-        if (options->art_progress) options->art_progress(processed, total);
+        run->processed++;
+        if (options->art_progress) options->art_progress(run->processed, run->total);
         yield_if_due(r);
     }
+    run->next = c;
 
     for (int i = 0; i < FORMATS; i++) {
         if (files[i].fd < 0) continue;
@@ -701,17 +720,13 @@ static const char *process_covers(const struct ls_opts *options, struct cover *c
     const char *error = NULL;
     if (!ok) error = "Artwork thumbnail write failed";
     if (ok && count) {
-        ls_status("Saving artwork");
+        ls_status(LS_SAVING_ARTWORK);
         error = publish(src, &info, covers, initial, added, r);
-        if (!error) {
-            if (flush_for_readback())
-                return "Artwork flush failed";
-            if (processed < total) return "Artwork batch incomplete";
-        }
+        if (!error && flush_for_readback())
+            return "Artwork flush failed";
     }
-    if (!error && processed < total) return "Not enough artwork memory";
-    if (!error) return unreadable ? "Artwork read failed" : NULL;
-    for (struct cover *c = covers; c; c = c->next)
+    if (!error) return NULL;
+    for (c = covers; c; c = c->next)
         if (c->id >= initial && c->owner) c->id = 0;
     for (int i = 0; i < FORMATS; i++) {
         if (files[i].fd < 0) continue;
@@ -724,9 +739,20 @@ static const char *process_covers(const struct ls_opts *options, struct cover *c
 const char *write_covers(const struct ls_opts *options, struct cover *covers,
                          void *memory, size_t capacity)
 {
-    struct reader src = {.fd = -1};
-    const char *error = process_covers(options, covers, memory, capacity, &src);
-    if (src.fd >= 0)
-        ls_close(src.fd);
-    return error;
+    struct art_run run = {.next = covers};
+    for (struct cover *c = covers; c; c = c->next)
+        if (needs_cover(c)) run.total++;
+    if (!run.total) return NULL;
+    if (options->art_progress) options->art_progress(0, run.total);
+    while (run.processed < run.total) {
+        struct reader src = {.fd = -1};
+        const char *error = process_covers(options, covers, memory, capacity, &src, &run);
+        if (src.fd >= 0)
+            ls_close(src.fd);
+        /* The covers of earlier batches are installed and keep their ids. */
+        if (error) return error;
+        /* An error leaves the covers without an id for the next sync. */
+        if (run.stopped) return "Artwork continues with the next sync";
+    }
+    return run.unreadable ? "Artwork read failed" : NULL;
 }

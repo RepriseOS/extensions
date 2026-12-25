@@ -49,7 +49,18 @@ int ls_open_r(const char *p)
     }
     return fd < 0 && errno == ENOENT ? LS_MISSING : fd;
 }
-int ls_open_w(const char *p) { return open(p, O_CREAT | O_WRONLY | O_NOFOLLOW, 0600); }
+/* MISSING_OPEN stands for a read error that the open reports as "not found". */
+int ls_absent(const char *p)
+{
+    struct stat s;
+    return stat(p, &s) && errno == ENOENT;
+}
+int ls_open_w(const char *p)
+{
+    /* Each artwork batch writes and reads back an index of its own. */
+    if (strstr(p, "/ArtworkDB.rfs-new")) art_reads = 0;
+    return open(p, O_CREAT | O_WRONLY | O_NOFOLLOW, 0600);
+}
 long ls_read(int fd, void *b, long n)
 {
     if (fd == source_db) {
@@ -156,7 +167,7 @@ int ls_readdir(void *d, struct ls_dirent *e)
 }
 void ls_closedir(void *d) { closedir(d); }
 
-void ls_status(const char *s) { (void)s; }
+void ls_status(enum ls_progress now) { (void)now; }
 
 /* The core's log as the host sees it: Reprise/Logs/folder-sync/<n>.log, a new file after
  * ls_log_start, a run's first line continuing the newest file, the newest 5 kept. */
@@ -231,6 +242,12 @@ void ls_log_start(void)
 int ls_log_flush(void) { return log_file && !log_failed && !fflush(log_file); }
 static int parsed, total;
 static int covers, cover_total;
+static int stop(void)
+{
+    static int asked;
+    const char *at = getenv("STOP_AT");
+    return at && ++asked >= atoi(at);
+}
 static void art_progress(int count, int maximum)
 {
     assert(parsed == total && maximum > 0 && count <= maximum);
@@ -287,18 +304,12 @@ static int probe(const char *path, uint32_t *rate, uint64_t *frames)
 int main(int argc, char **argv)
 {
     assert(argc == 2);
-    enum ls_request request = getenv("EJECT") ? LS_EJECT : LS_MANUAL;
-    if (ls_skip_for_reboot(request, argv[1])) {
-        puts("reboot=1");
-        return 0;
-    }
-
     size_t size = (getenv("MB") ? atoi(getenv("MB")) : 48) * 1024u * 1024u;
     void *arena = malloc(size ? size : 1);
     assert(arena);
     struct ls_opts options = {.root = argv[1], .now = 1700000000, .progress = progress,
                               .filesystem = getenv("FAT_NAMES") ? "FAT32" : NULL,
-                              .art_progress = art_progress,
+                              .art_progress = art_progress, .stop = stop,
                               .probe = getenv("NOCODEC") ? NULL : probe, .fwid = {1,2,3,4,5,6,7,8}};
     pid_t pid = getpid();
     memcpy(options.seed, &pid, sizeof pid);
