@@ -108,11 +108,10 @@ Third-party work included or built upon:
   GPL-3.0-only.
 - Cupertino Icons (https://github.com/flutter/packages): the icons of Album
   Artists, Appearance, Chapter Marks, Chapter Menu, Clicker Modes, Cover Grid,
-  EU Volume Limit, Extensions, Fast Seek, Fatigue Reduction, File Info,
-  Firmware Fixes, Homebrew, iAP Auth Bypass, Languages, Library Sorting, Long
-  Audio Fix, Night Shift, Playback Queue, Progress Indicator, Scripts, Sleep
-  Timer, Sound Menu and USB Debug. MIT, see assets/LICENSE.cupertino-icons in
-  each of these extensions.
+  EU Volume Limit, Extensions, Fatigue Reduction, File Info, Firmware Fixes,
+  Homebrew, iAP Auth Bypass, Languages, Library Sorting, Night Shift, Playback
+  Queue, Progress Indicator, Scripts, Sleep Timer, Sound Menu and USB Debug.
+  MIT, see assets/LICENSE.cupertino-icons in each of these extensions.
 - The FLAC, Opus and Vorbis catalog icons adapt XiphWiki artwork for
   monochrome display (https://wiki.xiph.org/Logos, CC BY 3.0,
   https://creativecommons.org/licenses/by/3.0/). The FLAC tagline and

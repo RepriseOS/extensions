@@ -26,11 +26,9 @@ Every effect except Balance and Channels uses the included [DSP library](extensi
 | [Chapter Menu](extensions/chapter-menu/) | Lists the chapters of a podcast or iTunes U episode, or of the playing track, in its context menu and jumps to one. |
 | [Cover Grid](extensions/cover-grid/) | Shows albums as a grid of covers, from a row in Music after Cover Flow and on the main menu. |
 | [EU Volume Limit](extensions/eu-volume-limit/) | Gives an EU iPod the full volume of other iPods when its limit switch is off. |
-| [Fast Seek](extensions/fast-seek/) | Makes seeks in long AAC and Apple Lossless files jump close to the target. |
 | [File Info](extensions/file-info/) | Shows an item's tags and file properties from its context menu. |
 | [Folder Sync](extensions/folder-sync/) | Imports songs, TV episodes and M3U playlists from `/Music`, `/TV Shows` and `/Playlists` on FAT32 and HFS+ iPods. It needs firmware that plays files outside `iPod_Control`. |
 | [Library Sorting](extensions/library-sorting/) | Adds Settings > Sorting to order Cover Flow, the album lists, Songs, Audiobooks, Movies and Music Videos by name, artist, album, year or last added. |
-| [Long Audio Fix](extensions/long-audio-fix/) | Plays AAC and Apple Lossless files longer than 13.5 hours to the end. |
 | [Music Recap](extensions/music-recap/) | Appears on the main menu in December and plays songs from your library as you browse your listening stats. |
 | [Playback Log](extensions/playback-log/) | Records listening history for scrobbling and optional detailed reports. |
 | [Playback Queue](extensions/playback-queue/) | Adds Play Next, Play Last and an Up Next screen to edit the queue. |

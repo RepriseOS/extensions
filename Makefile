@@ -4,8 +4,8 @@ OUT ?= build
 extensions := album-artists appearance balance bass-enhancement battery-percentage \
               channels chapter-marks chapter-menu clicker-modes codec compressor \
               cover-grid crossfeed dsp equalizer eu-volume-limit extension-management \
-              fast-seek fatigue-reduction file-info firmware-fixes flac folder-sync hires-wav homebrew \
-              iap-auth-bypass iap2 languages library-sorting long-audio-fix \
+              fatigue-reduction file-info firmware-fixes flac folder-sync hires-wav homebrew \
+              iap-auth-bypass iap2 languages library-sorting \
               music-recap night-shift opus playback-log playback-queue progress-indicator \
               scripts sleep-timer sound-menu surround usb-audio-in usb-debug vorbis \
               wavpack
