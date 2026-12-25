@@ -133,7 +133,16 @@ class CompileTests(unittest.TestCase):
         )
         self.assertEqual(
             sorted(report),
-            ["appearances", "author", "id", "license", "name", "repository", "version"],
+            [
+                "appearances",
+                "author",
+                "fonts",
+                "id",
+                "license",
+                "name",
+                "repository",
+                "version",
+            ],
         )
         self.assertEqual(
             sorted(report["appearances"]["light"]),
@@ -386,7 +395,8 @@ class CompileTests(unittest.TestCase):
             "homepage: unknown key": THEME + 'homepage = "x"\n[light]\n',
             r"declare \[light\]": THEME,
             "extra: unknown key": THEME + "extra = 1\n[light]\n",
-            "fonts: unsupported capability": THEME + "[light.fonts]\n",
+            "layouts: unsupported capability": THEME + "[light.layouts]\n",
+            "light.font: unknown key": THEME + "[light.font]\n",
             "light.colours: unknown key": THEME + "[light.colours]\n",
             "light.colors.accent: unknown key": THEME
             + '[light.colors]\naccent = "#000000"\n',
@@ -601,7 +611,7 @@ class CompileTests(unittest.TestCase):
         before = (out / "test" / "test.rvt").read_bytes()
         report = json.loads((out / "test" / "report.json").read_text())
         self.assertEqual(list(report["appearances"]), ["light"])
-        (self.root / "theme.toml").write_text(THEME + "[light.fonts]\n")
+        (self.root / "theme.toml").write_text(THEME + "[light.layouts]\n")
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             cli.main(args)
         self.assertEqual((out / "test" / "test.rvt").read_bytes(), before)

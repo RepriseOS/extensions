@@ -35,6 +35,8 @@ struct main_service {
     struct asset_entry *(*assets_reserve)(uint32_t count);
     void (*assets_commit)(void);
     void (*assets_drop)(void);
+    void (*fonts_use)(const char *id);
+    int (*fonts_file)(const char *path);
 };
 
 struct switch_service {
@@ -44,12 +46,20 @@ struct switch_service {
      * one leaves alone, applies the colours and tints the stock accent art. A failure after the first write
      * restores everything and returns to the stock light look. */
     enum switch_result (*apply)(struct rv_file *file, const struct look *look,
-                                const struct pack_place *pack);
+                                const struct section *pack);
     /* Another accent for the current look: the accent art is restored and
      * tinted again; no pack is read. */
     enum switch_result (*accent)(unsigned accent);
     /* Puts every bitmap back and forgets the look. */
     void (*restore_all)(void);
+    /* Draws theme `id`'s fonts, Helvetica for "": Apple's fonts on the
+     * Helvetica files close, reopen on the other file and build the
+     * characters they had again, and the views measure their text again.
+     * 0 without the memory to note those characters, and the fonts stay as
+     * they are; 0 as well when a font did not reopen, and Helvetica draws.
+     * NULL draws Helvetica whatever the memory, for unload. Runs on the UI
+     * task. */
+    int (*fonts)(const char *id);
 };
 
 #endif

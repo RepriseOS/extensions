@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Validate an .rvt and describe it, against the catalog when one is given."""
 
-from rvt import assets, bitmaps, credits, derive, lz, rvtfile, style
+from rvt import assets, bitmaps, credits, derive, fonts, lz, rvtfile, style
 from rvt.catalog import Catalog
 from rvt.errors import fail
 
@@ -162,12 +162,20 @@ def inspect(
                 key.replace("_", " "),
                 f"has characters a text page cannot draw: {shown}",
             )
+    font_info = {}
+    for key in rvtfile.FONTS:
+        font = header[f"{key}_font"]
+        if font is not None:
+            info = fonts.check(font, f"{key} font")
+            font_info[key] = {k: info[k] for k in ("family", "outlines", "bytes")}
     return {
         "id": header["id"],
         "name": header["name"],
         **{key: header[key] for key in rvtfile.METADATA},
         "notice_bytes": len(header["notice"] or b""),
         "license_text_bytes": len(header["license_text"]),
+        "fonts": font_info,
+        "font_family": header["font_family"],
         "format": header["format"],
         "fingerprint": header["fingerprint"].hex(),
         "appearances": {
@@ -207,6 +215,16 @@ def describe(result: dict) -> str:
     for key, where in (("notice", "notice page"), ("license_text", "licence page")):
         size = result[f"{key}_bytes"]
         lines.append(f"{where}: {f'{size:,} bytes' if size else 'none'}")
+    if result["font_family"]:
+        lines.append(f"font family: {result['font_family']}")
+    for key in () if result["font_family"] else rvtfile.FONTS:
+        font = result["fonts"].get(key)
+        shown = (
+            f"{font['family'] or 'unnamed'}, {font['outlines']}, {font['bytes']:,} bytes"
+            if font
+            else "Helvetica" + (" Bold" if key == "bold" else "")
+        )
+        lines.append(f"{key} font: {shown}")
     names = {value: key for key, value in rvtfile.FLAGS.items()}
     for appearance, pack in result["appearances"].items():
         flags = [names[bit] for bit in names if pack["rendering"] & bit] or ["none"]

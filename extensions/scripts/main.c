@@ -591,7 +591,7 @@ static const struct rv_menu_entry entries[] = {
                   .pane = RV_PANE(.caption_setting = KEY_EMOJI,
                                   .bitmap = RV_BITMAP("settings-emoji")),
                   .host = "appearance", .host_screen = "appearance",
-                  .host_after = "now-playing-cover"),
+                  .host_after = "font"),
 };
 
 static void change_style(uint16_t key)

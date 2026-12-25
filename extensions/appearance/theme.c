@@ -3,6 +3,7 @@
 #include "theme.h"
 #include "crc.h"
 #include "ext.h"
+#include "fonts.h"
 #include "pixel.h"
 #include "rv_libc.h"
 #include <stddef.h>
@@ -66,60 +67,98 @@ static int name_valid(const uint8_t *text, uint32_t size)
     return 1;
 }
 
-/* The header's fields checked: magic, version, header size, checksum,
- * fingerprint, appearances and name. The id is the caller's to compare. */
+/* The header and its section table. */
+static uint32_t header_bytes(const uint8_t *header)
+{
+    return RVT_HEADER_BYTES + le16(header + RVT_HEADER_SECTIONS) * RVT_SECTION_BYTES;
+}
+
+/* The header's fields checked: magic, version, section count, checksum,
+ * fingerprint and name. The id is the caller's to compare. */
 static int header_valid(const uint8_t *header)
 {
     uint8_t zero[4] = {0};
+    uint32_t sections = le16(header + RVT_HEADER_SECTIONS);
+    if (le32(header + RVT_HEADER_MAGIC) != RVT_MAGIC ||
+        le16(header + RVT_HEADER_VERSION) != RVT_VERSION || !sections ||
+        sections > RVT_SECTIONS_MAX)
+        return 0;
     uint32_t computed = crc32_update(0xffffffffu, header, RVT_HEADER_CRC);
     computed = crc32_update(computed, zero, 4);
-    computed = ~crc32_update(computed, header + RVT_HEADER_ID,
-                             RVT_HEADER_BYTES - RVT_HEADER_ID);
-    uint32_t mask = le32(header + RVT_HEADER_APPEARANCES);
-    uint32_t header_bytes = le16(header + RVT_HEADER_HEADER_BYTES);
-    return le32(header + RVT_HEADER_MAGIC) == RVT_MAGIC &&
-           le16(header + RVT_HEADER_VERSION) == RVT_VERSION &&
-           header_bytes >= RVT_HEADER_BYTES && header_bytes % 4 == 0 &&
-           computed == le32(header + RVT_HEADER_CRC) &&
+    computed = ~crc32_update(computed, header + RVT_HEADER_CRC + 4,
+                             header_bytes(header) - RVT_HEADER_CRC - 4);
+    return computed == le32(header + RVT_HEADER_CRC) &&
            !memcmp(header + RVT_HEADER_FINGERPRINT, catalog_fingerprint(),
                    RVT_FINGERPRINT_BYTES) &&
-           mask && !(mask & ~(uint32_t)(RVT_APPEARANCE_LIGHT | RVT_APPEARANCE_DARK)) &&
            name_valid(header + RVT_HEADER_NAME, RVT_NAME_BYTES);
 }
 
-/* The header (RVT_HEADER_BYTES) read and checked. */
-static int header_read(struct rv_file *file, uint8_t *header)
+/* The header and its table, at most RVT_HEADER_MAX_BYTES. A file is longer
+ * than that: a pack alone is. */
+static int header_load(struct rv_file *file, uint8_t *header)
 {
-    uint32_t got = 0;
     return rv_file_seek(self, file, 0) == RV_OK &&
-           rv_file_read(self, file, header, RVT_HEADER_BYTES, &got) == RV_OK &&
-           got == RVT_HEADER_BYTES && header_valid(header);
+           read_exact(file, header, RVT_HEADER_MAX_BYTES);
 }
 
-/* The light or dark pack's place from a checked header: 0 when the header
- * has no such pack, puts it before its own end or off a word, or sizes it
- * below a pack header and style prefix. */
-static int pack_place(const uint8_t *header, int dark, struct pack_place *pack)
+static int header_read(struct rv_file *file, uint8_t *header)
 {
-    uint32_t at = dark ? RVT_HEADER_DARK_OFFSET : RVT_HEADER_LIGHT_OFFSET;
-    uint32_t offset = le32(header + at), bytes = le32(header + at + 4);
-    if (!offset || bytes < RVT_PACK_HEADER_BYTES + RVT_STYLE_BYTES || offset % 4 ||
-        offset < le16(header + RVT_HEADER_HEADER_BYTES) || bytes > 0xffffffffu - offset)
-        return 0;
-    pack->offset = offset;
-    pack->bytes = bytes;
-    return 1;
+    return header_load(file, header) && header_valid(header);
+}
+
+/* The place of the section whose name hashes to `name` from a checked header:
+ * 0 when the file has none, or the table puts it before its own end or off a
+ * word, or it is not stored as it is. Sections of other names are skipped. */
+static int section_find(const uint8_t *header, uint32_t name, struct section *place)
+{
+    const uint8_t *entry = header + RVT_HEADER_BYTES;
+    for (uint32_t n = le16(header + RVT_HEADER_SECTIONS); n;
+         n--, entry += RVT_SECTION_BYTES) {
+        if (le32(entry + RVT_SECTION_NAME) != name)
+            continue;
+        place->offset = le32(entry + RVT_SECTION_OFFSET);
+        place->bytes = le32(entry + RVT_SECTION_STORED);
+        place->crc = le32(entry + RVT_SECTION_CRC);
+        return entry[RVT_SECTION_KIND] == RVT_SECTION_DATA &&
+               entry[RVT_SECTION_CODEC] == RVT_CODEC_RAW &&
+               !le16(entry + RVT_SECTION_ZERO) &&
+               le32(entry + RVT_SECTION_SIZE) == place->bytes && place->offset % 4 == 0 &&
+               place->offset >= header_bytes(header) && place->bytes &&
+               place->bytes <= 0xffffffffu - place->offset;
+    }
+    return 0;
+}
+
+/* The light or dark pack's place from a checked header. */
+static int pack_place(const uint8_t *header, int dark, struct section *pack)
+{
+    return section_find(header, dark ? RVT_HASH_DARK : RVT_HASH_LIGHT, pack) &&
+           pack->bytes >= RVT_PACK_HEADER_BYTES + RVT_STYLE_BYTES;
+}
+
+/* The place of font `font` (0 regular, 1 bold) from a checked header. */
+static int font_place(const uint8_t *header, uint32_t font, struct section *place)
+{
+    return section_find(header,
+                        font == FONT_BOLD ? RVT_HASH_FONT_BOLD : RVT_HASH_FONT_REGULAR,
+                        place) &&
+           place->bytes <= RVT_FONT_MAX;
 }
 
 /* A checked header of theme `id` into `look`, or 0 for another id. */
 static int header_look(const uint8_t *header, const char *id, struct look *look)
 {
-    if (memcmp(header + RVT_HEADER_ID, id, RVT_ID_BYTES))
+    struct section place;
+    uint32_t light = pack_place(header, 0, &place),
+             dark = pack_place(header, 1, &place);
+    if (memcmp(header + RVT_HEADER_ID, id, RVT_ID_BYTES) || !(light | dark))
         return 0;
     memset(look, 0, sizeof *look);
     memcpy(look->id, header + RVT_HEADER_ID, RVT_ID_BYTES);
     memcpy(look->name, header + RVT_HEADER_NAME, RVT_NAME_BYTES);
-    look->appearances = le32(header + RVT_HEADER_APPEARANCES);
+    look->appearances = light * RVT_APPEARANCE_LIGHT | dark * RVT_APPEARANCE_DARK;
+    for (uint32_t font = 0; font < FONT_COUNT; font++)
+        look->fonts |= (uint32_t)font_place(header, font, &place) << font;
     look->header_crc = le32(header + RVT_HEADER_CRC);
     return 1;
 }
@@ -171,7 +210,7 @@ int look_file_open(const struct look *look, struct rv_file **file)
     return rv_asset_open(self, RESERVED_ID, file) == RV_OK;
 }
 
-int look_header_place(const uint8_t *header, struct look *look, struct pack_place *pack)
+int look_header_place(const uint8_t *header, struct look *look, struct section *pack)
 {
     if (!header_valid(header) ||
         (look->id[0] && memcmp(header + RVT_HEADER_ID, look->id, RVT_ID_BYTES)))
@@ -180,15 +219,29 @@ int look_header_place(const uint8_t *header, struct look *look, struct pack_plac
     return pack_place(header, look->dark, pack);
 }
 
-int look_pack_place(struct rv_file *file, struct look *look, struct pack_place *pack)
+int look_pack_place(struct rv_file *file, struct look *look, struct section *pack)
 {
-    uint8_t header[RVT_HEADER_BYTES];
+    uint8_t header[RVT_HEADER_MAX_BYTES];
     return header_read(file, header) && look_header_place(header, look, pack);
+}
+
+int theme_font(const char *id, uint32_t font, struct rv_file **file,
+               struct section *place)
+{
+    uint8_t header[RVT_HEADER_MAX_BYTES];
+    if (!id[0] || !id_valid(id) || !theme_file_open(id, file))
+        return 0;
+    if (header_read(*file, header) &&
+        !memcmp(header + RVT_HEADER_ID, id, RVT_ID_BYTES) &&
+        font_place(header, font, place))
+        return 1;
+    rv_file_close(self, *file);
+    return 0;
 }
 
 int theme_file_matches(const char *id, uint32_t crc)
 {
-    uint8_t header[RVT_HEADER_BYTES];
+    uint8_t header[RVT_HEADER_MAX_BYTES];
     struct rv_file *file;
     if (!theme_file_open(id, &file))
         return 0;
@@ -245,7 +298,7 @@ uint32_t theme_scan(struct theme_entry *out, uint32_t capacity, int *overflow)
     struct scan s = {out, capacity, 0, 0};
     struct look look;
     struct rv_file *file;
-    uint8_t header[RVT_HEADER_BYTES];
+    uint8_t header[RVT_HEADER_MAX_BYTES];
     rv_content_list(self, FOLDER, collect, &s);
     uint32_t kept = 0;
     for (uint32_t i = 0; i < s.count; i++) {
@@ -264,7 +317,7 @@ uint32_t theme_scan(struct theme_entry *out, uint32_t capacity, int *overflow)
 }
 
 enum theme_result theme_header(const uint8_t *header, const char *id, int dark,
-                               struct look *look, struct pack_place *pack)
+                               struct look *look, struct section *pack)
 {
     enum theme_result result = THEME_OK;
     if (!header_valid(header) || !header_look(header, id, look))
@@ -278,17 +331,14 @@ enum theme_result theme_header(const uint8_t *header, const char *id, int dark,
 }
 
 enum theme_result theme_open(const char *id, int dark, struct rv_file **file,
-                             struct look *look, struct pack_place *pack)
+                             struct look *look, struct section *pack)
 {
-    uint8_t header[RVT_HEADER_BYTES];
-    uint32_t got = 0;
+    uint8_t header[RVT_HEADER_MAX_BYTES];
     enum theme_result result = THEME_UNAVAILABLE;
     *file = NULL;
     if (!id_valid(id) || !theme_file_open(id, file))
         return THEME_UNAVAILABLE;
-    if (rv_file_seek(self, *file, 0) == RV_OK &&
-        rv_file_read(self, *file, header, RVT_HEADER_BYTES, &got) == RV_OK &&
-        got == RVT_HEADER_BYTES)
+    if (header_load(*file, header))
         result = theme_header(header, id, dark, look, pack);
     if (result != THEME_UNAVAILABLE)
         return result;

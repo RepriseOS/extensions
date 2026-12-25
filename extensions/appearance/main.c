@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 /* Appearance: a Settings row after Brightness opening a menu of Theme,
- * Accent, Dark Mode, Menu Covers and Now Playing Cover, whose rows other
+ * Font, Accent, Dark Mode, Menu Covers and Now Playing Cover, whose rows other
  * extensions anchor theirs on. A look is a pack, a theme file's or Classic's
  * from the `classic` asset: its art streamed into the resident bitmaps, plus
  * the colour roles the draw hooks map the stock screens to; the core's
@@ -24,6 +24,7 @@
 #include "ext.h"
 #include "assets.h"
 #include "flat_cover.h"
+#include "fonts.h"
 #include "latch.h"
 #include "look.h"
 #include "lz.h"
@@ -59,6 +60,8 @@ static const struct rv_setting settings[] = {
                       menu_covers_labels, .captions = menu_covers_captions),
     RV_SETTING_CHOICE(KEY_NOW_PLAYING_COVER, RV_TEXT(now_playing_cover), NP_COVER_THEME,
                       now_playing_cover_labels, .captions = now_playing_cover_captions),
+    RV_SETTING_CHOICE(KEY_FONT, RV_TEXT(font, label), FONT_THEME, font_labels,
+                      .captions = font_captions, .caption_text = fonts_caption),
     RV_SETTING_BOOL(KEY_AVAILABLE, 0, 1),
 };
 
@@ -132,6 +135,11 @@ static void setting_changed(uint16_t key)
         migrate_switch(self, first_load, KEY_DARK, 0x4b524144, 0x314b5244, DARK_ON,
                        DARK_OFF, RV_SETTING_TYPE_INT);
         importing = 0;
+        if (first_load) {
+            memset(id, 0, sizeof id);
+            rv_setting_read(self, KEY_THEME, id, sizeof id - 1);
+            fonts_boot(id, rv_setting_get_int(self, KEY_FONT) == FONT_THEME);
+        }
         first_load = 0;
     }
     if (key == RV_SETTING_KEY_ALL || key == KEY_DARK)
@@ -152,6 +160,8 @@ static void setting_changed(uint16_t key)
         rv_setting_read(self, KEY_THEME, id, sizeof id - 1);
         if (!on_screen(id, dark, accent))
             look_switch_at_load(id, dark, accent);
+        else
+            look_font();
         break;
     case KEY_DARK:
         /* The stored theme, not the active one: while Classic stands in for a
@@ -169,6 +179,9 @@ static void setting_changed(uint16_t key)
         break;
     case KEY_NOW_PLAYING_COVER:
         flat_cover_set(rv_setting_get_int(self, KEY_NOW_PLAYING_COVER));
+        break;
+    case KEY_FONT:
+        look_font();
         break;
     default:
         break;
@@ -210,6 +223,7 @@ static const char *accent_caption(const struct rv_context *ctx)
  * other extensions anchor their rows on. */
 static const struct rv_row rows[] = {
     RV_ROW_PUSH(RV_TEXT(theme), "theme", .id = "theme"),
+    RV_ROW_SETTING(RV_TEXT(font, label), KEY_FONT, .id = "font"),
     RV_ROW_SETTING(RV_TEXT(accent, label), KEY_ACCENT, .id = "accent"),
     RV_ROW_SETTING(RV_TEXT(dark_mode, label), KEY_DARK, .id = "dark-mode"),
     RV_ROW_SETTING(RV_TEXT(menu_covers), KEY_MENU_COVERS, .id = "menu-covers"),
@@ -218,6 +232,7 @@ static const struct rv_row rows[] = {
 };
 static const struct rv_pane panes[] = {
     {.caption_text = theme_caption, .bitmap = RV_BITMAP("settings-theme")},
+    {.caption_setting = KEY_FONT, .bitmap = RV_BITMAP("settings-font")},
     {.caption_text = accent_caption, .bitmap = RV_BITMAP("settings-accent")},
     {.caption_text = dark_pane, .bitmap = RV_BITMAP("settings-moon")},
     {.caption_setting = KEY_MENU_COVERS, .bitmap = RV_BITMAP("settings-covers")},
@@ -236,11 +251,12 @@ static const struct rv_menu_entry entries[] = {
                   .shown_by = KEY_AVAILABLE),
 };
 
-/* No arguments: disk mode has ended and the volume, firmware file included,
- * is readable again. */
+/* No arguments: disk mode has ended, the volume, firmware file included, is
+ * readable again and Apple has built its glyphs. */
 static uint32_t disk_mode_exit(const void *next)
 {
     look_volume_changed();
+    look_font();
     return rv_hook_next(next, 0, 0, 0, 0, 0, 0);
 }
 
@@ -283,6 +299,8 @@ static const struct main_service service = {
     .assets_reserve = assets_reserve,
     .assets_commit = assets_commit,
     .assets_drop = assets_drop,
+    .fonts_use = fonts_use,
+    .fonts_file = fonts_file,
 };
 
 static const struct rv_descriptor extension = {

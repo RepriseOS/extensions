@@ -17,6 +17,7 @@ enum {
     KEY_MENU_COVERS,       /* choice: Theme, On, Off */
     KEY_AVAILABLE,         /* bool without a row */
     KEY_NOW_PLAYING_COVER, /* choice: Theme, Tilted, Flat */
+    KEY_FONT,              /* choice: Theme, Helvetica */
 };
 
 /* The manual module that streams a switch, by its index in the manifest. */

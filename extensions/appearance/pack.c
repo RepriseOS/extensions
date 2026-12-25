@@ -57,7 +57,7 @@ int pack_plain(const struct pack *pack)
     return 1;
 }
 
-int pack_open(struct rv_file *file, uint32_t header_crc, const struct pack_place *place,
+int pack_open(struct rv_file *file, uint32_t header_crc, const struct section *place,
               struct pack *pack)
 {
     uint8_t pack_header[RVT_PACK_HEADER_BYTES];
@@ -69,12 +69,11 @@ int pack_open(struct rv_file *file, uint32_t header_crc, const struct pack_place
         !read_exact(file, pack_header, sizeof pack_header))
         return 0;
     pack->body = place->offset + RVT_PACK_HEADER_BYTES;
-    pack->body_bytes = le32(pack_header + RVT_PACK_BODY_BYTES);
+    pack->body_bytes = place->bytes - RVT_PACK_HEADER_BYTES;
     pack->count = le32(pack_header + RVT_PACK_RECORDS);
-    pack->crc = le32(pack_header + RVT_PACK_CRC);
+    pack->crc = place->crc;
     pack->extension_bitmaps = le32(pack_header + RVT_PACK_EXTENSION_BITMAPS);
-    if (pack->body_bytes != place->bytes - RVT_PACK_HEADER_BYTES ||
-        pack->count > main_module->catalog_count() ||
+    if (pack->count > main_module->catalog_count() ||
         pack->extension_bitmaps > RVT_EXTENSION_BITMAPS_MAX ||
         !read_exact(file, pack->style, RVT_STYLE_BYTES) ||
         !style_valid((const uint8_t *)pack->style, main_module->catalog_count()))
@@ -221,7 +220,10 @@ int pack_apply(struct pack *pack, uint32_t *written, const uint32_t *current)
 {
     struct rv_file *file = pack->file;
     uint32_t pending[BITMAP_WORDS], previous = 0;
-    uint32_t sum = checksum(0xffffffffu, pack->style, RVT_STYLE_BYTES);
+    const uint32_t pack_header[2] = {pack->count, pack->extension_bitmaps};
+    _Static_assert(sizeof pack_header == RVT_PACK_HEADER_BYTES, "pack header size");
+    uint32_t sum = checksum(0xffffffffu, pack_header, sizeof pack_header);
+    sum = checksum(sum, pack->style, RVT_STYLE_BYTES);
     uint32_t consumed = RVT_STYLE_BYTES;
     struct alias aliases[RVT_ALIASES_MAX];
     uint32_t naliases = 0;

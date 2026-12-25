@@ -8,7 +8,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from rvt import assets, bitmaps, derive, rvtfile, style
+from rvt import assets, bitmaps, derive, fonts, rvtfile, style
 from rvt.catalog import Catalog
 from rvt.errors import fail
 
@@ -16,7 +16,13 @@ SCHEMA = 1
 # The header's metadata that theme.toml gives; the licence comes from
 # credits.toml.
 METADATA = ("version", "author", "repository")
-THEME_KEYS = {"schema", "id", "name", *METADATA, *rvtfile.APPEARANCES}
+FONTS = "fonts"
+THEME_KEYS = {"schema", "id", "name", *METADATA, FONTS, *rvtfile.APPEARANCES}
+# The [fonts] keys: the regular font replaces Helvetica, the bold one
+# Helvetica Bold; family names a font of the appearance extension.
+FAMILY = "family"
+FONT_KEYS = {FAMILY, *rvtfile.FONTS}
+FONT_SUFFIXES = (".ttf", ".otf")
 # Keys that belong in credits.toml.
 CREDITS_KEYS = ("license", "copyright", "notice", "license_files")
 APPEARANCE_KEYS = {
@@ -40,7 +46,6 @@ RENDERING = {
 MENU_COVERS_DEFAULT = "menu_covers_default"
 # Named so authors get a precise answer instead of "unknown key".
 UNSUPPORTED = {
-    "fonts": "custom fonts",
     "layouts": "layout overrides",
     "metrics": "metric overrides",
     "animations": "animations",
@@ -77,7 +82,7 @@ def check_keys(table, allowed, where: str) -> None:
         if key in UNSUPPORTED:
             fail(at, f"unsupported capability: {UNSUPPORTED[key]} are not themeable")
         if key not in allowed:
-            fail(at, "unknown key")
+            fail(at, f"unknown key; known: {', '.join(sorted(allowed))}")
 
 
 def color(value, where: str) -> str:
@@ -115,7 +120,41 @@ def load(folder: Path) -> dict:
     for key in rvtfile.APPEARANCES:
         if key in theme:
             check_keys(theme[key], APPEARANCE_KEYS, key)
+    if FONTS in theme:
+        check_fonts(Path(folder), theme[FONTS])
     return theme
+
+
+def check_fonts(folder: Path, table) -> None:
+    """[fonts]: the family of a font the appearance extension ships, or a
+    regular font and a bold one if the theme has it, each a .ttf or .otf file
+    inside the theme folder."""
+    check_keys(table, FONT_KEYS, FONTS)
+    if FAMILY in table:
+        where = f"{FONTS}.{FAMILY}"
+        if len(table) > 1:
+            fail(where, "goes without regular and bold")
+        if table[FAMILY] not in fonts.BUNDLED:
+            known = ", ".join(fonts.BUNDLED) or "none"
+            fail(where, f"unknown font {table[FAMILY]!r}; known: {known}")
+        return
+    if "regular" not in table:
+        fail(f"{FONTS}.regular", "required; bold text needs a regular font beside it")
+    root = folder.resolve()
+    for key in rvtfile.FONTS:
+        if key not in table:
+            continue
+        where = f"{FONTS}.{key}"
+        value = table[key]
+        if not isinstance(value, str) or not value:
+            fail(where, "expected a path inside the theme folder")
+        path = (folder / value).resolve()
+        if Path(value).is_absolute() or not path.is_relative_to(root):
+            fail(where, "expected a path inside the theme folder")
+        if path.suffix.lower() not in FONT_SUFFIXES:
+            fail(where, "expected a .ttf or .otf file")
+        if not path.is_file():
+            fail(where, f"{value} not found")
 
 
 # Colours, accents and rendering
@@ -141,7 +180,7 @@ def resolve_style(appearance: str, table: dict) -> tuple[tuple, dict, list[str]]
     for key in sorted(rendering):
         at = f"{where}.rendering.{key}"
         if key not in RENDERING:
-            fail(at, "unknown key")
+            fail(at, f"unknown key; known: {', '.join(sorted(RENDERING))}")
         if not isinstance(rendering[key], bool):
             fail(at, "expected true or false")
         if rendering[key] and RENDERING[key]:
@@ -381,6 +420,14 @@ def template(identifier: str, name: str) -> str:
         "# .toml for Apple's bitmaps, <appearance>/extensions/<extension-id>/",
         "# <asset>.png for the bitmaps of extensions (rvt catalog list",
         "# --extensions), <appearance>/reprise/<asset>.png for the core's own.",
+        "",
+        "# The theme's font, in light and dark; credit it as a [[part]] of",
+        "# credits.toml. Text the iPod draws in Helvetica uses regular, bold",
+        "# text uses bold. Without bold, bold text stays Helvetica Bold.",
+        "# docs/authoring.md says how to prepare the files.",
+        f"# [{FONTS}]",
+        '# regular = "fonts/Inter-Regular.ttf"',
+        '# bold = "fonts/Inter-Bold.ttf"',
     ]
     for appearance in rvtfile.APPEARANCES:
         defaults = style.COLOR_DEFAULTS[appearance]

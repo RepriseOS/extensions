@@ -1,12 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* The theme file, /Reprise/Themes/<id>.rvt: a header, then one appearance pack
- * for light and one for dark, either optional, then the theme's notice when it
- * names one and the text of its licence. The layout is documented in
- * themes/docs/format.md; this header is its one source of numbers, which
- * the appearance extension builds against. All integers are
- * little-endian. A reader accepts exactly RVT_VERSION and places the packs by
- * the header's own header-bytes field, never by RVT_HEADER_BYTES.
+/* The theme file, /Reprise/Themes/<id>.rvt: a header, a table of sections and
+ * the sections: an appearance pack for light and one for dark, either
+ * optional, then the theme's fonts when it has them, its notice when it names
+ * one and the text of its licence. The layout is documented in
+ * themes/docs/format.md; this header is its one source of numbers, which the
+ * appearance extension builds against. All integers are little-endian. A
+ * reader accepts exactly RVT_VERSION, finds a section by its name and skips
+ * names it does not know.
  *
  * Invariants the defines cannot say: records are in ascending catalog index
  * and padded to 4 bytes; a pixels record holds the bitmap from its data offset
@@ -30,8 +31,8 @@
 #define RVT_H
 
 #define RVT_MAGIC 0x30545652u /* "RVT0" */
-#define RVT_VERSION 7
-#define RVT_HEADER_BYTES 440
+#define RVT_VERSION 8
+#define RVT_HEADER_BYTES 428
 #define RVT_FINGERPRINT_BYTES 8
 #define RVT_ID_BYTES 32
 #define RVT_NAME_BYTES 48
@@ -41,46 +42,67 @@
 #define RVT_REPOSITORY_BYTES 168
 #define RVT_NOTICE_MAX 8192         /* bytes of a notice */
 #define RVT_LICENSE_TEXT_MAX 147456 /* bytes of a licence text */
+#define RVT_FONT_MAX 4194304        /* bytes of a font file */
+#define RVT_FONT_FAMILY_BYTES 32
 
-/* Header field offsets. The CRC covers the first RVT_HEADER_BYTES with its own
- * word as zero. The text fields are non-empty, end in a NUL and are zero after
- * it. */
-#define RVT_HEADER_MAGIC 0         /* u32 */
-#define RVT_HEADER_VERSION 4       /* u16 */
-#define RVT_HEADER_HEADER_BYTES 6  /* u16, where the packs begin */
-#define RVT_HEADER_FINGERPRINT 8   /* RVT_FINGERPRINT_BYTES */
-#define RVT_HEADER_APPEARANCES 16  /* u32, RVT_APPEARANCE_* bits */
-#define RVT_HEADER_LIGHT_OFFSET 20 /* u32, 0 when absent */
-#define RVT_HEADER_LIGHT_BYTES 24  /* u32 */
-#define RVT_HEADER_DARK_OFFSET 28  /* u32, 0 when absent */
-#define RVT_HEADER_DARK_BYTES 32   /* u32 */
-#define RVT_HEADER_CRC 36          /* u32 */
-#define RVT_HEADER_ID 40           /* RVT_ID_BYTES, NUL-padded ASCII */
-#define RVT_HEADER_NAME 72         /* RVT_NAME_BYTES, NUL-padded UTF-8 */
-#define RVT_HEADER_THEME_VERSION 120 /* RVT_THEME_VERSION_BYTES, ASCII */
-#define RVT_HEADER_AUTHOR 152        /* RVT_AUTHOR_BYTES, UTF-8 */
-#define RVT_HEADER_LICENSE 216       /* RVT_LICENSE_BYTES, an SPDX id */
-#define RVT_HEADER_REPOSITORY 248    /* RVT_REPOSITORY_BYTES, an https:// URL */
-/* The notice and the licence text follow the packs, each 4-byte aligned, as
- * raw UTF-8 with line feeds and paragraphs separated by a blank line. The
- * notice is absent with offset, bytes and CRC 0; the licence text is always
- * there. */
-#define RVT_HEADER_NOTICE_OFFSET 416       /* u32 */
-#define RVT_HEADER_NOTICE_BYTES 420        /* u32, at most RVT_NOTICE_MAX */
-#define RVT_HEADER_NOTICE_CRC 424          /* u32, CRC-32 of the notice */
-#define RVT_HEADER_LICENSE_TEXT_OFFSET 428 /* u32 */
-#define RVT_HEADER_LICENSE_TEXT_BYTES 432  /* u32, 1 to RVT_LICENSE_TEXT_MAX */
-#define RVT_HEADER_LICENSE_TEXT_CRC 436    /* u32, CRC-32 of the licence text */
+/* Header field offsets. The CRC covers the header and the section table with
+ * its own word as zero. The text fields are non-empty, end in a NUL and are
+ * zero after it. */
+#define RVT_HEADER_MAGIC 0           /* u32 */
+#define RVT_HEADER_VERSION 4         /* u16 */
+#define RVT_HEADER_SECTIONS 6        /* u16, 1 to RVT_SECTIONS_MAX */
+#define RVT_HEADER_CRC 8             /* u32 */
+#define RVT_HEADER_FINGERPRINT 12    /* RVT_FINGERPRINT_BYTES */
+#define RVT_HEADER_ID 20             /* RVT_ID_BYTES, NUL-padded ASCII */
+#define RVT_HEADER_NAME 52           /* RVT_NAME_BYTES, NUL-padded UTF-8 */
+#define RVT_HEADER_THEME_VERSION 100 /* RVT_THEME_VERSION_BYTES, ASCII */
+#define RVT_HEADER_AUTHOR 132        /* RVT_AUTHOR_BYTES, UTF-8 */
+#define RVT_HEADER_LICENSE 196       /* RVT_LICENSE_BYTES, an SPDX id */
+#define RVT_HEADER_REPOSITORY 228    /* RVT_REPOSITORY_BYTES, an https:// URL */
+/* The id of a font that ships with the appearance extension, spelled as a
+ * theme id and NUL-padded; zero without one. A file with a family has no
+ * fonts of its own. A reader without that font draws Helvetica. */
+#define RVT_HEADER_FONT_FAMILY 396
 
+/* The section table follows the header, RVT_HEADER_SECTIONS entries in the
+ * order of the file. The first 20 bytes of an entry are a catalog entry of an
+ * extension package (rvx-sdk/rvx.py ENTRY) of kind data. A name occurs once. */
+#define RVT_SECTION_NAME 0    /* u32, FNV-1a of the name, RVT_HASH_* */
+#define RVT_SECTION_KIND 4    /* u8, RVT_SECTION_DATA */
+#define RVT_SECTION_CODEC 5   /* u8, RVT_CODEC_* */
+#define RVT_SECTION_ZERO 6    /* u16, 0 */
+#define RVT_SECTION_OFFSET 8  /* u32, in the file, 4-byte aligned */
+#define RVT_SECTION_STORED 12 /* u32, bytes in the file */
+#define RVT_SECTION_SIZE 16   /* u32, bytes once decoded */
+#define RVT_SECTION_CRC 20    /* u32, CRC-32 of the decoded bytes */
+#define RVT_SECTION_BYTES 24
+#define RVT_SECTIONS_MAX 12
+#define RVT_HEADER_MAX_BYTES (RVT_HEADER_BYTES + RVT_SECTIONS_MAX * RVT_SECTION_BYTES)
+#define RVT_SECTION_DATA 1
+#define RVT_CODEC_RAW 0
+#define RVT_CODEC_LZ 1 /* the notice and the licence text only */
+
+/* The sections. A file has a light or a dark pack or both, and a licence
+ * text. A font is a TrueType or CFF-based OpenType file as the theme ships it.
+ * The regular font draws the text Apple draws in Helvetica, the bold one the
+ * text in Helvetica Bold; a bold font needs a regular one. The notice and the
+ * licence text are UTF-8 with line feeds and paragraphs separated by a blank
+ * line. */
+#define RVT_HASH_LIGHT 0xe29d1e2fu        /* "light" */
+#define RVT_HASH_DARK 0xde776945u         /* "dark" */
+#define RVT_HASH_FONT_REGULAR 0xf3905181u /* "font-regular" */
+#define RVT_HASH_FONT_BOLD 0x0d99ed10u    /* "font-bold" */
+#define RVT_HASH_NOTICE 0x9860a5b1u       /* "notice" */
+#define RVT_HASH_LICENSE 0x083e3344u      /* "license" */
+
+/* Bits of the appearances a file has. */
 #define RVT_APPEARANCE_LIGHT 1
 #define RVT_APPEARANCE_DARK 2
 
 /* Pack header field offsets; the body follows. */
-#define RVT_PACK_BODY_BYTES 0         /* u32, at least RVT_STYLE_BYTES */
-#define RVT_PACK_RECORDS 4            /* u32, record count */
-#define RVT_PACK_CRC 8                /* u32, CRC-32 of the body */
-#define RVT_PACK_EXTENSION_BITMAPS 12 /* u32, at most RVT_EXTENSION_BITMAPS_MAX */
-#define RVT_PACK_HEADER_BYTES 16
+#define RVT_PACK_RECORDS 0           /* u32, record count */
+#define RVT_PACK_EXTENSION_BITMAPS 4 /* u32, at most RVT_EXTENSION_BITMAPS_MAX */
+#define RVT_PACK_HEADER_BYTES 8
 
 /* Colour roles, in prefix order. */
 enum rvt_role {

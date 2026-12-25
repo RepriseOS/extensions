@@ -1,14 +1,39 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""The .rvt header and pack layout against rvt/data/rvt.h."""
+"""The .rvt header, section table and pack layout against rvt/data/rvt.h."""
 
 import struct
 import unittest
 import zlib
 
 import fixtures  # noqa: F401  (puts the package on sys.path)
+from rvt import lz
 from rvt import rvtfile as format
 
 LICENSE_TEXT = b"Licence terms.\n"
+
+
+def section(data, name):
+    """(table entry offset, name hash, kind, codec, zero, offset, stored bytes,
+    decoded bytes, CRC) of the section `name`."""
+    for index in range(struct.unpack_from("<H", data, 6)[0]):
+        at = 428 + 24 * index
+        entry = struct.unpack_from("<IBBHIIII", data, at)
+        if entry[0] == format.fnv1a(name.encode()):
+            return (at, *entry)
+    return None
+
+
+def resealed(data):
+    """The file with the checksum of its header and table computed again."""
+    data = bytearray(data)
+    struct.pack_into("<I", data, 8, 0)
+    end = 428 + 24 * struct.unpack_from("<H", data, 6)[0]
+    struct.pack_into("<I", data, 8, zlib.crc32(data[:end]))
+    return bytes(data)
+
+
+def patched(data, at, value):
+    return resealed(data[:at] + value + data[at + len(value) :])
 
 
 def encode(*args, license_text=LICENSE_TEXT, notice=None):
@@ -22,7 +47,7 @@ class HeaderTests(unittest.TestCase):
         self.assertEqual(defines["RVT_MAGIC"], int.from_bytes(b"RVT0", "little"))
         self.assertEqual(
             (format.VERSION, format.HEADER_BYTES, format.PACK_HEADER_BYTES),
-            (defines["RVT_VERSION"], defines["RVT_HEADER_BYTES"], 16),
+            (defines["RVT_VERSION"], defines["RVT_HEADER_BYTES"], 8),
         )
         self.assertEqual(format.ENUMS["rvt_role"][-1], "RVT_ROLES")
         self.assertEqual(len(format.ROLES), 16)
@@ -60,10 +85,17 @@ class HeaderTests(unittest.TestCase):
         )
         self.assertEqual(
             format.HEADER_OFFSETS,
-            (0, 4, 6, 8, 16, 20, 24, 28, 32, 36, 40, 72, 120, 152, 216, 248)
-            + (416, 420, 424, 428, 432, 436),
+            (0, 4, 6, 8, 12, 20, 52, 100, 132, 196, 228, 396),
         )
-        self.assertEqual(format.PACK_OFFSETS, (0, 4, 8, 12))
+        self.assertEqual(format.HEADER_BYTES, 428)
+        self.assertEqual(format.SECTION_OFFSETS, (0, 4, 5, 6, 8, 12, 16, 20))
+        self.assertEqual(format.SECTIONS_MAX, 12)
+        self.assertEqual(defines["RVT_HEADER_MAX_BYTES"], 428 + 12 * 24)
+        self.assertEqual(
+            list(format.SECTIONS),
+            ["light", "dark", "font-regular", "font-bold", "notice", "license"],
+        )
+        self.assertEqual(format.PACK_OFFSETS, (0, 4))
         self.assertEqual(
             format.FLAGS,
             {
@@ -97,7 +129,8 @@ class HeaderTests(unittest.TestCase):
         )
         self.assertEqual(format.RELIGHT_FIELDS[:2], ("t_zero", "t_full"))
         self.assertEqual(format.SCRATCH_PIXELS, 3840)
-        self.assertEqual(format.VERSION, 7)
+        self.assertEqual(format.VERSION, 8)
+        self.assertEqual(format.FONT_MAX, 4 << 20)
         self.assertEqual(format.VALUES["RVT_EXTENSION_KINDS"], 3)
         self.assertEqual(format.VALUES["RVT_KIND_PIXELS_LZ"], 5)
         self.assertEqual(format.fnv1a(b""), 2166136261)
@@ -140,47 +173,55 @@ class FileTests(unittest.TestCase):
         light = format.PACK_HEADER_BYTES + format.STYLE_BYTES
         dark = light + 16
         self.assertEqual(data[0:4], b"RVT0")
-        self.assertEqual(struct.unpack_from("<HH", data, 4), (format.VERSION, 440))
-        self.assertEqual(data[8:16], self.fingerprint)
-        self.assertEqual(
-            struct.unpack_from("<IIIII", data, 16), (3, 440, light, 440 + light, dark)
+        self.assertEqual(struct.unpack_from("<HH", data, 4), (format.VERSION, 4))
+        self.assertEqual(data, resealed(data))
+        self.assertEqual(data[12:20], self.fingerprint)
+        self.assertEqual(data[20:52], b"my-theme".ljust(32, b"\0"))
+        self.assertEqual(data[52:100], b"Mine".ljust(48, b"\0"))
+        self.assertEqual(data[100:132], b"2.1 beta".ljust(32, b"\0"))
+        self.assertEqual(data[132:196], b"Someone".ljust(64, b"\0"))
+        self.assertEqual(data[196:228], b"CC-BY-4.0".ljust(32, b"\0"))
+        self.assertEqual(data[228:396], b"https://example.com/theme".ljust(168, b"\0"))
+        self.assertEqual(data[396:428], bytes(32))
+        start = 428 + 4 * 24
+        texts = start + light + dark
+        places = (
+            ("light", start, light),
+            ("dark", start + light, dark),
+            ("notice", texts, len(notice)),
+            ("license", texts + 16, len(LICENSE_TEXT)),
         )
-        sealed = bytearray(data[:440])
-        crc = struct.unpack_from("<I", sealed, 36)[0]
-        struct.pack_into("<I", sealed, 36, 0)
-        self.assertEqual(crc, zlib.crc32(sealed))
-        self.assertEqual(data[40:72], b"my-theme".ljust(32, b"\0"))
-        self.assertEqual(data[72:120], b"Mine".ljust(48, b"\0"))
-        self.assertEqual(data[120:152], b"2.1 beta".ljust(32, b"\0"))
-        self.assertEqual(data[152:216], b"Someone".ljust(64, b"\0"))
-        self.assertEqual(data[216:248], b"CC-BY-4.0".ljust(32, b"\0"))
-        self.assertEqual(data[248:416], b"https://example.com/theme".ljust(168, b"\0"))
-        texts = 440 + light + dark
-        self.assertEqual(
-            struct.unpack_from("<6I", data, 416),
-            (
-                texts,
-                len(notice),
-                zlib.crc32(notice),
-                texts + 16,
-                len(LICENSE_TEXT),
-                zlib.crc32(LICENSE_TEXT),
-            ),
-        )
+        for index, (name, offset, size) in enumerate(places):
+            content = data[offset : offset + size]
+            self.assertEqual(
+                section(data, name),
+                (428 + 24 * index, format.fnv1a(name.encode()), 1, 0, 0)
+                + (offset, size, size, zlib.crc32(content)),
+            )
         self.assertEqual(data[texts : texts + 16], notice)
         self.assertEqual(data[texts + 16 :], LICENSE_TEXT + bytes(1))
-        body_bytes, count, crc, assets = struct.unpack_from("<IIII", data, 440 + light)
-        self.assertEqual((body_bytes, count, assets), (format.STYLE_BYTES + 16, 1, 0))
-        self.assertEqual(crc, zlib.crc32(data[440 + light + 16 : texts]))
-        # The extension bitmap count is the fourth header word and is bounded.
+        self.assertEqual(struct.unpack_from("<II", data, start + light), (1, 0))
+        # The extension bitmap count is the second pack word and is bounded.
         packs = self.packs()
         packs["light"] = (packs["light"][0], 0, 2)
         data = encode(self.fingerprint, "x", "X", packs, META)
-        self.assertEqual(struct.unpack_from("<I", data, 440 + 12)[0], 2)
+        self.assertEqual(struct.unpack_from("<I", data, 428 + 3 * 24 + 4)[0], 2)
         self.assertEqual(format.decode_file(data)["packs"]["light"], packs["light"])
         packs["light"] = (packs["light"][0], 0, 65)
         with self.assertRaisesRegex(ValueError, "65 extension bitmaps"):
             format.decode_file(encode(self.fingerprint, "x", "X", packs, META))
+
+    def test_texts_are_stored_as_lz_where_that_is_smaller(self):
+        licence = b"The same words again. " * 40
+        data = encode(
+            self.fingerprint, "x", "X", self.packs(), META, license_text=licence
+        )
+        _, _, _, codec, _, offset, stored, size, crc = section(data, "license")
+        self.assertEqual((codec, size, crc), (1, len(licence), zlib.crc32(licence)))
+        self.assertLess(stored, size)
+        self.assertEqual(lz.lz_decode(data[offset : offset + stored], size), licence)
+        self.assertEqual(format.decode_file(data)["license_text"], licence)
+        self.assertEqual(section(data, "light")[3], 0)
 
     def test_round_trip(self):
         data = encode(self.fingerprint, "x", "é" * 23 + "x", self.packs(), META)
@@ -212,30 +253,33 @@ class FileTests(unittest.TestCase):
         only_dark = encode(
             self.fingerprint, "x", "X", {"dark": self.packs()["dark"]}, META
         )
-        self.assertEqual(struct.unpack_from("<IIIII", only_dark, 16)[:3], (2, 0, 0))
+        self.assertIsNone(section(only_dark, "light"))
         self.assertEqual(list(format.decode_file(only_dark)["packs"]), ["dark"])
 
-    def test_packs_follow_a_larger_header(self):
+    def test_skips_a_section_of_an_unknown_name(self):
         data = encode(self.fingerprint, "x", "X", self.packs(), META)
-        header = bytearray(data[:440]) + bytes(8)
-        struct.pack_into("<H", header, 6, 448)
-        struct.pack_into("<I", header, 20, 448)
-        light = format.PACK_HEADER_BYTES + format.STYLE_BYTES
-        struct.pack_into("<I", header, 28, 448 + light)
-        licence = struct.unpack_from("<I", header, 428)[0]
-        struct.pack_into("<I", header, 428, licence + 8)
-        struct.pack_into("<I", header, 36, 0)
-        struct.pack_into("<I", header, 36, zlib.crc32(header[:440]))
-        larger = bytes(header) + data[440:]
-        decoded = format.decode_file(larger)
-        self.assertEqual(
-            (decoded["packs"], decoded["license_text"]), (self.packs(), LICENSE_TEXT)
+        known = format.decode_file(data)
+        count, end = struct.unpack_from("<H", data, 6)[0], len(data)
+        table = bytearray(data[:6] + struct.pack("<H", count + 1) + data[8:])
+        for index in range(count):
+            at = 428 + 24 * index + 8
+            struct.pack_into(
+                "<I", table, at, struct.unpack_from("<I", table, at)[0] + 24
+            )
+        at = 428 + 24 * count
+        entry = struct.pack(
+            "<IBBHIIII", 7, 1, 0, 0, end + 24, 4, 4, zlib.crc32(b"more")
         )
-        struct.pack_into("<H", header, 6, 400)
-        struct.pack_into("<I", header, 36, 0)
-        struct.pack_into("<I", header, 36, zlib.crc32(header[:440]))
-        with self.assertRaisesRegex(ValueError, "at least 440 header bytes"):
-            format.decode_file(bytes(header) + data[440:])
+        larger = resealed(table[:at] + entry + table[at:] + b"more")
+        self.assertEqual(format.decode_file(larger), known)
+        with self.assertRaisesRegex(ValueError, "0x00000007: CRC-32"):
+            format.decode_file(larger[:-1] + b"E")
+        # Another kind, codec, reserved word and size are a later compiler's.
+        later = patched(larger, at + 4, struct.pack("<BBH", 9, 8, 7))
+        later = patched(later, at + 16, struct.pack("<I", 5))
+        self.assertEqual(format.decode_file(later), known)
+        with self.assertRaisesRegex(ValueError, "0x00000007: is misplaced"):
+            format.decode_file(patched(later, at + 12, struct.pack("<I", 8)))
 
     def test_rejects_invalid_input(self):
         for identifier in ("", "Test", "-a", "a" * 32, "a b", "é"):
@@ -268,9 +312,9 @@ class FileTests(unittest.TestCase):
             encode(self.fingerprint, "x", "X", self.packs(), META, notice=b"")
         with self.assertRaisesRegex(ValueError, "^notice: expected 1 to 8192"):
             encode(self.fingerprint, "x", "X", self.packs(), META, notice=bytes(8193))
-        with self.assertRaisesRegex(ValueError, "^license text: expected 1 to 147456"):
+        with self.assertRaisesRegex(ValueError, "^license: expected 1 to 147456"):
             encode(self.fingerprint, "x", "X", self.packs(), META, license_text=b"")
-        with self.assertRaisesRegex(ValueError, "^license text: expected 1 to 147456"):
+        with self.assertRaisesRegex(ValueError, "^license: expected 1 to 147456"):
             encode(
                 self.fingerprint,
                 "x",
@@ -284,59 +328,63 @@ class FileTests(unittest.TestCase):
 
     def test_rejects_malformed_files(self):
         data = encode(self.fingerprint, "x", "X", self.packs(), META, notice=b"N\n")
-        texts = struct.unpack_from("<I", data, 416)[0]
+        light, dark, notice, licence = (
+            section(data, name)[0] for name in ("light", "dark", "notice", "license")
+        )
+        text = section(data, "notice")[5]
+        self.assertEqual(data[text : text + 4], b"N\n\0\0")
 
-        def resealed(header):
-            header = bytearray(header)
-            struct.pack_into("<I", header, 36, 0)
-            struct.pack_into("<I", header, 36, zlib.crc32(header))
-            return bytes(header) + data[440:]
+        def word(value):
+            return struct.pack("<I", value)
+
+        def without(name):
+            """The file with the section renamed to one no reader knows."""
+            return patched(data, section(data, name)[0], word(7))
 
         cases = {
             "bad magic": b"RVT1" + data[4:],
-            "newer version": resealed(
-                data[:4] + struct.pack("<H", format.VERSION + 1) + data[6:440]
+            "is not 8": patched(data, 4, struct.pack("<H", format.VERSION + 1)),
+            "version 7 is not": patched(data, 4, struct.pack("<H", 7)),
+            "0 sections": patched(data, 6, b"\0\0"),
+            "13 sections": patched(data, 6, struct.pack("<H", 13)),
+            "table is cut off": data[:450],
+            "header: CRC-32": data[:8] + bytes(4) + data[12:],
+            "occurs twice": patched(data, dark, data[light : light + 4]),
+            "light: bad kind": patched(data, light + 4, b"\2"),
+            "notice: bad kind": patched(data, notice + 5, b"\2"),
+            "dark: bad kind": patched(data, dark + 6, b"\1"),
+            "light: is not stored raw": patched(data, light + 5, b"\1"),
+            "notice: bad size": patched(data, notice + 16, word(3)),
+            "light: is misplaced": patched(data, light + 8, word(428)),
+            "notice: is misplaced": patched(data, notice + 8, word(text + 4)),
+            "notice: expected 1 to 8192": patched(
+                data, notice + 12, word(8193) + word(8193)
             ),
-            "older version": resealed(
-                data[:4] + struct.pack("<H", format.VERSION - 1) + data[6:440]
+            "license: expected 1 to 147456": patched(
+                data, licence + 12, word(147457) + word(147457)
             ),
-            "header bytes": resealed(data[:6] + struct.pack("<H", 436) + data[8:440]),
-            "CRC": data[:36] + b"\0\0\0\0" + data[40:],
-            "appearance bits": resealed(
-                data[:16] + struct.pack("<I", 4) + data[20:440]
-            ),
-            "misplaced": resealed(data[:20] + struct.pack("<I", 132) + data[24:440]),
-            "truncated": data[:-4],
-            "trailing": data + bytes(4),
-            "pack CRC": data[: texts - 1] + bytes([data[texts - 1] ^ 1]) + data[texts:],
-            "notice CRC": data[:texts] + b"n" + data[texts + 1 :],
-            "licence CRC": data[:-4] + bytes([data[-4] ^ 1]) + data[-3:],
-            "licence absent": resealed(data[:428] + bytes(12)),
-            "notice offset 0": resealed(data[:416] + bytes(4) + data[420:440]),
-            "notice too large": resealed(
-                data[:420] + struct.pack("<I", 8193) + data[424:440]
-            ),
-            "licence too large": resealed(
-                data[:432] + struct.pack("<I", 147457) + data[436:440]
-            ),
-            "notice misplaced": resealed(
-                data[:416] + struct.pack("<I", texts + 4) + data[420:440]
-            ),
-            "id": resealed(data[:40] + b"Bad\0" + bytes(28) + data[72:440]),
-            "name": resealed(data[:72] + b"n" * 48 + data[120:440]),
-            "no version": resealed(data[:120] + bytes(32) + data[152:440]),
-            "version": resealed(data[:120] + b"\x01\0" + bytes(30) + data[152:440]),
-            "author": resealed(data[:152] + b"a\x01\0" + bytes(61) + data[216:440]),
-            "author encoding": resealed(
-                data[:152] + b"\xff\0" + bytes(62) + data[216:440]
-            ),
-            "author terminator": resealed(data[:152] + b"a" * 64 + data[216:440]),
-            "license": resealed(data[:216] + b"a b\0" + bytes(28) + data[248:440]),
-            "repository": resealed(data[:248] + b"ftp:\0" + bytes(163) + data[416:440]),
+            "license: is misplaced": data[:-4],
+            "file: expected": data + bytes(4),
+            "dark: CRC-32": data[: text - 1] + b"\1" + data[text:],
+            "notice: CRC-32": data[:text] + b"n" + data[text + 1 :],
+            "notice: padding": data[: text + 3] + b"\1" + data[text + 4 :],
+            "license: CRC-32": data[:-4] + bytes([data[-4] ^ 1]) + data[-3:],
+            "no licence text": without("license"),
+            "header id": patched(data, 20, b"Bad\0"),
+            "header name": patched(data, 52, b"n" * 48),
+            "header version": patched(data, 100, bytes(32)),
+            "header author: control": patched(data, 132, b"a\x01" + bytes(62)),
+            "header author: invalid utf-8": patched(data, 132, b"\xff\0" + bytes(62)),
+            "header author: missing": patched(data, 132, b"a" * 64),
+            "header license": patched(data, 196, b"a b\0" + bytes(28)),
+            "header repository": patched(data, 228, b"ftp:\0" + bytes(163)),
         }
-        for name, bad in cases.items():
-            with self.subTest(name), self.assertRaises(ValueError):
+        for message, bad in cases.items():
+            with self.subTest(message), self.assertRaisesRegex(ValueError, message):
                 format.decode_file(bad)
+        only = encode(self.fingerprint, "x", "X", {"dark": self.packs()["dark"]}, META)
+        with self.assertRaisesRegex(ValueError, "no light or dark pack"):
+            format.decode_file(patched(only, section(only, "dark")[0], word(7)))
 
 
 if __name__ == "__main__":

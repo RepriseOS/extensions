@@ -15,15 +15,16 @@ struct look {
     char id[RVT_ID_BYTES]; /* empty for Classic */
     char name[RVT_NAME_BYTES];
     uint32_t appearances; /* RVT_APPEARANCE_* bits the theme file has */
+    uint32_t fonts;       /* bit FONT_REGULAR, FONT_BOLD: the fonts it has */
     int dark;
     unsigned accent;
     uint32_t header_crc; /* the header checksum word of the look's file */
 };
 
-/* Where a look's pack is in its file: the pack header's offset and the
- * pack's size, header included. */
-struct pack_place {
-    uint32_t offset, bytes;
+/* A section of a theme file as its table places it: where it starts, its size
+ * and its CRC-32. */
+struct section {
+    uint32_t offset, bytes, crc;
 };
 
 enum switch_result {
@@ -51,7 +52,7 @@ const struct look *look_active(void);
 const char *look_appearance_note(void);
 
 /* The pane an action came from, which is where its failure is shown. */
-enum look_pane { PANE_THEME, PANE_DARK, PANE_ACCENT };
+enum look_pane { PANE_THEME, PANE_DARK, PANE_ACCENT, PANE_FONT };
 
 /* What the last switch could not do, or NULL; shown under `pane` only. */
 const char *look_problem(enum look_pane pane);
@@ -70,6 +71,10 @@ void look_switch(const char *id, int dark, unsigned accent, enum look_pane pane)
 void look_switch_at_load(const char *id, int dark, unsigned accent);
 /* Another accent on the current look. */
 void look_accent(unsigned accent);
+/* The fonts the Font setting and the look ask for, put on the screen: after a
+ * running glyph pass, or by a switch waiting for its file when it finishes.
+ * Without the memory for it the fonts stay and the Font pane says so. */
+void look_font(void);
 /* A switch is writing settings; their change callbacks are its own. */
 int look_busy(void);
 /* A restore failed this session: theming stays off until the next boot. */

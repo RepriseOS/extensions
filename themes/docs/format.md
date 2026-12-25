@@ -1,6 +1,7 @@
 # File format
 
-A theme is one file, `/Reprise/Themes/<id>.rvt`: a header, optional light and dark appearance packs, the theme's Notice page and its Licence page. [`rvt/data/rvt.h`](../rvt/data/rvt.h) is the contract. The Appearance extension builds against it, and `rvt/rvtfile.py` parses every `RVT_*` value from it. Integers are little-endian.
+A theme is one file, `/Reprise/Themes/<id>.rvt`: a header, a section table and the sections. The sections are the light and dark appearance packs, the theme's fonts, its Notice page and its Licence page. [`rvt/data/rvt.h`](../rvt/data/rvt.h) is the contract. The Appearance extension builds against it, and `rvt/rvtfile.py` parses every `RVT_*` value from it. Integers are little-endian.
+
 ## Header
 
 The offsets are the `RVT_HEADER_*` defines.
@@ -8,28 +9,57 @@ The offsets are the `RVT_HEADER_*` defines.
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | `"RVT0"` |
-| 4 | u16 | Version, `RVT_VERSION` (7); a reader accepts exactly this value |
-| 6 | u16 | Header bytes, where the packs begin |
-| 8 | 8 | Catalog fingerprint, see [Catalog](catalog.md) |
-| 16 | u32 | Appearances present: `RVT_APPEARANCE_LIGHT`, `RVT_APPEARANCE_DARK` |
-| 20 | u32 x 4 | Light offset and bytes, dark offset and bytes; 0 when absent |
-| 36 | u32 | CRC-32 of the first `RVT_HEADER_BYTES` (440) bytes with this word as zero |
-| 40 | 32 | Id, `[a-z0-9][a-z0-9_-]{0,30}`, NUL-padded; the file's stem |
-| 72 | 48 | Name, UTF-8, NUL-padded |
-| 120 | 32 | Theme version, 1 to 31 printable ASCII characters, NUL-padded |
-| 152 | 64 | Author, UTF-8 without control characters, NUL-padded |
-| 216 | 32 | Licence, an SPDX id or LicenseRef of `[A-Za-z0-9.+-]`, NUL-padded; `[package] license` of `credits.toml` |
-| 248 | 168 | Repository, `https://` and up to 159 printable ASCII characters, NUL-padded |
-| 416 | u32 x 3 | Notice offset, bytes and CRC-32; all 0 when the file has no notice |
-| 428 | u32 x 3 | Licence text offset, bytes and CRC-32 |
+| 4 | u16 | Version, `RVT_VERSION` (8); a reader accepts exactly this value |
+| 6 | u16 | Section count, 1 to `RVT_SECTIONS_MAX` (12) |
+| 8 | u32 | CRC-32 of the header and the section table with this word as zero |
+| 12 | 8 | Catalog fingerprint, see [Catalog](catalog.md) |
+| 20 | 32 | Id, `[a-z0-9][a-z0-9_-]{0,30}`, NUL-padded; the file's stem |
+| 52 | 48 | Name, UTF-8, NUL-padded |
+| 100 | 32 | Theme version, 1 to 31 printable ASCII characters, NUL-padded |
+| 132 | 64 | Author, UTF-8 without control characters, NUL-padded |
+| 196 | 32 | Licence, an SPDX id or LicenseRef of `[A-Za-z0-9.+-]`, NUL-padded; `[package] license` of `credits.toml` |
+| 228 | 168 | Repository, `https://` and up to 159 printable ASCII characters, NUL-padded |
+| 396 | 32 | Font family: the id of a font that ships with the Appearance extension, NUL-padded; all 0 without one |
 
-The light pack starts at the header bytes, and the dark pack follows it, 4-byte aligned. A pack's bytes include its header. A reader places the packs by the header bytes field, not the constant, and skips fields it does not know in a longer header. The CRC covers the first 440 bytes.
+## Section table
+
+The table follows the header at `RVT_HEADER_BYTES` (428), one entry of `RVT_SECTION_BYTES` (24) per section. The first 20 bytes of an entry have the layout of a catalog entry in an extension package. The offsets are the `RVT_SECTION_*` defines.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | u32 | FNV-1a hash of the section's name, `RVT_HASH_*` |
+| 4 | u8 | Kind, 1 (data) |
+| 5 | u8 | Codec: 0 raw, 1 lz |
+| 6 | u16 | 0 |
+| 8 | u32 | Offset in the file |
+| 12 | u32 | Bytes in the file |
+| 16 | u32 | Bytes once decoded |
+| 20 | u32 | CRC-32 of the decoded bytes |
+
+| Name | Section | Codec |
+|---|---|---|
+| `light` | Light [pack](#pack) | raw |
+| `dark` | Dark pack | raw |
+| `font-regular` | Regular [font](#fonts) | raw |
+| `font-bold` | Bold font | raw |
+| `notice` | [Notice](#notice-and-licence) | raw or lz |
+| `license` | Licence text | raw or lz |
+
+The compiler writes the sections after the table in this order without gaps, each zero-padded to 4 bytes. Readers find a section by its name. Each name occurs at most once. A file has a light or a dark pack, or both, and a licence text. The other sections are optional. A reader skips a section whose name it does not know, whatever its kind and codec.
+
+Each section has its own CRC-32, so the iPod checks a pack without reading the fonts. It does not add up a font. It uses the font's CRC-32 to notice that a file on the disk has another font than before.
+
+## Fonts
+
+Each is a TrueType or CFF-based OpenType file as the theme ships it, 1 to `RVT_FONT_MAX` (4,194,304) bytes. The regular font draws the text the iPod draws in Helvetica. The bold font draws the text in Helvetica Bold. A file with a bold font has a regular one. Without a bold font, bold text stays Helvetica Bold.
+
+A file with a font family has no font sections. A reader without that font draws Helvetica.
 
 ## Notice and licence
 
-The notice follows the last pack, then the licence text, each 4-byte aligned. The compiler generates both from `credits.toml` ([Authoring](authoring.md#creditstoml)): the notice is the Notice page and the licence text is the Licence page. It always writes both. A reader accepts a file without a notice.
+The compiler generates both from `credits.toml` ([Authoring](authoring.md#creditstoml)): the notice is the Notice page and the licence text is the Licence page. It always writes both, each as an [lz stream](#records) when that is smaller.
 
-Both are raw UTF-8 with line feeds, paragraphs separated by a blank line. The notice is 1 to `RVT_NOTICE_MAX` (8,192) bytes. The licence text is 1 to `RVT_LICENSE_TEXT_MAX` (147,456) bytes and is always there. A form feed separates the Licence page's parts, at most six of 24,000 bytes; the reader cuts the page there. Each CRC-32 covers its text. `rvt` rejects a file whose notice or licence text fails its CRC.
+Both are UTF-8 with line feeds, paragraphs separated by a blank line. The notice is 1 to `RVT_NOTICE_MAX` (8,192) bytes. The licence text is 1 to `RVT_LICENSE_TEXT_MAX` (147,456) bytes. A form feed separates the Licence page's parts, at most six of 24,000 bytes; the reader cuts the page there.
 
 ## Pack
 
@@ -37,13 +67,11 @@ The offsets are the `RVT_PACK_*` defines.
 
 | Offset | Size | Field |
 |---|---|---|
-| 0 | u32 | Body bytes, at least `RVT_STYLE_BYTES` |
-| 4 | u32 | Record count |
-| 8 | u32 | CRC-32 of the body |
-| 12 | u32 | Extension bitmap count, at most `RVT_EXTENSION_BITMAPS_MAX` (64) |
-| 16 | | Body: the style prefix, the records, then the extension bitmaps |
+| 0 | u32 | Record count |
+| 4 | u32 | Extension bitmap count, at most `RVT_EXTENSION_BITMAPS_MAX` (64) |
+| 8 | | Body: the style prefix, the records, then the extension bitmaps |
 
-A pack is at least `RVT_PACK_HEADER_BYTES` (16) plus `RVT_STYLE_BYTES` long.
+A pack is at least `RVT_PACK_HEADER_BYTES` (8) plus `RVT_STYLE_BYTES` long.
 
 ## Style prefix
 
@@ -78,7 +106,7 @@ Records follow in ascending catalog index, each index at most once:
 
 The pixel kinds replace the stock bytes. The other kinds are computed from them, so the iPod restores a bitmap from its firmware before deriving it. The compiler writes `pixels_lz` when the stream is smaller than the raw bytes.
 
-**lz stream.** The layout is the core's (`rvx-sdk/rvx.h`, summarised in `rvt.h`). Each group is a flag byte and up to 8 items, bit 0 first. A clear bit is a literal byte. A set bit is a two-byte match `LLLLDDDD DDDDDDDD` copying L + 3 bytes from D + 1 bytes back in the output; when L = 15, following bytes are added to the length while they are 255, plus the first that is not. Matches copy from the output itself. The stream has no length field: a decoder stops after the bitmap's bytes (catalog size minus `data_offset`), and the stream must end exactly at the record's end. A stream that ends early, overruns the output or copies from before its start makes the record invalid. The palette-index check and the pack CRC apply to the stored bytes.
+**lz stream.** The layout is the one of extension packages. The core reads it in `payload/rvx/compression.c`, the SDK writes it in `rvx-sdk/rvx.py`, and `rvt.h` summarises it. Each group is a flag byte and up to 8 items, bit 0 first. A clear bit is a literal byte. A set bit is a two-byte match `LLLLDDDD DDDDDDDD` copying L + 3 bytes from D + 1 bytes back in the output; when L = 15, following bytes are added to the length while they are 255, plus the first that is not. Matches copy from the output itself. The stream has no length field: a decoder stops after the bitmap's bytes (catalog size minus `data_offset`), and the stream must end exactly at the record's end. For a notice or licence text, the section table gives the decoded bytes and the stream's end. A stream that ends early, overruns the output or copies from before its start makes the record or section invalid. The pack CRC applies to the stored bytes. The palette indices are checked after decoding.
 
 **Tint bytes.** On a paletted or BGRA8888 bitmap without a record, a tint byte tints the stock bitmap with the coverage its `RVT_TINT_DARKNESS` or `RVT_TINT_SOLID` bit names. With a pixel record, the coverage is the record's alpha. A tint byte on a derived bitmap is invalid. On a mask, a tint byte needs no record and keeps the stock levels unless it carries `RVT_TINT_SOLID`, which rewrites them (a 4-bit level counts as level x 17). RGB565 bitmaps take no tint.
 

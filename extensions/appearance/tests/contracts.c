@@ -75,6 +75,50 @@ uint8_t Palette_White[4] = {255, 255, 255, 255};
 #include "../stock.c"
 #include "../switch.c"
 
+/* Apple's fonts are not in host memory: a font switch only notes its id. */
+static const char *font_drawn = "", *font_wanted = "";
+static int font_settled = 1, font_memory = 1, font_refused, font_closed, font_switches;
+
+int fonts_drawn(const char *id)
+{
+    return !font_refused && !strcmp(id, font_drawn);
+}
+
+const char *fonts_wanted(void)
+{
+    return font_wanted;
+}
+
+int fonts_streamed(void)
+{
+    return font_drawn[0] != 0;
+}
+
+int fonts_settled(void)
+{
+    return font_settled;
+}
+
+int fonts_reopen(const char *id)
+{
+    font_switches++;
+    if (font_memory) {
+        font_drawn = id ? id : "";
+        font_refused = 0;
+    }
+    return font_memory;
+}
+
+void FontCache_CloseAll(void)
+{
+    font_closed++;
+}
+
+void fonts_use(const char *id)
+{
+    font_drawn = id;
+}
+
 /* The schedule's Apple side: a clock and one time zone. */
 static uint8_t clock_now[DateTime_bytes];
 static int16_t clock_zone;
@@ -457,9 +501,9 @@ static const struct built
 static void build_theme(struct built *b, const char *id, const char *name);
 static void build_classic(struct built *b);
 static void build_file_at(struct built *b, const char *id, const char *name,
-                          uint32_t header_bytes, const struct rec *light,
-                          uint32_t nlight, const struct rec *dark, uint32_t ndark,
-                          const uint8_t *tint, const uint8_t *prefix);
+                          const struct rec *light, uint32_t nlight,
+                          const struct rec *dark, uint32_t ndark, const uint8_t *tint,
+                          const uint8_t *prefix);
 
 int rv_content_open(rv_extension_handle s, const char *name, struct rv_file **file)
 {
@@ -595,7 +639,7 @@ int rv_ui_set_colors(rv_extension_handle s, const rv_color *colors)
 void rv_ui_refresh(rv_extension_handle s, const char *screen)
 {
     (void)s;
-    assert(!strcmp(screen, "theme"));
+    assert(!screen || !strcmp(screen, "theme"));
 }
 
 void rv_ui_redraw(rv_extension_handle s)
@@ -853,57 +897,86 @@ static uint32_t write_pack(uint8_t *pack, const struct rec *recs, uint32_t count
         p += ALIGNED(a->size);
     }
     uint32_t body_bytes = (uint32_t)(p - body);
-    put32(pack + RVT_PACK_BODY_BYTES, body_bytes);
     put32(pack + RVT_PACK_RECORDS, count);
-    put32(pack + RVT_PACK_CRC, crc(body, body_bytes));
     put32(pack + RVT_PACK_EXTENSION_BITMAPS, asset_table_count);
     return RVT_PACK_HEADER_BYTES + body_bytes;
 }
 
-/* Recomputes the dark pack's body checksum of a file built without a light
- * pack, after a test edited the body. */
-static void resign_dark_pack(struct built *b)
-{
-    uint8_t *pack = b->bytes + RVT_HEADER_BYTES;
-    put32(pack + RVT_PACK_CRC,
-          crc(pack + RVT_PACK_HEADER_BYTES, le32(pack + RVT_PACK_BODY_BYTES)));
-}
+/* Where the packs of a built file start: after the largest table. */
+#define PACKS_AT RVT_HEADER_MAX_BYTES
 
+/* Recomputes the checksum of the header and its table. */
 static void sign_header(struct built *b)
 {
+    uint32_t sections = le16(b->bytes + RVT_HEADER_SECTIONS);
     put32(b->bytes + RVT_HEADER_CRC, 0);
-    put32(b->bytes + RVT_HEADER_CRC, crc(b->bytes, RVT_HEADER_BYTES));
+    put32(b->bytes + RVT_HEADER_CRC,
+          crc(b->bytes, RVT_HEADER_BYTES + sections * RVT_SECTION_BYTES));
 }
 
-/* A theme file: a light pack when `light` is given, then the dark pack, with
- * the packs starting at `header_bytes`. */
-static void build_file_at(struct built *b, const char *id, const char *name,
-                          uint32_t header_bytes, const struct rec *light,
-                          uint32_t nlight, const struct rec *dark, uint32_t ndark,
-                          const uint8_t *tint, const uint8_t *prefix)
+/* The table entry of the section whose name hashes to `name`. */
+static uint8_t *section_entry(uint8_t *file, uint32_t name)
+{
+    uint8_t *entry = file + RVT_HEADER_BYTES;
+    for (uint32_t n = le16(file + RVT_HEADER_SECTIONS); n;
+         n--, entry += RVT_SECTION_BYTES)
+        if (le32(entry + RVT_SECTION_NAME) == name)
+            return entry;
+    return NULL;
+}
+
+/* Recomputes the dark pack's checksum after a test edited the pack. */
+static void resign_dark_pack(struct built *b)
+{
+    uint8_t *entry = section_entry(b->bytes, RVT_HASH_DARK);
+    put32(entry + RVT_SECTION_CRC, crc(b->bytes + le32(entry + RVT_SECTION_OFFSET),
+                                       le32(entry + RVT_SECTION_STORED)));
+    sign_header(b);
+}
+
+/* A theme file without sections. */
+static void file_begin(struct built *b, const char *id, const char *name)
 {
     uint8_t *h = b->bytes;
     memset(b, 0, sizeof *b);
     memcpy(h + RVT_HEADER_MAGIC, "RVT0", 4);
     put16(h + RVT_HEADER_VERSION, RVT_VERSION);
-    put16(h + RVT_HEADER_HEADER_BYTES, header_bytes);
     memcpy(h + RVT_HEADER_FINGERPRINT, fingerprint, RVT_FINGERPRINT_BYTES);
-    put32(h + RVT_HEADER_APPEARANCES,
-          RVT_APPEARANCE_DARK | (light ? RVT_APPEARANCE_LIGHT : 0));
     strcpy((char *)h + RVT_HEADER_ID, id);
     strcpy((char *)h + RVT_HEADER_NAME, name);
-    uint32_t at = header_bytes;
-    if (light) {
-        uint32_t size = write_pack(h + at, light, nlight, NULL, prefix);
-        put32(h + RVT_HEADER_LIGHT_OFFSET, at);
-        put32(h + RVT_HEADER_LIGHT_BYTES, size);
-        at += size;
-    }
-    uint32_t size = write_pack(h + at, dark, ndark, tint, prefix);
-    put32(h + RVT_HEADER_DARK_OFFSET, at);
-    put32(h + RVT_HEADER_DARK_BYTES, size);
+    b->size = PACKS_AT;
+}
+
+/* The `size` bytes a test wrote at the end of the file become its section
+ * `name`. */
+static void file_section(struct built *b, uint32_t name, uint32_t size)
+{
+    uint32_t n = le16(b->bytes + RVT_HEADER_SECTIONS);
+    uint8_t *entry = b->bytes + RVT_HEADER_BYTES + n * RVT_SECTION_BYTES;
+    assert(n < RVT_SECTIONS_MAX);
+    put32(entry + RVT_SECTION_NAME, name);
+    entry[RVT_SECTION_KIND] = RVT_SECTION_DATA;
+    put32(entry + RVT_SECTION_OFFSET, b->size);
+    put32(entry + RVT_SECTION_STORED, size);
+    put32(entry + RVT_SECTION_SIZE, size);
+    put32(entry + RVT_SECTION_CRC, crc(b->bytes + b->size, size));
+    put16(b->bytes + RVT_HEADER_SECTIONS, n + 1);
+    b->size += size;
     sign_header(b);
-    b->size = at + size;
+}
+
+/* A theme file: a light pack when `light` is given, then the dark pack. */
+static void build_file_at(struct built *b, const char *id, const char *name,
+                          const struct rec *light, uint32_t nlight,
+                          const struct rec *dark, uint32_t ndark, const uint8_t *tint,
+                          const uint8_t *prefix)
+{
+    file_begin(b, id, name);
+    if (light)
+        file_section(b, RVT_HASH_LIGHT,
+                     write_pack(b->bytes + b->size, light, nlight, NULL, prefix));
+    file_section(b, RVT_HASH_DARK,
+                 write_pack(b->bytes + b->size, dark, ndark, tint, prefix));
 }
 
 /* Classic's style prefixes, light then dark, from the compiled classic asset. */
@@ -916,10 +989,11 @@ static void classic_load(void)
     assert(f);
     size_t size = fread(file, 1, sizeof file, f);
     fclose(f);
-    assert(size > RVT_HEADER_BYTES && size < sizeof file);
+    assert(size > RVT_HEADER_MAX_BYTES && size < sizeof file);
     for (int dark = 0; dark < 2; dark++) {
-        uint32_t at =
-            le32(file + (dark ? RVT_HEADER_DARK_OFFSET : RVT_HEADER_LIGHT_OFFSET));
+        const uint8_t *entry =
+            section_entry(file, dark ? RVT_HASH_DARK : RVT_HASH_LIGHT);
+        uint32_t at = entry ? le32(entry + RVT_SECTION_OFFSET) : 0;
         assert(at && at + RVT_PACK_HEADER_BYTES + RVT_STYLE_BYTES <= size);
         memcpy(classic_prefix[dark], file + at + RVT_PACK_HEADER_BYTES,
                RVT_STYLE_BYTES);
@@ -929,24 +1003,11 @@ static void classic_load(void)
 /* The classic asset: Classic's colours in a light and a dark pack, no art. */
 static void build_classic(struct built *b)
 {
-    uint8_t *h = b->bytes;
-    memset(b, 0, sizeof *b);
-    memcpy(h + RVT_HEADER_MAGIC, "RVT0", 4);
-    put16(h + RVT_HEADER_VERSION, RVT_VERSION);
-    put16(h + RVT_HEADER_HEADER_BYTES, RVT_HEADER_BYTES);
-    memcpy(h + RVT_HEADER_FINGERPRINT, fingerprint, RVT_FINGERPRINT_BYTES);
-    put32(h + RVT_HEADER_APPEARANCES, RVT_APPEARANCE_LIGHT | RVT_APPEARANCE_DARK);
-    strcpy((char *)h + RVT_HEADER_ID, "classic");
-    strcpy((char *)h + RVT_HEADER_NAME, "Classic");
-    uint32_t at = RVT_HEADER_BYTES;
-    for (int dark = 0; dark < 2; dark++) {
-        uint32_t size = write_pack(h + at, NULL, 0, NULL, classic_prefix[dark]);
-        put32(h + (dark ? RVT_HEADER_DARK_OFFSET : RVT_HEADER_LIGHT_OFFSET), at);
-        put32(h + (dark ? RVT_HEADER_DARK_BYTES : RVT_HEADER_LIGHT_BYTES), size);
-        at += size;
-    }
-    sign_header(b);
-    b->size = at;
+    file_begin(b, "classic", "Classic");
+    for (int dark = 0; dark < 2; dark++)
+        file_section(
+            b, dark ? RVT_HASH_DARK : RVT_HASH_LIGHT,
+            write_pack(b->bytes + b->size, NULL, 0, NULL, classic_prefix[dark]));
 }
 
 /* Dark Mode as a switch sets it: without a theme, Classic's pack of that
@@ -961,27 +1022,15 @@ static void set_dark(int dark)
 /* A theme file with the light pack only. */
 static void build_light_only(struct built *b, const char *id, const char *name)
 {
-    uint8_t *h = b->bytes;
-    memset(b, 0, sizeof *b);
-    memcpy(h + RVT_HEADER_MAGIC, "RVT0", 4);
-    put16(h + RVT_HEADER_VERSION, RVT_VERSION);
-    put16(h + RVT_HEADER_HEADER_BYTES, RVT_HEADER_BYTES);
-    memcpy(h + RVT_HEADER_FINGERPRINT, fingerprint, RVT_FINGERPRINT_BYTES);
-    put32(h + RVT_HEADER_APPEARANCES, RVT_APPEARANCE_LIGHT);
-    strcpy((char *)h + RVT_HEADER_ID, id);
-    strcpy((char *)h + RVT_HEADER_NAME, name);
-    uint32_t size = write_pack(h + RVT_HEADER_BYTES, NULL, 0, NULL, NULL);
-    put32(h + RVT_HEADER_LIGHT_OFFSET, RVT_HEADER_BYTES);
-    put32(h + RVT_HEADER_LIGHT_BYTES, size);
-    sign_header(b);
-    b->size = RVT_HEADER_BYTES + size;
+    file_begin(b, id, name);
+    file_section(b, RVT_HASH_LIGHT,
+                 write_pack(b->bytes + b->size, NULL, 0, NULL, NULL));
 }
 
 static void build_file(struct built *b, const struct rec *light, uint32_t nlight,
                        const struct rec *dark, uint32_t ndark, const uint8_t *tint)
 {
-    build_file_at(b, "test", "Test", RVT_HEADER_BYTES, light, nlight, dark, ndark, tint,
-                  NULL);
+    build_file_at(b, "test", "Test", light, nlight, dark, ndark, tint, NULL);
 }
 
 static void build(struct built *b, const struct rec *dark, uint32_t ndark,
@@ -992,12 +1041,12 @@ static void build(struct built *b, const struct rec *dark, uint32_t ndark,
 
 static void build_theme(struct built *b, const char *id, const char *name)
 {
-    build_file_at(b, id, name, RVT_HEADER_BYTES, NULL, 0, NULL, 0, NULL, NULL);
+    build_file_at(b, id, name, NULL, 0, NULL, 0, NULL, NULL);
 }
 
 static uint32_t record_at(uint32_t i)
 {
-    return RVT_HEADER_BYTES + RVT_PACK_HEADER_BYTES + RVT_STYLE_BYTES + i;
+    return PACKS_AT + RVT_PACK_HEADER_BYTES + RVT_STYLE_BYTES + i;
 }
 
 static const uint32_t none[BITMAP_WORDS];
@@ -1009,7 +1058,7 @@ static int apply_from(struct built *b, uint32_t *assets, const uint32_t *current
 {
     struct rv_file file = {b->bytes, b->size, 0};
     struct look look = TEST_LOOK;
-    struct pack_place place;
+    struct section place;
     struct pack pack;
     memset(assets, 0, BITMAP_WORDS * 4);
     stock_open();
@@ -1030,7 +1079,7 @@ static int apply_from(struct built *b, uint32_t *assets, const uint32_t *current
 static enum switch_result switch_to(struct built *b, struct look *look)
 {
     struct rv_file file = {b->bytes, b->size, 0};
-    struct pack_place place;
+    struct section place;
     if (!look_pack_place(&file, look, &place))
         return SWITCH_LOAD_FAILED;
     return switch_apply(&file, look, &place);
@@ -1110,7 +1159,7 @@ static void reader_contracts(void)
     uint32_t assets[BITMAP_WORDS];
     struct built b;
     struct look look;
-    struct pack_place place;
+    struct section place;
     struct rv_file file, *opened;
     char provided_id[RVT_ID_BYTES] = PROVIDED_ID;
 
@@ -1119,8 +1168,7 @@ static void reader_contracts(void)
     provided = &b;
     assert(theme_open(provided_id, 1, &opened, &look, &place) == THEME_OK &&
            !strcmp(look.name, "Test") && look.appearances == RVT_APPEARANCE_DARK &&
-           place.offset == RVT_HEADER_BYTES &&
-           place.bytes == b.size - RVT_HEADER_BYTES);
+           place.offset == PACKS_AT && place.bytes == b.size - PACKS_AT);
     rv_file_close(NULL, opened);
     provided = NULL;
     assert(apply(&b, assets));
@@ -1156,7 +1204,7 @@ static void reader_contracts(void)
     build(&b, &unknown, 1, NULL);
     assert(!apply(&b, assets));
 
-    /* The body checksum, the header checksum, the fingerprint and the magic
+    /* The pack's checksum, the header checksum, the fingerprint and the magic
      * each guard the file. */
     build(&b, two, 2, NULL);
     b.bytes[b.size - 1] ^= 1;
@@ -1182,27 +1230,69 @@ static void reader_contracts(void)
     put16(b.bytes + RVT_HEADER_VERSION, RVT_VERSION - 1);
     sign_header(&b);
     assert(!apply(&b, assets));
-    build_file_at(&b, "other", "Test", RVT_HEADER_BYTES, NULL, 0, two, 2, NULL, NULL);
+    build_file_at(&b, "other", "Test", NULL, 0, two, 2, NULL, NULL);
     assert(!apply(&b, assets));
     reset_bank();
 
-    /* The packs start at the header's own size, a whole number of words: a
-     * pack before it is refused, one after a larger header is read; the
-     * switch sees the file main checked by its header checksum. */
+    /* The table holds 1 to RVT_SECTIONS_MAX sections. A pack placed in the
+     * table or off a word, stored as lz, of another kind, too small, with
+     * another decoded size or with its reserved word set is refused; a section
+     * of an unknown name is passed over. */
     build(&b, two, 2, NULL);
-    put16(b.bytes + RVT_HEADER_HEADER_BYTES, RVT_HEADER_BYTES + 4);
+    put16(b.bytes + RVT_HEADER_SECTIONS, 0);
     sign_header(&b);
     assert(!apply(&b, assets));
-    build_file_at(&b, "test", "Test", RVT_HEADER_BYTES + 8, NULL, 0, two, 2, NULL,
-                  NULL);
+    put16(b.bytes + RVT_HEADER_SECTIONS, RVT_SECTIONS_MAX + 1);
+    sign_header(&b);
+    assert(!apply(&b, assets));
+    for (int wrong = 0; wrong < 7; wrong++) {
+        build(&b, two, 2, NULL);
+        uint8_t *entry = section_entry(b.bytes, RVT_HASH_DARK);
+        if (wrong == 0)
+            put32(entry + RVT_SECTION_OFFSET, RVT_HEADER_BYTES);
+        else if (wrong == 1)
+            put32(entry + RVT_SECTION_OFFSET, PACKS_AT + 2);
+        else if (wrong == 2)
+            entry[RVT_SECTION_CODEC] = RVT_CODEC_LZ;
+        else if (wrong == 3)
+            entry[RVT_SECTION_KIND] = RVT_SECTION_DATA + 1;
+        else if (wrong == 4) {
+            put32(entry + RVT_SECTION_STORED, RVT_PACK_HEADER_BYTES);
+            put32(entry + RVT_SECTION_SIZE, RVT_PACK_HEADER_BYTES);
+        } else if (wrong == 5)
+            put32(entry + RVT_SECTION_SIZE, le32(entry + RVT_SECTION_SIZE) + 4);
+        else
+            put16(entry + RVT_SECTION_ZERO, 1);
+        sign_header(&b);
+        file = (struct rv_file){b.bytes, b.size, 0};
+        look = TEST_LOOK;
+        assert(!look_pack_place(&file, &look, &place));
+    }
+    file_begin(&b, "test", "Test");
+    file_section(&b, 0x12345678, 8);
+    file_section(&b, RVT_HASH_DARK, write_pack(b.bytes + b.size, two, 2, NULL, NULL));
     assert(apply(&b, assets) &&
            !memcmp(catalog_data(MASK) + HEADER, mask, sizeof mask));
-    build_file_at(&b, "test", "Test", RVT_HEADER_BYTES - 4, NULL, 0, two, 2, NULL,
-                  NULL);
-    assert(!apply(&b, assets));
-    build_file_at(&b, "test", "Test", RVT_HEADER_BYTES + 2, NULL, 0, two, 2, NULL,
-                  NULL);
-    assert(!apply(&b, assets));
+    /* Fonts are found by name; one past RVT_FONT_MAX is none. */
+    file_section(&b, RVT_HASH_FONT_REGULAR, 8);
+    file_section(&b, RVT_HASH_FONT_BOLD, 12);
+    provided = &b;
+    assert(theme_open(provided_id, 1, &opened, &look, &place) == THEME_OK &&
+           look.fonts == 3);
+    rv_file_close(NULL, opened);
+    assert(theme_font(provided_id, FONT_BOLD, &opened, &place) && place.bytes == 12 &&
+           place.offset == b.size - 12 && place.crc == crc(b.bytes + b.size - 12, 12));
+    rv_file_close(NULL, opened);
+    put32(section_entry(b.bytes, RVT_HASH_FONT_BOLD) + RVT_SECTION_STORED,
+          RVT_FONT_MAX + 1);
+    put32(section_entry(b.bytes, RVT_HASH_FONT_BOLD) + RVT_SECTION_SIZE, RVT_FONT_MAX + 1);
+    sign_header(&b);
+    assert(theme_open(provided_id, 1, &opened, &look, &place) == THEME_OK &&
+           look.fonts == 1);
+    rv_file_close(NULL, opened);
+    assert(!theme_font(provided_id, FONT_BOLD, &opened, &place));
+    provided = NULL;
+    /* The switch sees the file main checked, by its header checksum. */
     build(&b, two, 2, NULL);
     file = (struct rv_file){b.bytes, b.size, 0};
     look = TEST_LOOK;
@@ -1258,7 +1348,7 @@ static void reader_contracts(void)
     assert(!apply(&b, assets));
     tint[CATALOG_COUNT] = 0;
     build(&b, NULL, 0, NULL);
-    b.bytes[RVT_HEADER_BYTES + RVT_PACK_HEADER_BYTES + RVT_STYLE_COLORS + 3] = 0;
+    b.bytes[PACKS_AT + RVT_PACK_HEADER_BYTES + RVT_STYLE_COLORS + 3] = 0;
     assert(!apply(&b, assets));
 
     /* A tinted mask needs no record. A tinted paletted asset without one is
@@ -1706,8 +1796,7 @@ static void switch_contracts(void)
     uint8_t mark[2 * 4 + 4 * 2] = {255, 161, 0, 255, 255, 161, 0, 128,
                                    0,   1,   0, 1,   1,   0,   1, 0};
     struct rec dark_mark[1] = {pixels(MARK, mark)};
-    build_file_at(&b, "test", "Test", RVT_HEADER_BYTES, NULL, 0, dark_mark, 1, NULL,
-                  classic_prefix[1]);
+    build_file_at(&b, "test", "Test", NULL, 0, dark_mark, 1, NULL, classic_prefix[1]);
     for (unsigned round = 0; round < 2; round++) {
         if (round) {
             memcpy(cell_pixel(2, 2), GREY, 4); /* gone once the stock cell is back */
@@ -1759,8 +1848,7 @@ static void switch_contracts(void)
      * look switch starts from the pack's cell. */
     uint8_t dark_cell[2 * 4] = {48, 48, 48, 255, 60, 60, 60, 255};
     struct rec dark_hue[1] = {pixels(HUE, dark_cell)};
-    build_file_at(&b, "test", "Test", RVT_HEADER_BYTES, NULL, 0, dark_hue, 1, NULL,
-                  classic_prefix[1]);
+    build_file_at(&b, "test", "Test", NULL, 0, dark_hue, 1, NULL, classic_prefix[1]);
     const uint8_t *cell_art = catalog_data(HUE) + HEADER;
     uint8_t first_red[8];
     for (unsigned round = 0; round < 2; round++) {
@@ -1786,8 +1874,7 @@ static void switch_contracts(void)
      * leaves it white. */
     uint8_t glyph[24] = {255, 255, 255, 128, 255, 255, 255, 255};
     struct rec playback = pixels(WIDE, glyph);
-    build_file_at(&b, "test", "Test", RVT_HEADER_BYTES, NULL, 0, &playback, 1, NULL,
-                  classic_prefix[1]);
+    build_file_at(&b, "test", "Test", NULL, 0, &playback, 1, NULL, classic_prefix[1]);
     const uint8_t *icon = catalog_data(WIDE) + at_data(WIDE);
     struct look *painted[] = {&dark_theme, &dark_red};
     for (unsigned i = 0; i < 2; i++) {
@@ -1826,12 +1913,10 @@ static void switch_contracts(void)
     uint8_t black_labels[RVT_STYLE_BYTES], tinted[RVT_CATALOG_MAX] = {0};
     prefix_plain(black_labels);
     memset(black_labels + RVT_STYLE_COLORS + RVT_ROLE_ON_ACCENT * 4, 0, 3);
-    build_file_at(&b, "test", "Test", RVT_HEADER_BYTES, NULL, 0, NULL, 0, NULL,
-                  black_labels);
+    build_file_at(&b, "test", "Test", NULL, 0, NULL, 0, NULL, black_labels);
     assert(switch_to(&b, &theme) == SWITCH_OK && bit_test(look_state.accented, SECOND));
     tinted[SECOND] = RVT_TINT_ROLE + RVT_ROLE_ICON_TINT;
-    build_file_at(&b, "test", "Test", RVT_HEADER_BYTES, NULL, 0, NULL, 0, tinted,
-                  black_labels);
+    build_file_at(&b, "test", "Test", NULL, 0, NULL, 0, tinted, black_labels);
     assert(switch_to(&b, &theme) == SWITCH_OK &&
            !bit_test(look_state.accented, SECOND));
     assert(switch_to(&classic, &stock) == SWITCH_OK && bank_is_stock());
@@ -1862,7 +1947,7 @@ static void switch_contracts(void)
     build(&b, NULL, 0, tint);
     assert(switch_to(&b, &dark) == SWITCH_LOAD_FAILED);
     build(&b, NULL, 0, NULL);
-    put32(b.bytes + RVT_HEADER_BYTES + RVT_PACK_HEADER_BYTES + RVT_STYLE_FLAGS,
+    put32(b.bytes + PACKS_AT + RVT_PACK_HEADER_BYTES + RVT_STYLE_FLAGS,
           RVT_FLAG_MENU_COVERS_OFF);
     resign_dark_pack(&b);
     assert(switch_to(&b, &dark) == SWITCH_LOAD_FAILED);
@@ -2034,8 +2119,8 @@ static void assets_contracts(void)
         assert(live[i].decoded == four[i].decoded);
         assert(!memcmp(b.bytes + live[i].offset, four[i].payload, four[i].size));
     }
-    assert(live[0].offset == RVT_HEADER_BYTES + RVT_PACK_HEADER_BYTES +
-                                 RVT_STYLE_BYTES + RVT_EXTENSION_BITMAP_BYTES);
+    assert(live[0].offset == PACKS_AT + RVT_PACK_HEADER_BYTES + RVT_STYLE_BYTES +
+                                 RVT_EXTENSION_BITMAP_BYTES);
 
     /* Refused, the index that was on staying: out of order or repeated keys;
      * a kind that is not a bitmap; a decoded size that is no more than a
@@ -2122,9 +2207,11 @@ static void assets_contracts(void)
     resign_dark_pack(&b);
     assert(!apply(&b, assets));
     with_assets(four, 4, &b);
-    put32(b.bytes + RVT_HEADER_BYTES + RVT_PACK_EXTENSION_BITMAPS, 5);
+    put32(b.bytes + PACKS_AT + RVT_PACK_EXTENSION_BITMAPS, 5);
+    resign_dark_pack(&b);
     assert(!apply(&b, assets));
-    put32(b.bytes + RVT_HEADER_BYTES + RVT_PACK_EXTENSION_BITMAPS, 3);
+    put32(b.bytes + PACKS_AT + RVT_PACK_EXTENSION_BITMAPS, 3);
+    resign_dark_pack(&b);
     assert(!apply(&b, assets));
     static struct asset_payload many[RVT_EXTENSION_BITMAPS_MAX + 1];
     for (uint32_t i = 0; i < RVT_EXTENSION_BITMAPS_MAX + 1; i++)
@@ -2265,8 +2352,7 @@ static void assets_contracts(void)
            live_count == 4);
     struct built swapped;
     asset_table = four, asset_table_count = 4;
-    build_file_at(&swapped, PROVIDED_ID, "Other", RVT_HEADER_BYTES, NULL, 0, NULL, 0,
-                  NULL, NULL);
+    build_file_at(&swapped, PROVIDED_ID, "Other", NULL, 0, NULL, 0, NULL, NULL);
     asset_table = NULL, asset_table_count = 0;
     provided = &swapped;
     look_volume_changed();
@@ -2353,15 +2439,14 @@ static void scan_contracts(void)
      * the reserved id and a missing file are unavailable. */
     struct rv_file *file;
     struct look look;
-    struct pack_place place;
+    struct section place;
     char id[RVT_ID_BYTES] = "t05";
     assert(theme_open(id, 1, &file, &look, &place) == THEME_OK && look.dark && file);
     rv_file_close(NULL, file);
     assert(theme_open(id, 0, &file, &look, &place) == THEME_NOT_IN_APPEARANCE &&
            look.dark && file);
     assert(!strcmp(look.id, "t05") && look.appearances == RVT_APPEARANCE_DARK);
-    assert(place.offset == RVT_HEADER_BYTES &&
-           place.bytes == opened_theme.size - RVT_HEADER_BYTES);
+    assert(place.offset == PACKS_AT && place.bytes == opened_theme.size - PACKS_AT);
     rv_file_close(NULL, file);
     strcpy(id, "classic");
     assert(theme_open(id, 1, &file, &look, &place) == THEME_UNAVAILABLE && !file);
@@ -3226,8 +3311,7 @@ static void look_contracts(void)
      * the theme lacks, and a refused toggle leaves them so. */
     struct built light_only, dark_only;
     build_light_only(&light_only, PROVIDED_ID, "Day");
-    build_file_at(&dark_only, PROVIDED_ID, "Night", RVT_HEADER_BYTES, NULL, 0, NULL, 0,
-                  NULL, NULL);
+    build_file_at(&dark_only, PROVIDED_ID, "Night", NULL, 0, NULL, 0, NULL, NULL);
     provided = &light_only;
     unreadable = NULL;
     memset(id, 0, sizeof id); /* ids are zero-padded */
@@ -3293,16 +3377,14 @@ static void look_contracts(void)
     latch_unload();
     look_volume_changed();
     assert(core_provider == &provider && live_count == 1 && !look_state.stock_checked);
-    build_file_at(&swapped, PROVIDED_ID, "Other", RVT_HEADER_BYTES, NULL, 0, NULL, 0,
-                  NULL, NULL);
+    build_file_at(&swapped, PROVIDED_ID, "Other", NULL, 0, NULL, 0, NULL, NULL);
     provided = &swapped;
     look_volume_changed();
     assert(!core_provider && !live_count && !allocations && !open_files);
     uint8_t prefix[RVT_STYLE_BYTES];
     static const uint8_t roles[RVT_ROLES][3] = {{0}};
     prefix_custom(prefix, roles, RVT_FLAG_FLAT_ICONS, 0, NULL);
-    build_file_at(&flat, PROVIDED_ID, "Flat", RVT_HEADER_BYTES, NULL, 0, NULL, 0, NULL,
-                  prefix);
+    build_file_at(&flat, PROVIDED_ID, "Flat", NULL, 0, NULL, 0, NULL, prefix);
     provided = &flat;
     look_switch(id, 1, ACCENT_DEFAULT, PANE_THEME);
     assert(core_provider == &provider && !live_count);
@@ -3324,6 +3406,88 @@ static void look_contracts(void)
     look_unload();
     assert(!core_provider && !live_count && !allocations && bank_is_stock());
     provided = NULL;
+}
+
+/* The message loop runs dry: presses count again. */
+static void presses_done(void)
+{
+    uint32_t result = next_result;
+    next_result = 0;
+    assert(process_message(1, 0, NULL) == 0 && !latched);
+    next_result = result;
+}
+
+/* A font change waits for a running glyph pass and runs once the pass has
+ * ended; presses queued behind a switch end in one more switch; without memory
+ * the fonts stay and the Font pane alone says so; unload
+ * brings Helvetica back, or closes Apple's faces without memory for the module. */
+static void font_contracts(void)
+{
+    int before = timers;
+    font_switches = 0;
+    problem = 0;
+    look_font();
+    assert(!font_switches && timers == before);
+    font_wanted = "example";
+    font_settled = 0;
+    look_font();
+    look_font();
+    assert(!font_switches && timers == before + 1 && !module_loaded);
+    font_settled = 1;
+    font_memory = 0;
+    font_retry(NULL);
+    assert(font_switches == 1 && !font_drawn[0] && !module_loaded &&
+           !strcmp(look_problem(PANE_FONT), "Not enough memory") &&
+           !look_problem(PANE_THEME));
+    presses_done();
+    font_memory = 1;
+    look_font();
+    assert(font_switches == 2 && !strcmp(font_drawn, "example") &&
+           !look_problem(PANE_FONT));
+    /* Two more presses before the loop ran dry: one timer, then the last. */
+    font_wanted = "third";
+    look_font();
+    font_wanted = "example";
+    look_font();
+    assert(font_switches == 2 && latched);
+    font_wanted = "third";
+    look_font();
+    assert(font_switches == 2 && timers == before + 2);
+    presses_done();
+    font_retry(NULL);
+    assert(font_switches == 3 && !strcmp(font_drawn, "third"));
+    presses_done();
+    font_wanted = "example";
+    look_font();
+    presses_done();
+    font_switches = 2;
+    /* A file on another font than its letters: Helvetica rebuilds them too. */
+    font_refused = 1;
+    font_wanted = "";
+    look_font();
+    assert(font_switches == 3 && !font_refused && !font_drawn[0]);
+    presses_done();
+    font_wanted = "example";
+    look_font();
+    presses_done();
+    /* A theme's problem and the font's stay on their own panes. */
+    problem = RV_TEXT(problem, apply_theme);
+    problem_at = PANE_THEME;
+    font_wanted = "";
+    font_memory = 0;
+    look_font();
+    assert(look_problem(PANE_THEME) && look_problem(PANE_FONT));
+    presses_done();
+    problem = 0;
+    font_memory = 1;
+    look_unload();
+    assert(font_switches == 6 && !font_drawn[0] && !font_closed);
+    font_drawn = "example";
+    module_load_fails = 1;
+    look_unload();
+    assert(font_switches == 6 && !font_drawn[0] && font_closed == 1);
+    module_load_fails = 0;
+    timers = before;
 }
 
 /* A switch waits for its header read with the latch closed and the screen
@@ -3673,6 +3837,7 @@ int main(void)
     bind_contracts();
     puts("PASS: tinted art, flat cover, latch, theme list, hook binding");
     look_contracts();
+    font_contracts();
     waiting_contracts();
     puts("PASS: look fallback, waiting switch and unload");
     schedule_contracts();
