@@ -45,7 +45,7 @@ Warnings cover:
 | `extension_tinted` | Tinted extension bitmaps and their roles |
 | `palette_reduced` | Palette reductions |
 
-It also has each appearance's size in bytes, and `fonts`: per font of `[fonts]` its file, family, outlines (`glyf` or `cff`), whether it is variable, its bytes, the bytes of its `hdmx` table, for a fixed-width font its widest and its usual letter width, and how many characters of Apple's languages it lacks by script. The output is deterministic, with sorted keys.
+It also has each appearance's size in bytes, and `fonts`: per font of `[fonts]` its file, family, outlines (`glyf` or `cff`), whether it is variable, its bytes, the bytes of its `hdmx` table, for a fixed-width font its widest and its usual letter width, and how many characters of Apple's languages it lacks by script. For a theme with `family`, `fonts` is empty. The output is deterministic, with sorted keys.
 
 ## Layout
 

@@ -2,13 +2,14 @@
 """Theme fonts: the file checks, the font sections of the .rvt and [fonts] in
 theme.toml."""
 
+import re
 import shutil
 import struct
 import tempfile
+import tomllib
 import unittest
 import zlib
 from pathlib import Path
-from unittest import mock
 
 import fixtures
 from rvt import fonts, inspector, rvtfile
@@ -212,14 +213,68 @@ class ThemeTests(unittest.TestCase):
 
     def test_compiles_a_family_of_the_extension(self):
         table = '[fonts]\nfamily = "inter"\n'
-        with self.assertRaisesRegex(ValueError, "fonts.family: unknown font 'inter'"):
-            self.compile(table)
-        with mock.patch.object(fonts, "BUNDLED", ("inter",)):
-            build = self.compile(table)
-            with self.assertRaisesRegex(ValueError, "without regular and bold"):
-                self.compile(table + 'regular = "fonts/R.ttf"\n')
+        with self.assertRaisesRegex(ValueError, "fonts.family: unknown font 'arial'"):
+            self.compile('[fonts]\nfamily = "arial"\n')
+        with self.assertRaisesRegex(ValueError, "without regular and bold"):
+            self.compile(table + 'regular = "fonts/R.ttf"\n')
+        build = self.compile(table)
         self.assertEqual(rvtfile.decode_file(build.data)["font_family"], "inter")
         self.assertIn("font family: inter", inspector.describe(build.inspection))
+
+    def test_the_extension_ships_every_family(self):
+        extension = Path(__file__).resolve().parents[2] / "extensions" / "appearance"
+        manifest = tomllib.loads((extension / "manifest.toml").read_text())
+        assets = {asset["name"]: asset for asset in manifest["asset"]}
+        for name in fonts.BUNDLED:
+            for suffix in ("", "-bold"):
+                if name == "varelaround" and suffix:
+                    self.assertNotIn(f"font-{name}{suffix}", assets)
+                    continue
+                asset = assets[f"font-{name}{suffix}"]
+                data = (extension / asset["file"]).read_bytes()
+                self.assertFalse(asset["compress"])
+                info = fonts.check(data, name)
+                self.assertEqual(info["outlines"], "glyf")
+                if name in ("varelaround", "comfortaa", "orbitron"):
+                    continue  # original files, whose names the licence reserves
+                # Part of an alphabet would mix two fonts in one word.
+                for script in ("Greek", "Cyrillic"):
+                    missing = info["missing"].get(script, 0)
+                    # Literata lacks U+0400 and U+0450.
+                    self.assertTrue(missing in (0, 2, len(fonts.REPERTOIRE[script])))
+                for script in (fonts.BASIC_LATIN, "Punctuation"):
+                    self.assertNotIn(script, info["missing"])
+        names = {name for name in assets if name.startswith("font-")}
+        self.assertEqual(
+            {name.removesuffix("-bold") for name in names},
+            {f"font-{name}" for name in fonts.BUNDLED},
+        )
+        files = {asset["file"] for name, asset in assets.items() if name in names}
+        shipped = (extension / "assets" / "fonts").glob("*.ttf")
+        self.assertEqual({f"assets/fonts/{path.name}" for path in shipped}, files)
+        # A row of the Font setting for each.
+        english = tomllib.loads((extension / "translations" / "en.toml").read_text())
+        self.assertLessEqual(set(fonts.BUNDLED), english["font"].keys())
+
+    def test_the_guide_lists_what_the_families_cover(self):
+        root = Path(__file__).resolve().parents[2]
+        guide = (root / "themes" / "docs" / "authoring.md").read_text()
+        rows = re.findall(
+            r"^\| `(\w+)` \| .+? \| (yes|no) \| (yes|no) \| (yes|no) \|$", guide, re.M
+        )
+        self.assertEqual(tuple(row[0] for row in rows), fonts.BUNDLED)
+        letters = (
+            fonts.REPERTOIRE["Greek"],
+            range(0x410, 0x450),
+            (0x1A0, 0x1A1, 0x1AF, 0x1B0, *range(0x1EA0, 0x1EFA)),
+        )
+        folder = root / "extensions" / "appearance" / "assets" / "fonts"
+        for name, *covers in rows:
+            for path in folder.glob(f"{name}*.ttf"):
+                cmap = fonts._tables(path.read_bytes(), name)["cmap"]
+                covered = fonts._characters(cmap, name)
+                found = ["yes" if covered >= set(part) else "no" for part in letters]
+                self.assertEqual(found, covers, path.name)
 
     def test_rejects_bad_font_tables(self):
         cases = {

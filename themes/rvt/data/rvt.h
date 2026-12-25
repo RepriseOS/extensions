@@ -63,6 +63,11 @@
  * theme id and NUL-padded; zero without one. A file with a family has no
  * fonts of its own. A reader without that font draws Helvetica. */
 #define RVT_HEADER_FONT_FAMILY 396
+/* Those fonts' ids, in the order of the Font setting. */
+#define RVT_FONT_FAMILIES(FONT)                                                    \
+    FONT(inter) FONT(roboto) FONT(opensans) FONT(figtree) FONT(lexend)             \
+    FONT(atkinson) FONT(nunito) FONT(varelaround) FONT(comfortaa) FONT(baloo2)     \
+    FONT(orbitron) FONT(literata) FONT(gelasio)
 
 /* The section table follows the header, RVT_HEADER_SECTIONS entries in the
  * order of the file. The first 20 bytes of an entry are a catalog entry of an

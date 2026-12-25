@@ -60,6 +60,7 @@ uint8_t Palette_White[4] = {255, 255, 255, 255};
 #include "../catalog.c"
 #include "../crc.c"
 #include "../flat_cover.c"
+#include "../font_source.c"
 #include "../assets.c"
 #include "../latch.c"
 #include "../look.c"
@@ -493,6 +494,10 @@ struct built {
     uint32_t size;
 };
 static struct built opened_theme, classic_asset;
+/* The font asset rv_asset_open returns; no size for a missing asset. */
+static uint8_t font_bytes[64];
+static uint32_t font_size;
+static const char *font_name;
 static struct rv_file opened_file, classic_file;
 static int open_files;
 static const struct built
@@ -618,6 +623,15 @@ void rv_module_unload(rv_extension_handle s, uint32_t module)
 int rv_asset_open(rv_extension_handle s, const char *name, struct rv_file **file)
 {
     (void)s;
+    if (!strncmp(name, "font-", 5)) {
+        assert(!open_files);
+        if (!font_size || strcmp(name, font_name))
+            return RV_NOT_FOUND;
+        classic_file = (struct rv_file){font_bytes, font_size, 0};
+        *file = &classic_file;
+        open_files++;
+        return RV_OK;
+    }
     assert(!strcmp(name, "classic"));
     build_classic(&classic_asset);
     classic_file = (struct rv_file){classic_asset.bytes, classic_asset.size, 0};
@@ -3417,6 +3431,72 @@ static void presses_done(void)
     next_result = result;
 }
 
+/* Whether `source` has the font asset `name`, placed whole in its file. */
+static int bundled(const char *source, uint32_t font, const char *name, uint32_t bytes)
+{
+    struct rv_file *file = NULL;
+    struct section place = {1, 0, 0};
+    font_name = name;
+    if (!theme_font(source, font, &file, &place)) {
+        assert(!open_files);
+        return 0;
+    }
+    assert(file == &classic_file && open_files == 1);
+    rv_file_close(self, file);
+    return !place.offset && place.bytes == bytes && place.crc == crc(font_bytes, 44);
+}
+
+/* A bundled source opens its asset, sized by the font's table directory; so
+ * does a theme that names the font. An unknown name is no font. */
+static void bundled_contracts(void)
+{
+    /* Two tables, the one listed first ending last: 60 bytes. */
+    static const uint8_t directory[44] = {0, 1,         0,        0,         0,
+                                          2, [23] = 52, [27] = 8, [39] = 44, [43] = 8};
+    memcpy(font_bytes, directory, sizeof directory);
+    font_size = sizeof font_bytes;
+    assert(bundled("@inter", 0, "font-inter", 60));
+    assert(bundled("@atkinson", 1, "font-atkinson-bold", 60));
+    assert(!bundled("@inter", 0, "font-nunito", 60));
+    /* Bold text without a bold asset takes the regular one. */
+    assert(bundled("@varelaround", 1, "font-varelaround", 60));
+    assert(!bundled("@inter", 0, "font-inter-bold", 60));
+    assert(!bundled("", 0, "font-inter", 60));
+
+    static struct built b;
+    static const char id[RVT_ID_BYTES] = PROVIDED_ID;
+    struct look look;
+    struct section pack;
+    build_theme(&b, PROVIDED_ID, "Named");
+    provided = &b;
+    assert(theme_header(b.bytes, id, 1, &look, &pack) == THEME_OK && !look.fonts);
+    assert(!bundled(id, 0, "font-gelasio", 60));
+    memcpy(b.bytes + RVT_HEADER_FONT_FAMILY, "gelasio", 7);
+    sign_header(&b);
+    assert(theme_header(b.bytes, id, 1, &look, &pack) == THEME_OK && look.fonts == 3);
+    assert(bundled(id, 0, "font-gelasio", 60));
+    assert(bundled(id, 1, "font-gelasio-bold", 60));
+    memcpy(b.bytes + RVT_HEADER_FONT_FAMILY, "unknown", 7);
+    sign_header(&b);
+    assert(theme_header(b.bytes, id, 1, &look, &pack) == THEME_OK && !look.fonts);
+    assert(!bundled(id, 0, "font-unknown", 60));
+    memset(b.bytes + RVT_HEADER_FONT_FAMILY, 'a', RVT_FONT_FAMILY_BYTES);
+    sign_header(&b);
+    assert(!bundled(id, 0, "font-inter", 60));
+    provided = NULL;
+
+    /* A directory past the read, a short file and a font above the limit. */
+    font_bytes[4] = 1;
+    assert(!bundled("@inter", 0, "font-inter", 60));
+    font_bytes[4] = 0;
+    font_size = 12;
+    assert(!bundled("@inter", 0, "font-inter", 60));
+    font_size = sizeof font_bytes;
+    font_bytes[24] = 1;
+    assert(!bundled("@inter", 0, "font-inter", 60));
+    font_size = 0;
+}
+
 /* A font change waits for a running glyph pass and runs once the pass has
  * ended; presses queued behind a switch end in one more switch; without memory
  * the fonts stay and the Font pane alone says so; unload
@@ -3838,6 +3918,7 @@ int main(void)
     puts("PASS: tinted art, flat cover, latch, theme list, hook binding");
     look_contracts();
     font_contracts();
+    bundled_contracts();
     waiting_contracts();
     puts("PASS: look fallback, waiting switch and unload");
     schedule_contracts();

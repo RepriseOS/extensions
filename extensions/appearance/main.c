@@ -61,7 +61,7 @@ static const struct rv_setting settings[] = {
     RV_SETTING_CHOICE(KEY_NOW_PLAYING_COVER, RV_TEXT(now_playing_cover), NP_COVER_THEME,
                       now_playing_cover_labels, .captions = now_playing_cover_captions),
     RV_SETTING_CHOICE(KEY_FONT, RV_TEXT(font, label), FONT_THEME, font_labels,
-                      .captions = font_captions, .caption_text = fonts_caption),
+                      .caption_text = fonts_caption),
     RV_SETTING_BOOL(KEY_AVAILABLE, 0, 1),
 };
 
@@ -138,7 +138,7 @@ static void setting_changed(uint16_t key)
         if (first_load) {
             memset(id, 0, sizeof id);
             rv_setting_read(self, KEY_THEME, id, sizeof id - 1);
-            fonts_boot(id, rv_setting_get_int(self, KEY_FONT) == FONT_THEME);
+            fonts_boot(id);
         }
         first_load = 0;
     }

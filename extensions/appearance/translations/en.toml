@@ -43,8 +43,21 @@ offer_theme = "This theme shows menu covers. They come back when the music libra
 [font]
 label = "Font"
 helvetica = "Helvetica"
+inter = "Inter"
+roboto = "Roboto"
+opensans = "Open Sans"
+figtree = "Figtree"
+lexend = "Lexend"
+atkinson = "Atkinson"
+nunito = "Nunito"
+varelaround = "Varela Round"
+comfortaa = "Comfortaa"
+baloo2 = "Baloo 2"
+orbitron = "Orbitron"
+literata = "Literata"
+gelasio = "Gelasio"
 use_theme = "Use the Theme's Font"
-use_helvetica = "Use Helvetica"
+use = "Use %s"  # a font of this list
 not_in_theme = "Not in This Theme"
 
 [np_cover]

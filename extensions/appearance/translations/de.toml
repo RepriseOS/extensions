@@ -44,8 +44,21 @@ offer_theme = "Dieses Design zeigt Menücover. Sie kehren zurück, wenn die Medi
 [font]
 label = "Schrift"
 helvetica = "Helvetica"
+inter = "Inter"
+roboto = "Roboto"
+opensans = "Open Sans"
+figtree = "Figtree"
+lexend = "Lexend"
+atkinson = "Atkinson"
+nunito = "Nunito"
+varelaround = "Varela Round"
+comfortaa = "Comfortaa"
+baloo2 = "Baloo 2"
+orbitron = "Orbitron"
+literata = "Literata"
+gelasio = "Gelasio"
 use_theme = "Schrift des Designs verwenden"
-use_helvetica = "Helvetica verwenden"
+use = "%s verwenden"
 not_in_theme = "Nicht in diesem Design"
 
 [np_cover]

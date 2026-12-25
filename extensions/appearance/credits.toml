@@ -10,3 +10,120 @@ used_for = "the Settings icons"
 license = "MIT"
 copyright = ["2016 Vladimir Kharlampidi"]
 license_file = "assets/LICENSE.cupertino-icons"
+
+[[part]]
+name = "Inter"
+by = "The Inter Project Authors"
+source = "github.com/rsms/inter"
+used_for = "a font of the Font row, regular and bold, cut to common punctuation and the letters of Apple's languages, Romanian and Vietnamese"
+license = "OFL-1.1"
+copyright = ["2020 The Inter Project Authors (https://github.com/rsms/inter)"]
+license_file = "assets/fonts/OFL-inter.txt"
+
+[[part]]
+name = "Roboto"
+by = "The Roboto Project Authors"
+source = "github.com/googlefonts/roboto-classic"
+used_for = "a font of the Font row, regular and bold, cut to common punctuation and the letters of Apple's languages, Romanian and Vietnamese"
+license = "OFL-1.1"
+copyright = ["2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic)"]
+license_file = "assets/fonts/OFL-roboto.txt"
+
+[[part]]
+name = "Open Sans"
+by = "The Open Sans Project Authors"
+source = "github.com/googlefonts/opensans"
+used_for = "a font of the Font row, regular and bold, cut to common punctuation and the letters of Apple's languages, Romanian and Vietnamese"
+license = "OFL-1.1"
+copyright = ["2020 The Open Sans Project Authors (https://github.com/googlefonts/opensans)"]
+license_file = "assets/fonts/OFL-opensans.txt"
+
+[[part]]
+name = "Figtree"
+by = "The Figtree Project Authors"
+source = "github.com/erikdkennedy/figtree"
+used_for = "a font of the Font row, regular and bold, cut to common punctuation and the letters of Apple's languages, Romanian and Vietnamese"
+license = "OFL-1.1"
+copyright = ["2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree)"]
+license_file = "assets/fonts/OFL-figtree.txt"
+
+[[part]]
+name = "Lexend"
+by = "The Lexend Project Authors"
+source = "github.com/googlefonts/lexend"
+used_for = "a font of the Font row, regular and bold, cut to common punctuation and the letters of Apple's languages, Romanian and Vietnamese"
+license = "OFL-1.1"
+copyright = ["2018 The Lexend Project Authors (https://github.com/googlefonts/lexend), with Reserved Font Name “RevReading Lexend”."]
+license_file = "assets/fonts/OFL-lexend.txt"
+
+[[part]]
+name = "Atkinson Hyperlegible Next"
+by = "The Atkinson Hyperlegible Next Project Authors"
+source = "github.com/googlefonts/atkinson-hyperlegible-next"
+used_for = "a font of the Font row, regular and bold, cut to common punctuation and the letters of Apple's languages, Romanian and Vietnamese"
+license = "OFL-1.1"
+copyright = ["2020-2024 The Atkinson Hyperlegible Next Project Authors (https://github.com/googlefonts/atkinson-hyperlegible-next)"]
+license_file = "assets/fonts/OFL-atkinson.txt"
+
+[[part]]
+name = "Nunito"
+by = "The Nunito Project Authors"
+source = "github.com/googlefonts/nunito"
+used_for = "a font of the Font row, regular and bold, cut to common punctuation and the letters of Apple's languages, Romanian and Vietnamese"
+license = "OFL-1.1"
+copyright = ["2014 The Nunito Project Authors (https://github.com/googlefonts/nunito)"]
+license_file = "assets/fonts/OFL-nunito.txt"
+
+[[part]]
+name = "Varela Round"
+by = "The Varela Round Project Authors"
+source = "github.com/alefalefalef/Varela-Round-Hebrew"
+used_for = "a font of the Font row, the original regular file"
+license = "OFL-1.1"
+copyright = ["2023 The Varela Round Project Authors (https://github.com/alefalefalef/Varela-Round-Hebrew/), with Reserved Font Names 'Varela' and ‘Varela Round’."]
+license_file = "assets/fonts/OFL-varelaround.txt"
+
+[[part]]
+name = "Comfortaa"
+by = "The Comfortaa Project Authors"
+source = "github.com/alexeiva/comfortaa"
+used_for = "a font of the Font row, the original regular and bold files"
+license = "OFL-1.1"
+copyright = ["2011 The Comfortaa Project Authors (https://github.com/alexeiva/comfortaa), with Reserved Font Name \"Comfortaa\"."]
+license_file = "assets/fonts/OFL-comfortaa.txt"
+
+[[part]]
+name = "Baloo 2"
+by = "The Baloo 2 Project Authors"
+source = "github.com/EkType/Baloo2"
+used_for = "a font of the Font row, regular and bold, cut to common punctuation and the letters of Apple's languages, Romanian and Vietnamese"
+license = "OFL-1.1"
+copyright = ["2019 The Baloo 2 Project Authors (https://github.com/EkType/Baloo2)"]
+license_file = "assets/fonts/OFL-baloo2.txt"
+
+[[part]]
+name = "Orbitron"
+by = "Matt McInerney"
+source = "github.com/theleagueof/orbitron"
+used_for = "a font of the Font row, the original regular and bold files"
+license = "OFL-1.1"
+copyright = ["2009, Matt McInerney (matt@pixelspread.com), with Reserved Font Name Orbitron."]
+license_file = "assets/fonts/OFL-orbitron.txt"
+
+[[part]]
+name = "Literata"
+by = "The Literata Project Authors"
+source = "github.com/googlefonts/literata"
+used_for = "a font of the Font row, regular and bold, cut to common punctuation and the letters of Apple's languages, Romanian and Vietnamese"
+license = "OFL-1.1"
+copyright = ["2017 The Literata Project Authors (https://github.com/googlefonts/literata)"]
+license_file = "assets/fonts/OFL-literata.txt"
+
+[[part]]
+name = "Gelasio"
+by = "The Gelasio Project Authors"
+source = "github.com/SorkinType/Gelasio"
+used_for = "a font of the Font row, regular and bold, cut to common punctuation and the letters of Apple's languages, Romanian and Vietnamese"
+license = "OFL-1.1"
+copyright = ["2022 The Gelasio Project Authors (https://github.com/SorkinType/Gelasio)"]
+license_file = "assets/fonts/OFL-gelasio.txt"
