@@ -61,6 +61,7 @@ static const struct rv_setting settings[] = {
     RV_SETTING_CHOICE(KEY_NOW_PLAYING_COVER, RV_TEXT(now_playing_cover), NP_COVER_THEME,
                       now_playing_cover_labels, .captions = now_playing_cover_captions),
     RV_SETTING_CHOICE(KEY_FONT, RV_TEXT(font, label), FONT_THEME, font_labels,
+                      .available = fonts_available, .label_text = fonts_label,
                       .caption_text = fonts_caption),
     RV_SETTING_BOOL(KEY_AVAILABLE, 0, 1),
 };
@@ -128,12 +129,14 @@ static int first_load = 1, importing;
 static void setting_changed(uint16_t key)
 {
     char id[RVT_ID_BYTES];
-    if (importing)
+    if (importing || key == KEY_FONT_FILES)
         return;
     if (key == RV_SETTING_KEY_ALL) {
         importing = 1;
         migrate_switch(self, first_load, KEY_DARK, 0x4b524144, 0x314b5244, DARK_ON,
                        DARK_OFF, RV_SETTING_TYPE_INT);
+        font_own_load();
+        fonts_chosen();
         importing = 0;
         if (first_load) {
             memset(id, 0, sizeof id);
@@ -142,6 +145,8 @@ static void setting_changed(uint16_t key)
         }
         first_load = 0;
     }
+    if (key == KEY_FONT)
+        fonts_chosen();
     if (key == RV_SETTING_KEY_ALL || key == KEY_DARK)
         dark_mode_set(rv_setting_get_int(self, KEY_DARK));
     watch(dark_mode_auto());
@@ -241,6 +246,9 @@ static const struct rv_pane panes[] = {
 static const struct rv_screen screens[] = {
     RV_SCREEN_LIST_PANES("appearance", RV_TEXT(appearance), rows, panes),
     THEME_PICKER_SCREEN,
+    RV_SCREEN_CHOICE("font", RV_TEXT(font, label), KEY_FONT, font_labels,
+                     .bitmap = RV_BITMAP("settings-font"), .opened = font_folder_opened,
+                     .closed = font_folder_closed),
 };
 
 static const struct rv_menu_entry entries[] = {
@@ -255,6 +263,7 @@ static const struct rv_menu_entry entries[] = {
  * readable again and Apple has built its glyphs. */
 static uint32_t disk_mode_exit(const void *next)
 {
+    font_folder_drop();
     look_volume_changed();
     look_font();
     return rv_hook_next(next, 0, 0, 0, 0, 0, 0);

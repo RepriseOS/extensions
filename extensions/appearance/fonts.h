@@ -2,31 +2,43 @@
 
 #ifndef FONTS_H
 #define FONTS_H
+#include "font_folder.h"
+#include "font_source.h"
 #include "rv_api.h"
 #include "rvt.h"
-#include "font_source.h"
 #include <stdint.h>
 
 /* A source's fonts, in the order of a theme file's font sections: the one for
  * Helvetica, then Helvetica Bold. */
 enum { FONT_REGULAR, FONT_BOLD, FONT_COUNT };
 
-/* The Font setting: the theme's fonts, Helvetica throughout, or a font that
- * ships with the extension, font_bundled from FONT_FIRST_BUNDLED on. */
+/* The Font setting: the theme's fonts, Helvetica throughout, a font that
+ * ships with the extension, font_bundled from FONT_FIRST_BUNDLED on, or one of
+ * the listener's from FONT_OWN on. */
 enum { FONT_THEME, FONT_HELVETICA, FONT_FIRST_BUNDLED };
 
-#define FONT_CHOICES (FONT_FIRST_BUNDLED + FONT_BUNDLED)
+_Static_assert(FONT_OWN == FONT_FIRST_BUNDLED + FONT_BUNDLED,
+               "follows the bundled fonts");
+
 extern const rv_text_id font_labels[FONT_CHOICES];
+/* The names of the listener's fonts; NULL for the other values. */
+const char *fonts_label(const struct rv_context *ctx, uint32_t value);
+int fonts_available(const struct rv_context *ctx, uint32_t value);
 /* The Font setting's caption for `value`: what it draws, a failed change, a
  * font that did not open or a theme without one. */
 const char *fonts_caption(const struct rv_context *ctx, uint32_t value);
 
+/* The Font setting changed, or all of them were read or reset. A listed font of
+ * the folder becomes the chosen one; one the iPod cannot use puts the setting
+ * back. */
+void fonts_chosen(void);
 /* The fonts the session draws with at load, by the Font setting and theme
  * `id`. Called before Apple opens a font file. */
 void fonts_boot(const char *id);
-/* The fonts of source `id` from the next font file open on: a theme's id, one
- * of font_bundled, or "" for Helvetica. The font hooks are bound for a source.
- * The switch module closes Apple's fonts before and reopens them after. */
+/* The fonts of source `id` from the next font file open on: a theme's id, a
+ * source of font_source.h, or "" for Helvetica. The font hooks are bound for a
+ * source. The switch module closes Apple's fonts before and reopens them
+ * after. */
 void fonts_use(const char *id);
 /* Whether the fonts of source `id` draw, "" for Helvetica. 0 for every id once
  * a font file opened on another font after disk mode: its letters can be wrong

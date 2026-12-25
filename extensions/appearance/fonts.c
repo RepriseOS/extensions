@@ -1,16 +1,17 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* Theme fonts. A theme file can hold a regular and a bold font, and the
- * extension ships some as assets, which a theme file can name. They draw the
- * text Apple draws in Helvetica and Helvetica Bold. FontFile_Construct opens a
- * font file with FT_New_Face when its first font opens. For Helvetica.ttf and
+/* Theme fonts. A theme file can hold a regular and a bold font, the
+ * extension ships some as assets, which a theme file can name, and the
+ * listener can copy others to /Reprise/Fonts/. They draw the text Apple draws
+ * in Helvetica and Helvetica Bold. FontFile_Construct opens a font file with
+ * FT_New_Face when its first font opens. For Helvetica.ttf and
  * HelveticaBold.ttf this hook opens the source's font with FT_Open_Face on a
- * stream over its section of the theme file or over the asset. FreeType reads
- * the stream while Apple builds glyphs, on the UI task or in the glyph pass of
- * a library load, and closes it with the face, before disk mode unmounts the
- * volumes. The theme and the Font setting decide at load; a later change
- * reopens the fonts in the switch module. Below, the theme's font is the font
- * of either source.
+ * stream over its section of the theme file, over the asset or over the file.
+ * FreeType reads the stream while Apple builds glyphs, on the UI task or in
+ * the glyph pass of a library load, and closes it with the face, before disk
+ * mode unmounts the volumes. The theme and the Font setting decide at load; a
+ * later change reopens the fonts in the switch module. Below, the theme's font
+ * is the font of any source.
  *
  * A character the theme's font lacks draws in Helvetica. Its glyph index is
  * the theme font's glyph count plus the character's rank among all that are
@@ -35,18 +36,23 @@
 
 #define FONT_LABEL(id) RV_TEXT(font, id),
 const rv_text_id font_labels[FONT_CHOICES] = {RV_TEXT(theme), RV_TEXT(font, helvetica),
-                                              RVT_FONT_FAMILIES(FONT_LABEL)};
+                                              RVT_FONT_FAMILIES(FONT_LABEL)
+                                                  /* fonts_label names these */
+                                                  [FONT_OWN... FONT_CHOICES - 1] =
+                                                      RV_TEXT(font, label)};
 
 static const char *const files[FONT_COUNT] = {"Helvetica.ttf", "HelveticaBold.ttf"};
 /* The source whose fonts draw; empty for Helvetica. */
-static char source_id[RVT_ID_BYTES];
+static char source_id[FONT_SOURCE_BYTES];
 /* Bit per font file: it has opened since fonts_use. crc is theme_font's
  * checksum of the font it opened on, 0 for Helvetica. A file that would open
  * on another font after disk mode opens on Helvetica: Apple's permanent
  * strikes hold the glyph indices of the first one. */
 static uint32_t opened;
 static uint32_t opened_crc[FONT_COUNT];
-/* The source's regular font did not open: Helvetica draws in its place. */
+/* The Font setting before a change. */
+static int chosen;
+/* The source's font did not open: Helvetica draws in its place. */
 static int missing_font;
 /* Whether the hooks are bound. */
 static int bound;
@@ -171,7 +177,7 @@ static void fallback_touch(void)
 void fonts_use(const char *id)
 {
     uint32_t n = 0;
-    while (n < RVT_ID_BYTES - 1 && id[n])
+    while (n < sizeof source_id - 1 && id[n])
         n++;
     memset(source_id, 0, sizeof source_id);
     memcpy(source_id, id, n);
@@ -195,8 +201,36 @@ static const char *source(const char *theme)
     uint32_t value = (uint32_t)rv_setting_get_int(self, KEY_FONT);
     if (value == FONT_THEME)
         return theme;
+    if (value == FONT_OWN)
+        return font_own_source();
     value -= FONT_FIRST_BUNDLED;
     return value < FONT_BUNDLED ? font_bundled[value] : "";
+}
+
+void fonts_chosen(void)
+{
+    int asked = rv_setting_get_int(self, KEY_FONT), value = asked;
+    if (value > FONT_OWN)
+        value = font_folder_choose((uint32_t)value) ? FONT_OWN : chosen;
+    if (value == FONT_OWN && !font_own_source()[0])
+        value = FONT_THEME;
+    if (value != FONT_OWN)
+        font_own_forget();
+    chosen = value;
+    if (value != asked)
+        rv_setting_set_int(self, KEY_FONT, value);
+}
+
+const char *fonts_label(const struct rv_context *ctx, uint32_t value)
+{
+    (void)ctx;
+    return value < FONT_OWN ? NULL : font_folder_name(value);
+}
+
+int fonts_available(const struct rv_context *ctx, uint32_t value)
+{
+    (void)ctx;
+    return value < FONT_OWN || font_folder_has(value);
 }
 
 void fonts_boot(const char *id)
@@ -220,25 +254,42 @@ const char *fonts_wanted(void)
     return source(active->fonts & 1u << FONT_REGULAR ? active->id : "");
 }
 
+/* The font Theme draws: the one of the theme on the screen, or Helvetica. Its
+ * file is read once for each theme. */
+static const char *theme_draws(void)
+{
+    static char name[RVT_NAME_BYTES];
+    static uint32_t crc; /* the header checksum of the theme `name` is from */
+    const struct look *active = look_active();
+    if (!(active->fonts & 1u << FONT_REGULAR))
+        return rv_text(self, RV_TEXT(font, helvetica));
+    if (crc != active->header_crc) {
+        crc = active->header_crc;
+        if (!theme_font_name(active->id, name))
+            name[0] = 0;
+    }
+    return name[0] ? name : rv_text(self, RV_TEXT(font, of_theme));
+}
+
 /* The font asked for and what stands in its way. */
 const char *fonts_caption(const struct rv_context *ctx, uint32_t value)
 {
-    static char caption[48];
     (void)ctx;
     const char *problem = look_problem(PANE_FONT);
     if (problem)
         return problem;
-    if (value == FONT_THEME && !(look_active()->fonts & 1u << FONT_REGULAR))
-        return rv_text(self, RV_TEXT(font, not_in_theme));
     /* A choice that waits for its switch has opened no font yet. */
     if (missing_font && value == (uint32_t)rv_setting_get_int(self, KEY_FONT) &&
         !strcmp(source_id, fonts_wanted()))
-        return rv_text(self, RV_TEXT(problem, load_font));
+        return rv_text(self, value == FONT_OWN ? RV_TEXT(problem, font_unavailable)
+                                               : RV_TEXT(problem, load_font));
+    if (value >= FONT_OWN)
+        return rv_text(self, font_folder_usable(value) ? RV_TEXT(font, from_folder)
+                                                       : RV_TEXT(font, unusable));
     if (value == FONT_THEME)
-        return rv_text(self, RV_TEXT(font, use_theme));
-    rv_format(caption, sizeof caption, rv_text(self, RV_TEXT(font, use)),
-              rv_text(self, font_labels[value]));
-    return caption;
+        return theme_draws();
+    return rv_text(self, value == FONT_HELVETICA ? RV_TEXT(font, apple)
+                                                 : RV_TEXT(font, bundled));
 }
 
 int fonts_settled(void)
@@ -371,6 +422,17 @@ static uint32_t lacking_character(const struct lacking *l, uint32_t rank)
     return 0;
 }
 
+/* Helvetica's line metric `value` of `from` units per em in units of `to`,
+ * rounded to the nearest and a half toward 0. FreeType rounds a size's descent
+ * up to whole pixels, and at 6 points Helvetica's -471 is just past 3 of them:
+ * cut to -229 of 1000 units it is 3, and centred titles draw a row lower. */
+static int32_t line_metric(int32_t value, int32_t from, int32_t to)
+{
+    int32_t twice = 2 * (value < 0 ? -value : value) * to;
+    int32_t rounded = (twice + from - 1) / (2 * from);
+    return value < 0 ? -rounded : rounded;
+}
+
 /* Theme face `face` takes the line metrics of Apple's Helvetica `stock`,
  * scaled to its own units per em: FT_Set_Char_Size makes the size's ascent
  * and descent from them, ScalableFont_Init places every baseline by those,
@@ -387,7 +449,7 @@ static void helvetica_metrics(const void *stock, void *face)
     int32_t to = RV_FIELD(face, FT_Face_units_per_EM, uint16_t);
     for (uint32_t i = 0; from && to && i < sizeof fields; i++)
         RV_FIELD(face, fields[i], int16_t) =
-            (int16_t)(RV_FIELD(stock, fields[i], int16_t) * to / from);
+            (int16_t)line_metric(RV_FIELD(stock, fields[i], int16_t), from, to);
 }
 
 /* Theme face `face` of font file `font` set up from Apple's Helvetica: its
@@ -466,7 +528,10 @@ static int theme_face_open(void *library, const char *path, void **face)
         refused = 1;
     opened |= bit;
     if (!theme) {
-        missing_font |= font == FONT_REGULAR;
+        /* A theme can lack a bold font. Other sources have their regular one
+         * there, so without a bold one they have none. */
+        missing_font |=
+            font == FONT_REGULAR || source_id[0] == '@' || source_id[0] == '/';
         return 0;
     }
     theme_face[font] = *face;

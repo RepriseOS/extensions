@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 main_SOURCES := main.c look.c style.c render.c catalog.c crc.c tint.c selection_bar.c \
     menu_covers.c flat_cover.c latch.c theme.c theme_picker.c lz.c assets.c dark_mode.c fonts.c \
-    font_source.c \
+    font_source.c font_folder.c \
     ../shared/schedule.c ../shared/sun.c
 switch_SOURCES := switch.c pack.c derive.c stock.c font_switch.c
 OUT ?= build

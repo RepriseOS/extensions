@@ -4,7 +4,8 @@
 
 contracts.c builds the extension's logic natively, both modules in one program,
 over a bitmap bank and a firmware file in host memory. font_files.c builds the
-font file code over a FreeType of two faces. Hook handlers carry pointers in
+font file code over a FreeType of two faces, font_folder.c the list of the font
+folder over font files it makes. Hook handlers carry pointers in
 uint32_t by the ARM convention, so the host build allows the narrowing casts and
 reads Apple's struct fields unaligned."""
 
@@ -35,7 +36,7 @@ with tempfile.TemporaryDirectory(prefix="appearance-tests-") as name:
     classic = root.parent / "build" / "classic.rvt"
     if not classic.is_file():
         sys.exit(f"{classic} is missing: build the extension first")
-    for test in ("contracts", "font_files"):
+    for test in ("contracts", "font_files", "font_folder"):
         executable = work / test
         subprocess.run(
             [
