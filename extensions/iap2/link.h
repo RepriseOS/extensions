@@ -31,6 +31,20 @@
 #define IAP2_LINK_PENDING_RST          (1U << 3)
 #define IAP2_LINK_PENDING_SYN_DONE_ACK (1U << 4)
 
+/* The car hears nothing: the oldest packet that waits for its ACK went out at
+ * least twice and this long ago, and since then the car sent its own packets
+ * again, for want of the iPod's ACKs, this often and as recently as this. A
+ * 2023 Ram 1500 went on like that until its 30 retries ran out after a minute.
+ * With no packet of the iPod's waiting, the car's resends have to span
+ * IAP2_LINK_DEAF_MS. A parked car that reads nothing sends nothing again. */
+#define IAP2_LINK_DEAF_MS     8000U
+#define IAP2_LINK_DEAF_RESENT 3U
+#define IAP2_LINK_DEAF_RECENT_MS 4000U
+/* A send the car leaves unread holds the ticks up. After such a gap the car's
+ * waiting ACKs get time to come in. */
+#define IAP2_LINK_GAP_MS      500U
+#define IAP2_LINK_GRACE_MS    2000U
+
 typedef enum {
     IAP2_LINK_STATE_DOWN = 0,
     IAP2_LINK_STATE_SYN_RCVD,
@@ -69,8 +83,20 @@ struct iap2_link_slot {
     uint8_t seq;
     uint16_t tries;
     uint32_t sent_ms;
+    uint32_t first_ms; /* the first send */
     bool queued;
     bool in_flight;
+};
+
+/* The link at the moment iap2_link_tick ended it. */
+struct iap2_link_lost {
+    bool deaf;           /* false: the retries ran out */
+    uint8_t acked, sent; /* the last packet the car acknowledged, the last one sent */
+    uint8_t heard;       /* the last packet from the car */
+    uint16_t waiting;    /* packets without an ACK, those not sent yet included */
+    uint16_t sends;      /* of the oldest one */
+    uint32_t resent;     /* packets the car sent again meanwhile */
+    uint32_t silent_ms;  /* since the oldest one's first send, or the first packet sent again */
 };
 
 /*
@@ -96,6 +122,13 @@ struct iap2_link {
     bool syn_ack_sent;
     bool timeout_exhausted;
     uint32_t handshakes; /* SYNs that started a new link */
+    bool deaf;           /* with timeout_exhausted: the car heard nothing, see IAP2_LINK_DEAF_MS */
+    uint32_t resent;     /* packets the car sent again, see IAP2_LINK_DEAF_MS */
+    uint32_t heard_ms;   /* the last sign that the car hears the iPod: a new ACK, or nothing
+                          * waiting on either side */
+    uint32_t gap_ms;     /* the last tick after a gap */
+    uint32_t first_resent_ms, last_resent_ms;
+    struct iap2_link_lost lost;
     uint32_t rx_gaps;    /* lost packets skipped, see iap2_link_rx_result.gap */
 
     uint8_t my_seq;

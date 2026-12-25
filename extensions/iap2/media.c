@@ -57,7 +57,6 @@ static uint32_t audio_rate;
 
 static uint8_t play_kind;
 static size_t play_count;
-static uint8_t play_cut; /* the heap had no room for the car's whole list */
 static uint32_t play_start;
 static uint64_t play_collection;
 static uint8_t play_collection_type;
@@ -107,7 +106,6 @@ static size_t q_keys_cap;
 static uint8_t q_state;
 static uint32_t q_slot_sig;
 static size_t q_slot_count;
-static uint8_t q_slot_from_car;
 
 /* UI task only. */
 static uint8_t play_grace;
@@ -118,7 +116,7 @@ static void *ui_lib_cursor;
 static uint32_t ui_lib_next_batch;
 static uint8_t ui_lib_done;
 static uint32_t q_seen_sig, q_sent_sig, q_stable, last_q_connection;
-static uint8_t q_from_car;
+static uint8_t last_q_start;
 /* The records a play or a playlist's keys take, grown as they come. */
 static void **matched;
 static size_t matched_cap, matched_count;
@@ -485,7 +483,6 @@ static void on_play_items(void *context, const uint8_t *ids, size_t count, uint3
     uint64_t *old = play_items;
     play_items = items;
     play_count = count;
-    play_cut = (uint8_t)cut;
     play_start = start - (uint32_t)first;
     play_kind = PLAY_ITEMS;
     rv_irq_restore(irq);
@@ -590,7 +587,7 @@ void media_feed(struct iap2_session *s, uint32_t connection)
     const struct iap2_library_item *b_items = NULL;
     const struct iap2_library_playlist *b_lists_ptr = NULL;
     const uint64_t *k_ptr = NULL, *q_ptr = NULL;
-    bool b_eof = false, q_car = false;
+    bool b_eof = false;
 
     uint32_t irq = rv_irq_save();
     if (shared_media_gen != fed_media_gen && polled_connection == connection) {
@@ -649,8 +646,7 @@ void media_feed(struct iap2_session *s, uint32_t connection)
     }
     if (q_state == SLOT_READY) {
         q_sig = q_slot_sig;
-        q_car = q_slot_from_car;
-        q_count = !q_car && q_keys ? q_slot_count : 0;
+        q_count = q_keys ? q_slot_count : 0;
         q_ptr = q_count ? q_keys : NULL;
         q_state = q_ptr ? SLOT_IN_USE : SLOT_IDLE;
         queue = 1;
@@ -687,7 +683,7 @@ void media_feed(struct iap2_session *s, uint32_t connection)
         release(&lib_batch_state);
     if (keys && !iap2_session_library_supply_playlist_keys(s, k_index, k_ptr, k_count) && k_ptr)
         release(&pl_state);
-    if (queue && !iap2_session_set_queue(s, q_sig, q_ptr, q_count, q_car) && q_ptr)
+    if (queue && !iap2_session_set_queue(s, q_sig, q_ptr, q_count) && q_ptr)
         release(&q_state);
 }
 
@@ -885,10 +881,8 @@ static int playing_id(void *track_data, uint64_t id)
 }
 
 /* Replaces the playing list with `count` records and plays record `at`.
- * `whole` tells that the records are the songs the car listed, each at its
- * place. The car keeps its list when the iPod plays it in that order. It gets
- * the iPod's list otherwise, so a place means the same song to both. */
-static uint32_t play_records(void *track_data, size_t count, uint32_t at, int whole)
+ * step_queue sends the car the new list. */
+static uint32_t play_records(void *track_data, size_t count, uint32_t at)
 {
     int shuffle = GameAudio_IsShuffleEnabled();
     uint32_t added = 0, play_at = 0;
@@ -927,7 +921,6 @@ static uint32_t play_records(void *track_data, size_t count, uint32_t at, int wh
             MediaPlayer_ClearPreparedTrack(player);
             Audio_SetPlaybackSource(RV_FIELD(player, MediaPlayer_playback_source, void *));
             MediaPlayer_PlayIndex(player, (int)(play_at < added ? play_at : 0), 0, 0, 0);
-            q_from_car = whole && added == count && !shuffle;
             q_seen_sig = q_sent_sig = 0;
             play_grace = PLAY_GRACE;
         }
@@ -1094,7 +1087,7 @@ static int sort_by_disc_and_track(size_t n)
     return 1;
 }
 
-static void play_list(uint8_t kind, const uint64_t *items, size_t count, int cut, uint32_t start,
+static void play_list(uint8_t kind, const uint64_t *items, size_t count, uint32_t start,
                       uint64_t collection, uint8_t type, uint64_t start_item);
 
 static void dispatch_play(void)
@@ -1102,7 +1095,6 @@ static void dispatch_play(void)
     uint32_t irq = rv_irq_save();
     uint8_t kind = play_kind;
     size_t count = play_count;
-    int cut = play_cut;
     uint32_t start = play_start;
     uint64_t collection = play_collection;
     uint8_t type = play_collection_type;
@@ -1119,12 +1111,12 @@ static void dispatch_play(void)
         return;
     if (kind == PLAY_ITEMS && !items)
         return;
-    play_list(kind, items, count, cut, start, collection, type, start_item);
+    play_list(kind, items, count, start, collection, type, start_item);
     if (items)
         rv_free(self, items);
 }
 
-static void play_list(uint8_t kind, const uint64_t *items, size_t count, int cut, uint32_t start,
+static void play_list(uint8_t kind, const uint64_t *items, size_t count, uint32_t start,
                       uint64_t collection, uint8_t type, uint64_t start_item)
 {
     /* Play on the current queue: the car's Play, and its "play the library"
@@ -1149,14 +1141,12 @@ static void play_list(uint8_t kind, const uint64_t *items, size_t count, int cut
     }
     if (kind == PLAY_ITEMS && count == 1 && GameAudio_IsPlaying() && playing_id(td, items[0])) {
         /* The song plays on in the iPod's list, which goes to the car. */
-        q_from_car = 0;
         q_sent_sig = 0;
         return;
     }
 
     size_t n = 0;
     uint32_t at = start;
-    int whole = 0;
     drop_matches();
     if (kind == PLAY_ITEMS) {
         /* `matched` holds the records at the request's places. */
@@ -1198,7 +1188,6 @@ static void play_list(uint8_t kind, const uint64_t *items, size_t count, int cut
         }
         matched_count = n;
         at = target;
-        whole = n == count && !cut;
     } else if (kind == PLAY_COLLECTION && type <= 5) {
         struct MediaList *playlist = type ? NULL : find_list(lists, list_count, collection);
         uint32_t hash = (uint32_t)collection;
@@ -1255,7 +1244,7 @@ static void play_list(uint8_t kind, const uint64_t *items, size_t count, int cut
     if (at >= n)
         at = 0;
     if (n)
-        play_records(td, n, at, whole);
+        play_records(td, n, at);
     else if (kind == PLAY_SPECIAL)
         resume();
     drop_matches();
@@ -1668,18 +1657,16 @@ static void step_playlist_keys(void)
 }
 
 /* The car's queue follows the playing list once it stays the same for ten
- * polls. */
+ * polls. A car that starts Now Playing again gets the list again. */
 static void step_queue(uint32_t connection, const struct iap2_session_summary *summary)
 {
-    if (connection != last_q_connection) {
+    if (connection != last_q_connection || summary->now_playing_starts != last_q_start) {
         last_q_connection = connection;
+        last_q_start = summary->now_playing_starts;
         q_seen_sig = q_sent_sig = q_stable = 0;
-        q_from_car = 0;
     }
-    if (!summary->now_playing_active || !(summary->playback_mask & 1u << 0x0e)) {
-        q_from_car = 0;
+    if (!summary->now_playing_active || !(summary->playback_mask & 1u << 0x0e))
         return;
-    }
     void *td;
     if (!library(&td, NULL, NULL))
         return;
@@ -1711,9 +1698,6 @@ static void step_queue(uint32_t connection, const struct iap2_session_summary *s
     uint32_t irq;
     int state;
     if (sig != q_seen_sig) {
-        /* A change after the car's list started makes it the iPod's. */
-        if (q_seen_sig)
-            q_from_car = 0;
         q_seen_sig = sig;
         q_stable = 0;
         goto unlock;
@@ -1728,32 +1712,28 @@ static void step_queue(uint32_t connection, const struct iap2_session_summary *s
     if (sig == q_sent_sig || state != SLOT_IDLE)
         goto unlock;
     /* The block stays for the next queue when that one fits. */
-    if (!q_from_car && count && count <= LIST_MAX && count > q_keys_cap) {
+    if (count && count <= LIST_MAX && count > q_keys_cap) {
         if (q_keys)
             rv_free(self, q_keys);
         q_keys = list_block(count, sizeof *q_keys, &q_keys_cap);
     }
-    int from_car = q_from_car || !count || count > q_keys_cap || !q_keys;
+    int fits = count && count <= q_keys_cap && q_keys;
     size_t n = 0;
-    for (uint32_t i = 0; !from_car && i < count && n < q_keys_cap; i++) {
+    for (uint32_t i = 0; fits && i < count && n < q_keys_cap; i++) {
         struct MediaEntry *e = PlaybackList_GetEntryByIndex(view, i);
         void *record = e ? RV_FIELD(e, MediaEntry_song_record, void *) : NULL;
         if (valid_record(record, td))
             q_keys[n++] = record_id(record);
     }
-    if (!n)
-        from_car = 1;
     rv_player_unlock(player);
     irq = rv_irq_save();
     if (q_state == SLOT_IDLE) {
         q_slot_sig = sig;
-        q_slot_count = from_car ? 0 : n;
-        q_slot_from_car = from_car;
+        q_slot_count = n;
         q_state = SLOT_READY;
     }
     rv_irq_restore(irq);
     q_sent_sig = sig;
-    q_from_car = 0;
     return;
 unlock:
     rv_player_unlock(player);
@@ -1794,7 +1774,6 @@ void media_poll(int active, uint32_t connection, const struct iap2_session_summa
         ui_lib_next_batch = 0;
         ui_lib_done = 0;
         q_seen_sig = q_sent_sig = q_stable = last_q_connection = 0;
-        q_from_car = 0;
         /* A cover or list published after the unplug has no taker. */
         irq = rv_irq_save();
         if (art_state == SLOT_READY)

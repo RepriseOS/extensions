@@ -11,6 +11,7 @@ static const char *const why_texts[] = {
     [WHY_NO_MESSAGES] = "no iAP messages",
     [WHY_DETECTS] = "the car started over during iAP2 twice",
     [WHY_BLOCKED] = "the car stopped reading",
+    [WHY_DEAF] = "the car stopped hearing the iPod",
 };
 
 const char *route_why_text(uint8_t why)
@@ -37,6 +38,7 @@ uint32_t route_active(struct route_state *r, uint32_t us, uint32_t passed)
     if (!same_plug) {
         r->fallback = 0;
         r->attempts = 0;
+        r->works = r->recoveries = 0;
         r->stall = WHY_NONE;
     } else if (r->attempts >= ROUTE_ATTEMPTS && !r->fallback) {
         r->fallback = 1;
@@ -44,6 +46,7 @@ uint32_t route_active(struct route_state *r, uint32_t us, uint32_t passed)
     }
     r->route = ROUTE_WAITING;
     r->failure = WHY_NONE;
+    r->reconnect_due = 0;
     r->started = 0;
     r->restarts = 0;
     r->passed = passed;
@@ -53,9 +56,10 @@ uint32_t route_active(struct route_state *r, uint32_t us, uint32_t passed)
 
 uint32_t route_inactive(struct route_state *r, uint32_t us)
 {
-    if (r->route == ROUTE_IAP2)
+    if (r->route == ROUTE_IAP2 && !r->reconnect_due)
         r->attempts++;
     r->route = ROUTE_IDLE;
+    r->reconnect_due = 0;
     r->inactive_us = us ? us : 1;
     r->ended_us = us;
     return ACT_RESET;
@@ -64,13 +68,27 @@ uint32_t route_inactive(struct route_state *r, uint32_t us)
 void route_reconnecting(struct route_state *r, uint32_t us, int started)
 {
     r->reconnecting = (uint8_t)started;
+    if (!started)
+        r->reconnect_due = 0;
     r->reconnect_us = us;
+}
+
+/* iAP2 stalled: iAP2 again with a car it worked with, else iAP1 for the rest of
+ * the plug. */
+static void stalled(struct route_state *r, uint8_t why)
+{
+    if (r->works && r->recoveries < ROUTE_ATTEMPTS)
+        r->recoveries++;
+    else
+        r->fallback = 1;
+    r->stall = why;
+    r->reconnect_due = 1;
 }
 
 void route_blocked(struct route_state *r)
 {
-    r->fallback = 1;
-    r->stall = WHY_BLOCKED;
+    if (!r->reconnect_due) /* a stall in the same moment came first */
+        stalled(r, WHY_BLOCKED);
 }
 
 void route_idle(struct route_state *r, uint32_t us, int cable)
@@ -87,7 +105,7 @@ void route_idle(struct route_state *r, uint32_t us, int cable)
 
 static int may_start(const struct route_state *r)
 {
-    return !r->fallback && (r->route == ROUTE_WAITING || r->route == ROUTE_FAILED);
+    return !r->fallback && !r->reconnect_due && (r->route == ROUTE_WAITING || r->route == ROUTE_FAILED);
 }
 
 static uint32_t start_iap2(struct route_state *r)
@@ -120,15 +138,14 @@ uint32_t route_link_packet(struct route_state *r)
     return may_start(r) ? start_iap2(r) : 0;
 }
 
-/* iAP2 stalled: iAP1 for the rest of the plug. */
+/* USB reconnects for the next protocol. */
 static uint32_t fall_back(struct route_state *r, uint8_t why, uint32_t passed)
 {
-    r->fallback = 1;
+    stalled(r, why);
     /* Apple's iAP messages from before the stall do not count as iAP1. */
     r->passed = passed;
-    r->stall = why;
     r->route = ROUTE_WAITING;
-    /* iAP1 gets its own twenty seconds. */
+    /* The next protocol gets its own twenty seconds. */
     r->started = 0;
     return ACT_RELEASE_TX | ACT_RESET | ACT_RECONNECT;
 }
@@ -137,7 +154,7 @@ static uint32_t watch_iap2(struct route_state *r, uint32_t ms, const struct rout
                            uint32_t passed)
 {
     /* route_blocked ended iAP2; the reconnect is on its way. */
-    if (r->fallback)
+    if (r->reconnect_due)
         return 0;
     if (r->restarts >= ROUTE_ATTEMPTS)
         return fall_back(r, WHY_DETECTS, passed);
@@ -145,6 +162,8 @@ static uint32_t watch_iap2(struct route_state *r, uint32_t ms, const struct rout
         r->detect_due = 0;
         r->detect_ms = ms;
     }
+    if (l->deaf)
+        return fall_back(r, WHY_DEAF, passed);
     /* The car dropped the link after identifying: the deadlines start again. */
     if (r->route == ROUTE_IAP2_UP && !l->up && !l->identified) {
         r->route = ROUTE_IAP2;
@@ -165,6 +184,13 @@ static uint32_t watch_iap2(struct route_state *r, uint32_t ms, const struct rout
         r->exhausted = 0;
     }
     if (l->identified) {
+        if (r->route != ROUTE_IAP2_UP)
+            r->up_ms = ms;
+        /* The time the car took to go deaf does not count. */
+        if ((int32_t)(l->heard_ms - r->up_ms) >= ROUTE_WORKS_MS) {
+            r->works = 1;
+            r->recoveries = 0;
+        }
         r->route = ROUTE_IAP2_UP;
         r->attempts = r->restarts = 0;
         return 0;

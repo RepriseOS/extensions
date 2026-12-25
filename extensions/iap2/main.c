@@ -75,6 +75,8 @@ struct report {
     uint16_t window, retransmits, max_cacks;
     uint32_t packet_bytes, rto_ms, cack_ms, handshakes, gaps;
     uint8_t control_session, file_session;
+    uint8_t link_lost; /* `lost` holds how */
+    struct iap2_link_lost lost;
 };
 static struct report ended;
 static uint8_t ended_pending;
@@ -199,19 +201,21 @@ static void act(uint32_t actions, uint8_t before)
     }
     uint32_t irq = rv_irq_save();
     uint8_t after = state.route, stall = state.stall, failure = state.failure;
+    uint8_t again = !state.fallback;
     if (actions & ACT_RECONNECT)
         reconnect_wanted = 1;
     rv_irq_restore(irq);
     if (actions & ACT_RECONNECT)
-        trace_add(TRACE_STALL, stall, NULL);
+        trace_add(TRACE_STALL, stall, (const uint8_t[4]){again});
     if (actions & ACT_FAILED)
         trace_add(TRACE_FAILED, failure, NULL);
     else if (after != before && (after == ROUTE_IAP2_UP || after == ROUTE_IAP1))
         trace_add(TRACE_ROUTE, after, NULL);
 }
 
-/* Accessory task. */
-static void take_report(void)
+/* Accessory task, before the session forgets the connection. The UI task gets
+ * the report of a lost link at the end of the tick, with the reconnect. */
+static void take_report(int link_lost)
 {
     struct report r = {
         .session = session.summary,
@@ -225,12 +229,14 @@ static void take_report(void)
         .gaps = link.rx_gaps,
         .control_session = link.control_session,
         .file_session = link.file_session,
+        .link_lost = (uint8_t)link_lost,
+        .lost = link.lost,
         .usb.struct_size = sizeof r.usb,
     };
     rv_accessory_status(self, accessory, &r.usb);
     uint32_t irq = rv_irq_save();
     ended = r;
-    ended_pending = 1;
+    ended_pending = !link_lost;
     rv_irq_restore(irq);
 }
 
@@ -260,7 +266,7 @@ static void on_event(void *arg, enum rv_accessory_event event, uint32_t value)
         reconnect_wanted = 0;
         rv_irq_restore(irq);
         if (before == ROUTE_IAP2 || before == ROUTE_IAP2_UP)
-            take_report();
+            take_report(0);
         trace_add(TRACE_INACTIVE, 0, NULL);
         act(actions, before);
     }
@@ -341,13 +347,17 @@ static void on_tick(void *arg, uint32_t ms)
     uint8_t route = state.route;
     uint32_t c = connection;
     rv_irq_restore(irq);
+    int lost = 0;
     if (route == ROUTE_IAP2 || route == ROUTE_IAP2_UP) {
+        int up = link.link_up;
         iap2_link_tick(&link, ms);
+        if (up && !link.link_up)
+            take_report(lost = 1);
         media_feed(&session, c);
         iap2_session_tick(&session, ms);
     }
     struct route_link l = {link.link_up, session.authenticated, session.identified,
-                           link.timeout_exhausted};
+                           link.timeout_exhausted, link.deaf, link.heard_ms};
     uint32_t passed = passed_messages();
     irq = rv_irq_save();
     uint32_t actions = route_tick(&state, ms, &l, passed);
@@ -359,6 +369,11 @@ static void on_tick(void *arg, uint32_t ms)
     }
     rv_irq_restore(irq);
     act(actions, route);
+    if (lost) {
+        irq = rv_irq_save();
+        ended_pending = 1;
+        rv_irq_restore(irq);
+    }
     pump();
     wake();
 }
@@ -461,6 +476,14 @@ static void log_report(const struct report *r)
                 "%lu lost packets skipped",
                 r->window, r->packet_bytes, r->rto_ms, r->retransmits, r->cack_ms, r->max_cacks,
                 r->control_session, r->file_session, r->handshakes, r->gaps);
+    if (r->link_lost)
+        rv_log_warn(self,
+                    "Link lost: %s. The car acknowledged packet %u of %u, %u wait, the oldest went "
+                    "out %u times in %lu ms. The car's last packet is %u, %lu packets came again",
+                    r->lost.deaf ? "the car hears nothing" : "the retries ran out", r->lost.acked,
+                    r->lost.sent, r->lost.waiting, r->lost.sends,
+                    (unsigned long)r->lost.silent_ms, r->lost.heard,
+                    (unsigned long)r->lost.resent);
     rv_log_info(self,
                 "Session: authenticated %s, identified %s, %lu messages in, %lu out, last in "
                 "%04x, last out %04x, %u mA offered",
@@ -696,9 +719,10 @@ static void poll(void *arg)
             send_watched = 0;
             route_blocked(&state);
         }
+        uint8_t again = !state.fallback;
         rv_irq_restore(irq);
         if (blocked && started)
-            trace_add(TRACE_STALL, WHY_BLOCKED, NULL);
+            trace_add(TRACE_STALL, WHY_BLOCKED, (const uint8_t[4]){again});
     }
 
     if (report_due) {
