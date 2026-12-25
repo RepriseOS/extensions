@@ -10,7 +10,7 @@
  * at a missed deadline, or when the car resets USB during iAP2 twice. Then
  * the detect goes unanswered for the rest of the plug and USB reconnects.
  * The car falls back to iAP1 on Apple's code. A connection without an iAP
- * message for ten seconds failed; a detect, a link packet or an iAP1 message
+ * message for twenty seconds failed; a detect, a link packet or an iAP1 message
  * later still connects. An interface back within three seconds of
  * the last, or after the reconnect, belongs to the same plug.
  *
@@ -50,7 +50,7 @@ enum {
     ROUTE_SYN_MS = 3000,
     ROUTE_AUTHENTICATION_MS = 5000,
     ROUTE_IDENTIFICATION_MS = 10000,
-    ROUTE_SILENT_MS = 10000,
+    ROUTE_SILENT_MS = 20000, /* a 2023 Ram 1500 took 16.2 s to its detect */
     ROUTE_SAME_PLUG_US = 3000000,
     ROUTE_RECONNECT_US = 30000000, /* a head unit can take long to enumerate again */
     ROUTE_ATTEMPTS = 2,

@@ -188,6 +188,8 @@ struct iap2_session_ops {
     void (*on_usb_audio)(void *context, bool active, uint32_t sample_rate);
     void (*on_hid_action)(void *context, iap2_remote_action_t action);
     void (*on_seek_ms)(void *context, uint32_t position_ms);
+    /* The place in the queue the listener picked, and where its song starts. */
+    void (*on_queue_jump)(void *context, uint32_t queue_index, uint32_t position_ms);
     void (*on_artwork_done)(void *context, uint64_t track_key, bool completed);
     void (*on_library_start)(void *context, uint32_t mask, const char *car_revision);
     void (*on_library_stop)(void *context);

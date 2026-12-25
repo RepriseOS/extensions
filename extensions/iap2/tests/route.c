@@ -61,10 +61,10 @@ static void silent_host(void)
     struct route_state r;
     route_init(&r);
     route_active(&r, 1000000, 0);
-    assert(run(&r, 0, 9980, &down, 0) == 0);
-    assert(route_tick(&r, 10020, &down, 0) == ACT_FAILED);
+    assert(run(&r, 0, 19980, &down, 0) == 0);
+    assert(route_tick(&r, 20020, &down, 0) == ACT_FAILED);
     assert(r.route == ROUTE_FAILED && r.failure == WHY_NO_MESSAGES);
-    assert(route_tick(&r, 10040, &down, 0) == 0);
+    assert(route_tick(&r, 20040, &down, 0) == 0);
     printf("ok   silent host fails once\n");
 }
 
@@ -194,14 +194,14 @@ static void late_car(void)
     struct route_state r;
     route_init(&r);
     route_active(&r, 1000000, 0);
-    run(&r, 0, 10100, &down, 0);
+    run(&r, 0, 20100, &down, 0);
     assert(r.route == ROUTE_FAILED);
     assert(route_detect(&r) == (ACT_CLAIM_TX | ACT_ANSWER));
     assert(r.route == ROUTE_IAP2);
     route_init(&r);
     route_active(&r, 1000000, 0);
-    run(&r, 0, 10100, &down, 0);
-    run(&r, 10100, 10200, &down, 2);
+    run(&r, 0, 20100, &down, 0);
+    run(&r, 20100, 20200, &down, 2);
     assert(r.route == ROUTE_IAP1);
     printf("ok   a car that speaks after the failure still connects\n");
 }
