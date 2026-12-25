@@ -45,6 +45,9 @@ Extensions derived from the RepriseOS core and related work:
 - Homebrew derives from the homebrew patch by lgreitis.
 - Appearance derives from Dark Mode by lgreitis and Alex Ball. The Classic
   theme it carries is built by the rvt compiler in themes/ (see themes/NOTICE).
+  Its fonts from a folder are based on RevisionOS Appearance by 0xAu,
+  aurelian-th/ipod-things, source/firmware/extensions/appearance at 30bf79b
+  (GPL-3.0-only).
 - Night Shift derives from kayboll's RepriseOS work.
 - Playback Log derives from the work of brilliant-alien and lgreitis in
   osos-lab. Its Settings artwork is from osos-lab commit 10485fa.

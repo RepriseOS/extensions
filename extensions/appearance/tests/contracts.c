@@ -410,6 +410,28 @@ int rv_file_seek(rv_extension_handle s, struct rv_file *f, uint32_t offset)
     return RV_OK;
 }
 
+int rv_file_size(rv_extension_handle s, struct rv_file *f, uint32_t *size)
+{
+    (void)s;
+    *size = f->size;
+    return RV_OK;
+}
+
+/* A theme's font has the name a font cut from a variable one keeps. */
+int font_family_read(struct rv_file *file, uint32_t offset, uint8_t *buffer, char *out)
+{
+    (void)file, (void)offset, (void)buffer;
+    strcpy(out, "Figtree Light");
+    return 1;
+}
+
+const rv_text_id font_labels[FONT_CHOICES];
+
+uint32_t rv_copy_utf8(char *out, uint32_t capacity, const char *text)
+{
+    return (uint32_t)snprintf(out, capacity, "%s", text);
+}
+
 static int allocations, alloc_fails; /* blocks out; the next alloc returns NULL */
 
 void *rv_alloc(rv_extension_handle s, uint32_t bytes)
@@ -1305,6 +1327,8 @@ static void reader_contracts(void)
            look.fonts == 1);
     rv_file_close(NULL, opened);
     assert(!theme_font(provided_id, FONT_BOLD, &opened, &place));
+    char font_name[RVT_NAME_BYTES];
+    assert(theme_font_name(provided_id, font_name) && !strcmp(font_name, "Figtree"));
     provided = NULL;
     /* The switch sees the file main checked, by its header checksum. */
     build(&b, two, 2, NULL);

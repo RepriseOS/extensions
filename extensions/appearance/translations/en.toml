@@ -56,9 +56,12 @@ baloo2 = "Baloo 2"
 orbitron = "Orbitron"
 literata = "Literata"
 gelasio = "Gelasio"
-use_theme = "Use the Theme's Font"
-use = "Use %s"  # a font of this list
-not_in_theme = "Not in This Theme"
+# Captions: where the highlighted font comes from
+of_theme = "Theme's Font"
+apple = "Apple's Font"
+bundled = "Bundled Font"
+from_folder = "Fonts Folder"  # /Reprise/Fonts, with the listener's own
+unusable = "Can't Use This Font"
 
 [np_cover]
 tilted = "Tilted"
@@ -74,6 +77,7 @@ change_accent = "Could not change accent"
 apply_theme = "Could not apply theme"
 load_theme = "Could not load theme"
 load_font = "Could not load font"
+font_unavailable = "Font unavailable"
 artwork_held = "Artwork held by another extension"
 theme_unavailable = "Theme unavailable"
 load_dark_artwork = "Could not load dark artwork"

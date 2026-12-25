@@ -235,6 +235,8 @@ int theme_font(const char *source, uint32_t font, struct rv_file **file,
     const char *family = NULL;
     if (source[0] == '@')
         return font_asset(source, font, header, file, place);
+    if (source[0] == '/')
+        return font_folder_font(source, font, header, file, place);
     if (!source[0] || !id_valid(source) || !theme_file_open(source, file))
         return 0;
     if (header_read(*file, header) &&
@@ -245,6 +247,48 @@ int theme_font(const char *source, uint32_t font, struct rv_file **file,
     }
     rv_file_close(self, *file);
     return family && font_asset(family, font, header, file, place);
+}
+
+/* A regular font cut from a variable one can keep the name of its default
+ * weight. */
+static void weight_drop(char *name)
+{
+    static const char *const weights[] = {" Thin", " ExtraLight", " Light"};
+    size_t n = strlen(name);
+    for (uint32_t i = 0; i < sizeof weights / sizeof *weights; i++) {
+        size_t w = strlen(weights[i]);
+        if (n > w && !strcmp(name + n - w, weights[i])) {
+            name[n - w] = 0;
+            return;
+        }
+    }
+}
+
+int theme_font_name(const char *id, char *out)
+{
+    uint8_t header[RVT_HEADER_MAX_BYTES];
+    struct rv_file *file;
+    struct section place;
+    int named = 0;
+    if (!id_valid(id) || !theme_file_open(id, &file))
+        return 0;
+    if (header_read(file, header) &&
+        !memcmp(header + RVT_HEADER_ID, id, RVT_ID_BYTES)) {
+        const char *family = font_family(header);
+        if (font_place(header, FONT_REGULAR, &place)) {
+            named = font_family_read(file, place.offset, header, out);
+            if (named)
+                weight_drop(out);
+        } else if (family) {
+            for (uint32_t i = 0; i < FONT_BUNDLED; i++)
+                if (!strcmp(font_bundled[i], family))
+                    rv_copy_utf8(out, RVT_NAME_BYTES,
+                                 rv_text(self, font_labels[FONT_FIRST_BUNDLED + i]));
+            named = 1;
+        }
+    }
+    rv_file_close(self, file);
+    return named;
 }
 
 int theme_file_matches(const char *id, uint32_t crc)

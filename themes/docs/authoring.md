@@ -203,7 +203,7 @@ Characters a font lacks draw in Helvetica. The compiler warns when a font lacks 
 
 Text in the font sits where Helvetica's would: the font takes Helvetica's ascent, descent and line height at every size. Glyphs taller than Helvetica's line lose their top.
 
-The iPod reads the font from the theme file while it builds glyphs, and the file stays on disk. Settings > Appearance > Font on Theme draws the theme's font. Its other values draw Helvetica or a font of the extension. Credit a font in the theme folder as a `[[part]]` of `credits.toml` with its licence, such as `OFL-1.1`, and the copyright line of its `OFL.txt`, reserved font name included.
+The iPod reads the font from the theme file while it builds glyphs, and the file stays on disk. Settings > Appearance > Font on Theme draws the theme's font. Its other values draw Helvetica, a font of the extension or one the listener copied to `/Reprise/Fonts/`. Credit a font in the theme folder as a `[[part]]` of `credits.toml` with its licence, such as `OFL-1.1`, and the copyright line of its `OFL.txt`, reserved font name included.
 
 #### Preparing a font
 

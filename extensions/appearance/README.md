@@ -7,7 +7,7 @@ Adds Settings > Appearance, after Brightness, with six rows:
 | Row | Does |
 |---|---|
 | Theme | replaces colours and artwork |
-| Font | draws text in the theme's font, in Helvetica or in one of thirteen other fonts |
+| Font | draws text in the theme's font, in Helvetica, in one of thirteen other fonts or in one of your own |
 | Accent | replaces the stock blue in the selection bar, the accent artwork and accent labels |
 | Dark Mode | turns the look dark: Auto, On or Off |
 | Menu Covers | shows the highlighted row's cover in the Main and Music menus. Its Theme value uses the theme's choice, on for Classic. Off also frees the covers these menus keep in memory |
@@ -48,6 +48,24 @@ Font changes the text of the menus and screens. It works with every theme, Class
 | Gelasio | a serif with the proportions of Georgia |
 
 Characters a font lacks draw in Helvetica. Inter, Roboto, Open Sans, Comfortaa and Literata have Greek and Cyrillic. Nunito has Cyrillic. Greek and Cyrillic text in the other fonts draws in Helvetica. All but Figtree, Atkinson and Orbitron have the Vietnamese letters. Varela Round has Hebrew letters. Orbitron lacks `ø`, most accented letters of central and eastern European languages and signs such as `« » ^ „ ™ ©`. Chinese, Japanese and Korean draw in Apple's fonts for them. A theme with a regular font alone keeps Helvetica Bold for bold text. Glyphs of a larger font take more memory. The fonts come from Google Fonts. [`tools/bundled_fonts.py`](tools/bundled_fonts.py) downloads them. It keeps common punctuation and the letters of Apple's languages, Romanian and Vietnamese. Varela Round, Comfortaa and Orbitron are the original files, because their licences reserve the name for unchanged files. [NOTICE](NOTICE) credits them and [LICENSE](LICENSE) has their licences.
+
+### Your own fonts
+
+Copy TrueType or OpenType files (`.ttf`, `.otf`) to `/Reprise/Fonts/`. The Font screen lists them after the bundled fonts, one row for each family. They appear shortly after the screen opens. The list holds 64 fonts from up to 128 files.
+
+The regular file nearest to weight 400 draws normal text. The bold file nearest to weight 700 draws bold text. Most menu text is bold. A family without a bold file draws bold text in its regular one. An italic file is used only when a family has no upright one.
+
+A file the iPod can't use is listed by its file name with the caption "Can't Use This Font". Choosing it changes nothing. The extension's log has the reason. A usable file:
+
+- holds one font and is not a collection, WOFF or WOFF2
+- is at most 4 MiB and has at most 16,384 glyphs
+- has outlines and no embedded bitmaps
+- has a Unicode character map and a family name
+- has a file name of at most 95 bytes
+
+If the files of the chosen font are missing or damaged, Helvetica draws the text and Font says "Font unavailable". The font returns once its files are back.
+
+Fonts from a folder are based on [RevisionOS Appearance](https://github.com/aurelian-th/ipod-things/tree/30bf79b/source/firmware/extensions/appearance) by 0xAu.
 
 ## Auto
 
