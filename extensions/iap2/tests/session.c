@@ -1148,7 +1148,7 @@ static void test_queue_and_play_commands_and_reset(void)
     cap.ctrl_count = 0U;
     cap.file_count = 0U;
     static const uint64_t qkeys[3] = { 0x11ULL, 0x22ULL, 0x33ULL };
-    assert(iap2_session_set_queue(&session, 1U, qkeys, 3U, false));
+    assert(iap2_session_set_queue(&session, 1U, qkeys, 3U));
     drain_device_to_host(&link, &session, &host_ctrl, &cap, &now_ms, &host_seq);
     assert(cap.ctrl_count == 1U && cap.ctrl_ids[0] == 0x5001U);
     assert(cap.file_count == 1U && cap.file_pkts[0][1] == 0x04U);
@@ -1163,10 +1163,10 @@ static void test_queue_and_play_commands_and_reset(void)
     assert(rd_be64(cap.file_pkts[1] + 18U) == 0x33ULL);
     assert(cap.q_done_calls == 1U && cap.last_q_done_ok);
 
-    /* from_car queue notifies without file transfer */
+    /* A queue without a list notifies without a file transfer. */
     cap.ctrl_count = 0U;
     cap.file_count = 0U;
-    assert(iap2_session_set_queue(&session, 2U, NULL, 0U, true));
+    assert(iap2_session_set_queue(&session, 2U, NULL, 0U));
     drain_device_to_host(&link, &session, &host_ctrl, &cap, &now_ms, &host_seq);
     assert(cap.ctrl_count == 1U && cap.ctrl_ids[0] == 0x5001U);
     assert(cap.file_count == 0U);
@@ -1282,7 +1282,7 @@ static void test_queue_and_play_commands_and_reset(void)
         { .persistent_id = 2ULL, .title = "B" },
     };
     assert(iap2_session_library_supply_batch(&session, 99U, b_hold, 2U, true));
-    assert(iap2_session_set_queue(&session, 3U, qkeys, 3U, false));
+    assert(iap2_session_set_queue(&session, 3U, qkeys, 3U));
     unsigned prev_b = cap.lib_batch_done_calls;
     unsigned prev_q = cap.q_done_calls;
     unsigned prev_s = cap.lib_stop_calls;
@@ -1408,6 +1408,16 @@ static void test_power_now_playing_and_new_link(void)
     host_send_ctrl(&link, &session, msg, mlen, &host_seq, now_ms);
     drain_device_to_host(&link, &session, &host_ctrl, &cap, &now_ms, &host_seq);
     assert(count_msgs(&cap, 0x5001U) == 2U);
+
+    /* A start after a stop counts, a repeated one does not. */
+    assert(session.summary.now_playing_starts == 1U);
+    size_t stop_len = 0U;
+    uint8_t stop[16];
+    assert(iap2_control_start(stop, sizeof(stop), 0x5002U, &stop_len) == IAP2_STATUS_OK);
+    host_send_ctrl(&link, &session, stop, stop_len, &host_seq, now_ms);
+    host_send_ctrl(&link, &session, msg, mlen, &host_seq, now_ms);
+    assert(session.summary.now_playing_starts == 2U);
+    drain_device_to_host(&link, &session, &host_ctrl, &cap, &now_ms, &host_seq);
 
     /* The car starts the link again without a detect. */
     static const uint8_t syn_payload[] = {

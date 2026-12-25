@@ -1502,7 +1502,7 @@ static void flush_list_file(struct iap2_session *s, uint32_t now_ms)
             (s->playback_mask & (1U << IAP2_PB_QUEUE_LIST)) != 0U &&
             s->link->count + 1U < IAP2_LINK_MAX_SLOTS &&
             link_can_queue(s->link)) {
-            bool whole = (!s->queue_from_car && s->queue_keys != NULL && s->queue_count > 0U);
+            bool whole = s->queue_keys != NULL && s->queue_count > 0U;
             struct ctrl_tx_builder b;
             if (builder_begin(&b, s->link, IAP2_MSG_NOW_PLAYING_UPDATE)) {
                 size_t g1 = builder_group_begin(&b, 1U);
@@ -2327,6 +2327,9 @@ static void on_control_message(void *ctx_ptr, const struct iap2_control_message 
         s->playback_mask = wanted_mask(v, n, IAP2_DEFAULT_PLAYBACK_MASK);
         s->summary.media_mask = s->media_mask;
         s->summary.playback_mask = s->playback_mask;
+        if (!s->now_playing) {
+            s->summary.now_playing_starts++;
+        }
         s->now_playing = true;
         if (s->np_full < 4U) {
             s->np_full++;
@@ -2693,8 +2696,7 @@ bool iap2_session_library_supply_playlist_keys(struct iap2_session *session,
 bool iap2_session_set_queue(struct iap2_session *session,
                             uint32_t sig,
                             const uint64_t *keys,
-                            size_t count,
-                            bool from_car)
+                            size_t count)
 {
     if (session == NULL || session->link == NULL ||
         !session->link->link_up || session->link->tx_stale ||
@@ -2702,7 +2704,7 @@ bool iap2_session_set_queue(struct iap2_session *session,
         (session->playback_mask & (1U << IAP2_PB_QUEUE_LIST)) == 0U) {
         return false;
     }
-    if (!from_car && count > 0U && keys == NULL) {
+    if (count > 0U && keys == NULL) {
         return false;
     }
     if (session->lx_phase != IAP2_LX_IDLE && session->lx_is_queue) {
@@ -2712,9 +2714,8 @@ bool iap2_session_set_queue(struct iap2_session *session,
     }
 
     session->queue_sig = sig;
-    session->queue_from_car = from_car;
-    session->queue_keys = (!from_car && count > 0U) ? keys : NULL;
-    session->queue_count = (!from_car && count > 0U) ? count : 0U;
+    session->queue_keys = (count > 0U) ? keys : NULL;
+    session->queue_count = count;
     session->queue_pending = true;
     return true;
 }

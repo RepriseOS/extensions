@@ -2,7 +2,7 @@
 
 Adapted from [RevisionOS Car Audio](https://github.com/aurelian-th/ipod-things/tree/e2ced6cea025851b2c60f1535ee9a073a1b41b94/source/firmware/extensions/iap2) by 0xAu, which builds on [PodBox](https://github.com/anthonyfletcher/podbox) by AnthonyF. The link and session follow later PodBox fixes, two of them from [RockWheel](https://github.com/ssarkisy/RockWheel) by ssarkisy. The tests replay a car's opening from [ipod-car-mode](https://github.com/itstabish/ipod-car-mode) by itstabish. Podcasts and audiobooks follow research by JoshuaMunoz in [RepriseOS discussion #209](https://github.com/RepriseOS/repriseos/discussions/209).
 
-Connects the iPod to accessories that speak iAP2 over USB, the protocol of current iPhones: car stereos, home receivers and docks. The accessory plays the iPod's music as digital audio. It shows the track, artist, album, position and cover art. Its buttons, such as a car's steering wheel buttons, play, pause and skip. Play with no song loaded plays all songs. It browses the library and the playlists and plays what the listener picks there. An album plays in disc and track order. Podcasts and audiobooks show as such.
+Connects the iPod to accessories that speak iAP2 over USB, the protocol of current iPhones: car stereos, home receivers and docks. The accessory plays the iPod's music as digital audio. It shows the track, artist, album, position and cover art. Its buttons, such as a car's steering wheel buttons, play, pause and skip. Play with no song loaded plays all songs. It browses the library and the playlists and plays what the listener picks there. It shows the songs the iPod plays next. An album plays in disc and track order. Podcasts and audiobooks show as such.
 
 The iPod picks the protocol on each plug-in:
 

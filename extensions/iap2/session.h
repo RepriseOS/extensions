@@ -144,6 +144,7 @@ struct iap2_session_summary {
     bool identified;
     bool audio_active;
     bool now_playing_active;
+    uint8_t now_playing_starts; /* each start asks for the queue anew */
     bool hid_active;
     uint32_t audio_rate;
     uint8_t car_rates; /* RATE_ bits the car lists; 0 without a list */
@@ -292,7 +293,6 @@ struct iap2_session {
     bool pl_keys_ready;
 
     bool queue_pending;
-    bool queue_from_car;
     uint32_t queue_sig;
     const uint64_t *queue_keys;
     size_t queue_count;
@@ -378,11 +378,12 @@ bool iap2_session_library_supply_playlist_keys(struct iap2_session *session,
                                                size_t playlist_index,
                                                const uint64_t *keys,
                                                size_t count);
+/* The songs the iPod plays next, in order. A count of 0 tells the car that the
+ * queue has no list. */
 bool iap2_session_set_queue(struct iap2_session *session,
                             uint32_t sig,
                             const uint64_t *keys,
-                            size_t count,
-                            bool from_car);
+                            size_t count);
 void iap2_session_rx_payload(struct iap2_session *session,
                              uint8_t link_session,
                              const uint8_t *payload,
