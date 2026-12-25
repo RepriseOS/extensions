@@ -451,7 +451,8 @@ def _cstring(field, where, encoding):
 def decode_sections(data: bytes, count: int) -> dict[str, bytes]:
     """The decoded sections of a file by name, after checking the table, that
     the sections follow it without gaps, and their CRCs. A section of an
-    unknown name is checked and left out."""
+    unknown name is left out, whatever its kind and codec: a later compiler may
+    write it. Its place is checked, and its CRC when the codec is known."""
     from rvt import lz  # lz takes its constants from this module
 
     names = {value: key for key, value in SECTIONS.items()}
@@ -467,12 +468,13 @@ def decode_sections(data: bytes, count: int) -> dict[str, bytes]:
         if value in seen:
             raise ValueError(f"{where}: occurs twice")
         seen.add(value)
-        if kind != SECTION_DATA or zero or codec not in (RAW, LZ):
-            raise ValueError(f"{where}: bad kind or codec")
-        if codec == LZ and key is not None and key not in TEXTS:
-            raise ValueError(f"{where}: is not stored raw")
-        if not stored or (codec == RAW and stored != size):
-            raise ValueError(f"{where}: bad size")
+        if key is not None:
+            if kind != SECTION_DATA or zero or codec not in (RAW, LZ):
+                raise ValueError(f"{where}: bad kind or codec")
+            if codec == LZ and key not in TEXTS:
+                raise ValueError(f"{where}: is not stored raw")
+            if not stored or (codec == RAW and stored != size):
+                raise ValueError(f"{where}: bad size")
         if key in SECTION_LIMITS and not 0 < size <= SECTION_LIMITS[key]:
             raise ValueError(f"{where}: expected 1 to {SECTION_LIMITS[key]} bytes")
         if offset != expected or offset + stored > len(data):
@@ -483,7 +485,7 @@ def decode_sections(data: bytes, count: int) -> dict[str, bytes]:
             raise ValueError(f"{where}: padding must be zero")
         if codec == LZ:
             content = lz.lz_decode(content, size)
-        if zlib.crc32(content) != crc:
+        if codec in (RAW, LZ) and zlib.crc32(content) != crc:
             raise ValueError(f"{where}: CRC-32 mismatch")
         if key is not None:
             sections[key] = content

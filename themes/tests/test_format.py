@@ -274,6 +274,12 @@ class FileTests(unittest.TestCase):
         self.assertEqual(format.decode_file(larger), known)
         with self.assertRaisesRegex(ValueError, "0x00000007: CRC-32"):
             format.decode_file(larger[:-1] + b"E")
+        # Another kind, codec, reserved word and size are a later compiler's.
+        later = patched(larger, at + 4, struct.pack("<BBH", 9, 8, 7))
+        later = patched(later, at + 16, struct.pack("<I", 5))
+        self.assertEqual(format.decode_file(later), known)
+        with self.assertRaisesRegex(ValueError, "0x00000007: is misplaced"):
+            format.decode_file(patched(later, at + 12, struct.pack("<I", 8)))
 
     def test_rejects_invalid_input(self):
         for identifier in ("", "Test", "-a", "a" * 32, "a b", "é"):

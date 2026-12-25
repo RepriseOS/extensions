@@ -32,6 +32,7 @@ Warnings cover:
 - a Settings icon with nothing below its art box while `flat_icons` is off
 - an extension bitmap not in the catalog (compiled as a Settings icon)
 - a font that lacks any of Basic Latin
+- a fixed-width font whose widest letter is wider than the rest, which spaces its text wider
 
 `report.json` has the theme's id, name, version, author, licence and repository and, per appearance:
 
@@ -44,7 +45,7 @@ Warnings cover:
 | `extension_tinted` | Tinted extension bitmaps and their roles |
 | `palette_reduced` | Palette reductions |
 
-It also has each appearance's size in bytes, and `fonts`: per font of `[fonts]` its file, family, outlines (`glyf` or `cff`), whether it is variable, its bytes and the characters of Apple's languages it lacks by script. The output is deterministic, with sorted keys.
+It also has each appearance's size in bytes, and `fonts`: per font of `[fonts]` its file, family, outlines (`glyf` or `cff`), whether it is variable, its bytes, the bytes of its `hdmx` table, for a fixed-width font its widest and its usual letter width, and how many characters of Apple's languages it lacks by script. The output is deterministic, with sorted keys.
 
 ## Layout
 
@@ -59,6 +60,7 @@ It also has each appearance's size in bytes, and `fonts`: per font of `[fonts]` 
 | `rvt/credits.py`, `rvt/licences/` | `credits.toml`: its checks, the Notice and Licence pages and the licence texts, byte copies of the SDK's `credits.py` and `licences/` |
 | `rvt/catalog.py` | Catalog loading, lookup, the fingerprint |
 | `rvt/theme.py` | `theme.toml`: validation and the resolution of colours, accents, tints and rules |
+| `rvt/fonts.py` | Font files: the checks, the family and the characters a font lacks |
 | `rvt/bitmaps.py` | PNG reading, palette fitting, the native pixel formats |
 | `rvt/style.py` | The colours, rendering, accent palettes and tint bytes of an appearance; the Classic colours and the built-in accents |
 | `rvt/derive.py` | Derivation rules, record payloads and the reference arithmetic of the iPod's derivations |

@@ -385,7 +385,8 @@ def font_files(folder: Path, document: dict) -> tuple[dict, dict, list, list]:
             (warnings if script == fonts.BASIC_LATIN else notes).append(line)
         if info["variable"]:
             notes.append(
-                f"{where}: a variable font; the iPod draws its default instance"
+                f"{where}: a variable font; the iPod draws its default weight,"
+                " see Preparing a font in docs/authoring.md"
             )
         if info["fixed_width"] and len(set(info["fixed_width"])) == 2:
             widest, usual = info["fixed_width"]

@@ -53,8 +53,16 @@ class CheckTests(unittest.TestCase):
         for message, data in cases.items():
             with self.subTest(message), self.assertRaisesRegex(ValueError, message):
                 fonts.check(data, "f")
-        with self.assertRaisesRegex(ValueError, "expected 1 to"):
+        with self.assertRaisesRegex(ValueError, "is empty"):
             fonts.check(b"", "f")
+        with self.assertRaisesRegex(ValueError, "4,194,305 bytes.*subset it"):
+            fonts.check(bytes(rvtfile.FONT_MAX + 1), "f")
+        head = bytearray(fonts._tables(good, "f")["head"])
+        for units in (0, 15, 16385):
+            struct.pack_into(">H", head, 18, units)
+            tables = {**fonts._tables(good, "f"), "head": bytes(head)}
+            with self.assertRaisesRegex(ValueError, "units per em"):
+                fonts.check(fixtures.font(tables=tables), "f")
         large = fixtures.font(LATIN, glyphs=fonts.GLYPHS_MAX + 1)
         with self.assertRaisesRegex(ValueError, "16,385 glyphs"):
             fonts.check(large, "f")

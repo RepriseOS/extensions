@@ -1,6 +1,6 @@
 # Authoring a theme
 
-A theme is a folder compiled into one `.rvt` file. It sets colours, a palette per accent and a few rendering options, and replaces Apple's bitmaps with same-size art or with rules that derive them. Keys in `theme.toml` and the rule files use American spelling (`colors`, `recolor`).
+A theme is a folder compiled into one `.rvt` file. It sets colours, a palette per accent, the font and a few rendering options, and replaces Apple's bitmaps with same-size art or with rules that derive them. Keys in `theme.toml` and the rule files use American spelling (`colors`, `recolor`).
 
 ## Quickstart
 
@@ -16,6 +16,7 @@ The iPod derives the theme's art from `/Reprise/Firmware/reprise.bin`, so that f
 mytheme/
   theme.toml
   credits.toml      the copyright lines, the licence and the outside work the theme contains
+  fonts/            optional: the theme's font files, see Fonts
   light/
     apple/          art for the light appearance: a PNG per replaced Apple bitmap, a TOML per derived one
     extensions/     one folder per extension id, with a PNG per bitmap asset it replaces
@@ -169,7 +170,7 @@ Screens RepriseOS draws itself use `dim`, `paragraph`, `fill`, `separator` and `
 
 ### Fonts
 
-`[fonts]` gives the theme a font for both appearances. `regular` draws the text the iPod draws in Helvetica. `bold`, which needs `regular`, draws the text in Helvetica Bold. Without `bold`, bold text stays Helvetica Bold. Each is a `.ttf` or `.otf` file inside the theme folder: TrueType, or OpenType with CFF outlines, one font per file. Collections, WOFF, CFF2 and fonts with embedded bitmaps are refused. A variable font draws its default instance.
+`[fonts]` gives the theme a font for both appearances. `regular` draws the text the iPod draws in Helvetica. `bold`, which needs `regular`, draws the text in Helvetica Bold. Without `bold`, bold text stays Helvetica Bold. Each is a `.ttf` or `.otf` file inside the theme folder: TrueType, or OpenType with CFF outlines, one font per file. Collections, WOFF, CFF2 and fonts with embedded bitmaps are refused. A variable font draws its default weight. [Preparing a font](#preparing-a-font) shows how to pick another.
 
 Characters a font lacks draw in Helvetica. The compiler warns when a font lacks any of Basic Latin. It notes the Latin-1, Latin Extended-A, Greek, Cyrillic and punctuation characters of Apple's languages it lacks. Chinese, Japanese and Korean characters it lacks draw in Apple's CJK fonts.
 
@@ -177,11 +178,36 @@ Text in the font sits where Helvetica's would: the font takes Helvetica's ascent
 
 The iPod reads the font from the theme file while it builds glyphs, and the file stays on disk. Settings > Appearance > Font switches between the theme's font and Helvetica. Credit the font as a `[[part]]` of `credits.toml` with its licence file, such as `OFL-1.1` and the font's `OFL.txt`.
 
-A font subset to the characters the theme needs makes a smaller file. `--no-hinting` removes the hinting tables. The iPod draws without hinting. The font's `hdmx` table stays in memory while the font is open. `--recalc-bounds` updates the font's widest letter. The iPod spaces every letter of a fixed-width font by it:
+#### Preparing a font
+
+[fonttools](https://github.com/fonttools/fonttools) makes the files. Install it with `pip install fonttools`, and create the `fonts` folder in the theme folder. Run the commands in the theme folder.
+
+1. Make a file per weight from a variable font. Its default weight is Light or ExtraLight in some families. Set every axis of the font. `fonttools varLib.instancer Font.ttf --help` explains the axes:
 
 ```sh
-pyftsubset Inter-Regular.ttf --no-hinting --recalc-bounds --unicodes="U+0020-007E,U+00A0-017F,U+0386-03CE,U+0400-045F,U+2013-2014,U+2018-2019,U+201C-201D,U+2026,U+20AC" --output-file=fonts/Inter-Regular.ttf
+fonttools varLib.instancer Figtree.ttf wght=400 -o Figtree-Regular.ttf
+fonttools varLib.instancer Figtree.ttf wght=700 -o Figtree-Bold.ttf
 ```
+
+2. Reduce each weight to the characters the theme needs:
+
+```sh
+pyftsubset Figtree-Regular.ttf --no-hinting --recalc-bounds --layout-features='' --drop-tables+=kern --unicodes="U+0020-007E,U+00A0-017F,U+0218-021B,U+0386-03CE,U+0400-045F,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+20AC,U+2122" --output-file=fonts/Figtree-Regular.ttf
+pyftsubset Figtree-Bold.ttf --no-hinting --recalc-bounds --layout-features='' --drop-tables+=kern --unicodes="U+0020-007E,U+00A0-017F,U+0218-021B,U+0386-03CE,U+0400-045F,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+20AC,U+2122" --output-file=fonts/Figtree-Bold.ttf
+```
+
+The list covers Apple's languages outside Chinese, Japanese and Korean. `U+0218-021B` is for Romanian. Add `U+01A0-01A1,U+01AF-01B0,U+1EA0-1EF9` for Vietnamese. The font can lack characters of the list.
+
+| Option | Why |
+|---|---|
+| `--no-hinting` | Removes the hinting tables and `hdmx`. The iPod draws without hinting. A font's `hdmx` table would stay in memory |
+| `--recalc-bounds` | Updates the font's widest letter. The iPod spaces every letter of a fixed-width font by it |
+| `--layout-features=''` | Removes ligatures and alternate letters. The iPod does not draw them |
+| `--drop-tables+=kern` | Removes the `kern` table. The iPod does not apply kerning. The table would stay in memory |
+
+The iPod keeps the font's character map and letter widths in memory while the font is in use. Fewer characters use less memory.
+
+Some fonts under the OFL reserve their name. The first lines of `OFL.txt` say so. A subset is a changed font. A changed font cannot use the reserved name. `pyftsubset --obfuscate-names` takes the name out of the file. Leave it out of the theme's name too.
 
 ## credits.toml
 
@@ -337,7 +363,7 @@ A Settings icon's art box is rows 12..62, centred on column 39. Stock icons hold
 | Aliases of stock art | at most 16 per appearance; an alias between differing layouts is re-encoded on the iPod and allowed for bitmaps of at most 3,840 pixels |
 | Relight | bitmaps of at most 3,840 pixels; the bounds above |
 | Colours | opaque `#rrggbb`; translucent roles are not supported |
-| Fonts | at most 4 MiB each; TrueType or CFF OpenType, one font per file |
+| Fonts | at most 4 MiB each; TrueType or CFF OpenType, one font per file; at most 16,384 glyphs |
 
 ## Unsupported
 

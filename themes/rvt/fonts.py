@@ -24,6 +24,8 @@ HEAD_MAGIC = 0x5F0F3CF5
 # Glyph indices from the font's count up reach Helvetica's glyphs for the
 # characters it lacks, and the Scripts extension's start at 0x6000.
 GLYPHS_MAX = 16384
+# The units per em the OpenType specification allows.
+UNITS = range(16, 16385)
 # The ids of the fonts that ship with the appearance extension.
 BUNDLED: tuple[str, ...] = ()
 
@@ -168,8 +170,14 @@ def check(data: bytes, where: str) -> dict:
     """The font's family, outline kind, the bytes of its hdmx table (device
     widths, which FreeType keeps loaded), its fixed width and the repertoire characters it
     lacks by script; fails for a file the iPod cannot open."""
-    if not 0 < len(data) <= rvtfile.FONT_MAX:
-        fail(where, f"expected 1 to {rvtfile.FONT_MAX:,} bytes")
+    if not data:
+        fail(where, "is empty")
+    if len(data) > rvtfile.FONT_MAX:
+        fail(
+            where,
+            f"has {len(data):,} bytes, more than {rvtfile.FONT_MAX:,}; subset it to "
+            "the characters it needs, see Preparing a font in docs/authoring.md",
+        )
     tables = _tables(data, where)
     if "CFF2" in tables:
         fail(where, "has CFF2 outlines, which the iPod's FreeType cannot read")
@@ -186,6 +194,9 @@ def check(data: bytes, where: str) -> dict:
     head = tables["head"]
     if len(head) < 54 or struct.unpack_from(">I", head, 12)[0] != HEAD_MAGIC:
         fail(where, "has a damaged head table")
+    (units,) = struct.unpack_from(">H", head, 18)
+    if units not in UNITS:
+        fail(where, f"has {units:,} units per em; expected {UNITS[0]} to {UNITS[-1]:,}")
     if len(tables["maxp"]) < 6:
         fail(where, "has a damaged maxp table")
     (glyphs,) = struct.unpack_from(">H", tables["maxp"], 4)

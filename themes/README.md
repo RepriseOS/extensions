@@ -1,6 +1,6 @@
 # themes
 
-First-party themes for RepriseOS and the compiler that builds a theme folder into one `/Reprise/Themes/<id>.rvt` file for the Appearance extension. A theme sets colours, accents and rendering options, and replaces or derives Apple's bitmaps. Authoring needs only Python.
+First-party themes for RepriseOS and the compiler that builds a theme folder into one `/Reprise/Themes/<id>.rvt` file for the Appearance extension. A theme sets colours, accents, the font and rendering options, and replaces or derives Apple's bitmaps. Authoring needs only Python.
 
 | Directory | Theme | What it looks like | Appearances |
 |---|---|---|---|

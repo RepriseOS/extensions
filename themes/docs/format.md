@@ -45,7 +45,9 @@ The table follows the header at `RVT_HEADER_BYTES` (428), one entry of `RVT_SECT
 | `notice` | [Notice](#notice-and-licence) | raw or lz |
 | `license` | Licence text | raw or lz |
 
-The sections follow the table in this order without gaps, each zero-padded to 4 bytes. Each name occurs at most once. A file has a light or a dark pack, or both, and a licence text. The other sections are optional. A reader skips a section whose name it does not know.
+The compiler writes the sections after the table in this order without gaps, each zero-padded to 4 bytes. Readers find a section by its name. Each name occurs at most once. A file has a light or a dark pack, or both, and a licence text. The other sections are optional. A reader skips a section whose name it does not know, whatever its kind and codec.
+
+Each section has its own CRC-32, so the iPod checks a pack without reading the fonts. It does not add up a font. It uses the font's CRC-32 to notice that a file on the disk has another font than before.
 
 ## Fonts
 
@@ -104,7 +106,7 @@ Records follow in ascending catalog index, each index at most once:
 
 The pixel kinds replace the stock bytes. The other kinds are computed from them, so the iPod restores a bitmap from its firmware before deriving it. The compiler writes `pixels_lz` when the stream is smaller than the raw bytes.
 
-**lz stream.** The layout is the core's (`rvx-sdk/rvx.h`, summarised in `rvt.h`). Each group is a flag byte and up to 8 items, bit 0 first. A clear bit is a literal byte. A set bit is a two-byte match `LLLLDDDD DDDDDDDD` copying L + 3 bytes from D + 1 bytes back in the output; when L = 15, following bytes are added to the length while they are 255, plus the first that is not. Matches copy from the output itself. The stream has no length field: a decoder stops after the bitmap's bytes (catalog size minus `data_offset`), and the stream must end exactly at the record's end. For a notice or licence text, the section table gives the decoded bytes and the stream's end. A stream that ends early, overruns the output or copies from before its start makes the record or section invalid. The palette-index check and the pack CRC apply to the stored bytes.
+**lz stream.** The layout is the one of extension packages. The core reads it in `payload/rvx/compression.c`, the SDK writes it in `rvx-sdk/rvx.py`, and `rvt.h` summarises it. Each group is a flag byte and up to 8 items, bit 0 first. A clear bit is a literal byte. A set bit is a two-byte match `LLLLDDDD DDDDDDDD` copying L + 3 bytes from D + 1 bytes back in the output; when L = 15, following bytes are added to the length while they are 255, plus the first that is not. Matches copy from the output itself. The stream has no length field: a decoder stops after the bitmap's bytes (catalog size minus `data_offset`), and the stream must end exactly at the record's end. For a notice or licence text, the section table gives the decoded bytes and the stream's end. A stream that ends early, overruns the output or copies from before its start makes the record or section invalid. The pack CRC applies to the stored bytes. The palette indices are checked after decoding.
 
 **Tint bytes.** On a paletted or BGRA8888 bitmap without a record, a tint byte tints the stock bitmap with the coverage its `RVT_TINT_DARKNESS` or `RVT_TINT_SOLID` bit names. With a pixel record, the coverage is the record's alpha. A tint byte on a derived bitmap is invalid. On a mask, a tint byte needs no record and keeps the stock levels unless it carries `RVT_TINT_SOLID`, which rewrites them (a 4-bit level counts as level x 17). RGB565 bitmaps take no tint.
 

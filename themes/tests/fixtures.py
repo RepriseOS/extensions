@@ -231,6 +231,7 @@ def font(
     name += name_text
     head = bytearray(54)
     struct.pack_into(">I", head, 12, 0x5F0F3CF5)
+    struct.pack_into(">H", head, 18, 1000)
     if tables is None:
         tables = {
             "cmap": cmap,

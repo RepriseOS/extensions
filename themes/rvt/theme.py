@@ -82,7 +82,7 @@ def check_keys(table, allowed, where: str) -> None:
         if key in UNSUPPORTED:
             fail(at, f"unsupported capability: {UNSUPPORTED[key]} are not themeable")
         if key not in allowed:
-            fail(at, "unknown key")
+            fail(at, f"unknown key; known: {', '.join(sorted(allowed))}")
 
 
 def color(value, where: str) -> str:
@@ -180,7 +180,7 @@ def resolve_style(appearance: str, table: dict) -> tuple[tuple, dict, list[str]]
     for key in sorted(rendering):
         at = f"{where}.rendering.{key}"
         if key not in RENDERING:
-            fail(at, "unknown key")
+            fail(at, f"unknown key; known: {', '.join(sorted(RENDERING))}")
         if not isinstance(rendering[key], bool):
             fail(at, "expected true or false")
         if rendering[key] and RENDERING[key]:
@@ -424,6 +424,7 @@ def template(identifier: str, name: str) -> str:
         "# The theme's font, in light and dark; credit it as a [[part]] of",
         "# credits.toml. Text the iPod draws in Helvetica uses regular, bold",
         "# text uses bold. Without bold, bold text stays Helvetica Bold.",
+        "# docs/authoring.md says how to prepare the files.",
         f"# [{FONTS}]",
         '# regular = "fonts/Inter-Regular.ttf"',
         '# bold = "fonts/Inter-Bold.ttf"',
