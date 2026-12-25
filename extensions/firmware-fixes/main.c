@@ -10,6 +10,7 @@ static const struct fix *const fixes[] = {
     &fast_seek,
     &now_playing_events,
     &idle_clock_backlight,
+    &artwork_reflection,
     NULL,
 };
 
