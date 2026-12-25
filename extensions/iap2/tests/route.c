@@ -229,11 +229,121 @@ static void idle_forgets(void)
     route_detect(&r);
     run(&r, 0, ROUTE_SYN_MS + 200, &down, 0);
     route_inactive(&r, 2000000);
-    route_idle(&r, 2000000 + ROUTE_SAME_PLUG_US);
+    route_idle(&r, 2000000 + ROUTE_SAME_PLUG_US, 0);
     assert(!r.inactive_us);
     route_active(&r, 2000000 + 1000, 0);
     assert(r.new_plug && !r.fallback);
     printf("ok   the UI timer forgets an old unplug\n");
+}
+
+/* A car that resets USB during iAP2 and takes five seconds to come back, with
+ * the UI timer in between. */
+static void slow_resets(int cable)
+{
+    struct route_state r;
+    route_init(&r);
+    uint32_t us = 1000000;
+    for (int i = 0; i < ROUTE_ATTEMPTS; i++) {
+        route_active(&r, us, 0);
+        assert(route_detect(&r) & ACT_ANSWER);
+        run(&r, 0, 500, &up, 0);
+        us += 500000;
+        route_inactive(&r, us);
+        for (uint32_t end = us + 5000000; us < end; us += 50000)
+            route_idle(&r, us, cable);
+    }
+    route_active(&r, us, 0);
+    assert(r.new_plug == !cable && r.fallback == cable);
+    assert(r.stall == (cable ? WHY_USB_RESETS : WHY_NONE));
+    /* The fallback lasts while the cable is in. */
+    route_inactive(&r, us);
+    for (uint32_t end = us + 60000000; us < end; us += 50000)
+        route_idle(&r, us, cable);
+    route_active(&r, us, 0);
+    assert(r.fallback == cable);
+}
+
+/* iAP2 that came up clears the count, and its next connection is a new plug. */
+static void good_connection_forgives(void)
+{
+    struct route_state r;
+    route_init(&r);
+    route_active(&r, 1000000, 0);
+    route_detect(&r);
+    run(&r, 0, 500, &up, 0);
+    route_inactive(&r, 2000000);
+    route_active(&r, 2500000, 0);
+    assert(r.attempts == 1);
+    route_detect(&r);
+    run(&r, 0, 500, &identified, 0);
+    assert(r.route == ROUTE_IAP2_UP && r.attempts == 0);
+    route_inactive(&r, 4000000);
+    route_idle(&r, 4000000 + ROUTE_SAME_PLUG_US, 1);
+    route_active(&r, 4000000 + ROUTE_SAME_PLUG_US + 1, 0);
+    assert(r.new_plug);
+    printf("ok   a connection that came up clears the failed ones\n");
+}
+
+/* A failed iAP2 more than a minute ago does not count. */
+static void old_failures_expire(void)
+{
+    struct route_state r;
+    route_init(&r);
+    uint32_t us = 1000000;
+    route_active(&r, us, 0);
+    route_detect(&r);
+    run(&r, 0, 500, &up, 0);
+    route_inactive(&r, us);
+    for (uint32_t end = us + ROUTE_FAILED_PLUG_US + 5000000; us < end; us += 50000)
+        route_idle(&r, us, 1);
+    route_active(&r, us, 0);
+    assert(r.new_plug && !r.attempts);
+    printf("ok   failed connections expire after a minute\n");
+}
+
+static void repeated_detects(void)
+{
+    struct route_state r;
+    route_init(&r);
+    route_active(&r, 1000000, 0);
+    /* Before the SYN the car waits for the echo. */
+    for (uint32_t ms = 0; ms < 5000; ms += 500) {
+        assert(route_detect(&r) & ACT_ANSWER);
+        assert(run(&r, ms, ms + 480, &down, 0) == 0);
+    }
+    assert(r.route == ROUTE_IAP2 && !r.fallback);
+    /* With the link up it starts over. */
+    route_init(&r);
+    route_active(&r, 1000000, 0);
+    route_detect(&r);
+    assert(run(&r, 0, 1980, &up, 0) == 0);
+    route_detect(&r);
+    assert(run(&r, 2000, 3980, &up, 0) == 0);
+    route_detect(&r);
+    assert(route_tick(&r, 4000, &up, 0) & ACT_RECONNECT);
+    assert(r.fallback && r.stall == WHY_DETECTS);
+    printf("ok   a car that starts over twice gets iAP1\n");
+}
+
+static void blocked_send(void)
+{
+    struct route_state r;
+    route_init(&r);
+    route_active(&r, 1000000, 0);
+    route_detect(&r);
+    run(&r, 0, 500, &up, 0);
+    route_blocked(&r);
+    /* The tick after the send ended finds a missed deadline. */
+    assert(route_tick(&r, 7000, &up, 0) == 0);
+    assert(r.route == ROUTE_IAP2 && r.stall == WHY_BLOCKED);
+    route_reconnecting(&r, 7000000, 1);
+    route_inactive(&r, 7000100);
+    route_active(&r, 7600000, 0);
+    assert(!r.new_plug && r.fallback && r.stall == WHY_BLOCKED);
+    assert(route_detect(&r) == 0);
+    run(&r, 0, 1000, &down, 2);
+    assert(r.route == ROUTE_IAP1);
+    printf("ok   a car that stops reading gets iAP1\n");
 }
 
 int main(void)
@@ -251,6 +361,14 @@ int main(void)
     late_car();
     link_lost();
     idle_forgets();
+    slow_resets(1);
+    printf("ok   slow USB resets add up while the cable is in\n");
+    slow_resets(0);
+    printf("ok   the cable out starts a new plug\n");
+    good_connection_forgives();
+    old_failures_expire();
+    repeated_detects();
+    blocked_send();
     printf("iAP2 route tests passed\n");
     return 0;
 }
