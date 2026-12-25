@@ -71,6 +71,9 @@ void look_switch(const char *id, int dark, unsigned accent, enum look_pane pane)
 void look_switch_at_load(const char *id, int dark, unsigned accent);
 /* Another accent on the current look. */
 void look_accent(unsigned accent);
+/* The fonts the Font setting and the look ask for, put on the screen; a
+ * switch waiting for its file puts them there when it finishes. */
+void look_font(void);
 /* A switch is writing settings; their change callbacks are its own. */
 int look_busy(void);
 /* A restore failed this session: theming stays off until the next boot. */

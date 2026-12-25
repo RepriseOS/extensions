@@ -75,6 +75,24 @@ uint8_t Palette_White[4] = {255, 255, 255, 255};
 #include "../stock.c"
 #include "../switch.c"
 
+/* Apple's fonts are not in host memory: Helvetica draws throughout and no
+ * font switch runs. */
+const char *fonts_drawn(void)
+{
+    return "";
+}
+
+const char *fonts_wanted(void)
+{
+    return "";
+}
+
+int fonts_reopen(const char *id)
+{
+    (void)id;
+    return 1;
+}
+
 /* The schedule's Apple side: a clock and one time zone. */
 static uint8_t clock_now[DateTime_bytes];
 static int16_t clock_zone;

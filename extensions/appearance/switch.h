@@ -19,4 +19,7 @@
 /* main's table, fetched by the module's entry. */
 extern const struct main_service *main_module;
 
+/* switch_service.fonts. */
+int fonts_reopen(const char *id);
+
 #endif

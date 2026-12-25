@@ -14,14 +14,27 @@ enum { FONT_REGULAR, FONT_BOLD, FONT_COUNT };
 enum { FONT_THEME, FONT_HELVETICA };
 extern const rv_text_id font_labels[2];
 extern const rv_text_id font_captions[2];
-/* The Font setting's caption for `value`: the restart and missing-font notes,
- * else NULL for font_captions. */
+/* The Font setting's caption for `value`: the missing-font note, else NULL
+ * for font_captions. */
 const char *fonts_caption(const struct rv_context *ctx, uint32_t value);
 
-/* The fonts this session draws with: theme `id`'s while `theme_font` is set,
- * which binds the font hooks, else Helvetica. Called once, at load, before
- * Apple opens a font file. */
+/* The fonts the session draws with at load: theme `id`'s while `theme_font`
+ * is set, else Helvetica. Called before Apple opens a font file. */
 void fonts_boot(const char *id, int theme_font);
+/* Theme `id`'s fonts from the next font file open on, Helvetica for "". The
+ * fallback faces close; the font hooks are bound while a theme's fonts draw.
+ * The switch module closes Apple's fonts before and reopens them after. */
+void fonts_use(const char *id);
+/* The theme whose fonts draw, "" for Helvetica and for a theme font refused
+ * after disk mode. */
+const char *fonts_drawn(void);
+/* The theme whose fonts the Font setting and the look on the screen ask for,
+ * "" for Helvetica. */
+const char *fonts_wanted(void);
+/* Which of the theme's fonts replaces the font file at `path`: FONT_REGULAR
+ * for Helvetica.ttf, FONT_BOLD for HelveticaBold.ttf, the name after the last
+ * ':' or '/'; -1 for any other file. */
+int fonts_file(const char *path);
 /* FontFile_Construct_FT_New_Face_call: (library, path, face index, face). */
 uint32_t fonts_open_face(uint32_t library, uint32_t path, uint32_t index, uint32_t face,
                          const void *next);

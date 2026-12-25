@@ -46,7 +46,6 @@ helvetica = "Helvetica"
 use_theme = "Use the Theme's Font"
 use_helvetica = "Use Helvetica"
 not_in_theme = "Not in This Theme"
-after_restart = "Applies After a Restart"
 
 [np_cover]
 tilted = "Tilted"

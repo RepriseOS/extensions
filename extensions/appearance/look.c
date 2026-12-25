@@ -5,6 +5,7 @@
 #include "osos-2.0.5.h"
 #include "assets.h"
 #include "dark_mode.h"
+#include "fonts.h"
 #include "latch.h"
 #include "render.h"
 #include "rv_libc.h"
@@ -153,6 +154,21 @@ static void switcher_unload(void)
     switcher_loaded = 0;
 }
 
+/* The fonts the Font setting and the look ask for, from the switch module
+ * held or loaded here; the caller lets it go. 0 when they are on the screen
+ * already. */
+static int font_follow(void)
+{
+    const char *id = fonts_wanted();
+    const struct switch_service *switcher;
+    if (!strcmp(id, fonts_drawn()))
+        return 0;
+    switcher = switcher_loaded ? rv_module_service(self, SWITCH_MODULE) : switcher_load();
+    if (switcher)
+        switcher->fonts(id);
+    return 1;
+}
+
 /* After a switch or an accent change, `accent` saying which: the settings,
  * the canvas colours, the draw hooks, the cached drawings and the screens
  * follow what is there; the switch module is let go. */
@@ -172,6 +188,8 @@ static void finish(enum switch_result result, int asked, int accent,
         rv_setting_set_int(self, KEY_AVAILABLE, 0);
         busy = 0;
     }
+    if (!accent)
+        font_follow();
     switcher_unload();
     settings_write_back(asked);
     apply_roles();
@@ -368,6 +386,15 @@ void look_accent(unsigned accent)
     finish(switcher->accent(accent), asked, 1, PANE_ACCENT);
 }
 
+void look_font(void)
+{
+    if (waiting || !font_follow())
+        return;
+    switcher_unload();
+    rv_ui_refresh(self, NULL);
+    rv_ui_redraw(self);
+}
+
 void look_unload(void)
 {
     if (waiting) {
@@ -377,6 +404,9 @@ void look_unload(void)
         waiting = NULL;
     }
     const struct switch_service *switcher = switcher_load();
+    /* Apple's faces read the theme's font through this extension's code. */
+    if (switcher && fonts_drawn()[0])
+        switcher->fonts("");
     if (switcher)
         switcher->restore_all();
     switcher_unload();

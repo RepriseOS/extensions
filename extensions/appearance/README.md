@@ -11,7 +11,7 @@ Adds Settings > Appearance, after Brightness, with six rows:
 | Dark Mode | turns the look dark: Auto, On or Off |
 | Menu Covers | shows the highlighted row's cover in the Main and Music menus. Its Theme value uses the theme's choice, on for Classic. Off also frees the covers these menus keep in memory |
 | Now Playing Cover | shows the Now Playing cover tilted with its reflection, or flat. Its Theme value uses the theme's choice, tilted for Classic |
-| Font | draws text in the theme's font or in Helvetica. A change applies after a restart |
+| Font | draws text in the theme's font or in Helvetica |
 
 Turning Menu Covers back on offers a library reload. Reload shows the covers right away. Later reloads once the main menu has sat a minute with nothing playing.
 
@@ -23,7 +23,7 @@ Themes are `<id>.rvt` files in `/Reprise/Themes/`. Build them with the compiler 
 
 A theme may have a light appearance, a dark one or both. With only one, Dark Mode shows that one and the pane says "Theme only supports dark mode" or "Theme only supports light mode". If the chosen theme's file is missing, Classic shows and Theme says "Theme unavailable". The theme returns once the file is back.
 
-A theme may have its own font. Font on Theme draws the text of the menus and screens in it from the next restart. The theme's bold font draws bold text; without one, bold text stays Helvetica Bold. Characters the font lacks draw in Helvetica. Glyphs of a larger font take more memory. Font on Helvetica keeps Apple's font.
+A theme may have its own font. Font on Theme draws the text of the menus and screens in it. The theme's bold font draws bold text; without one, bold text stays Helvetica Bold. Characters the font lacks draw in Helvetica. Glyphs of a larger font take more memory. Font on Helvetica keeps Apple's font.
 
 If a theme fails to load, the row you changed shows the error. Turning the extension off restores the stock look.
 
@@ -59,5 +59,5 @@ The accents are Blue, Teal, Green, Yellow, Orange, Red, Pink, Purple, Graphite a
 | | |
 |---|---|
 | Default | off |
-| Memory | the main module; more while a theme is on, while the look changes and while the Theme list is open |
+| Memory | the main module; more while a theme is on, while the look or the font changes and while the Theme list is open |
 | Settings | theme, Accent, Dark Mode, Menu Covers, Now Playing Cover, Font |

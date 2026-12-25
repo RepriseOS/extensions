@@ -6,8 +6,8 @@
  * HelveticaBold.ttf this hook opens the theme's font with FT_Open_Face on a
  * stream over its section of the theme file. FreeType reads the stream while
  * Apple builds glyphs, on the UI task, and closes it with the face, before
- * disk mode unmounts the volumes. The theme and the Font setting at load
- * decide for the whole session: a change applies at the next restart.
+ * disk mode unmounts the volumes. The theme and the Font setting decide at
+ * load; a later change reopens the fonts in the switch module.
  *
  * A character the theme's font lacks draws in Helvetica. Its glyph index
  * counts on from the theme font's last glyph into a Helvetica face of the
@@ -30,15 +30,20 @@ const rv_text_id font_labels[2] = {RV_TEXT(theme), RV_TEXT(font, helvetica)};
 const rv_text_id font_captions[2] = {RV_TEXT(font, use_theme), RV_TEXT(font, use_helvetica)};
 
 static const char *const files[FONT_COUNT] = {"Helvetica.ttf", "HelveticaBold.ttf"};
-/* The theme whose fonts draw this session; empty for Helvetica. */
+/* The theme whose fonts draw; empty for Helvetica. */
 static char boot_id[RVT_ID_BYTES];
 /* Whether a font of that theme has opened, and the header checksum of the
  * file it came from: after disk mode a changed file stays closed, since
  * Apple's strikes hold the glyph indices of the old one. */
 static int drawing;
 static uint32_t boot_crc;
+/* Whether the hooks are bound. */
+static int bound;
 /* Scripts' glyph indices start here; fallback indices stay below. */
 #define FALLBACK_LIMIT 0x6000
+/* A theme font refused after disk mode: Helvetica draws until the fonts
+ * reopen. */
+static int refused;
 /* Per font file: the theme's face and its glyph count while open, Apple's
  * path of the Helvetica file, and the fallback face over it. */
 static void *theme_face[FONT_COUNT];
@@ -69,27 +74,65 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_System_PrepareDiskMode_FontCacheCloseAll_call, fonts_close_all),
 };
 
-void fonts_boot(const char *id, int theme_font)
+/* The fallback faces close, their sizes with them. */
+static void fallback_close(void)
 {
-    if (!theme_font || !id[0])
-        return;
-    memcpy(boot_id, id, RVT_ID_BYTES - 1);
-    for (uint32_t i = 0; i < sizeof hooks / sizeof *hooks; i++)
-        rv_hook_bind(self, &hooks[i]);
+    for (int file = 0; file < FONT_COUNT; file++) {
+        if (fallback[file])
+            FT_Done_Face(fallback[file]);
+        fallback[file] = NULL;
+        theme_face[file] = NULL;
+    }
+    while (sizes) {
+        struct fallback_size *s = sizes;
+        sizes = s->next;
+        rv_free(self, s);
+    }
 }
 
-/* A choice that draws another font than the one on the screen says it
- * applies after a restart; Theme with a theme without fonts says so. */
+void fonts_use(const char *id)
+{
+    fallback_close();
+    uint32_t n = 0;
+    while (n < RVT_ID_BYTES - 1 && id[n])
+        n++;
+    memset(boot_id, 0, sizeof boot_id);
+    memcpy(boot_id, id, n);
+    drawing = refused = 0;
+    if (bound == !!boot_id[0])
+        return;
+    bound = !bound;
+    for (uint32_t i = 0; i < sizeof hooks / sizeof *hooks; i++) {
+        if (bound)
+            rv_hook_bind(self, &hooks[i]);
+        else
+            rv_hook_unbind(self, &hooks[i]);
+    }
+}
+
+void fonts_boot(const char *id, int theme_font)
+{
+    fonts_use(theme_font ? id : "");
+}
+
+const char *fonts_drawn(void)
+{
+    return refused ? "" : boot_id;
+}
+
+const char *fonts_wanted(void)
+{
+    const struct look *active = look_active();
+    int theme = rv_setting_get_int(self, KEY_FONT) == FONT_THEME &&
+                (active->fonts & 1u << FONT_REGULAR);
+    return theme ? active->id : "";
+}
+
+/* Theme with a theme without fonts says so. */
 const char *fonts_caption(const struct rv_context *ctx, uint32_t value)
 {
     (void)ctx;
-    const struct look *active = look_active();
-    int theme = value == FONT_THEME && (active->fonts & 1u << FONT_REGULAR);
-    const char *wanted = theme ? active->id : "";
-    const char *drawn = drawing ? boot_id : "";
-    if (strcmp(wanted, drawn))
-        return rv_text(self, RV_TEXT(font, after_restart));
-    if (value == FONT_THEME && !theme)
+    if (value == FONT_THEME && !(look_active()->fonts & 1u << FONT_REGULAR))
         return rv_text(self, RV_TEXT(font, not_in_theme));
     return NULL;
 }
@@ -116,9 +159,7 @@ static void stream_close(void *stream)
     rv_free(self, s);
 }
 
-/* Which font of the theme `path` names: the file after the last ':' or '/'
- * being Helvetica's; -1 for any other. */
-static int font_of(const char *path)
+int fonts_file(const char *path)
 {
     const char *name = path;
     for (const char *c = path; *c; c++)
@@ -144,6 +185,7 @@ static int open_theme_font(void *library, int font, void **face)
         return 0;
     }
     if (drawing && crc != boot_crc) {
+        refused = 1;
         rv_file_close(self, s->file);
         rv_free(self, s);
         return 0;
@@ -167,7 +209,7 @@ static int open_theme_font(void *library, int font, void **face)
 uint32_t fonts_open_face(uint32_t library, uint32_t path, uint32_t index, uint32_t face,
                          const void *next)
 {
-    int font = boot_id[0] && !index ? font_of((const char *)path) : -1;
+    int font = boot_id[0] && !index ? fonts_file((const char *)path) : -1;
     if (font >= 0) {
         uint32_t n = 0;
         for (const char *c = (const char *)path; *c && n < sizeof helvetica_path[0] - 1; c++)
@@ -317,20 +359,9 @@ uint32_t fonts_glyph_render(uint32_t font, uint32_t unused, uint32_t index, uint
 }
 
 /* System_PrepareDiskMode_FontCacheCloseAll_call: Apple closes its faces,
- * the theme's among them; the fallback faces close too, their sizes with
- * them. */
+ * the theme's among them; the fallback faces close too. */
 uint32_t fonts_close_all(const void *next)
 {
-    for (int file = 0; file < FONT_COUNT; file++) {
-        if (fallback[file])
-            FT_Done_Face(fallback[file]);
-        fallback[file] = NULL;
-        theme_face[file] = NULL;
-    }
-    while (sizes) {
-        struct fallback_size *s = sizes;
-        sizes = s->next;
-        rv_free(self, s);
-    }
+    fallback_close();
     return rv_hook_next(next, 0, 0, 0, 0, 0, 0);
 }

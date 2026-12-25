@@ -160,6 +160,8 @@ static void setting_changed(uint16_t key)
         rv_setting_read(self, KEY_THEME, id, sizeof id - 1);
         if (!on_screen(id, dark, accent))
             look_switch_at_load(id, dark, accent);
+        else
+            look_font();
         break;
     case KEY_DARK:
         /* The stored theme, not the active one: while Classic stands in for a
@@ -177,6 +179,9 @@ static void setting_changed(uint16_t key)
         break;
     case KEY_NOW_PLAYING_COVER:
         flat_cover_set(rv_setting_get_int(self, KEY_NOW_PLAYING_COVER));
+        break;
+    case KEY_FONT:
+        look_font();
         break;
     default:
         break;
@@ -293,6 +298,8 @@ static const struct main_service service = {
     .assets_reserve = assets_reserve,
     .assets_commit = assets_commit,
     .assets_drop = assets_drop,
+    .fonts_use = fonts_use,
+    .fonts_file = fonts_file,
 };
 
 static const struct rv_descriptor extension = {
