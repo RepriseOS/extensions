@@ -6,6 +6,7 @@ Source: github.com/RepriseOS/extensions
 
 Contributors:
 kayboll
+smspiegel
 paviro (Maintainer)
 
 Cupertino Icons by Vladimir Kharlampidi. Source: github.com/flutter/packages, CupertinoIcons.ttf. Used for the catalog icon. MIT.
