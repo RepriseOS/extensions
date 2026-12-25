@@ -1235,8 +1235,9 @@ static void reader_contracts(void)
     reset_bank();
 
     /* The table holds 1 to RVT_SECTIONS_MAX sections. A pack placed in the
-     * table or off a word, stored as lz, of another kind or too small is
-     * refused; a section of an unknown name is passed over. */
+     * table or off a word, stored as lz, of another kind, too small, with
+     * another decoded size or with its reserved word set is refused; a section
+     * of an unknown name is passed over. */
     build(&b, two, 2, NULL);
     put16(b.bytes + RVT_HEADER_SECTIONS, 0);
     sign_header(&b);
@@ -1244,7 +1245,7 @@ static void reader_contracts(void)
     put16(b.bytes + RVT_HEADER_SECTIONS, RVT_SECTIONS_MAX + 1);
     sign_header(&b);
     assert(!apply(&b, assets));
-    for (int wrong = 0; wrong < 5; wrong++) {
+    for (int wrong = 0; wrong < 7; wrong++) {
         build(&b, two, 2, NULL);
         uint8_t *entry = section_entry(b.bytes, RVT_HASH_DARK);
         if (wrong == 0)
@@ -1255,8 +1256,13 @@ static void reader_contracts(void)
             entry[RVT_SECTION_CODEC] = RVT_CODEC_LZ;
         else if (wrong == 3)
             entry[RVT_SECTION_KIND] = RVT_SECTION_DATA + 1;
-        else
+        else if (wrong == 4) {
             put32(entry + RVT_SECTION_STORED, RVT_PACK_HEADER_BYTES);
+            put32(entry + RVT_SECTION_SIZE, RVT_PACK_HEADER_BYTES);
+        } else if (wrong == 5)
+            put32(entry + RVT_SECTION_SIZE, le32(entry + RVT_SECTION_SIZE) + 4);
+        else
+            put16(entry + RVT_SECTION_ZERO, 1);
         sign_header(&b);
         file = (struct rv_file){b.bytes, b.size, 0};
         look = TEST_LOOK;
@@ -1279,6 +1285,7 @@ static void reader_contracts(void)
     rv_file_close(NULL, opened);
     put32(section_entry(b.bytes, RVT_HASH_FONT_BOLD) + RVT_SECTION_STORED,
           RVT_FONT_MAX + 1);
+    put32(section_entry(b.bytes, RVT_HASH_FONT_BOLD) + RVT_SECTION_SIZE, RVT_FONT_MAX + 1);
     sign_header(&b);
     assert(theme_open(provided_id, 1, &opened, &look, &place) == THEME_OK &&
            look.fonts == 1);
@@ -3401,8 +3408,18 @@ static void look_contracts(void)
     provided = NULL;
 }
 
+/* The message loop runs dry: presses count again. */
+static void presses_done(void)
+{
+    uint32_t result = next_result;
+    next_result = 0;
+    assert(process_message(1, 0, NULL) == 0 && !latched);
+    next_result = result;
+}
+
 /* A font change waits for a running glyph pass and runs once the pass has
- * ended; without memory the fonts stay and the Font pane alone says so; unload
+ * ended; presses queued behind a switch end in one more switch; without memory
+ * the fonts stay and the Font pane alone says so; unload
  * brings Helvetica back, or closes Apple's faces without memory for the module. */
 static void font_contracts(void)
 {
@@ -3422,17 +3439,37 @@ static void font_contracts(void)
     assert(font_switches == 1 && !font_drawn[0] && !module_loaded &&
            !strcmp(look_problem(PANE_FONT), "Not enough memory") &&
            !look_problem(PANE_THEME));
+    presses_done();
     font_memory = 1;
     look_font();
     assert(font_switches == 2 && !strcmp(font_drawn, "example") &&
            !look_problem(PANE_FONT));
+    /* Two more presses before the loop ran dry: one timer, then the last. */
+    font_wanted = "third";
+    look_font();
+    font_wanted = "example";
+    look_font();
+    assert(font_switches == 2 && latched);
+    font_wanted = "third";
+    look_font();
+    assert(font_switches == 2 && timers == before + 2);
+    presses_done();
+    font_retry(NULL);
+    assert(font_switches == 3 && !strcmp(font_drawn, "third"));
+    presses_done();
+    font_wanted = "example";
+    look_font();
+    presses_done();
+    font_switches = 2;
     /* A file on another font than its letters: Helvetica rebuilds them too. */
     font_refused = 1;
     font_wanted = "";
     look_font();
     assert(font_switches == 3 && !font_refused && !font_drawn[0]);
+    presses_done();
     font_wanted = "example";
     look_font();
+    presses_done();
     /* A theme's problem and the font's stay on their own panes. */
     problem = RV_TEXT(problem, apply_theme);
     problem_at = PANE_THEME;
@@ -3440,6 +3477,7 @@ static void font_contracts(void)
     font_memory = 0;
     look_font();
     assert(look_problem(PANE_THEME) && look_problem(PANE_FONT));
+    presses_done();
     problem = 0;
     font_memory = 1;
     look_unload();

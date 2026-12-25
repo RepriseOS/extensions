@@ -3,7 +3,7 @@
 /* Theme files a listener copies to /Reprise/Themes/: <id>.rvt, named after
  * the id inside, and the `classic` asset, a theme file with the Classic dark
  * pack. This reads and checks their headers; the switch module reads the
- * packs where the header places them. */
+ * packs where the header places them, and FreeType the fonts. */
 
 #ifndef THEME_H
 #define THEME_H

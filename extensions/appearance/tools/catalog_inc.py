@@ -16,6 +16,9 @@ import json
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "themes"))
+from rvt import rvtfile  # noqa: E402
+
 # Stock blue artwork and the role it is recoloured with. Blue that marks content
 # (capacity legends, playlist kinds) is not listed. The on-accent group is the
 # white art of highlighted rows, painted only while on_accent is not white. The
@@ -100,13 +103,12 @@ WELLS = (
 )
 FIELD = "System_Input_Field_Middle_Image"
 CELLS = ("Calendar_Active_Cell", "Calendar_Inactive_Cell", "Calendar_Hilite_Cell")
-FINGERPRINT_AT = 12
-FINGERPRINT_BYTES = 8
+FINGERPRINT_AT = rvtfile.DEFINES["RVT_HEADER_FINGERPRINT"]
 
 
 def check(catalog, rvt):
     stored = bytes.fromhex(catalog["fingerprint"])
-    found = rvt.read_bytes()[FINGERPRINT_AT : FINGERPRINT_AT + FINGERPRINT_BYTES]
+    found = rvt.read_bytes()[FINGERPRINT_AT : FINGERPRINT_AT + len(stored)]
     if found != stored:
         raise SystemExit(f"{rvt} was compiled against another catalog")
 

@@ -36,6 +36,7 @@ struct reopen {
     void *font;
     int file;
     struct characters kept[KEPT_COUNT];
+    uint32_t marked[KEPT_COUNT]; /* glyph indices of the kind */
     uint32_t *glyphs[KEPT_COUNT], glyph_limit;
 };
 
@@ -93,7 +94,7 @@ static void glyph_limit(struct reopen *r, int kept, uint32_t glyph)
 static void glyph_mark(struct reopen *r, int kept, uint32_t glyph)
 {
     r->glyphs[kept][glyph >> 5] |= 1u << (glyph & 31);
-    r->kept[kept].capacity++;
+    r->marked[kept]++;
 }
 
 static int glyph_has(const struct reopen *r, int kept, uint32_t glyph)
@@ -143,12 +144,9 @@ static int collect_start(struct reopen *r)
     if (words)
         strike_glyphs(r, glyph_mark);
     /* One character per glyph mostly; a list that fills grows. */
-    for (int k = KEPT_APPEND; k < KEPT_COUNT; k++) {
-        uint32_t wanted = r->kept[k].capacity;
-        r->kept[k].capacity = 0;
-        if (!characters_reserve(&r->kept[k], wanted))
+    for (int k = KEPT_APPEND; k < KEPT_COUNT; k++)
+        if (!characters_reserve(&r->kept[k], r->marked[k]))
             return 0;
-    }
     if (!characters_reserve(&r->kept[KEPT_PERMANENT], mapped))
         return 0;
     for (uint32_t i = 0; i < mapped; i++)
@@ -258,6 +256,32 @@ static void collected_free(struct reopen *fonts, uint32_t n)
         rv_free(self, fonts);
 }
 
+/* The `total` entries' Helvetica fonts reopened on the fonts of theme `id`,
+ * "" for Helvetica, without a glyph; 0 when one did not open. Every font of a
+ * path closes before any reopens. A font that failed to open can hold its file
+ * with ScalableFont_open at 0, and closing a closed font does nothing: all
+ * close. */
+static int reopen_on(void *entries, uint32_t total, const char *id)
+{
+    void *entry, *font;
+    int ok = 1, file;
+    for (uint32_t i = 0; i < total; i++)
+        if ((font = helvetica_font(array_at(entries, i), &file)))
+            RV_METHOD(font, Font_close_method, void (*)(void *))(font);
+    for (uint32_t i = 0; i < total; i++)
+        if ((font = helvetica_font(array_at(entries, i), &file)))
+            forget(font);
+    main_module->fonts_use(id);
+    for (uint32_t i = 0; i < total; i++) {
+        if (!(font = helvetica_font(entry = array_at(entries, i), &file)))
+            continue;
+        ScalableFont_Init(font, entry);
+        if (RV_FIELD(font, ScalableFont_open, uint8_t) != 1)
+            ok = 0;
+    }
+    return ok;
+}
+
 int fonts_reopen(const char *id)
 {
     void *entries = (void *)FontCache_Instance[2];
@@ -281,25 +305,14 @@ int fonts_reopen(const char *id)
         collected_free(fonts, n);
         return 0;
     }
-    /* Every font of a path closes before any reopens. */
-    for (uint32_t i = 0; i < total; i++)
-        if ((font = helvetica_font(array_at(entries, i), &file)) &&
-            RV_FIELD(font, ScalableFont_open, uint8_t))
-            RV_METHOD(font, Font_close_method, void (*)(void *))(font);
-    for (uint32_t i = 0; i < total; i++)
-        if ((font = helvetica_font(array_at(entries, i), &file)))
-            forget(font);
-    main_module->fonts_use(id ? id : "");
-    for (uint32_t i = 0, at = 0; i < total; i++) {
-        if (!(font = helvetica_font(entry = array_at(entries, i), &file)))
-            continue;
-        ScalableFont_Init(font, entry);
-        if (RV_FIELD(font, ScalableFont_open, uint8_t) != 1)
-            ok = 0;
-        for (int k = 0; fonts && k < KEPT_COUNT; k++)
-            build(font, &fonts[at].kept[k], kept_kind[k]);
-        at++;
+    if (!reopen_on(entries, total, id ? id : "")) {
+        ok = 0;
+        if (id && id[0])
+            reopen_on(entries, total, "");
     }
+    for (uint32_t i = 0; i < n; i++)
+        for (int k = 0; k < KEPT_COUNT; k++)
+            build(fonts[i].font, &fonts[i].kept[k], kept_kind[k]);
     int none = !n && (fonts || !total);
     collected_free(fonts, n);
     /* At load no font is open on a Helvetica file yet: the next open takes

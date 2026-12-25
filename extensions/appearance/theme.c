@@ -93,19 +93,22 @@ static int header_valid(const uint8_t *header)
            name_valid(header + RVT_HEADER_NAME, RVT_NAME_BYTES);
 }
 
-/* The header and its table, at most RVT_HEADER_MAX_BYTES, read and checked. A
- * file is longer than that: a pack alone is. */
+/* The header and its table, at most RVT_HEADER_MAX_BYTES. A file is longer
+ * than that: a pack alone is. */
+static int header_load(struct rv_file *file, uint8_t *header)
+{
+    return rv_file_seek(self, file, 0) == RV_OK &&
+           read_exact(file, header, RVT_HEADER_MAX_BYTES);
+}
+
 static int header_read(struct rv_file *file, uint8_t *header)
 {
-    uint32_t got = 0;
-    return rv_file_seek(self, file, 0) == RV_OK &&
-           rv_file_read(self, file, header, RVT_HEADER_MAX_BYTES, &got) == RV_OK &&
-           got == RVT_HEADER_MAX_BYTES && header_valid(header);
+    return header_load(file, header) && header_valid(header);
 }
 
 /* The place of the section whose name hashes to `name` from a checked header:
  * 0 when the file has none, or the table puts it before its own end or off a
- * word, or it is not stored as it is. */
+ * word, or it is not stored as it is. Sections of other names are skipped. */
 static int section_find(const uint8_t *header, uint32_t name, struct section *place)
 {
     const uint8_t *entry = header + RVT_HEADER_BYTES;
@@ -117,7 +120,9 @@ static int section_find(const uint8_t *header, uint32_t name, struct section *pl
         place->bytes = le32(entry + RVT_SECTION_STORED);
         place->crc = le32(entry + RVT_SECTION_CRC);
         return entry[RVT_SECTION_KIND] == RVT_SECTION_DATA &&
-               entry[RVT_SECTION_CODEC] == RVT_CODEC_RAW && place->offset % 4 == 0 &&
+               entry[RVT_SECTION_CODEC] == RVT_CODEC_RAW &&
+               !le16(entry + RVT_SECTION_ZERO) &&
+               le32(entry + RVT_SECTION_SIZE) == place->bytes && place->offset % 4 == 0 &&
                place->offset >= header_bytes(header) && place->bytes &&
                place->bytes <= 0xffffffffu - place->offset;
     }
@@ -329,14 +334,11 @@ enum theme_result theme_open(const char *id, int dark, struct rv_file **file,
                              struct look *look, struct section *pack)
 {
     uint8_t header[RVT_HEADER_MAX_BYTES];
-    uint32_t got = 0;
     enum theme_result result = THEME_UNAVAILABLE;
     *file = NULL;
     if (!id_valid(id) || !theme_file_open(id, file))
         return THEME_UNAVAILABLE;
-    if (rv_file_seek(self, *file, 0) == RV_OK &&
-        rv_file_read(self, *file, header, RVT_HEADER_MAX_BYTES, &got) == RV_OK &&
-        got == RVT_HEADER_MAX_BYTES)
+    if (header_load(*file, header))
         result = theme_header(header, id, dark, look, pack);
     if (result != THEME_UNAVAILABLE)
         return result;

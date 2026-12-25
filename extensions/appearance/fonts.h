@@ -14,8 +14,8 @@ enum { FONT_REGULAR, FONT_BOLD, FONT_COUNT };
 enum { FONT_THEME, FONT_HELVETICA };
 extern const rv_text_id font_labels[2];
 extern const rv_text_id font_captions[2];
-/* The Font setting's caption for `value`: a problem or the missing-font note,
- * else NULL for font_captions. */
+/* The Font setting's caption for `value`: a failed change, a theme font that
+ * did not open or a theme without one, else NULL for font_captions. */
 const char *fonts_caption(const struct rv_context *ctx, uint32_t value);
 
 /* The fonts the session draws with at load: theme `id`'s while `theme_font`
@@ -26,7 +26,7 @@ void fonts_boot(const char *id, int theme_font);
  * The switch module closes Apple's fonts before and reopens them after. */
 void fonts_use(const char *id);
 /* Whether theme `id`'s fonts draw, "" for Helvetica. 0 for every id once a
- * font file opened on another font after disk mode: its letters are wrong
+ * font file opened on another font after disk mode: its letters can be wrong
  * until the fonts reopen. */
 int fonts_drawn(const char *id);
 /* Whether a theme's fonts were asked for: an open font may read through this

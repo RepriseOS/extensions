@@ -5,16 +5,21 @@
  * font file with FT_New_Face when its first font opens. For Helvetica.ttf and
  * HelveticaBold.ttf this hook opens the theme's font with FT_Open_Face on a
  * stream over its section of the theme file. FreeType reads the stream while
- * Apple builds glyphs, on the UI task, and closes it with the face, before
- * disk mode unmounts the volumes. The theme and the Font setting decide at
- * load; a later change reopens the fonts in the switch module.
+ * Apple builds glyphs, on the UI task or in the glyph pass of a library load,
+ * and closes it with the face, before disk mode unmounts the volumes. The
+ * theme and the Font setting decide at load; a later change reopens the fonts
+ * in the switch module.
  *
- * A character the theme's font lacks draws in Helvetica. Its glyph index
- * counts on from the theme font's last glyph into a Helvetica face of the
- * extension's own, opened on the first such character beside Apple's three
- * font files, with an FT_Size per font at that font's size. Those glyphs land
- * in the font's own strikes. The fallback face closes with the theme's: an
- * open font file keeps disk mode from unmounting the firmware's volume. */
+ * A character the theme's font lacks draws in Helvetica. Its glyph index is
+ * the theme font's glyph count plus the character's rank among all that are
+ * missing: Apple's strikes have a table from their lowest index to their
+ * highest, so the indices stay close together. The glyphs come from a
+ * Helvetica face of the extension's own beside Apple's three font files, with
+ * an FT_Size per font at that font's size, and land in the font's own strikes.
+ * Text drawing asks for indices alone. The face opens for a glyph build and
+ * closes FALLBACK_IDLE_MS after the last one, as each face holds about 50 KB of
+ * tables. It closes with the theme's face too: an open font file keeps disk
+ * mode from unmounting the firmware's volume. */
 
 #include "fonts.h"
 #include "ext.h"
@@ -31,24 +36,39 @@ const rv_text_id font_captions[2] = {RV_TEXT(font, use_theme), RV_TEXT(font, use
 
 static const char *const files[FONT_COUNT] = {"Helvetica.ttf", "HelveticaBold.ttf"};
 /* The theme whose fonts draw; empty for Helvetica. */
-static char boot_id[RVT_ID_BYTES];
+static char source_id[RVT_ID_BYTES];
 /* Bit per font file: it has opened since fonts_use. crc is the checksum of
  * the theme's font it opened on, 0 for Helvetica. A file that would open on
  * another font after disk mode opens on Helvetica: Apple's permanent strikes
  * hold the glyph indices of the first one. */
 static uint32_t opened;
 static uint32_t opened_crc[FONT_COUNT];
+/* The theme's regular font did not open: Helvetica draws in its place. */
+static int missing_font;
 /* Whether the hooks are bound. */
 static int bound;
 /* Scripts' glyph indices start here; fallback indices stay below. */
 #define FALLBACK_LIMIT 0x6000
-/* A font file opened on another font than its strikes came from: letters are
- * wrong until the fonts reopen. */
+/* A font file opened on another font than its strikes came from: letters can
+ * be wrong until the fonts reopen. */
 static int refused;
-/* Per font file: the theme's face and its glyph count while open, Apple's
- * path of the Helvetica file, and the fallback face over it. */
+/* The characters Helvetica has and the theme's font lacks, up to U+FFFF: a
+ * bitmap for each 256 of them with one. */
+struct lacking_page {
+    uint16_t high, first; /* the characters' high byte; the rank of the first */
+    uint32_t bits[8];
+};
+struct lacking {
+    uint8_t page[256]; /* by high byte, the page's number from 1; 0 for none */
+    uint32_t pages;
+    struct lacking_page at[];
+};
+
+/* Per font file: the theme's face, its glyph count and what it lacks while
+ * open, Apple's path of the Helvetica file, and the fallback face over it. */
 static void *theme_face[FONT_COUNT];
 static uint32_t theme_glyphs[FONT_COUNT];
+static struct lacking *lacking[FONT_COUNT];
 static char helvetica_path[FONT_COUNT][64];
 static void *fallback[FONT_COUNT];
 /* The fallback face's size for each font that has drawn from it. */
@@ -62,7 +82,15 @@ static struct fallback_size *sizes;
 /* The fallback glyph in its face's glyph slot, rendered at this size; NULL
  * for none. Apple asks for a glyph's metrics, then for its pixels. */
 static const struct fallback_size *loaded_size;
-static uint32_t loaded_glyph;
+static uint32_t loaded_rank;
+
+/* The fallback faces close once no glyph came from them for this long. */
+#define FALLBACK_IDLE_MS 2000
+static int closing;       /* the check is posted or its timer runs */
+static int fallback_used; /* since the last check */
+
+/* The stream of the last FT_Open_Face call has closed. */
+static int stream_closed;
 
 /* An FT_StreamRec over `bytes` of the theme file from `base`. */
 struct font_stream {
@@ -99,16 +127,55 @@ static void fallback_close(int file)
     }
 }
 
+static void idle_check(void *arg);
+
+/* UI task. Without memory for the timer the faces stay open until the next
+ * glyph asks again. */
+static void idle_wait(void *arg)
+{
+    (void)arg;
+    fallback_used = 0;
+    if (!rv_timer_start(self, FALLBACK_IDLE_MS, 0, idle_check, NULL))
+        closing = 0;
+}
+
+/* A library load can build glyphs off the UI task. fonts_settled is 0 until
+ * that pass is done. */
+static void idle_check(void *arg)
+{
+    if (!fallback[FONT_REGULAR] && !fallback[FONT_BOLD]) {
+        closing = 0;
+    } else if (fallback_used || !fonts_settled()) {
+        idle_wait(arg);
+    } else {
+        closing = 0;
+        for (int file = 0; file < FONT_COUNT; file++)
+            fallback_close(file);
+    }
+}
+
+/* A glyph came from a fallback face. Any task. */
+static void fallback_touch(void)
+{
+    fallback_used = 1;
+    if (!closing) {
+        closing = 1;
+        if (rv_ui_post(self, idle_wait, NULL) != RV_OK)
+            closing = 0;
+    }
+}
+
 void fonts_use(const char *id)
 {
     uint32_t n = 0;
     while (n < RVT_ID_BYTES - 1 && id[n])
         n++;
-    memset(boot_id, 0, sizeof boot_id);
-    memcpy(boot_id, id, n);
+    memset(source_id, 0, sizeof source_id);
+    memcpy(source_id, id, n);
     opened = 0;
     refused = 0;
-    if (bound == !!boot_id[0])
+    missing_font = 0;
+    if (bound == !!source_id[0])
         return;
     bound = !bound;
     for (uint32_t i = 0; i < sizeof hooks / sizeof *hooks; i++) {
@@ -126,12 +193,12 @@ void fonts_boot(const char *id, int theme_font)
 
 int fonts_drawn(const char *id)
 {
-    return !refused && !strcmp(id, boot_id);
+    return !refused && !strcmp(id, source_id);
 }
 
 int fonts_streamed(void)
 {
-    return boot_id[0] != 0;
+    return source_id[0] != 0;
 }
 
 const char *fonts_wanted(void)
@@ -149,9 +216,11 @@ const char *fonts_caption(const struct rv_context *ctx, uint32_t value)
     const char *problem = look_problem(PANE_FONT);
     if (problem)
         return problem;
-    if (value == FONT_THEME && !(look_active()->fonts & 1u << FONT_REGULAR))
+    if (value != FONT_THEME)
+        return NULL;
+    if (!(look_active()->fonts & 1u << FONT_REGULAR))
         return rv_text(self, RV_TEXT(font, not_in_theme));
-    return NULL;
+    return missing_font ? rv_text(self, RV_TEXT(problem, load_font)) : NULL;
 }
 
 int fonts_settled(void)
@@ -193,6 +262,10 @@ static void stream_close(void *stream)
     struct font_stream *s = stream;
     fallback_close(s->font);
     theme_face[s->font] = NULL;
+    if (lacking[s->font])
+        rv_free(self, lacking[s->font]);
+    lacking[s->font] = NULL;
+    stream_closed = 1;
     rv_file_close(self, s->file);
     rv_free(self, s);
 }
@@ -209,33 +282,109 @@ int fonts_file(const char *path)
     return -1;
 }
 
-/* Theme face `face` takes the line metrics of Apple's Helvetica at `path`,
+/* What theme face `face` lacks of Helvetica's face `stock`; NULL without
+ * memory. The first walk counts the pages, the second fills them. */
+static struct lacking *lacking_find(void *stock, void *face)
+{
+    struct lacking *l = NULL;
+    for (int fill = 0; fill < 2; fill++) {
+        uint32_t pages = 0, rank = 0, high = 256;
+        for (uint32_t c = FT_Get_Next_Char(stock, 0, NULL); c && c < 0x10000;
+             c = FT_Get_Next_Char(stock, c, NULL)) {
+            if (FT_Get_Char_Index(face, c))
+                continue;
+            if (c >> 8 != high) {
+                if (pages == 255)
+                    break;
+                high = c >> 8;
+                pages++;
+                if (fill) {
+                    l->page[high] = (uint8_t)pages;
+                    l->at[pages - 1].high = (uint16_t)high;
+                    l->at[pages - 1].first = (uint16_t)rank;
+                }
+            }
+            if (fill)
+                l->at[pages - 1].bits[(c & 255) >> 5] |= 1u << (c & 31);
+            rank++;
+        }
+        if (fill)
+            break;
+        uint32_t bytes = sizeof *l + pages * sizeof l->at[0];
+        if (!(l = rv_alloc(self, bytes)))
+            return NULL;
+        memset(l, 0, bytes);
+        l->pages = pages;
+    }
+    return l;
+}
+
+/* The rank of `character` among those `l` holds, or -1. */
+static int lacking_rank(const struct lacking *l, uint32_t character)
+{
+    uint32_t number = character < 0x10000 ? l->page[character >> 8] : 0;
+    if (!number)
+        return -1;
+    const struct lacking_page *p = &l->at[number - 1];
+    uint32_t word = (character & 255) >> 5, bit = 1u << (character & 31);
+    int rank = p->first;
+    if (!(p->bits[word] & bit))
+        return -1;
+    for (uint32_t w = 0; w <= word; w++)
+        for (uint32_t bits = w < word ? p->bits[w] : p->bits[w] & (bit - 1); bits;
+             bits &= bits - 1)
+            rank++;
+    return rank;
+}
+
+/* The character of rank `rank`; 0 past the last. */
+static uint32_t lacking_character(const struct lacking *l, uint32_t rank)
+{
+    uint32_t n = l->pages;
+    while (n && l->at[n - 1].first > rank)
+        n--;
+    if (!n)
+        return 0;
+    const struct lacking_page *p = &l->at[n - 1];
+    rank -= p->first;
+    for (uint32_t c = 0; c < 256; c++)
+        if (p->bits[c >> 5] & 1u << (c & 31) && !rank--)
+            return (uint32_t)p->high << 8 | c;
+    return 0;
+}
+
+/* Theme face `face` takes the line metrics of Apple's Helvetica `stock`,
  * scaled to its own units per em: FT_Set_Char_Size makes the size's ascent
  * and descent from them, ScalableFont_Init places every baseline by those,
  * and it takes the line gap as max_advance_height less height. */
-static void helvetica_metrics(void *library, const char *path, void *face)
+static void helvetica_metrics(const void *stock, void *face)
 {
-    void *stock;
-    if (FT_New_Face(library, path, 0, &stock))
-        return;
+    static const uint8_t fields[] = {FT_Face_ascender, FT_Face_descender, FT_Face_height,
+                                     FT_Face_max_advance_height};
     int32_t from = RV_FIELD(stock, FT_Face_units_per_EM, uint16_t);
     int32_t to = RV_FIELD(face, FT_Face_units_per_EM, uint16_t);
-    if (from && to) {
-        RV_FIELD(face, FT_Face_ascender, int16_t) =
-            (int16_t)(RV_FIELD(stock, FT_Face_ascender, int16_t) * to / from);
-        RV_FIELD(face, FT_Face_descender, int16_t) =
-            (int16_t)(RV_FIELD(stock, FT_Face_descender, int16_t) * to / from);
-        RV_FIELD(face, FT_Face_height, int16_t) =
-            (int16_t)(RV_FIELD(stock, FT_Face_height, int16_t) * to / from);
-        RV_FIELD(face, FT_Face_max_advance_height, int16_t) =
-            (int16_t)(RV_FIELD(stock, FT_Face_max_advance_height, int16_t) * to / from);
-    }
-    FT_Done_Face(stock);
+    for (uint32_t i = 0; from && to && i < sizeof fields; i++)
+        RV_FIELD(face, fields[i], int16_t) =
+            (int16_t)(RV_FIELD(stock, fields[i], int16_t) * to / from);
 }
 
-/* The theme's font `font` opened as `*face`, its checksum in `*crc`; 0 when
- * the theme lacks it, FreeType refuses it, or the file opened on another font
- * before. */
+/* Theme face `face` of font file `font` set up from Apple's Helvetica: its
+ * line metrics and the characters it lacks. 0 when Helvetica does not open or
+ * memory runs out. */
+static int face_prepare(void *library, int font, void *face)
+{
+    void *stock;
+    if (FT_New_Face(library, helvetica_path[font], 0, &stock))
+        return 0;
+    helvetica_metrics(stock, face);
+    lacking[font] = lacking_find(stock, face);
+    FT_Done_Face(stock);
+    return lacking[font] != NULL;
+}
+
+/* The theme's font `font` opened as `*face`; 0 when the theme lacks it,
+ * FreeType refuses it, memory runs out, or the file opened on another font
+ * before. `*crc` is the checksum of the theme's font, 0 when it lacks it. */
 static int open_theme_font(void *library, int font, void **face, uint32_t *crc)
 {
     struct font_stream *s = rv_alloc(self, sizeof *s);
@@ -243,20 +392,18 @@ static int open_theme_font(void *library, int font, void **face, uint32_t *crc)
     if (!s)
         return 0;
     memset(s, 0, sizeof *s);
-    if (!theme_font(boot_id, (uint32_t)font, &s->file, &place)) {
+    if (!theme_font(source_id, (uint32_t)font, &s->file, &place)) {
         rv_free(self, s);
         return 0;
     }
     s->base = place.offset;
-    *crc = place.crc;
-    if (opened & 1u << font && *crc != opened_crc[font]) {
-        refused = 1;
-        rv_file_close(self, s->file);
-        rv_free(self, s);
-        return 0;
-    }
     s->at = 0xffffffffu;
     s->font = font;
+    *crc = place.crc;
+    if (opened & 1u << font && *crc != opened_crc[font]) {
+        stream_close(s);
+        return 0;
+    }
     RV_FIELD(s->record, FT_Stream_size, uint32_t) = place.bytes;
     RV_FIELD(s->record, FT_Stream_read, void *) = (void *)stream_read;
     RV_FIELD(s->record, FT_Stream_close, void *) = (void *)stream_close;
@@ -264,10 +411,44 @@ static int open_theme_font(void *library, int font, void **face, uint32_t *crc)
     memset(args, 0, sizeof args);
     RV_FIELD(args, FT_Open_Args_flags, uint32_t) = FT_OpenFlag_Stream;
     RV_FIELD(args, FT_Open_Args_stream, void *) = s;
-    /* FreeType closes the stream of a failed open. stream_close frees it. */
-    if (FT_Open_Face(library, args, 0, face))
+    stream_closed = 0;
+    if (FT_Open_Face(library, args, 0, face)) {
+        /* FreeType closes the stream of a failed open, except when it has no
+         * memory to take the stream. */
+        if (!stream_closed)
+            stream_close(s);
         return 0;
-    helvetica_metrics(library, helvetica_path[font], *face);
+    }
+    if (face_prepare(library, font, *face))
+        return 1;
+    FT_Done_Face(*face);
+    *face = NULL;
+    return 0;
+}
+
+/* The font file at Apple's `path` opened on the theme's font as `*face`; 0
+ * when Helvetica is to open there. */
+static int theme_face_open(void *library, const char *path, void **face)
+{
+    int font = source_id[0] ? fonts_file(path) : -1;
+    if (font < 0)
+        return 0;
+    uint32_t n = 0, crc = 0, bit = 1u << font;
+    for (const char *c = path; *c && n < sizeof helvetica_path[0] - 1; c++)
+        helvetica_path[font][n++] = *c;
+    helvetica_path[font][n] = 0;
+    int theme = open_theme_font(library, font, face, &crc);
+    if (!(opened & bit))
+        opened_crc[font] = theme ? crc : 0;
+    else if (crc != opened_crc[font] || (crc && !theme))
+        refused = 1;
+    opened |= bit;
+    if (!theme) {
+        missing_font |= font == FONT_REGULAR;
+        return 0;
+    }
+    theme_face[font] = *face;
+    theme_glyphs[font] = RV_FIELD(*face, FT_Face_num_glyphs, uint32_t);
     return 1;
 }
 
@@ -275,29 +456,8 @@ static int open_theme_font(void *library, int font, void **face, uint32_t *crc)
 uint32_t fonts_open_face(uint32_t library, uint32_t path, uint32_t index, uint32_t face,
                          const void *next)
 {
-    int font = boot_id[0] && !index ? fonts_file((const char *)path) : -1;
-    if (font >= 0) {
-        uint32_t n = 0;
-        for (const char *c = (const char *)path; *c && n < sizeof helvetica_path[0] - 1; c++)
-            helvetica_path[font][n++] = *c;
-        helvetica_path[font][n] = 0;
-    }
-    if (font >= 0) {
-        uint32_t crc = 0;
-        int theme = open_theme_font((void *)library, font, (void **)face, &crc);
-        theme_face[font] = theme ? *(void **)face : NULL;
-        if (!theme)
-            crc = 0;
-        if (!(opened & 1u << font))
-            opened_crc[font] = crc;
-        else if (crc != opened_crc[font])
-            refused = 1;
-        opened |= 1u << font;
-        if (theme) {
-            theme_glyphs[font] = RV_FIELD(theme_face[font], FT_Face_num_glyphs, uint32_t);
-            return 0;
-        }
-    }
+    if (!index && theme_face_open((void *)library, (const char *)path, (void **)face))
+        return 0;
     return rv_hook_next(next, library, path, index, face, 0, 0);
 }
 
@@ -323,16 +483,18 @@ static void *helvetica(int file)
     return fallback[file];
 }
 
-/* Fallback glyph `glyph` of `font` loaded and rendered in its face's slot at
- * the font's size; NULL when it fails. */
-static void *render(const void *font, int file, uint32_t glyph)
+/* The Helvetica glyph of the character of rank `rank`, loaded and rendered
+ * in the fallback face's slot at the size of `font`; NULL when it fails. */
+static void *render(const void *font, int file, uint32_t rank)
 {
+    uint32_t glyph;
     void *face = helvetica(file);
     struct fallback_size *s = sizes;
     while (s && s->font != font)
         s = s->next;
     if (!face)
         return NULL;
+    fallback_touch();
     if (!s) {
         s = rv_alloc(self, sizeof *s);
         if (!s)
@@ -356,14 +518,16 @@ static void *render(const void *font, int file, uint32_t glyph)
         sizes = s;
     }
     void *slot = RV_FIELD(face, FT_Face_glyph, void *);
-    if (loaded_size == s && loaded_glyph == glyph)
+    if (loaded_size == s && loaded_rank == rank)
         return slot;
     loaded_size = NULL;
+    glyph = FT_Get_Char_Index(face, lacking_character(lacking[file], rank));
     /* Load flag 2, no hinting, as Apple loads its own glyphs. */
-    if (FT_Activate_Size(s->size) || FT_Load_Glyph(face, glyph, 2) || FT_Render_Glyph(slot, 0))
+    if (!glyph || FT_Activate_Size(s->size) || FT_Load_Glyph(face, glyph, 2) ||
+        FT_Render_Glyph(slot, 0))
         return NULL;
     loaded_size = s;
-    loaded_glyph = glyph;
+    loaded_rank = rank;
     return slot;
 }
 
@@ -391,10 +555,11 @@ uint32_t fonts_glyph_index(uint32_t font, uint32_t character, const void *next)
     int wide = 2 * room_height((const void *)font);
     if (room_width((const void *)font) < wide)
         RV_FIELD(font, Font_max_advance, int16_t) = (int16_t)wide;
-    void *face = index ? NULL : helvetica(file);
-    uint32_t glyph = face ? FT_Get_Char_Index(face, character) : 0;
-    if (glyph && theme_glyphs[file] + glyph < FALLBACK_LIMIT)
-        index = theme_glyphs[file] + glyph;
+    if (index)
+        return index;
+    int rank = lacking_rank(lacking[file], character);
+    if (rank >= 0 && theme_glyphs[file] + (uint32_t)rank < FALLBACK_LIMIT)
+        index = theme_glyphs[file] + (uint32_t)rank;
     return index;
 }
 

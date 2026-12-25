@@ -157,7 +157,7 @@ static void switcher_unload(void)
     switcher_loaded = 0;
 }
 
-/* Polls for the end of a glyph pass that a font change waits for. */
+/* A font change tries again after this long while it has to wait. */
 #define FONT_POLL_MS 500
 static struct rv_timer *font_timer;
 
@@ -168,25 +168,33 @@ static void font_retry(void *arg)
     look_font();
 }
 
-/* The fonts the Font setting and the look ask for, from the switch module
- * held or loaded here; the caller lets it go. 0 when they are on the screen
- * already or wait for a glyph pass. */
-static int font_follow(void)
+static void font_later(void)
 {
-    const char *id = fonts_wanted();
-    const struct switch_service *switcher;
+    if (!font_timer)
+        font_timer = rv_timer_start(self, FONT_POLL_MS, 0, font_retry, NULL);
+    font_failed = !font_timer;
+}
+
+/* Whether the fonts the Font setting and the look ask for are to be switched
+ * to now: 0 when they are on the screen or wait for a glyph pass. */
+static int font_due(void)
+{
     font_failed = 0;
-    if (fonts_drawn(id))
+    if (fonts_drawn(fonts_wanted()))
         return 0;
-    if (!fonts_settled()) {
-        if (!font_timer)
-            font_timer = rv_timer_start(self, FONT_POLL_MS, 0, font_retry, NULL);
-        font_failed = !font_timer;
-        return 0;
-    }
-    switcher = switcher_loaded ? rv_module_service(self, SWITCH_MODULE) : switcher_load();
-    font_failed = !switcher || !switcher->fonts(id);
-    return 1;
+    if (fonts_settled())
+        return 1;
+    font_later();
+    return 0;
+}
+
+/* Those fonts from the switch module, held or loaded here; the caller lets
+ * it go. */
+static void font_switch(void)
+{
+    const struct switch_service *switcher =
+        switcher_loaded ? rv_module_service(self, SWITCH_MODULE) : switcher_load();
+    font_failed = !switcher || !switcher->fonts(fonts_wanted());
 }
 
 /* After a switch or an accent change, `accent` saying which: the settings,
@@ -208,8 +216,8 @@ static void finish(enum switch_result result, int asked, int accent,
         rv_setting_set_int(self, KEY_AVAILABLE, 0);
         busy = 0;
     }
-    if (!accent)
-        font_follow();
+    if (!accent && font_due())
+        font_switch();
     switcher_unload();
     settings_write_back(asked);
     apply_roles();
@@ -408,11 +416,19 @@ void look_accent(unsigned accent)
 
 void look_font(void)
 {
-    if (waiting || !font_follow())
+    if (waiting || !font_due())
         return;
+    /* Presses queued behind a switch end in one more switch, to the last font
+     * they chose. */
+    if (!latch_begin()) {
+        font_later();
+        return;
+    }
+    font_switch();
     switcher_unload();
     rv_ui_refresh(self, NULL);
     rv_ui_redraw(self);
+    latch_finish();
 }
 
 void look_unload(void)

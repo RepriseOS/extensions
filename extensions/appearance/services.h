@@ -55,9 +55,10 @@ struct switch_service {
     /* Draws theme `id`'s fonts, Helvetica for "": Apple's fonts on the
      * Helvetica files close, reopen on the other file and build the
      * characters they had again, and the views measure their text again.
-     * 0 without the memory to note those characters, the fonts left as they
-     * are, and when a font did not reopen. NULL draws Helvetica whatever the
-     * memory, for unload. Runs on the UI task. */
+     * 0 without the memory to note those characters, and the fonts stay as
+     * they are; 0 as well when a font did not reopen, and Helvetica draws.
+     * NULL draws Helvetica whatever the memory, for unload. Runs on the UI
+     * task. */
     int (*fonts)(const char *id);
 };
 
