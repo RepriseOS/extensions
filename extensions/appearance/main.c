@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 /* Appearance: a Settings row after Brightness opening a menu of Theme,
- * Accent, Font, Dark Mode, Menu Covers and Now Playing Cover, whose rows other
+ * Font, Accent, Dark Mode, Menu Covers and Now Playing Cover, whose rows other
  * extensions anchor theirs on. A look is a pack, a theme file's or Classic's
  * from the `classic` asset: its art streamed into the resident bitmaps, plus
  * the colour roles the draw hooks map the stock screens to; the core's
@@ -223,8 +223,8 @@ static const char *accent_caption(const struct rv_context *ctx)
  * other extensions anchor their rows on. */
 static const struct rv_row rows[] = {
     RV_ROW_PUSH(RV_TEXT(theme), "theme", .id = "theme"),
-    RV_ROW_SETTING(RV_TEXT(accent, label), KEY_ACCENT, .id = "accent"),
     RV_ROW_SETTING(RV_TEXT(font, label), KEY_FONT, .id = "font"),
+    RV_ROW_SETTING(RV_TEXT(accent, label), KEY_ACCENT, .id = "accent"),
     RV_ROW_SETTING(RV_TEXT(dark_mode, label), KEY_DARK, .id = "dark-mode"),
     RV_ROW_SETTING(RV_TEXT(menu_covers), KEY_MENU_COVERS, .id = "menu-covers"),
     RV_ROW_SETTING(RV_TEXT(now_playing_cover), KEY_NOW_PLAYING_COVER,
@@ -232,8 +232,8 @@ static const struct rv_row rows[] = {
 };
 static const struct rv_pane panes[] = {
     {.caption_text = theme_caption, .bitmap = RV_BITMAP("settings-theme")},
-    {.caption_text = accent_caption, .bitmap = RV_BITMAP("settings-accent")},
     {.caption_setting = KEY_FONT, .bitmap = RV_BITMAP("settings-font")},
+    {.caption_text = accent_caption, .bitmap = RV_BITMAP("settings-accent")},
     {.caption_text = dark_pane, .bitmap = RV_BITMAP("settings-moon")},
     {.caption_setting = KEY_MENU_COVERS, .bitmap = RV_BITMAP("settings-covers")},
     {.caption_setting = KEY_NOW_PLAYING_COVER, .bitmap = RV_BITMAP("settings-cover")},

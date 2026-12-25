@@ -7,8 +7,8 @@ Adds Settings > Appearance, after Brightness, with six rows:
 | Row | Does |
 |---|---|
 | Theme | replaces colours and artwork |
-| Accent | replaces the stock blue in the selection bar, the accent artwork and accent labels |
 | Font | draws text in the theme's font or in Helvetica |
+| Accent | replaces the stock blue in the selection bar, the accent artwork and accent labels |
 | Dark Mode | turns the look dark: Auto, On or Off |
 | Menu Covers | shows the highlighted row's cover in the Main and Music menus. Its Theme value uses the theme's choice, on for Classic. Off also frees the covers these menus keep in memory |
 | Now Playing Cover | shows the Now Playing cover tilted with its reflection, or flat. Its Theme value uses the theme's choice, tilted for Classic |
@@ -60,4 +60,4 @@ The accents are Blue, Teal, Green, Yellow, Orange, Red, Pink, Purple, Graphite a
 |---|---|
 | Default | off |
 | Memory | the main module; more while a theme is on, while the look or the font changes and while the Theme list is open |
-| Settings | Theme, Accent, Font, Dark Mode, Menu Covers, Now Playing Cover |
+| Settings | Theme, Font, Accent, Dark Mode, Menu Covers, Now Playing Cover |
