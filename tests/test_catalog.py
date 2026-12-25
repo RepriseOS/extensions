@@ -257,16 +257,17 @@ class CatalogTests(unittest.TestCase):
 
     def test_core_releases_read_the_api_at_each_tag(self):
         tags = ["v0.5.0", "sdk/v1.84.0", "v0.4.0", "v0.3.1", "v0.4.1-beta"]
-        headers = {
-            "v0.4.0": b"RVX_API_MAJOR = 1,\n    RVX_API = (RVX_API_MAJOR << 16) | 82\n",
-            "v0.5.0": b"RVX_API_MAJOR = 1,\n    RVX_API = (RVX_API_MAJOR << 16) | 84\n",
+        configs = {
+            "v0.4.0": b"RV_API := 1.82\nRV_FIRMWARE_ID := 0x660eb6ff\n",
+            "v0.5.0": b"RV_API := 1.84\nRV_FIRMWARE_ID := 0x660eb6ff\n",
         }
 
         def download(url, limit):
+            self.assertTrue(url.endswith("/rvx-sdk/rv_firmware.mk"))
             tag = url.split("/")[5].replace("%2F", "/")
-            if tag not in headers:
+            if tag not in configs:
                 raise HTTPError(url, 404, "Not Found", None, None)
-            return headers[tag]
+            return configs[tag]
 
         with (
             patch.object(

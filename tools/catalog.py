@@ -32,9 +32,7 @@ RAW_VALUE_NOTICES = 30
 REPO = re.compile(r"[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+")
 FIRST_PARTY = "RepriseOS/repriseos-extensions"
 CORE = "RepriseOS/repriseos"
-CORE_API = re.compile(
-    r"RVX_API_MAJOR = (\d+),.*?RVX_API = \(RVX_API_MAJOR << 16\) \| (\d+)", re.DOTALL
-)
+CORE_API = re.compile(r"^RV_API := (\d+)\.(\d+)$", re.MULTILINE)
 MIB = 1024 * 1024
 RAW_VALUE_SOURCE_BYTES = 256 * MIB
 
@@ -142,15 +140,15 @@ def core_releases():
         tag = release["tag_name"]
         if not tag.startswith("v") or not VERSION.fullmatch(tag[1:]):
             continue
-        # The core declares its API here; releases before RVX lack the file.
-        url = f"https://raw.githubusercontent.com/{CORE}/{quote(tag, safe='')}/payload/rvx/internal.h"
+        # The SDK declares the core's API here; releases before RVX lack the file.
+        url = f"https://raw.githubusercontent.com/{CORE}/{quote(tag, safe='')}/rvx-sdk/rv_firmware.mk"
         try:
-            header = read_url(url, MIB).decode()
+            config = read_url(url, MIB).decode()
         except HTTPError as exc:
             if exc.code == 404:
                 continue
             raise
-        match = CORE_API.search(header)
+        match = CORE_API.search(config)
         if not match:
             raise ValueError(f"RepriseOS {tag} declares no recognizable RVX API")
         result.append((tag[1:], int(match[1]) << 16 | int(match[2])))
