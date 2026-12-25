@@ -2322,12 +2322,19 @@ static void on_control_message(void *ctx_ptr, const struct iap2_control_message 
         }
         iap2_session_clear_artwork(s);
         break;
-    case IAP2_MSG_SET_NOW_PLAYING:
+    case IAP2_MSG_SET_NOW_PLAYING: {
+        /* The elapsed time, the place in the queue, or both. */
+        size_t index_len;
         v = find_param(p, plen, 0U, &n);
-        if (v != NULL && n == 4U && s->ops.on_seek_ms != NULL) {
-            s->ops.on_seek_ms(s->ops.context, be32(v));
+        const uint8_t *index = find_param(p, plen, 1U, &index_len);
+        uint32_t ms = v != NULL && n == 4U ? be32(v) : 0U;
+        if (index != NULL && index_len == 4U && s->ops.on_queue_jump != NULL) {
+            s->ops.on_queue_jump(s->ops.context, be32(index), ms);
+        } else if (v != NULL && n == 4U && s->ops.on_seek_ms != NULL) {
+            s->ops.on_seek_ms(s->ops.context, ms);
         }
         break;
+    }
     case IAP2_MSG_START_HID:
         v = find_param(p, plen, 0U, &n);
         s->hid_component = (v != NULL && n == 2U) ? be16(v) : 0U;

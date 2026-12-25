@@ -31,6 +31,8 @@ struct host_capture {
     unsigned action_count;
     uint32_t last_seek_ms;
     unsigned seek_count;
+    uint32_t jump, jump_ms;
+    unsigned jump_count;
 
     unsigned artwork_done_calls;
     uint64_t last_artwork_key;
@@ -221,6 +223,14 @@ static void on_hid(void *ctx, iap2_remote_action_t action)
     cap->actions[cap->action_count++] = action;
 }
 
+static void on_jump(void *ctx, uint32_t index, uint32_t ms)
+{
+    struct host_capture *cap = ctx;
+    cap->jump = index;
+    cap->jump_ms = ms;
+    cap->jump_count++;
+}
+
 static void on_seek(void *ctx, uint32_t ms)
 {
     struct host_capture *cap = ctx;
@@ -376,6 +386,7 @@ static void test_mib3_full_flow(void)
         .on_usb_audio = on_audio,
         .on_hid_action = on_hid,
         .on_seek_ms = on_seek,
+        .on_queue_jump = on_jump,
         .on_artwork_done = on_artwork_done,
     };
     static struct iap2_session session;
@@ -599,6 +610,16 @@ static void test_mib3_full_flow(void)
     assert(iap2_control_append(msg_buf, sizeof(msg_buf), &msg_len, 0U, seek_45s, 4U) == IAP2_STATUS_OK);
     host_send_ctrl(&link, &session, msg_buf, msg_len, &host_seq, now_ms);
     assert(cap.seek_count == 1U && cap.last_seek_ms == 45000U);
+    assert(cap.jump_count == 0U);
+    static const uint8_t pick_13[4] = { 0x00, 0x00, 0x00, 0x0C };
+    assert(iap2_control_start(msg_buf, sizeof(msg_buf), 0x5003U, &msg_len) == IAP2_STATUS_OK);
+    assert(iap2_control_append(msg_buf, sizeof(msg_buf), &msg_len, 1U, pick_13, 4U) == IAP2_STATUS_OK);
+    host_send_ctrl(&link, &session, msg_buf, msg_len, &host_seq, now_ms);
+    assert(cap.jump_count == 1U && cap.jump == 12U && cap.jump_ms == 0U && cap.seek_count == 1U);
+    /* Both: one jump that starts at the elapsed time, no seek in the old song. */
+    assert(iap2_control_append(msg_buf, sizeof(msg_buf), &msg_len, 0U, seek_45s, 4U) == IAP2_STATUS_OK);
+    host_send_ctrl(&link, &session, msg_buf, msg_len, &host_seq, now_ms);
+    assert(cap.jump_count == 2U && cap.jump == 12U && cap.jump_ms == 45000U && cap.seek_count == 1U);
 
     /* 8. Stop USB Audio + Session reset clears audio cleanly */
     assert(iap2_control_start(msg_buf, sizeof(msg_buf), 0xDA02U, &msg_len) == IAP2_STATUS_OK);
@@ -626,6 +647,7 @@ static void setup_identified_session(struct iap2_link *link,
         .on_usb_audio = on_audio,
         .on_hid_action = on_hid,
         .on_seek_ms = on_seek,
+        .on_queue_jump = on_jump,
         .on_artwork_done = on_artwork_done,
     };
     iap2_session_init(session, link, &ops);

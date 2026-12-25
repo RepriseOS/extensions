@@ -49,6 +49,8 @@ enum {
 static uint32_t actions;
 static uint32_t seek_ms;
 static uint8_t seek_valid;
+static uint32_t jump_index, jump_ms;
+static uint8_t jump_valid;
 static uint8_t audio_wanted;
 static uint32_t audio_rate;
 
@@ -366,6 +368,16 @@ static void on_seek(void *context, uint32_t ms)
     rv_irq_restore(irq);
 }
 
+static void on_queue_jump(void *context, uint32_t index, uint32_t ms)
+{
+    (void)context;
+    uint32_t irq = rv_irq_save();
+    jump_index = index;
+    jump_ms = ms;
+    jump_valid = 1;
+    rv_irq_restore(irq);
+}
+
 /* A new library request, or its end: drops the slots of the last one. */
 static void library_request(int active)
 {
@@ -527,6 +539,7 @@ static const struct iap2_session_ops ops = {
     .on_usb_audio = on_usb_audio,
     .on_hid_action = on_hid_action,
     .on_seek_ms = on_seek,
+    .on_queue_jump = on_queue_jump,
     .on_artwork_done = on_artwork_done,
     .on_library_start = on_library_start,
     .on_library_stop = on_library_stop,
@@ -680,6 +693,7 @@ void media_disconnect(void)
     audio_wanted = 0;
     actions = 0;
     seek_valid = 0;
+    jump_valid = 0;
     play_kind = PLAY_NONE;
     uint64_t *items = play_items;
     play_items = NULL;
@@ -768,6 +782,48 @@ static void dispatch_remote(uint32_t mask, int has_seek, uint32_t ms)
                                                           : GameRepeatMode_One);
     if (has_seek)
         GameAudio_Seek(ms);
+}
+
+/* The entry of the playing list at place `index` of the queue the car shows.
+ * step_queue leaves out the entries without a song. -1 past the end. */
+static int queue_place(void *view, const void *track_data, uint32_t count, uint32_t index)
+{
+    for (uint32_t i = 0; i < count; i++) {
+        struct MediaEntry *e = PlaybackList_GetEntryByIndex(view, i);
+        if (e && valid_record(RV_FIELD(e, MediaEntry_song_record, void *), track_data) &&
+            !index--)
+            return (int)i;
+    }
+    return -1;
+}
+
+/* Plays place `index` of the queue the car shows, from `ms`. */
+static void dispatch_jump(uint32_t index, uint32_t ms)
+{
+    void *td;
+    if (!library(&td, NULL, NULL))
+        return;
+    void *player = rv_player_lock();
+    void *view = (uint8_t *)player + MediaPlayer_playback_view;
+    struct MediaList *list =
+        MediaListView_IsValid(view) ? RV_FIELD(view, MediaListView_list, struct MediaList *) : NULL;
+    struct MediaEntry *root = list ? RV_FIELD(list, MediaList_root, struct MediaEntry *) : NULL;
+    uint32_t count = root ? RV_FIELD(root, MediaEntry_groups, uint32_t) : 0;
+    int place = queue_place(view, td, count, index);
+    int found = place >= 0;
+    if (found) {
+        ArtworkSession_Stop((uint8_t *)player + MediaPlayer_artwork_session);
+        MediaPlayer_PlayIndex(player, place, 0, ms, 0);
+        play_grace = PLAY_GRACE;
+    }
+    rv_player_unlock(player);
+    rv_log_debug(self, "Queue pick %lu of %lu%s", (unsigned long)index, (unsigned long)count,
+                 found ? "" : ", not in the queue");
+    if (found) {
+        App_SyncCurrentItem(App);
+        if (NowPlayingModel_Instance)
+            NowPlayingModel_RefreshCurrentItem(NowPlayingModel_Instance);
+    }
 }
 
 static int item_text(const struct MediaItem *item, uint32_t slot, char *to, size_t capacity)
@@ -1742,9 +1798,12 @@ void media_poll(int active, uint32_t connection, const struct iap2_session_summa
     uint32_t irq = rv_irq_save();
     uint32_t mask = actions;
     int has_seek = seek_valid;
+    int has_jump = jump_valid;
+    uint32_t jump = jump_index, jump_at = jump_ms;
     uint32_t ms = seek_ms;
     actions = 0;
     seek_valid = 0;
+    jump_valid = 0;
     rv_irq_restore(irq);
 
     if (!active) {
@@ -1785,6 +1844,8 @@ void media_poll(int active, uint32_t connection, const struct iap2_session_summa
 
     if (mask || has_seek)
         dispatch_remote(mask, has_seek, ms);
+    if (has_jump)
+        dispatch_jump(jump, jump_at);
     dispatch_play();
 
     static struct iap2_media_state polled;

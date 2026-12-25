@@ -109,7 +109,7 @@ static uint32_t fall_back(struct route_state *r, uint8_t why, uint32_t passed)
     r->passed = passed;
     r->stall = why;
     r->route = ROUTE_WAITING;
-    /* iAP1 gets its own ten seconds. */
+    /* iAP1 gets its own twenty seconds. */
     r->started = 0;
     return ACT_RELEASE_TX | ACT_RESET | ACT_RECONNECT;
 }

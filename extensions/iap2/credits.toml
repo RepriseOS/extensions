@@ -1,6 +1,6 @@
 [package]
 copyright = ["RepriseOS contributors"]
-contributors = ["paviro (Maintainer)"]
+contributors = ["paviro (Maintainer)", "JoshuaMunoz"]
 notice = """
 Podcasts and audiobooks reach the car following the research of JoshuaMunoz in RepriseOS discussion #209.
 """
