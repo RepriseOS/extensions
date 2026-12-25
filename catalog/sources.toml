@@ -164,6 +164,11 @@ repo = "RepriseOS/repriseos-extensions"
 path = "extensions/extension-management"
 tag_prefix = "extension-management/v"
 
+[firmware-fixes]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/firmware-fixes"
+tag_prefix = "firmware-fixes/v"
+
 [usb-audio-in]
 repo = "RepriseOS/repriseos-extensions"
 path = "extensions/usb-audio-in"

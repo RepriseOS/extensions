@@ -1,0 +1,32 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+
+/* Fixes to Apple's firmware, one file each in fixes/. Each fix binds on its
+ * own: a fix whose sites this core lacks stays off, and the others bind. */
+
+#include "fix.h"
+
+static const struct fix *const fixes[] = {
+    NULL,
+};
+
+static void bind(rv_extension_handle self, const struct fix *fix)
+{
+    for (uint32_t i = 0; i < fix->count; i++) {
+        if (rv_hook_bind(self, &fix->hooks[i]) != RV_OK) {
+            while (i--)
+                rv_hook_unbind(self, &fix->hooks[i]);
+            return;
+        }
+    }
+}
+
+static const struct rv_descriptor extension = {
+    .size = sizeof extension,
+};
+
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
+{
+    for (const struct fix *const *fix = fixes; *fix; fix++)
+        bind(handle, *fix);
+    return &extension;
+}
