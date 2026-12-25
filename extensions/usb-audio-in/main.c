@@ -9,11 +9,12 @@
  *   interface 1. The core's iso endpoint fills the ring, and the core's PCM
  *   output follows the host's clock from it.
  * - Interface 2 is a HID consumer control. Play/Pause, Next and Previous
- *   send their keys to the computer, and so does the wheel's volume once
- *   the computer has set the volume.
+ *   send their keys to the computer, and so do the clicks of a headphone
+ *   remote's centre button. The volume of the wheel and of the remote sends
+ *   keys once the computer has set the volume.
  * - The computer's volume control sets the iPod's volume, which keeps the
  *   stream at full scale. A computer that never sets it leaves the wheel
- *   on the iPod's volume.
+ *   and the remote on the iPod's volume.
  * - The status screen shows the stream and the volume, and keeps the
  *   display on, as the stock disk-mode screen does. */
 
@@ -30,6 +31,7 @@ static rv_extension_handle self;
 enum { MODE = 1 };
 enum { MODE_ASK, MODE_DISK, MODE_AUDIO };
 enum { BAR_MS = 1500, KEY_WAIT_MS = 500, RING_FRAMES = 4096, STREAM_INTERFACE = 1 };
+enum { REMOTE_DB = 2 }; /* a remote's volume key on the iPod's volume */
 enum { KEY_PLAY = 0xcd, KEY_NEXT = 0xb5, KEY_PREVIOUS = 0xb6, KEY_LOUDER = 0xe9, KEY_QUIETER = 0xea };
 
 static const rv_text_id mode_labels[] = {RV_TEXT(ask), RV_TEXT(disk), RV_TEXT(audio)};
@@ -351,15 +353,32 @@ static void audio_bar(const struct rv_context *ctx, uint32_t *value, uint32_t *m
     *maximum = showing_bar && !uac.muted ? (uint32_t)(UAC_MIN_DB * UAC_MIN_DB) : 0;
 }
 
-/* The wheel sends the computer volume keys while it streams and controls the
- * volume (host_volume), and the computer then sets the iPod's volume. At any
- * other time the wheel sets the iPod's volume. key_unanswered() clears
- * host_volume for a computer that ignores the keys. The buttons send media
- * keys and stay here while the cable is in: the screen leaves when it comes
- * out. Menu closes a screen that was covered when the cable came out. */
+/* The wheel and a remote's volume keys send the computer volume keys while it
+ * streams and controls the volume (host_volume), and the computer then sets
+ * the iPod's volume. At any other time they set the iPod's volume.
+ * key_unanswered() clears host_volume for a computer that ignores the keys.
+ * The buttons send media keys and stay here while the cable is in: the screen
+ * leaves when it comes out. Menu closes a screen that was covered when the
+ * cable came out. A remote's centre button sends Play/Pause for one click,
+ * Next for two and Previous for three, as it does for the iPod's player. */
 static int audio_input(const struct rv_context *ctx, const struct rv_input *in)
 {
     (void)ctx;
+    int remote = in->kind != RV_INPUT_WHEEL &&
+                 (in->button == RV_BUTTON_REMOTE_CENTER || in->button == RV_BUTTON_VOLUME_UP ||
+                  in->button == RV_BUTTON_VOLUME_DOWN);
+    if (remote && !audio_open)
+        return 0; /* the cable is out: the remote is the iPod's again */
+    if (remote && in->button == RV_BUTTON_REMOTE_CENTER) {
+        if (in->kind == RV_INPUT_RELEASE)
+            press(KEY_PLAY);
+        else if (in->kind == RV_INPUT_DOUBLE_CLICK)
+            press(KEY_NEXT);
+        else if (in->kind == RV_INPUT_TRIPLE_CLICK)
+            press(KEY_PREVIOUS);
+        return 1;
+    }
+    int delta = in->kind == RV_INPUT_WHEEL ? in->delta : 0;
     if (in->kind == RV_INPUT_PRESS) {
         if (in->button == RV_BUTTON_PLAY)
             press(KEY_PLAY);
@@ -367,19 +386,23 @@ static int audio_input(const struct rv_context *ctx, const struct rv_input *in)
             press(KEY_NEXT);
         else if (in->button == RV_BUTTON_PREVIOUS)
             press(KEY_PREVIOUS);
+        else if (in->button == RV_BUTTON_VOLUME_UP)
+            delta = REMOTE_DB;
+        else if (in->button == RV_BUTTON_VOLUME_DOWN)
+            delta = -REMOTE_DB;
     }
-    if (in->kind != RV_INPUT_WHEEL)
-        return audio_open || in->button != RV_BUTTON_MENU;
+    if (!delta)
+        return in->kind == RV_INPUT_WHEEL || audio_open || in->button != RV_BUTTON_MENU;
     if (uac.host_volume && uac.streaming) {
         /* A key past either end of the range brings no answer. */
-        int at_end = in->delta > 0 ? uac.volume >= 0 : uac.volume <= UAC_MIN_DB * UAC_STEP;
-        if (press(in->delta > 0 ? KEY_LOUDER : KEY_QUIETER) && !key_timer && !at_end) {
+        int at_end = delta > 0 ? uac.volume >= 0 : uac.volume <= UAC_MIN_DB * UAC_STEP;
+        if (press(delta > 0 ? KEY_LOUDER : KEY_QUIETER) && !key_timer && !at_end) {
             key_volume = uac.volume;
             key_timer = rv_timer_start(self, KEY_WAIT_MS, 0, key_unanswered, NULL);
         }
         return 1;
     }
-    int db = uac.volume / UAC_STEP + in->delta;
+    int db = uac.volume / UAC_STEP + delta;
     db = db > 0 ? 0 : db < UAC_MIN_DB ? UAC_MIN_DB : db;
     uac.volume = db * UAC_STEP;
     rv_pcm_volume(self, uac_level(uac.volume), uac.muted);
