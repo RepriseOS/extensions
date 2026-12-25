@@ -52,7 +52,7 @@ const struct look *look_active(void);
 const char *look_appearance_note(void);
 
 /* The pane an action came from, which is where its failure is shown. */
-enum look_pane { PANE_THEME, PANE_DARK, PANE_ACCENT };
+enum look_pane { PANE_THEME, PANE_DARK, PANE_ACCENT, PANE_FONT };
 
 /* What the last switch could not do, or NULL; shown under `pane` only. */
 const char *look_problem(enum look_pane pane);
@@ -71,8 +71,9 @@ void look_switch(const char *id, int dark, unsigned accent, enum look_pane pane)
 void look_switch_at_load(const char *id, int dark, unsigned accent);
 /* Another accent on the current look. */
 void look_accent(unsigned accent);
-/* The fonts the Font setting and the look ask for, put on the screen; a
- * switch waiting for its file puts them there when it finishes. */
+/* The fonts the Font setting and the look ask for, put on the screen: after a
+ * running glyph pass, or by a switch waiting for its file when it finishes.
+ * Without the memory for it the fonts stay and the Font pane says so. */
 void look_font(void);
 /* A switch is writing settings; their change callbacks are its own. */
 int look_busy(void);

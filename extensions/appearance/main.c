@@ -251,11 +251,12 @@ static const struct rv_menu_entry entries[] = {
                   .shown_by = KEY_AVAILABLE),
 };
 
-/* No arguments: disk mode has ended and the volume, firmware file included,
- * is readable again. */
+/* No arguments: disk mode has ended, the volume, firmware file included, is
+ * readable again and Apple has built its glyphs. */
 static uint32_t disk_mode_exit(const void *next)
 {
     look_volume_changed();
+    look_font();
     return rv_hook_next(next, 0, 0, 0, 0, 0, 0);
 }
 

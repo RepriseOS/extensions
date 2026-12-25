@@ -21,6 +21,7 @@ static int busy;            /* a switch is writing settings */
 static int theming_off;     /* a restore failed: no theming until the next boot */
 static rv_text_id problem;  /* what the last switch could not do; 0 for nothing */
 static enum look_pane problem_at; /* the pane that shows it */
+static int font_failed; /* the last font change; the Font pane says so */
 static int
     standing_in; /* Classic is on screen for a stored theme whose file is missing */
 
@@ -50,6 +51,8 @@ const char *look_appearance_note(void)
 
 const char *look_problem(enum look_pane pane)
 {
+    if (pane == PANE_FONT)
+        return font_failed ? rv_text(self, RV_TEXT(problem, not_enough_memory)) : NULL;
     return problem && problem_at == pane ? rv_text(self, problem) : NULL;
 }
 
@@ -154,18 +157,35 @@ static void switcher_unload(void)
     switcher_loaded = 0;
 }
 
+/* Polls for the end of a glyph pass that a font change waits for. */
+#define FONT_POLL_MS 500
+static struct rv_timer *font_timer;
+
+static void font_retry(void *arg)
+{
+    (void)arg;
+    font_timer = NULL;
+    look_font();
+}
+
 /* The fonts the Font setting and the look ask for, from the switch module
  * held or loaded here; the caller lets it go. 0 when they are on the screen
- * already. */
+ * already or wait for a glyph pass. */
 static int font_follow(void)
 {
     const char *id = fonts_wanted();
     const struct switch_service *switcher;
-    if (!strcmp(id, fonts_drawn()))
+    font_failed = 0;
+    if (fonts_drawn(id))
         return 0;
+    if (!fonts_settled()) {
+        if (!font_timer)
+            font_timer = rv_timer_start(self, FONT_POLL_MS, 0, font_retry, NULL);
+        font_failed = !font_timer;
+        return 0;
+    }
     switcher = switcher_loaded ? rv_module_service(self, SWITCH_MODULE) : switcher_load();
-    if (switcher)
-        switcher->fonts(id);
+    font_failed = !switcher || !switcher->fonts(id);
     return 1;
 }
 
@@ -405,8 +425,16 @@ void look_unload(void)
     }
     const struct switch_service *switcher = switcher_load();
     /* Apple's faces read the theme's font through this extension's code. */
-    if (switcher && fonts_drawn()[0])
-        switcher->fonts("");
+    if (fonts_streamed()) {
+        if (switcher) {
+            switcher->fonts(NULL);
+        } else {
+            /* Without memory for the module Apple's faces close as in disk
+             * mode. Letters stay wrong until a restart. */
+            FontCache_CloseAll();
+            fonts_use("");
+        }
+    }
     if (switcher)
         switcher->restore_all();
     switcher_unload();

@@ -33,7 +33,7 @@ struct characters {
 /* A font being reopened: the characters of each strike kind it had, and
  * while collecting, the glyph indices its Append and other strikes hold. */
 struct reopen {
-    void *font, *entry;
+    void *font;
     int file;
     struct characters kept[KEPT_COUNT];
     uint32_t *glyphs[KEPT_COUNT], glyph_limit;
@@ -244,61 +244,68 @@ static void views_forget(void *view)
             views_forget(children[i]);
 }
 
+/* Frees what collecting `fonts` allocated. */
+static void collected_free(struct reopen *fonts, uint32_t n)
+{
+    for (uint32_t i = 0; i < n; i++)
+        for (int k = 0; k < KEPT_COUNT; k++) {
+            if (fonts[i].kept[k].items)
+                rv_free(self, fonts[i].kept[k].items);
+            if (fonts[i].glyphs[k])
+                rv_free(self, fonts[i].glyphs[k]);
+        }
+    if (fonts)
+        rv_free(self, fonts);
+}
+
 int fonts_reopen(const char *id)
 {
     void *entries = (void *)FontCache_Instance[2];
     uint32_t total = entries ? RV_FIELD(entries, Array_count, uint32_t) : 0, n = 0;
     struct reopen *fonts = total ? rv_alloc(self, total * sizeof *fonts) : NULL;
-    int ok = 1;
-    if (total && !fonts)
-        return 0;
-    for (uint32_t i = 0; i < total; i++) {
-        int file;
-        void *entry = array_at(entries, i), *font = helvetica_font(entry, &file);
-        if (!font)
+    int ok = !total || fonts, file;
+    void *entry, *font;
+    for (uint32_t i = 0; fonts && i < total; i++) {
+        if (!(font = helvetica_font(entry = array_at(entries, i), &file)))
             continue;
         memset(&fonts[n], 0, sizeof fonts[n]);
         fonts[n].font = font;
-        fonts[n].entry = entry;
         fonts[n].file = file;
         if (!collect_start(&fonts[n]))
             ok = 0;
         n++;
     }
-    if (!n) {
-        /* No font is open on a Helvetica file yet: the next open takes the
-         * file. */
-        if (fonts)
-            rv_free(self, fonts);
-        main_module->fonts_use(id);
-        return 1;
-    }
-    for (int file = 0; ok && file < FONT_COUNT; file++)
+    for (file = 0; ok && file < FONT_COUNT; file++)
         ok = collect_file(fonts, n, file);
-    for (uint32_t i = 0; i < n; i++)
-        for (int k = 0; k < KEPT_COUNT; k++)
-            if (fonts[i].glyphs[k])
-                rv_free(self, fonts[i].glyphs[k]);
+    if (!ok && id) {
+        collected_free(fonts, n);
+        return 0;
+    }
     /* Every font of a path closes before any reopens. */
-    for (uint32_t i = 0; i < n; i++)
-        if (RV_FIELD(fonts[i].font, ScalableFont_open, uint8_t))
-            RV_METHOD(fonts[i].font, Font_close_method, void (*)(void *))(fonts[i].font);
-    for (uint32_t i = 0; i < n; i++)
-        forget(fonts[i].font);
-    main_module->fonts_use(id);
-    for (uint32_t i = 0; i < n; i++) {
-        void *font = fonts[i].font;
-        ScalableFont_Init(font, fonts[i].entry);
+    for (uint32_t i = 0; i < total; i++)
+        if ((font = helvetica_font(array_at(entries, i), &file)) &&
+            RV_FIELD(font, ScalableFont_open, uint8_t))
+            RV_METHOD(font, Font_close_method, void (*)(void *))(font);
+    for (uint32_t i = 0; i < total; i++)
+        if ((font = helvetica_font(array_at(entries, i), &file)))
+            forget(font);
+    main_module->fonts_use(id ? id : "");
+    for (uint32_t i = 0, at = 0; i < total; i++) {
+        if (!(font = helvetica_font(entry = array_at(entries, i), &file)))
+            continue;
+        ScalableFont_Init(font, entry);
         if (RV_FIELD(font, ScalableFont_open, uint8_t) != 1)
             ok = 0;
-        for (int k = 0; k < KEPT_COUNT; k++) {
-            build(font, &fonts[i].kept[k], kept_kind[k]);
-            if (fonts[i].kept[k].items)
-                rv_free(self, fonts[i].kept[k].items);
-        }
+        for (int k = 0; fonts && k < KEPT_COUNT; k++)
+            build(font, &fonts[at].kept[k], kept_kind[k]);
+        at++;
     }
-    if (fonts)
-        rv_free(self, fonts);
+    int none = !n && (fonts || !total);
+    collected_free(fonts, n);
+    /* At load no font is open on a Helvetica file yet: the next open takes
+     * the file. */
+    if (none)
+        return ok;
     FontCache_BuildAllGlyphs(GlyphStrikeKind_Normal);
     memset(ListRow_TextHeights, 0, sizeof ListRow_TextHeights);
     void *root = UI_GetRootView();

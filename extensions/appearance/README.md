@@ -60,4 +60,4 @@ The accents are Blue, Teal, Green, Yellow, Orange, Red, Pink, Purple, Graphite a
 |---|---|
 | Default | off |
 | Memory | the main module; more while a theme is on, while the look or the font changes and while the Theme list is open |
-| Settings | theme, Accent, Font, Dark Mode, Menu Covers, Now Playing Cover |
+| Settings | Theme, Accent, Font, Dark Mode, Menu Covers, Now Playing Cover |

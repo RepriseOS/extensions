@@ -200,7 +200,7 @@ int theme_font(const char *id, uint32_t font, struct rv_file **file, uint32_t *o
     if (header_read(*file, header) && !memcmp(header + RVT_HEADER_ID, id, RVT_ID_BYTES)) {
         *offset = le32(field);
         *bytes = le32(field + 4);
-        *crc = le32(header + RVT_HEADER_CRC);
+        *crc = le32(field + 8);
         if (*offset && *offset % 4 == 0 &&
             *offset >= le16(header + RVT_HEADER_HEADER_BYTES) && *bytes &&
             *bytes <= RVT_FONT_MAX && *bytes <= 0xffffffffu - *offset)

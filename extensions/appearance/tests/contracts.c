@@ -75,22 +75,48 @@ uint8_t Palette_White[4] = {255, 255, 255, 255};
 #include "../stock.c"
 #include "../switch.c"
 
-/* Apple's fonts are not in host memory: Helvetica draws throughout and no
- * font switch runs. */
-const char *fonts_drawn(void)
+/* Apple's fonts are not in host memory: a font switch only notes its id. */
+static const char *font_drawn = "", *font_wanted = "";
+static int font_settled = 1, font_memory = 1, font_refused, font_closed, font_switches;
+
+int fonts_drawn(const char *id)
 {
-    return "";
+    return !font_refused && !strcmp(id, font_drawn);
 }
 
 const char *fonts_wanted(void)
 {
-    return "";
+    return font_wanted;
+}
+
+int fonts_streamed(void)
+{
+    return font_drawn[0] != 0;
+}
+
+int fonts_settled(void)
+{
+    return font_settled;
 }
 
 int fonts_reopen(const char *id)
 {
-    (void)id;
-    return 1;
+    font_switches++;
+    if (font_memory) {
+        font_drawn = id ? id : "";
+        font_refused = 0;
+    }
+    return font_memory;
+}
+
+void FontCache_CloseAll(void)
+{
+    font_closed++;
+}
+
+void fonts_use(const char *id)
+{
+    font_drawn = id;
 }
 
 /* The schedule's Apple side: a clock and one time zone. */
@@ -613,7 +639,7 @@ int rv_ui_set_colors(rv_extension_handle s, const rv_color *colors)
 void rv_ui_refresh(rv_extension_handle s, const char *screen)
 {
     (void)s;
-    assert(!strcmp(screen, "theme"));
+    assert(!screen || !strcmp(screen, "theme"));
 }
 
 void rv_ui_redraw(rv_extension_handle s)
@@ -3344,6 +3370,57 @@ static void look_contracts(void)
     provided = NULL;
 }
 
+/* A font change waits for a running glyph pass and runs once the pass has
+ * ended; without memory the fonts stay and the Font pane alone says so; unload
+ * brings Helvetica back, or closes Apple's faces without memory for the module. */
+static void font_contracts(void)
+{
+    int before = timers;
+    font_switches = 0;
+    problem = 0;
+    look_font();
+    assert(!font_switches && timers == before);
+    font_wanted = "example";
+    font_settled = 0;
+    look_font();
+    look_font();
+    assert(!font_switches && timers == before + 1 && !module_loaded);
+    font_settled = 1;
+    font_memory = 0;
+    font_retry(NULL);
+    assert(font_switches == 1 && !font_drawn[0] && !module_loaded &&
+           !strcmp(look_problem(PANE_FONT), "Not enough memory") &&
+           !look_problem(PANE_THEME));
+    font_memory = 1;
+    look_font();
+    assert(font_switches == 2 && !strcmp(font_drawn, "example") &&
+           !look_problem(PANE_FONT));
+    /* A file on another font than its letters: Helvetica rebuilds them too. */
+    font_refused = 1;
+    font_wanted = "";
+    look_font();
+    assert(font_switches == 3 && !font_refused && !font_drawn[0]);
+    font_wanted = "example";
+    look_font();
+    /* A theme's problem and the font's stay on their own panes. */
+    problem = RV_TEXT(problem, apply_theme);
+    problem_at = PANE_THEME;
+    font_wanted = "";
+    font_memory = 0;
+    look_font();
+    assert(look_problem(PANE_THEME) && look_problem(PANE_FONT));
+    problem = 0;
+    font_memory = 1;
+    look_unload();
+    assert(font_switches == 6 && !font_drawn[0] && !font_closed);
+    font_drawn = "example";
+    module_load_fails = 1;
+    look_unload();
+    assert(font_switches == 6 && !font_drawn[0] && font_closed == 1);
+    module_load_fails = 0;
+    timers = before;
+}
+
 /* A switch waits for its header read with the latch closed and the screen
  * unchanged, and finishes in the callback; a failed read reads again on the
  * UI task; unload closes the file and drops the read. */
@@ -3691,6 +3768,7 @@ int main(void)
     bind_contracts();
     puts("PASS: tinted art, flat cover, latch, theme list, hook binding");
     look_contracts();
+    font_contracts();
     waiting_contracts();
     puts("PASS: look fallback, waiting switch and unload");
     schedule_contracts();
