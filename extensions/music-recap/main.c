@@ -603,5 +603,6 @@ static const struct rv_descriptor descriptor = {
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     self = handle;
+    library.self = handle;
     return &descriptor;
 }

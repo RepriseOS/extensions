@@ -4,7 +4,7 @@ A test in a car, a home receiver or a dock shows which accessories work. A parke
 
 ## What you need
 
-- An iPod classic with RepriseOS and RVX API 2.36 or later.
+- An iPod classic with RepriseOS and RVX API 2.38 or later.
 - Two copies of one song, one at a sample rate of 22.05 kHz and one at 32 kHz. [FFmpeg](https://ffmpeg.org) makes them:
   - `ffmpeg -i song.mp3 -ar 22050 -metadata title="Song 22.05 kHz" song-22.mp3`
   - `ffmpeg -i song.mp3 -ar 32000 -metadata title="Song 32 kHz" song-32.mp3`

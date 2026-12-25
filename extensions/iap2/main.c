@@ -9,7 +9,9 @@
  *
  * The link and the session run on the accessory task: messages, sends and
  * the 20 ms tick. Player, library, audio, the log and the dialog run on a
- * 50 ms UI timer. */
+ * 50 ms UI timer. An event of the accessory or a USB request starts the timer
+ * through rv_ui_post. It stops QUIET_US after the last of them, once the
+ * interface is down and the USB requests are logged. */
 
 #include "link.h"
 #include "media.h"
@@ -28,6 +30,7 @@
 enum {
     KEY_QUIET = 1, /* the dialog's second button */
     POLL_MS = 50,
+    OPEN_RETRY_MS = 5000,
     LOG_LINE = 160,
     LOG_FLUSH_BYTES = 2048,
     QUIET_US = 5000000,
@@ -42,7 +45,8 @@ static const uint8_t detect[IAP2_PROBE_LEN] = {0xff, 0x55, 0x02, 0x00, 0xee, 0x1
 
 static rv_extension_handle self;
 static struct rv_accessory *accessory;
-static struct rv_timer *poll_timer;
+static struct rv_timer *poll_timer, *open_timer;
+static int open_result, open_logged;
 
 /* Accessory task. */
 static struct iap2_link link;
@@ -74,6 +78,8 @@ struct report {
 };
 static struct report ended;
 static uint8_t ended_pending;
+static uint8_t awake; /* the drain waits on the UI task or the poll timer runs */
+static uint8_t woke;  /* an event, a tick or a USB request came since the last poll */
 
 /* UI task. */
 static uint8_t audio_on, logged_route, usb_restarting;
@@ -85,6 +91,30 @@ static struct rates_watch rates_apart;
 static uint32_t rates_connection;
 static uint32_t busy_us; /* the last poll with the cable in or a new request */
 static uint32_t seen_requests;
+static uint32_t woken_us; /* the last poll that found `woke` set */
+
+_Static_assert((uint32_t)QUIET_US > (uint32_t)ROUTE_SAME_PLUG_US,
+               "the poll outlives the same-plug window");
+
+static void drain(void *arg);
+
+/* The accessory task and the USB task: starts the UI task's poll. With the
+ * poll running it only marks the time. */
+static void wake(void)
+{
+    if (!accessory)
+        return;
+    uint32_t irq = rv_irq_save();
+    int post = !awake;
+    awake = woke = 1;
+    rv_irq_restore(irq);
+    if (post && rv_ui_post(self, drain, NULL) != RV_OK) {
+        /* The queue was full. The next event posts again. */
+        irq = rv_irq_save();
+        awake = 0;
+        rv_irq_restore(irq);
+    }
+}
 
 static uint32_t clock_us(void)
 {
@@ -93,7 +123,7 @@ static uint32_t clock_us(void)
 
 static uint32_t passed_messages(void)
 {
-    struct rv_accessory_status status;
+    struct rv_accessory_status status = {.struct_size = sizeof status};
     rv_accessory_status(self, accessory, &status);
     return status.passed;
 }
@@ -195,6 +225,7 @@ static void take_report(void)
         .gaps = link.rx_gaps,
         .control_session = link.control_session,
         .file_session = link.file_session,
+        .usb.struct_size = sizeof r.usb,
     };
     rv_accessory_status(self, accessory, &r.usb);
     uint32_t irq = rv_irq_save();
@@ -233,6 +264,7 @@ static void on_event(void *arg, enum rv_accessory_event event, uint32_t value)
         trace_add(TRACE_INACTIVE, 0, NULL);
         act(actions, before);
     }
+    wake();
 }
 
 /* A route call under the lock, its actions carried out. */
@@ -328,9 +360,16 @@ static void on_tick(void *arg, uint32_t ms)
     rv_irq_restore(irq);
     act(actions, route);
     pump();
+    wake();
 }
 
-static const struct rv_accessory_callbacks callbacks = {on_event, on_received, on_sent, on_tick};
+static const struct rv_accessory_callbacks callbacks = {
+    .struct_size = sizeof callbacks,
+    .event = on_event,
+    .received = on_received,
+    .sent = on_sent,
+    .tick = on_tick,
+};
 
 /* iPod identity and descriptors, which a computer syncs with; USB 2.10 with
  * BOS for the cars that ask for it; vendor request 0x53 answered with four
@@ -500,7 +539,6 @@ static int disk_is_ours(void)
  * plug come before the iPod reports power. */
 static void follow_requests(uint8_t route)
 {
-    requests_record(rv_setting_get_int(self, RV_SETTING_KEY_LOGGING) != 0);
     reached |= route == ROUTE_IAP2_UP || route == ROUTE_IAP1 || route == ROUTE_FAILED;
     uint32_t now = clock_us(), count = requests_count();
     int new = count != seen_requests;
@@ -591,7 +629,7 @@ static int car_stays(const struct rv_accessory_status *status, uint32_t announce
 
 static void follow_audio(uint32_t announced)
 {
-    struct rv_accessory_status status;
+    struct rv_accessory_status status = {.struct_size = sizeof status};
     rv_accessory_status(self, accessory, &status);
     uint32_t rate = 0;
     int on = status.active && media_audio_wanted(&rate);
@@ -628,6 +666,8 @@ static void poll(void *arg)
     uint8_t reconnect = reconnect_wanted && route == ROUTE_WAITING;
     uint8_t show = route == ROUTE_FAILED && !plug_reported;
     uint32_t c = connection;
+    uint8_t woken = woke;
+    woke = 0;
     s = summary;
     memcpy(names, car_names, sizeof names);
     static struct report report;
@@ -667,7 +707,7 @@ static void poll(void *arg)
         rv_log_flush(self);
     }
 
-    struct rv_accessory_status usb;
+    struct rv_accessory_status usb = {.struct_size = sizeof usb};
     rv_accessory_status(self, accessory, &usb);
     if (usb.restarting && !usb_restarting)
         rv_log_info(self, "Accessory asked for a phone: USB restarts without the disk");
@@ -685,6 +725,55 @@ static void poll(void *arg)
     follow_requests(route);
     if (show && !rv_setting_get_int(self, KEY_QUIET))
         rv_ui_push(self, "failed", NULL);
+
+    uint32_t now = clock_us();
+    if (woken)
+        woken_us = now;
+    /* `reached` holds the poll until follow_requests saw the cable come out. */
+    int idle = route == ROUTE_IDLE && !usb.active && !usb.restarting && !requests_count() &&
+               !reached && now - woken_us >= QUIET_US;
+    /* An event after this lock posts the drain again. Without a timer each
+     * event posts it. route_idle follows the cable while inactive_us is set. */
+    irq = rv_irq_save();
+    idle = idle && !woke && !state.inactive_us;
+    if (idle || !poll_timer)
+        awake = 0;
+    rv_irq_restore(irq);
+    if (idle)
+        rv_timer_cancel(self, &poll_timer);
+}
+
+/* UI task, posted by wake: the first poll at once, the next ones on the timer. */
+static void drain(void *arg)
+{
+    (void)arg;
+    if (!accessory)
+        return;
+    if (!poll_timer)
+        poll_timer = rv_timer_start(self, POLL_MS, 1, poll, NULL);
+    poll(NULL);
+}
+
+/* The USB request filters, on the USB task. */
+static uint32_t on_usb_read(void *usb, uint32_t *length, const void *next)
+{
+    uint32_t answer = requests_on_read(usb, length, next);
+    wake();
+    return answer;
+}
+
+static uint32_t on_usb_no_data(void *usb, const void *next)
+{
+    uint32_t answer = requests_on_no_data(usb, next);
+    wake();
+    return answer;
+}
+
+/* The requests are kept while the Logging switch is on. */
+static void setting_changed(uint16_t key)
+{
+    if (key == RV_SETTING_KEY_LOGGING || key == RV_SETTING_KEY_ALL)
+        requests_record(rv_setting_get_int(self, RV_SETTING_KEY_LOGGING) != 0);
 }
 
 static const char *failed_detail(const struct rv_context *ctx)
@@ -715,8 +804,44 @@ static const struct rv_setting settings[] = {
     RV_SETTING_BOOL(KEY_QUIET, 0, 0),
 };
 
+/* Opens the session. The poll runs until the restart that open starts is over. */
+static void open_session(void)
+{
+    open_result = rv_accessory_open(self, &config, &callbacks, NULL, &accessory);
+    if (open_result != RV_OK)
+        accessory = NULL;
+    /* The restart that open starts is no request of the accessory. */
+    usb_restarting = 1;
+    wake();
+}
+
+/* Each result of a failed open goes to the log once. */
+static void log_open(void)
+{
+    if (open_result == RV_OK || open_result == open_logged)
+        return;
+    rv_log_error(self, "The accessory session did not open: %d", open_result);
+    rv_log_flush(self);
+    open_logged = open_result;
+}
+
+/* Runs while the session is closed. Memory and a held site may come free.
+ * Those opens run again. */
+static void retry_open(void *arg)
+{
+    (void)arg;
+    log_open();
+    if (open_result == RV_NO_MEMORY || open_result == RV_CONFLICT) {
+        open_session();
+        log_open();
+    }
+    if (open_result != RV_NO_MEMORY && open_result != RV_CONFLICT)
+        rv_timer_cancel(self, &open_timer);
+}
+
 static void unload(void)
 {
+    rv_timer_cancel(self, &open_timer);
     rv_timer_cancel(self, &poll_timer);
     if (accessory)
         rv_accessory_close(self, accessory);
@@ -726,8 +851,8 @@ static void unload(void)
 }
 
 static const struct rv_hook hooks[] = {
-    RV_HOOK_FILTER(RV_SITE_USB_DispatchControlRead_call, requests_on_read),
-    RV_HOOK_FILTER(RV_SITE_USB_DispatchNoDataRequest_call, requests_on_no_data),
+    RV_HOOK_FILTER(RV_SITE_USB_DispatchControlRead_call, on_usb_read),
+    RV_HOOK_FILTER(RV_SITE_USB_DispatchNoDataRequest_call, on_usb_no_data),
     RV_HOOK_FILTER(RV_RAW_SITE(0), pick_rate),
     RV_HOOK_FILTER(RV_RAW_SITE(1), set_output_rate),
     RV_HOOK_FILTER(RV_RAW_SITE(2), set_output_route),
@@ -739,6 +864,7 @@ static const struct rv_descriptor descriptor = {
     RV_SETTINGS(settings),
     RV_SCREENS(screens),
     .unload = unload,
+    .setting_changed = setting_changed,
 };
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
@@ -749,11 +875,8 @@ const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
     route_init(&state);
     iap2_link_init(&link, RV_ACCESSORY_MESSAGE_BYTES);
     iap2_session_init(&session, &link, media_ops());
-    if (rv_accessory_open(self, &config, &callbacks, NULL, &accessory) == RV_OK)
-        poll_timer = rv_timer_start(self, POLL_MS, 1, poll, NULL);
-    else
-        accessory = NULL;
-    /* The restart that open starts is no request of the accessory. */
-    usb_restarting = 1;
+    open_session();
+    if (open_result != RV_OK)
+        open_timer = rv_timer_start(self, OPEN_RETRY_MS, 1, retry_open, NULL);
     return &descriptor;
 }

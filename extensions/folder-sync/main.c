@@ -14,26 +14,15 @@ static volatile int artwork;
 static char status[96];
 
 static struct rv_timer *timer;
-static uint32_t last_idle_reset;
 
 static void refresh(void *arg)
 {
     (void)arg;
-    /* A Charging screen pushed over the reload can leave a stale navigation
-     * stack. Defer idle only while importing, without restarting the backlight. */
-    uint32_t now = Clock_GetMicroseconds();
-    uint8_t *power = PowerController_Instance;
-    if (power && (!last_idle_reset || now - last_idle_reset >= 30000000u)) {
-        void *idle = power + PowerController_idle_timer;
-        if (Timer_IsRunning(idle)) Timer_Start(idle);
-        last_idle_reset = now;
-    }
     rv_ui_refresh(sync_self, "import");
 }
 
 static void opened(const struct rv_context *ctx)
 {
-    last_idle_reset = 0;
     timer = rv_timer_start(ctx->self, 250, 1, refresh, NULL);
 }
 
@@ -248,7 +237,9 @@ static const struct rv_hook hooks[] = {
 };
 
 static const struct rv_screen screens[] = {
+    /* The import keeps the iPod awake. The backlight follows its setting. */
     RV_SCREEN_PROGRESS("import", RV_TEXT_MANIFEST_NAME, 0, 0, bar, .progress.message_text = message,
+                       .progress.keep_awake = RV_KEEP_AWAKE_BACKLIGHT_SETTING,
                        .opened = opened, .closed = closed),
 };
 

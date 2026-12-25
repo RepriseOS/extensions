@@ -51,7 +51,7 @@ long ls_read(int fd, void *data, long size)
     while (total < size) {
         uint32_t got = 0;
         int rc = File_ReadLegacyHandle(files[fd], (uint8_t *)data + total, size - total, 0, &got);
-        if (rc && rc != -39) return -1;
+        if (rc && rc != (int)FileError_EndOfFile) return -1;
         if (!got) break;
         total += got;
         if (rc) break;

@@ -21,5 +21,5 @@ With Debugging on in [USB Debug](../usb-debug/) and its Disk Mode off, the disk 
 | | |
 |---|---|
 | Default | Ask |
-| Memory | image only while idle; a 16 KiB audio buffer while USB Audio is connected, and the core's 4 KiB USB task from the first USB Audio connection until restart |
+| Memory | image only while idle; a 16 KiB audio buffer while USB Audio is connected, and the core's 8 KiB USB task from the first USB Audio connection until restart |
 | Settings | Computer |

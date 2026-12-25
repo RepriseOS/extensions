@@ -1380,22 +1380,17 @@ static void poll_media(struct iap2_media_state *out, char *path, size_t path_cap
 
 /* ---- Cover art ---- */
 
-struct legacy_path {
-    uint16_t volume;
-    char text[258];
-};
-
 static bool art_read(void *context, void *to, size_t bytes, size_t *got)
 {
     uint32_t n = 0;
-    int result = File_ReadLegacyHandle(context, to, (uint32_t)bytes, 0, &n);
+    int result = rv_file_read(self, context, to, (uint32_t)bytes, &n);
     *got = n;
-    return (result == 0 || result == (int)FileError_EndOfFile) && n;
+    return result == RV_OK && n;
 }
 
 static bool art_seek(void *context, uint64_t offset)
 {
-    return File_SeekLegacyHandle(context, offset) == 0;
+    return offset <= UINT32_MAX && rv_file_seek(self, context, (uint32_t)offset) == RV_OK;
 }
 
 /* The picture's own size, kept for the next one when it fits. */
@@ -1411,54 +1406,18 @@ static uint8_t *art_buffer(void *context, size_t bytes)
     return art_buf;
 }
 
-/* The track's path in Apple's forms: as given, with / or \, with or without
- * a leading separator. */
-static void art_path(char *to, size_t capacity, const char *from, char separator, int leading)
-{
-    size_t n = 0;
-    while (*from == ':' || *from == '/' || *from == '\\')
-        from++;
-    if (leading && n + 1 < capacity)
-        to[n++] = separator;
-    while (*from && n + 1 < capacity) {
-        char c = *from++;
-        to[n++] = c == ':' || c == '/' || c == '\\' ? separator : c;
-    }
-    to[n] = 0;
-}
-
+/* The JPEG in the track's file. `path` is the text of MediaItem_GetPath. */
 static int extract_artwork(const char *path, size_t *len)
 {
-    static struct legacy_path candidates[5];
+    struct rv_file *file = NULL;
     *len = 0;
-    if (!path[0])
+    if (rv_file_open_path(self, path, &file) != RV_OK)
         return 0;
-    copy_text(candidates[0].text, sizeof candidates[0].text, path);
-    art_path(candidates[1].text, sizeof candidates[1].text, path, '/', 0);
-    art_path(candidates[2].text, sizeof candidates[2].text, path, '/', 1);
-    art_path(candidates[3].text, sizeof candidates[3].text, path, '\\', 0);
-    art_path(candidates[4].text, sizeof candidates[4].text, path, '\\', 1);
-    for (size_t i = 0; i < 5; i++) {
-        struct legacy_path *p = candidates + i;
-        int seen = !p->text[0];
-        for (size_t k = 0; !seen && k < i; k++)
-            seen = !strcmp(candidates[k].text, p->text);
-        if (seen)
-            continue;
-        void *handle = NULL;
-        p->volume = 0;
-        if (File_OpenLegacyPath(p, FileFork_Data, FileOpenMode_Read, &handle) || !handle ||
-            handle == (void *)(uintptr_t)-1)
-            continue;
-        struct iap2_art_reader reader = {handle, art_read, art_seek, art_buffer};
-        uint8_t *data = NULL;
-        bool ok = iap2_artwork_extract_jpeg(&reader, IAP2_ARTWORK_MAX_BYTES, &data, len);
-        File_CloseLegacyHandle(handle);
-        if (ok && *len)
-            return 1;
-    }
-    *len = 0;
-    return 0;
+    struct iap2_art_reader reader = {file, art_read, art_seek, art_buffer};
+    uint8_t *data = NULL;
+    bool ok = iap2_artwork_extract_jpeg(&reader, IAP2_ARTWORK_MAX_BYTES, &data, len);
+    rv_file_close(self, file);
+    return ok && *len;
 }
 
 /* The cover in the iPod's artwork database as a JPEG in the art buffer:
