@@ -4,6 +4,7 @@ before it goes into the .rvt, and the characters of Apple's languages it
 covers. The iPod opens the file with the firmware's FreeType 2.2.1, which
 reads glyf and CFF outlines; characters the font lacks draw in Helvetica."""
 
+import re
 import struct
 from collections import Counter
 
@@ -27,7 +28,7 @@ GLYPHS_MAX = 16384
 # The units per em the OpenType specification allows.
 UNITS = range(16, 16385)
 # The ids of the fonts that ship with the appearance extension.
-BUNDLED: tuple[str, ...] = ()
+BUNDLED = tuple(re.findall(r"\bFONT\((\w+)\)", rvtfile.HEADER_FILE.read_text()))
 
 
 def _span(first: int, last: int, *missing: int) -> tuple[int, ...]:
@@ -43,7 +44,11 @@ REPERTOIRE = {
     "Latin Extended-A": _span(0x100, 0x17F),
     "Greek": _span(0x386, 0x3CE, 0x387, 0x38B, 0x38D, 0x3A2),
     "Cyrillic": _span(0x400, 0x45F),
-    "Punctuation": (0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2026, 0x20AC),
+    "Punctuation": (
+        *_span(0x2013, 0x2014),
+        *_span(0x2018, 0x201E, 0x201B),
+        *(0x2022, 0x2026, 0x20AC, 0x2122),
+    ),
 }
 
 

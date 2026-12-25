@@ -6,11 +6,14 @@
  * faces close once no glyph is built. */
 
 #include <assert.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "../crc.c"
+#include "../font_source.c"
 #include "../fonts.c"
 
 rv_extension_handle self;
@@ -26,6 +29,7 @@ static int faces, files_open, allocations, sizes_made;
 static int fail_stock, fail_theme, stream_kept, alloc_fails;
 static uint32_t theme_crc = 0x1234;
 static int theme_has_font = 1, passed_on, glyphs_ready = 1;
+static int32_t font_setting = FONT_THEME;
 static uint8_t slot[256];
 static uint32_t slot_glyph;
 
@@ -250,13 +254,28 @@ void rv_file_close(rv_extension_handle s, struct rv_file *f)
 int32_t rv_setting_get_int(rv_extension_handle s, uint16_t key)
 {
     (void)s, (void)key;
-    return FONT_THEME;
+    return font_setting;
 }
 
 uint32_t rv_log_write(rv_extension_handle s, uint32_t level, const char *format, ...)
 {
     (void)s, (void)level, (void)format;
     return 0;
+}
+
+int rv_asset_open(rv_extension_handle s, const char *name, struct rv_file **file)
+{
+    (void)s, (void)name, (void)file;
+    return RV_NOT_FOUND;
+}
+
+uint32_t rv_format(char *out, uint32_t capacity, const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    int n = vsnprintf(out, capacity, format, args);
+    va_end(args);
+    return (uint32_t)n;
 }
 
 /* The rest of the extension. */
@@ -361,15 +380,33 @@ static void idle_contracts(void)
     nothing_open();
 }
 
+static int captioned(uint32_t value, const char *text)
+{
+    return !strcmp(fonts_caption(NULL, value), text);
+}
+
 /* Each way an open can fail leaves no face, file or memory, and the Font
  * setting says so under Theme. */
 static void failed_open(void)
 {
     void *face;
     fonts_use("test");
-    assert(!fonts_caption(NULL, FONT_THEME) && !open_file(FONT_REGULAR, &face));
+    assert(captioned(FONT_THEME, "Use the Theme's Font") &&
+           !open_file(FONT_REGULAR, &face));
     nothing_open();
-    assert(fonts_caption(NULL, FONT_THEME) && !fonts_caption(NULL, FONT_HELVETICA));
+    assert(captioned(FONT_THEME, "Could not load font") &&
+           captioned(FONT_HELVETICA, "Use Helvetica") &&
+           captioned(FONT_FIRST_BUNDLED, "Use Inter"));
+    /* Another choice says so once its own font failed. */
+    font_setting = FONT_FIRST_BUNDLED;
+    assert(captioned(FONT_THEME, "Use the Theme's Font") &&
+           captioned(FONT_FIRST_BUNDLED, "Use Inter"));
+    fonts_use("@inter");
+    missing_font = 1;
+    assert(captioned(FONT_FIRST_BUNDLED, "Could not load font"));
+    font_setting = FONT_THEME;
+    fonts_use("test");
+    missing_font = 1;
     assert(fonts_drawn("test"));
 }
 
@@ -380,9 +417,8 @@ static void failure_contracts(void)
     failed_open();
     /* The look on the screen has no font: that is no failure. */
     active.fonts = 0;
-    const char *note = fonts_caption(NULL, FONT_THEME);
+    assert(captioned(FONT_THEME, "Not in This Theme"));
     active.fonts = 3;
-    assert(strcmp(note, fonts_caption(NULL, FONT_THEME)));
     theme_has_font = 1;
     fail_theme = 1;
     for (stream_kept = 0; stream_kept < 2; stream_kept++)
@@ -399,7 +435,7 @@ static void failure_contracts(void)
     /* A bold font that is missing says nothing: the theme can lack it. */
     fonts_use("test");
     theme_has_font = 0;
-    assert(!open_file(FONT_BOLD, &face) && !fonts_caption(NULL, FONT_THEME));
+    assert(!open_file(FONT_BOLD, &face) && captioned(FONT_THEME, "Use the Theme's Font"));
     theme_has_font = 1;
 }
 

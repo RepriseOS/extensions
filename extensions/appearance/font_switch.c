@@ -256,7 +256,7 @@ static void collected_free(struct reopen *fonts, uint32_t n)
         rv_free(self, fonts);
 }
 
-/* The `total` entries' Helvetica fonts reopened on the fonts of theme `id`,
+/* The `total` entries' Helvetica fonts reopened on the fonts of source `id`,
  * "" for Helvetica, without a glyph; 0 when one did not open. Every font of a
  * path closes before any reopens. A font that failed to open can hold its file
  * with ScalableFont_open at 0, and closing a closed font does nothing: all

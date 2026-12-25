@@ -3,6 +3,7 @@
 #include "theme.h"
 #include "crc.h"
 #include "ext.h"
+#include "font_source.h"
 #include "fonts.h"
 #include "pixel.h"
 #include "rv_libc.h"
@@ -159,6 +160,8 @@ static int header_look(const uint8_t *header, const char *id, struct look *look)
     look->appearances = light * RVT_APPEARANCE_LIGHT | dark * RVT_APPEARANCE_DARK;
     for (uint32_t font = 0; font < FONT_COUNT; font++)
         look->fonts |= (uint32_t)font_place(header, font, &place) << font;
+    if (font_family(header))
+        look->fonts = 1u << FONT_REGULAR | 1u << FONT_BOLD;
     look->header_crc = le32(header + RVT_HEADER_CRC);
     return 1;
 }
@@ -225,18 +228,23 @@ int look_pack_place(struct rv_file *file, struct look *look, struct section *pac
     return header_read(file, header) && look_header_place(header, look, pack);
 }
 
-int theme_font(const char *id, uint32_t font, struct rv_file **file,
+int theme_font(const char *source, uint32_t font, struct rv_file **file,
                struct section *place)
 {
     uint8_t header[RVT_HEADER_MAX_BYTES];
-    if (!id[0] || !id_valid(id) || !theme_file_open(id, file))
+    const char *family = NULL;
+    if (source[0] == '@')
+        return font_asset(source, font, header, file, place);
+    if (!source[0] || !id_valid(source) || !theme_file_open(source, file))
         return 0;
     if (header_read(*file, header) &&
-        !memcmp(header + RVT_HEADER_ID, id, RVT_ID_BYTES) &&
-        font_place(header, font, place))
-        return 1;
+        !memcmp(header + RVT_HEADER_ID, source, RVT_ID_BYTES)) {
+        if (font_place(header, font, place))
+            return 1;
+        family = font_family(header);
+    }
     rv_file_close(self, *file);
-    return 0;
+    return family && font_asset(family, font, header, file, place);
 }
 
 int theme_file_matches(const char *id, uint32_t crc)

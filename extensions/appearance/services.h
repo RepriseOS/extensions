@@ -52,7 +52,7 @@ struct switch_service {
     enum switch_result (*accent)(unsigned accent);
     /* Puts every bitmap back and forgets the look. */
     void (*restore_all)(void);
-    /* Draws theme `id`'s fonts, Helvetica for "": Apple's fonts on the
+    /* Draws the fonts of source `id`, Helvetica for "": Apple's fonts on the
      * Helvetica files close, reopen on the other file and build the
      * characters they had again, and the views measure their text again.
      * 0 without the memory to note those characters, and the fonts stay as

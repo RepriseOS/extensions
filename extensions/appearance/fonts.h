@@ -4,42 +4,45 @@
 #define FONTS_H
 #include "rv_api.h"
 #include "rvt.h"
+#include "font_source.h"
 #include <stdint.h>
 
-/* A theme's fonts, in the order of the file's font sections: the one for
+/* A source's fonts, in the order of a theme file's font sections: the one for
  * Helvetica, then Helvetica Bold. */
 enum { FONT_REGULAR, FONT_BOLD, FONT_COUNT };
 
-/* The Font setting: the theme's fonts, or Helvetica throughout. */
-enum { FONT_THEME, FONT_HELVETICA };
-extern const rv_text_id font_labels[2];
-extern const rv_text_id font_captions[2];
-/* The Font setting's caption for `value`: a failed change, a theme font that
- * did not open or a theme without one, else NULL for font_captions. */
+/* The Font setting: the theme's fonts, Helvetica throughout, or a font that
+ * ships with the extension, font_bundled from FONT_FIRST_BUNDLED on. */
+enum { FONT_THEME, FONT_HELVETICA, FONT_FIRST_BUNDLED };
+
+#define FONT_CHOICES (FONT_FIRST_BUNDLED + FONT_BUNDLED)
+extern const rv_text_id font_labels[FONT_CHOICES];
+/* The Font setting's caption for `value`: what it draws, a failed change, a
+ * font that did not open or a theme without one. */
 const char *fonts_caption(const struct rv_context *ctx, uint32_t value);
 
-/* The fonts the session draws with at load: theme `id`'s while `theme_font`
- * is set, else Helvetica. Called before Apple opens a font file. */
-void fonts_boot(const char *id, int theme_font);
-/* Theme `id`'s fonts from the next font file open on, Helvetica for "". The
- * font hooks are bound while a theme's fonts draw.
+/* The fonts the session draws with at load, by the Font setting and theme
+ * `id`. Called before Apple opens a font file. */
+void fonts_boot(const char *id);
+/* The fonts of source `id` from the next font file open on: a theme's id, one
+ * of font_bundled, or "" for Helvetica. The font hooks are bound for a source.
  * The switch module closes Apple's fonts before and reopens them after. */
 void fonts_use(const char *id);
-/* Whether theme `id`'s fonts draw, "" for Helvetica. 0 for every id once a
- * font file opened on another font after disk mode: its letters can be wrong
+/* Whether the fonts of source `id` draw, "" for Helvetica. 0 for every id once
+ * a font file opened on another font after disk mode: its letters can be wrong
  * until the fonts reopen. */
 int fonts_drawn(const char *id);
-/* Whether a theme's fonts were asked for: an open font may read through this
+/* Whether a source's fonts were asked for: an open font may read through this
  * extension's code. */
 int fonts_streamed(void);
 /* The fonts may close and reopen: they are open, and the glyph pass after a
  * library load is done. In disk mode they are closed. Before Apple makes its
  * first font there is nothing to wait for. */
 int fonts_settled(void);
-/* The theme whose fonts the Font setting and the look on the screen ask for,
+/* The source whose fonts the Font setting and the look on the screen ask for,
  * "" for Helvetica. */
 const char *fonts_wanted(void);
-/* Which of the theme's fonts replaces the font file at `path`: FONT_REGULAR
+/* Which of the source's fonts replaces the font file at `path`: FONT_REGULAR
  * for Helvetica.ttf, FONT_BOLD for HelveticaBold.ttf, the name after the last
  * ':' or '/'; -1 for any other file. */
 int fonts_file(const char *path);

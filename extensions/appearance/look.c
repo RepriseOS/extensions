@@ -440,7 +440,7 @@ void look_unload(void)
         waiting = NULL;
     }
     const struct switch_service *switcher = switcher_load();
-    /* Apple's faces read the theme's font through this extension's code. */
+    /* Apple's faces read the source's font through this extension's code. */
     if (fonts_streamed()) {
         if (switcher) {
             switcher->fonts(NULL);

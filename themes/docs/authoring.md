@@ -172,11 +172,38 @@ Screens RepriseOS draws itself use `dim`, `paragraph`, `fill`, `separator` and `
 
 `[fonts]` gives the theme a font for both appearances. `regular` draws the text the iPod draws in Helvetica. `bold`, which needs `regular`, draws the text in Helvetica Bold. Without `bold`, bold text stays Helvetica Bold. Each is a `.ttf` or `.otf` file inside the theme folder: TrueType, or OpenType with CFF outlines, one font per file. Collections, WOFF, CFF2 and fonts with embedded bitmaps are refused. A variable font draws its default weight. [Preparing a font](#preparing-a-font) shows how to pick another.
 
+`family` uses a font that ships with the Appearance extension, regular and bold. The theme file then holds no font and `credits.toml` needs no entry for it. `family` goes without `regular` and `bold`:
+
+```toml
+[fonts]
+family = "inter"
+```
+
+| `family` | Font | Greek | Cyrillic | Vietnamese |
+|---|---|---|---|---|
+| `inter` | Inter | yes | yes | yes |
+| `roboto` | Roboto | yes | yes | yes |
+| `opensans` | Open Sans | yes | yes | yes |
+| `figtree` | Figtree | no | no | no |
+| `lexend` | Lexend | no | no | yes |
+| `atkinson` | Atkinson Hyperlegible Next | no | no | no |
+| `nunito` | Nunito | no | yes | yes |
+| `varelaround` | Varela Round, without a bold weight | no | no | yes |
+| `comfortaa` | Comfortaa | yes | yes | yes |
+| `baloo2` | Baloo 2 | no | no | yes |
+| `orbitron` | Orbitron | no | no | no |
+| `literata` | Literata | yes | yes | yes |
+| `gelasio` | Gelasio, with the proportions of Georgia | no | no | yes |
+
+Varela Round's regular font draws bold text too. Orbitron lacks `ø`, most accented letters of central and eastern European languages and signs such as `« » ^ „ ™ ©`. Those characters draw in Helvetica.
+
+An Appearance version without the named font draws Helvetica.
+
 Characters a font lacks draw in Helvetica. The compiler warns when a font lacks any of Basic Latin. It notes the Latin-1, Latin Extended-A, Greek, Cyrillic and punctuation characters of Apple's languages it lacks. Chinese, Japanese and Korean characters it lacks draw in Apple's CJK fonts.
 
 Text in the font sits where Helvetica's would: the font takes Helvetica's ascent, descent and line height at every size. Glyphs taller than Helvetica's line lose their top.
 
-The iPod reads the font from the theme file while it builds glyphs, and the file stays on disk. Settings > Appearance > Font switches between the theme's font and Helvetica. Credit the font as a `[[part]]` of `credits.toml` with its licence file, such as `OFL-1.1` and the font's `OFL.txt`.
+The iPod reads the font from the theme file while it builds glyphs, and the file stays on disk. Settings > Appearance > Font on Theme draws the theme's font. Its other values draw Helvetica or a font of the extension. Credit a font in the theme folder as a `[[part]]` of `credits.toml` with its licence file, such as `OFL-1.1` and the font's `OFL.txt`.
 
 #### Preparing a font
 

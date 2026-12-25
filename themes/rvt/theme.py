@@ -135,7 +135,7 @@ def check_fonts(folder: Path, table) -> None:
         if len(table) > 1:
             fail(where, "goes without regular and bold")
         if table[FAMILY] not in fonts.BUNDLED:
-            known = ", ".join(fonts.BUNDLED) or "none"
+            known = ", ".join(fonts.BUNDLED)
             fail(where, f"unknown font {table[FAMILY]!r}; known: {known}")
         return
     if "regular" not in table:
