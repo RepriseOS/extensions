@@ -11,7 +11,7 @@ inspector, and only then are <id>.rvt and report.json written.
 
 credits.toml gives the theme's licence id for the header, the Notice page as
 the file's notice and the Licence page as its licence text (credits.py). The
-[font] files of theme.toml follow as they are (fonts.py).
+[fonts] files of theme.toml follow as they are (fonts.py).
 """
 
 import json
@@ -368,15 +368,15 @@ def texts(folder: Path, document: dict) -> tuple[str, bytes, bytes]:
 
 
 def font_files(folder: Path, document: dict) -> tuple[dict, dict, list, list]:
-    """The [font] files as FONTS name -> bytes, their report, and the
+    """The [fonts] files as FONTS name -> bytes, their report, and the
     warnings and notes about them: a font without all of Basic Latin warns,
     other gaps of Apple's languages are notes, as they draw in Helvetica."""
-    table = document.get(theme.FONT, {})
+    table = document.get(theme.FONTS, {})
     data, report, warnings, notes = {}, {}, [], []
     for key in rvtfile.FONTS:
         if key not in table:
             continue
-        where = f"{theme.FONT}.{key}"
+        where = f"{theme.FONTS}.{key}"
         data[key] = (folder / table[key]).read_bytes()
         info = fonts.check(data[key], where)
         report[key] = {"file": table[key], **info}
@@ -386,6 +386,18 @@ def font_files(folder: Path, document: dict) -> tuple[dict, dict, list, list]:
         if info["variable"]:
             notes.append(
                 f"{where}: a variable font; the iPod draws its default instance"
+            )
+        if info["fixed_width"] and len(set(info["fixed_width"])) == 2:
+            widest, usual = info["fixed_width"]
+            warnings.append(
+                f"{where}: a fixed-width font; the iPod spaces every letter by"
+                f" {widest:,} units, its widest, and most are {usual:,} wide;"
+                " subset it with pyftsubset --recalc-bounds"
+            )
+        if info["hdmx"]:
+            notes.append(
+                f"{where}: its hdmx table keeps {info['hdmx']:,} bytes of memory"
+                " while the font is open; the iPod does not use it"
             )
     return data, report, warnings, notes
 
@@ -445,6 +457,7 @@ def compile_theme(
         license_text,
         notice,
         font_data,
+        document.get(theme.FONTS, {}).get(theme.FAMILY),
     )
     build = Build(
         data,

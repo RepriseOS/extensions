@@ -35,7 +35,7 @@ version = "1.0"         # up to 31 printable ASCII characters
 author = "Your Name"      # up to 63 UTF-8 bytes
 repository = "https://github.com/you/themes"  # an https:// URL of up to 167 characters
 
-[font]                  # optional, for light and dark; see Font
+[fonts]                 # optional, for light and dark; see Fonts
 regular = "fonts/Inter-Regular.ttf"
 bold = "fonts/Inter-Bold.ttf"
 
@@ -167,20 +167,20 @@ Stock white art of highlighted rows that the theme leaves stock and untinted tak
 
 Screens RepriseOS draws itself use `dim`, `paragraph`, `fill`, `separator` and `accent_wash` for their greys and the selected cell. They draw the highlighted row or the cell being edited on the lists' selection bar with `on_accent` text, and use `accent_text` for accent text.
 
-### Font
+### Fonts
 
-`[font]` gives the theme a font for both appearances. `regular` draws the text the iPod draws in Helvetica. `bold`, which needs `regular`, draws the text in Helvetica Bold. Without `bold`, bold text stays Helvetica Bold. Each is a `.ttf` or `.otf` file inside the theme folder: TrueType, or OpenType with CFF outlines, one font per file. Collections, WOFF and CFF2 are refused. A variable font draws its default instance.
+`[fonts]` gives the theme a font for both appearances. `regular` draws the text the iPod draws in Helvetica. `bold`, which needs `regular`, draws the text in Helvetica Bold. Without `bold`, bold text stays Helvetica Bold. Each is a `.ttf` or `.otf` file inside the theme folder: TrueType, or OpenType with CFF outlines, one font per file. Collections, WOFF, CFF2 and fonts with embedded bitmaps are refused. A variable font draws its default instance.
 
 Characters a font lacks draw in Helvetica. The compiler warns when a font lacks any of Basic Latin. It notes the Latin-1, Latin Extended-A, Greek, Cyrillic and punctuation characters of Apple's languages it lacks. Chinese, Japanese and Korean always draw in Apple's CJK fonts.
 
-Text in the font sits where Helvetica's would: the font takes Helvetica's ascent, descent and line height at every size. Glyphs taller than Helvetica's can be cut off at the top of a row.
+Text in the font sits where Helvetica's would: the font takes Helvetica's ascent, descent and line height at every size. Glyphs taller than Helvetica's line lose their top.
 
 The iPod reads the font from the theme file while it builds glyphs, and the file stays on disk. Settings > Appearance > Font switches between the theme's font and Helvetica. Credit the font as a `[[part]]` of `credits.toml` with its licence file, such as `OFL-1.1` and the font's `OFL.txt`.
 
-A font subset to the characters the theme needs makes a smaller file:
+A font subset to the characters the theme needs makes a smaller file. `--no-hinting` removes the hinting tables. The iPod draws without hinting. The font's `hdmx` table stays in memory while the font is open. `--recalc-bounds` updates the font's widest letter. The iPod spaces every letter of a fixed-width font by it:
 
 ```sh
-pyftsubset Inter-Regular.ttf --unicodes="U+0020-007E,U+00A0-017F,U+0386-03CE,U+0400-045F,U+2013-2014,U+2018-2019,U+201C-201D,U+2026,U+20AC" --output-file=fonts/Inter-Regular.ttf
+pyftsubset Inter-Regular.ttf --no-hinting --recalc-bounds --unicodes="U+0020-007E,U+00A0-017F,U+0386-03CE,U+0400-045F,U+2013-2014,U+2018-2019,U+201C-201D,U+2026,U+20AC" --output-file=fonts/Inter-Regular.ttf
 ```
 
 ## credits.toml

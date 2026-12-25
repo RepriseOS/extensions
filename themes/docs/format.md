@@ -13,7 +13,7 @@ The offsets are the `RVT_HEADER_*` defines.
 | 8 | 8 | Catalog fingerprint, see [Catalog](catalog.md) |
 | 16 | u32 | Appearances present: `RVT_APPEARANCE_LIGHT`, `RVT_APPEARANCE_DARK` |
 | 20 | u32 x 4 | Light offset and bytes, dark offset and bytes; 0 when absent |
-| 36 | u32 | CRC-32 of the first `RVT_HEADER_BYTES` (464) bytes with this word as zero |
+| 36 | u32 | CRC-32 of the first `RVT_HEADER_BYTES` (496) bytes with this word as zero |
 | 40 | 32 | Id, `[a-z0-9][a-z0-9_-]{0,30}`, NUL-padded; the file's stem |
 | 72 | 48 | Name, UTF-8, NUL-padded |
 | 120 | 32 | Theme version, 1 to 31 printable ASCII characters, NUL-padded |
@@ -24,8 +24,9 @@ The offsets are the `RVT_HEADER_*` defines.
 | 428 | u32 x 3 | Licence text offset, bytes and CRC-32 |
 | 440 | u32 x 3 | Regular font offset, bytes and CRC-32; all 0 when the theme has no font |
 | 452 | u32 x 3 | Bold font offset, bytes and CRC-32; all 0 when the theme has no bold font |
+| 464 | 32 | Font family: the id of a font that ships with the Appearance extension, NUL-padded; all 0 without one |
 
-The light pack starts at the header bytes, and the dark pack follows it, 4-byte aligned. A pack's bytes include its header. A reader places the packs by the header bytes field, not the constant, and skips fields it does not know in a longer header. The CRC covers the first 464 bytes.
+The light pack starts at the header bytes, and the dark pack follows it, 4-byte aligned. A pack's bytes include its header. A reader places the packs by the header bytes field, not the constant, and skips fields it does not know in a longer header. The CRC covers the first 496 bytes.
 
 ## Notice and licence
 
@@ -36,6 +37,8 @@ Both are raw UTF-8 with line feeds, paragraphs separated by a blank line. The no
 ## Fonts
 
 The fonts follow the licence text, the regular font first, each 4-byte aligned. Each is a TrueType or CFF-based OpenType file as the theme ships it, 1 to `RVT_FONT_MAX` (4,194,304) bytes. Each CRC-32 covers its file. The regular font draws the text the iPod draws in Helvetica. The bold font draws the text in Helvetica Bold. A file with a bold font has a regular one. Without a bold font, bold text stays Helvetica Bold.
+
+A file with a font family has no font sections. A reader without that font draws Helvetica.
 
 ## Pack
 

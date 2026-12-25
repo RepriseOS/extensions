@@ -175,6 +175,7 @@ def inspect(
         "notice_bytes": len(header["notice"] or b""),
         "license_text_bytes": len(header["license_text"]),
         "fonts": font_info,
+        "font_family": header["font_family"],
         "format": header["format"],
         "fingerprint": header["fingerprint"].hex(),
         "appearances": {
@@ -214,7 +215,9 @@ def describe(result: dict) -> str:
     for key, where in (("notice", "notice page"), ("license_text", "licence page")):
         size = result[f"{key}_bytes"]
         lines.append(f"{where}: {f'{size:,} bytes' if size else 'none'}")
-    for key in rvtfile.FONTS:
+    if result["font_family"]:
+        lines.append(f"font family: {result['font_family']}")
+    for key in () if result["font_family"] else rvtfile.FONTS:
         font = result["fonts"].get(key)
         shown = (
             f"{font['family'] or 'unnamed'}, {font['outlines']}, {font['bytes']:,} bytes"

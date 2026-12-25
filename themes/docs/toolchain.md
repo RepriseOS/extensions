@@ -44,7 +44,7 @@ Warnings cover:
 | `extension_tinted` | Tinted extension bitmaps and their roles |
 | `palette_reduced` | Palette reductions |
 
-It also has each appearance's size in bytes, and `fonts`: per font of `[font]` its file, family, outlines (`glyf` or `cff`), whether it is variable, its bytes and the characters of Apple's languages it lacks by script. The output is deterministic, with sorted keys.
+It also has each appearance's size in bytes, and `fonts`: per font of `[fonts]` its file, family, outlines (`glyf` or `cff`), whether it is variable, its bytes and the characters of Apple's languages it lacks by script. The output is deterministic, with sorted keys.
 
 ## Layout
 

@@ -31,7 +31,7 @@
 
 #define RVT_MAGIC 0x30545652u /* "RVT0" */
 #define RVT_VERSION 8
-#define RVT_HEADER_BYTES 464
+#define RVT_HEADER_BYTES 496
 #define RVT_FINGERPRINT_BYTES 8
 #define RVT_ID_BYTES 32
 #define RVT_NAME_BYTES 48
@@ -42,6 +42,7 @@
 #define RVT_NOTICE_MAX 8192         /* bytes of a notice */
 #define RVT_LICENSE_TEXT_MAX 147456 /* bytes of a licence text */
 #define RVT_FONT_MAX 4194304        /* bytes of a font file */
+#define RVT_FONT_FAMILY_BYTES 32
 
 /* Header field offsets. The CRC covers the first RVT_HEADER_BYTES with its own
  * word as zero. The text fields are non-empty, end in a NUL and are zero after
@@ -82,6 +83,10 @@
 #define RVT_HEADER_FONT_BOLD_OFFSET 452    /* u32 */
 #define RVT_HEADER_FONT_BOLD_BYTES 456     /* u32, at most RVT_FONT_MAX */
 #define RVT_HEADER_FONT_BOLD_CRC 460       /* u32, CRC-32 of the font file */
+/* The id of a font that ships with the appearance extension, spelled as a
+ * theme id and NUL-padded; zero without one. A file with a family has no
+ * fonts of its own. A reader without that font draws Helvetica. */
+#define RVT_HEADER_FONT_FAMILY 464
 
 #define RVT_APPEARANCE_LIGHT 1
 #define RVT_APPEARANCE_DARK 2

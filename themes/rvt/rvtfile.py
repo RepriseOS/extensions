@@ -101,6 +101,7 @@ REPOSITORY_BYTES = DEFINES["RVT_REPOSITORY_BYTES"]
 NOTICE_MAX = DEFINES["RVT_NOTICE_MAX"]
 LICENSE_TEXT_MAX = DEFINES["RVT_LICENSE_TEXT_MAX"]
 FONT_MAX = DEFINES["RVT_FONT_MAX"]
+FONT_FAMILY_BYTES = DEFINES["RVT_FONT_FAMILY_BYTES"]
 # The fonts in file order: the one for Helvetica, then Helvetica Bold.
 FONTS = ("regular", "bold")
 PACK_HEADER_BYTES = DEFINES["RVT_PACK_HEADER_BYTES"]
@@ -159,6 +160,7 @@ HEADER = struct.Struct(
     f"{THEME_VERSION_BYTES}s{AUTHOR_BYTES}s{LICENSE_BYTES}s{REPOSITORY_BYTES}s"
     "IIIIII"
     "IIIIII"
+    f"{FONT_FAMILY_BYTES}s"
 )
 HEADER_OFFSETS = (
     DEFINES["RVT_HEADER_MAGIC"],
@@ -189,6 +191,7 @@ HEADER_OFFSETS = (
     DEFINES["RVT_HEADER_FONT_BOLD_OFFSET"],
     DEFINES["RVT_HEADER_FONT_BOLD_BYTES"],
     DEFINES["RVT_HEADER_FONT_BOLD_CRC"],
+    DEFINES["RVT_HEADER_FONT_FAMILY"],
 )
 CRC_OFFSET = DEFINES["RVT_HEADER_CRC"]
 # A pack header in RVT_PACK_* order: body bytes, record count, body CRC,
@@ -348,11 +351,13 @@ def encode_file(
     license_text: bytes,
     notice: bytes | None = None,
     fonts: dict[str, bytes] | None = None,
+    font_family: str | None = None,
 ) -> bytes:
     """A complete .rvt: packs maps an appearance name to (body, record count,
     extension bitmap count), metadata a key of METADATA to its string; the
     notice, when given, the licence text and the fonts, a name of FONTS to
-    the file's bytes, follow the packs."""
+    the file's bytes, follow the packs. font_family, the id of a font that
+    ships with the appearance extension, goes without fonts."""
     if len(fingerprint) != FINGERPRINT_BYTES:
         raise ValueError(f"fingerprint must be {FINGERPRINT_BYTES} bytes")
     check_id(identifier)
@@ -383,6 +388,10 @@ def encode_file(
         )
     if "bold" in fonts and "regular" not in fonts:
         raise ValueError("fonts: a bold font needs a regular one")
+    if font_family is not None:
+        check_id(font_family, "font family")
+        if fonts:
+            raise ValueError("fonts: a font family goes without font files")
     for key, font in fonts.items():
         if not 0 < len(font) <= FONT_MAX:
             raise ValueError(f"{key} font: expected 1 to {FONT_MAX} bytes")
@@ -412,6 +421,7 @@ def encode_file(
         name.encode(),
         *(metadata[key].encode() for key in METADATA),
         *(field for text in texts for field in text),
+        (font_family or "").encode("ascii"),
     )
     struct.pack_into("<I", header, CRC_OFFSET, zlib.crc32(header))
     return bytes(header) + bytes(data)
@@ -452,8 +462,8 @@ def decode_header(data: bytes) -> dict:
         text_offset,
         text_bytes,
         text_crc,
-    ) = HEADER.unpack_from(data)[: -3 * len(FONTS)]
-    raw_fonts = HEADER.unpack_from(data)[-3 * len(FONTS) :]
+    ) = HEADER.unpack_from(data)[: -3 * len(FONTS) - 1]
+    *raw_fonts, raw_family = HEADER.unpack_from(data)[-3 * len(FONTS) - 1 :]
     if magic != MAGIC:
         raise ValueError(f"header: bad magic {magic!r}")
     if version != VERSION:
@@ -506,6 +516,11 @@ def decode_header(data: bytes) -> dict:
         expected = align(offset + size)
     if texts["bold_font"] is not None and texts["regular_font"] is None:
         raise ValueError("header: a bold font needs a regular one")
+    family = _cstring(raw_family, "header font family", "ascii") or None
+    if family is not None:
+        check_id(family, "header font family")
+        if texts["regular_font"] is not None:
+            raise ValueError("header: a font family goes without font files")
     if len(data) != expected:
         raise ValueError(f"file: expected {expected} bytes, got {len(data)}")
     metadata = {
@@ -519,6 +534,7 @@ def decode_header(data: bytes) -> dict:
         "name": check_name(_cstring(raw_name, "header name", "utf-8"), "header name"),
         **metadata,
         **texts,
+        "font_family": family,
         "packs": packs,
     }
 

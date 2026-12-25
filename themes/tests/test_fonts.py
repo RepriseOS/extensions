@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Theme fonts: the file checks, the font sections of the .rvt and [font] in
+"""Theme fonts: the file checks, the font sections of the .rvt and [fonts] in
 theme.toml."""
 
 import shutil
@@ -8,6 +8,7 @@ import tempfile
 import unittest
 import zlib
 from pathlib import Path
+from unittest import mock
 
 import fixtures
 from rvt import fonts, inspector, rvtfile
@@ -43,6 +44,9 @@ class CheckTests(unittest.TestCase):
             "WOFF;": b"wOFF" + good[4:],
             "not a TrueType": b"\x7fELF" + good[4:],
             "CFF2": fixtures.font(tables={**tables, "CFF2": b""}),
+            "embedded bitmaps": fixtures.font(
+                tables={**fonts._tables(good, "f"), "EBDT": b""}
+            ),
             "lacks the tables .*hhea": fixtures.font(tables={"cmap": b"", "glyf": b""}),
             "runs past the end": good[:-8],
         }
@@ -56,10 +60,21 @@ class CheckTests(unittest.TestCase):
             fonts.check(large, "f")
         with self.assertRaisesRegex(ValueError, "truncated cmap"):
             fonts._characters(b"\x00\x00", "f")
+        for start, end in ((0x20, 0xFFFFFFFF), (0x40, 0x20)):
+            cmap = struct.pack(">HHHHI", 0, 1, 3, 10, 12)
+            cmap += struct.pack(">HHIII", 12, 0, 28, 0, 1)
+            cmap += struct.pack(">III", start, end, 1)
+            with self.assertRaisesRegex(ValueError, "cmap group"):
+                fonts._characters(cmap, "f")
+        segment = struct.pack(">HHHHI", 0, 1, 3, 1, 12)
+        segment += struct.pack(">HHHHHHH", 4, 24, 0, 2, 0, 0, 0)
+        segment += struct.pack(">HHHhH", 0x20, 0, 0x40, 0, 0)
+        with self.assertRaisesRegex(ValueError, "cmap segment"):
+            fonts._characters(segment, "f")
 
 
 class FileTests(unittest.TestCase):
-    def encode(self, fonts=None):
+    def encode(self, fonts=None, family=None):
         return rvtfile.encode_file(
             bytes(8),
             "x",
@@ -69,6 +84,7 @@ class FileTests(unittest.TestCase):
             b"Licence terms.\n",
             None,
             fonts,
+            family,
         )
 
     def test_fonts_follow_the_licence_text(self):
@@ -91,6 +107,24 @@ class FileTests(unittest.TestCase):
         self.assertEqual((plain["regular_font"], plain["bold_font"]), (None, None))
         self.assertEqual(struct.unpack_from("<6I", self.encode(), 440), (0,) * 6)
 
+    def test_a_family_replaces_font_files(self):
+        data = self.encode(family="inter")
+        self.assertEqual(data[464:496], b"inter".ljust(32, b"\0"))
+        self.assertEqual(rvtfile.decode_file(data)["font_family"], "inter")
+        self.assertIsNone(rvtfile.decode_file(self.encode())["font_family"])
+        with self.assertRaisesRegex(ValueError, "font family: expected"):
+            self.encode(family="Inter")
+        fonts = {"regular": fixtures.font(LATIN)}
+        with self.assertRaisesRegex(ValueError, "without font files"):
+            self.encode(fonts, "inter")
+        data = self.encode(fonts)
+        header = bytearray(data[:496])
+        header[464:469] = b"inter"
+        struct.pack_into("<I", header, 36, 0)
+        struct.pack_into("<I", header, 36, zlib.crc32(header))
+        with self.assertRaisesRegex(ValueError, "without font files"):
+            rvtfile.decode_file(bytes(header) + data[496:])
+
     def test_rejects_bad_font_sections(self):
         regular = fixtures.font(LATIN)
         with self.assertRaisesRegex(ValueError, "needs a regular one"):
@@ -100,13 +134,13 @@ class FileTests(unittest.TestCase):
         data = self.encode({"regular": regular})
         with self.assertRaisesRegex(ValueError, "regular font: CRC-32"):
             rvtfile.decode_file(data[:-8] + bytes([data[-8] ^ 1]) + data[-7:])
-        header = bytearray(data[:464])
+        header = bytearray(data[:496])
         header[452:464] = header[440:452]
         header[440:452] = bytes(12)
         struct.pack_into("<I", header, 36, 0)
         struct.pack_into("<I", header, 36, zlib.crc32(header))
         with self.assertRaises(ValueError):
-            rvtfile.decode_file(bytes(header) + data[464:])
+            rvtfile.decode_file(bytes(header) + data[496:])
 
 
 class ThemeTests(unittest.TestCase):
@@ -126,7 +160,7 @@ class ThemeTests(unittest.TestCase):
         return compile_theme(fixtures.catalog(), self.root)
 
     def test_compiles_the_font_table(self):
-        build = self.compile('[font]\nregular = "fonts/R.ttf"\nbold = "fonts/B.otf"\n')
+        build = self.compile('[fonts]\nregular = "fonts/R.ttf"\nbold = "fonts/B.otf"\n')
         decoded = rvtfile.decode_file(build.data)
         self.assertEqual(
             decoded["regular_font"], (self.root / "fonts/R.ttf").read_bytes()
@@ -134,29 +168,58 @@ class ThemeTests(unittest.TestCase):
         self.assertEqual(build.report["fonts"]["regular"]["family"], "Inter")
         self.assertEqual(build.report["fonts"]["bold"]["file"], "fonts/B.otf")
         self.assertTrue(
-            any("font.bold: lacks" in w and "Basic Latin" in w for w in build.warnings)
+            any("fonts.bold: lacks" in w and "Basic Latin" in w for w in build.warnings)
         )
         self.assertTrue(
-            any("font.regular: lacks" in n and "Greek" in n for n in build.notes)
+            any("fonts.regular: lacks" in n and "Greek" in n for n in build.notes)
         )
+        self.assertFalse(any("hdmx" in n for n in build.notes))
         self.assertEqual(self.compile("").report["fonts"], {})
         inspection = build.inspection["fonts"]["regular"]
         self.assertEqual(
             (inspection["family"], inspection["outlines"]), ("Inter", "glyf")
         )
-        regular_only = self.compile('[font]\nregular = "fonts/R.ttf"\n')
+        regular_only = self.compile('[fonts]\nregular = "fonts/R.ttf"\n')
         text = inspector.describe(regular_only.inspection)
         self.assertIn("regular font: Inter, glyf", text)
         self.assertIn("bold font: Helvetica Bold", text)
 
+    def test_notes_a_table_that_only_takes_memory(self):
+        tables = fonts._tables(fixtures.font(LATIN), "f")
+        hinted = fixtures.font(tables={**tables, "hdmx": bytes(1200)})
+        (self.root / "fonts" / "R.ttf").write_bytes(hinted)
+        build = self.compile('[fonts]\nregular = "fonts/R.ttf"\n')
+        self.assertTrue(any("hdmx table keeps 1,200 bytes" in n for n in build.notes))
+
+    def test_warns_about_a_fixed_width_font_with_a_wider_glyph(self):
+        tables = fonts._tables(fixtures.font(LATIN), "f")
+        fixed = {**tables, "post": bytes(12) + struct.pack(">I", 1) + bytes(16)}
+        for widest, warned in ((1200, True), (600, False)):
+            hhea = bytes(10) + struct.pack(">H", widest) + bytes(22) + b"\0\1"
+            font = {**fixed, "hhea": hhea, "hmtx": struct.pack(">Hh", 600, 0)}
+            (self.root / "fonts" / "R.ttf").write_bytes(fixtures.font(tables=font))
+            build = self.compile('[fonts]\nregular = "fonts/R.ttf"\n')
+            self.assertEqual(any("fixed-width" in w for w in build.warnings), warned)
+
+    def test_compiles_a_family_of_the_extension(self):
+        table = '[fonts]\nfamily = "inter"\n'
+        with self.assertRaisesRegex(ValueError, "fonts.family: unknown font 'inter'"):
+            self.compile(table)
+        with mock.patch.object(fonts, "BUNDLED", ("inter",)):
+            build = self.compile(table)
+            with self.assertRaisesRegex(ValueError, "without regular and bold"):
+                self.compile(table + 'regular = "fonts/R.ttf"\n')
+        self.assertEqual(rvtfile.decode_file(build.data)["font_family"], "inter")
+        self.assertIn("font family: inter", inspector.describe(build.inspection))
+
     def test_rejects_bad_font_tables(self):
         cases = {
-            r"font.regular: required": '[font]\nbold = "fonts/B.otf"\n',
-            r"font.italic: unknown key": '[font]\nregular = "fonts/R.ttf"\nitalic = "x.ttf"\n',
-            r"inside the theme folder": '[font]\nregular = "../R.ttf"\n',
-            r"\.ttf or \.otf": '[font]\nregular = "credits.toml"\n',
-            r"not found": '[font]\nregular = "fonts/none.ttf"\n',
-            r"font.regular: is not a TrueType": '[font]\nregular = "fonts/X.ttf"\n',
+            r"fonts.regular: required": '[fonts]\nbold = "fonts/B.otf"\n',
+            r"fonts.italic: unknown key": '[fonts]\nregular = "fonts/R.ttf"\nitalic = "x.ttf"\n',
+            r"inside the theme folder": '[fonts]\nregular = "../R.ttf"\n',
+            r"\.ttf or \.otf": '[fonts]\nregular = "credits.toml"\n',
+            r"not found": '[fonts]\nregular = "fonts/none.ttf"\n',
+            r"fonts.regular: is not a TrueType": '[fonts]\nregular = "fonts/X.ttf"\n',
         }
         (self.root / "fonts" / "X.ttf").write_bytes(b"not a font at all")
         shutil.copy(self.root / "fonts" / "R.ttf", Path(self.directory.name) / "R.ttf")

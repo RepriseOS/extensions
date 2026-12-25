@@ -5,6 +5,7 @@ covers. The iPod opens the file with the firmware's FreeType 2.2.1, which
 reads glyf and CFF outlines; characters the font lacks draw in Helvetica."""
 
 import struct
+from collections import Counter
 
 from rvt import rvtfile
 from rvt.errors import fail
@@ -17,10 +18,14 @@ REFUSED = {
     b"wOF2": "WOFF2; ship the TrueType or OpenType file",
 }
 REQUIRED = ("cmap", "head", "hhea", "hmtx", "maxp", "name")
+# Bitmap glyphs, which FreeType prefers over the outlines at their sizes.
+BITMAPS = ("EBDT", "EBLC", "bdat", "bloc")
 HEAD_MAGIC = 0x5F0F3CF5
 # Glyph indices from the font's count up reach Helvetica's glyphs for the
 # characters it lacks, and the Scripts extension's start at 0x6000.
 GLYPHS_MAX = 16384
+# The ids of the fonts that ship with the appearance extension.
+BUNDLED: tuple[str, ...] = ()
 
 
 def _span(first: int, last: int, *missing: int) -> tuple[int, ...]:
@@ -71,6 +76,8 @@ def _cmap_4(table: bytes, at: int) -> set[int]:
         (start,) = struct.unpack_from(">H", table, starts + 2 * i)
         (delta,) = struct.unpack_from(">h", table, deltas + 2 * i)
         (offset,) = struct.unpack_from(">H", table, ranges + 2 * i)
+        if start > end:
+            raise ValueError(f"has a cmap segment {start:#x} to {end:#x}")
         for c in range(start, end + 1):
             if c == 0xFFFF:
                 continue
@@ -88,8 +95,12 @@ def _cmap_4(table: bytes, at: int) -> set[int]:
 def _cmap_12(table: bytes, at: int) -> set[int]:
     (groups,) = struct.unpack_from(">I", table, at + 12)
     covered = set()
+    last = -1
     for i in range(groups):
         start, end, glyph = struct.unpack_from(">III", table, at + 16 + 12 * i)
+        if start <= last or start > end or end > 0x10FFFF:
+            raise ValueError(f"has a cmap group {start:#x} to {end:#x}")
+        last = end
         covered.update(c for c in range(start, end + 1) if glyph + c - start)
     return covered
 
@@ -112,6 +123,8 @@ def _characters(cmap: bytes, where: str) -> set[int]:
             return _cmap_4(cmap, found[4])
     except struct.error:
         fail(where, "has a truncated cmap subtable")
+    except ValueError as error:
+        fail(where, str(error))
     fail(where, "has no Unicode cmap subtable of format 4 or 12")
 
 
@@ -133,14 +146,35 @@ def _family(name: bytes) -> str | None:
     return records.get(16) or records.get(1)
 
 
+def _fixed_width(tables: dict[str, bytes], glyphs: int) -> tuple[int, int] | None:
+    """For a fixed-width TrueType font the advance FreeType 2.2.1 gives every glyph,
+    hhea's widest, and the one most glyphs have; None for other fonts."""
+    try:
+        fixed = struct.unpack_from(">I", tables.get("post", bytes(16)), 12)[0]
+        if not fixed or "glyf" not in tables:
+            return None
+        (widest,) = struct.unpack_from(">H", tables["hhea"], 10)
+        (count,) = struct.unpack_from(">H", tables["hhea"], 34)
+        advances = Counter(
+            struct.unpack_from(">H", tables["hmtx"], 4 * min(i, count - 1))[0]
+            for i in range(glyphs)
+        )
+    except struct.error:
+        return None
+    return (widest, advances.most_common(1)[0][0]) if advances else None
+
+
 def check(data: bytes, where: str) -> dict:
-    """The font's family, outline kind and the repertoire characters it
+    """The font's family, outline kind, the bytes of its hdmx table (device
+    widths, which FreeType keeps loaded), its fixed width and the repertoire characters it
     lacks by script; fails for a file the iPod cannot open."""
     if not 0 < len(data) <= rvtfile.FONT_MAX:
         fail(where, f"expected 1 to {rvtfile.FONT_MAX:,} bytes")
     tables = _tables(data, where)
     if "CFF2" in tables:
         fail(where, "has CFF2 outlines, which the iPod's FreeType cannot read")
+    if any(tag in tables for tag in BITMAPS):
+        fail(where, "has embedded bitmaps; drop them, as pyftsubset does")
     missing = [tag for tag in REQUIRED if tag not in tables]
     outlines = "cff" if "CFF " in tables else "glyf" if "glyf" in tables else None
     if outlines == "glyf" and "loca" not in tables:
@@ -163,6 +197,8 @@ def check(data: bytes, where: str) -> dict:
         "outlines": outlines,
         "variable": "fvar" in tables,
         "bytes": len(data),
+        "hdmx": len(tables.get("hdmx", b"")),
+        "fixed_width": _fixed_width(tables, glyphs),
         "missing": {
             script: len([c for c in characters if c not in covered])
             for script, characters in REPERTOIRE.items()

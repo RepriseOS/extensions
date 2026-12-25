@@ -8,7 +8,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from rvt import assets, bitmaps, derive, rvtfile, style
+from rvt import assets, bitmaps, derive, fonts, rvtfile, style
 from rvt.catalog import Catalog
 from rvt.errors import fail
 
@@ -16,11 +16,12 @@ SCHEMA = 1
 # The header's metadata that theme.toml gives; the licence comes from
 # credits.toml.
 METADATA = ("version", "author", "repository")
-FONT = "font"
-THEME_KEYS = {"schema", "id", "name", *METADATA, FONT, *rvtfile.APPEARANCES}
-# The [font] keys: the regular font replaces Helvetica, the bold one
-# Helvetica Bold.
-FONT_KEYS = set(rvtfile.FONTS)
+FONTS = "fonts"
+THEME_KEYS = {"schema", "id", "name", *METADATA, FONTS, *rvtfile.APPEARANCES}
+# The [fonts] keys: the regular font replaces Helvetica, the bold one
+# Helvetica Bold; family names a font of the appearance extension.
+FAMILY = "family"
+FONT_KEYS = {FAMILY, *rvtfile.FONTS}
 FONT_SUFFIXES = (".ttf", ".otf")
 # Keys that belong in credits.toml.
 CREDITS_KEYS = ("license", "copyright", "notice", "license_files")
@@ -119,22 +120,31 @@ def load(folder: Path) -> dict:
     for key in rvtfile.APPEARANCES:
         if key in theme:
             check_keys(theme[key], APPEARANCE_KEYS, key)
-    if FONT in theme:
-        check_font(Path(folder), theme[FONT])
+    if FONTS in theme:
+        check_fonts(Path(folder), theme[FONTS])
     return theme
 
 
-def check_font(folder: Path, table) -> None:
-    """[font]: a regular font, and a bold one if the theme has it, each a
-    .ttf or .otf file inside the theme folder."""
-    check_keys(table, FONT_KEYS, FONT)
+def check_fonts(folder: Path, table) -> None:
+    """[fonts]: the family of a font the appearance extension ships, or a
+    regular font and a bold one if the theme has it, each a .ttf or .otf file
+    inside the theme folder."""
+    check_keys(table, FONT_KEYS, FONTS)
+    if FAMILY in table:
+        where = f"{FONTS}.{FAMILY}"
+        if len(table) > 1:
+            fail(where, "goes without regular and bold")
+        if table[FAMILY] not in fonts.BUNDLED:
+            known = ", ".join(fonts.BUNDLED) or "none"
+            fail(where, f"unknown font {table[FAMILY]!r}; known: {known}")
+        return
     if "regular" not in table:
-        fail(f"{FONT}.regular", "required; bold text needs a regular font beside it")
+        fail(f"{FONTS}.regular", "required; bold text needs a regular font beside it")
     root = folder.resolve()
     for key in rvtfile.FONTS:
         if key not in table:
             continue
-        where = f"{FONT}.{key}"
+        where = f"{FONTS}.{key}"
         value = table[key]
         if not isinstance(value, str) or not value:
             fail(where, "expected a path inside the theme folder")
@@ -414,7 +424,7 @@ def template(identifier: str, name: str) -> str:
         "# The theme's font, in light and dark; credit it as a [[part]] of",
         "# credits.toml. Text the iPod draws in Helvetica uses regular, bold",
         "# text uses bold. Without bold, bold text stays Helvetica Bold.",
-        f"# [{FONT}]",
+        f"# [{FONTS}]",
         '# regular = "fonts/Inter-Regular.ttf"',
         '# bold = "fonts/Inter-Bold.ttf"',
     ]
