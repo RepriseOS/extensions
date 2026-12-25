@@ -12,6 +12,7 @@
 #include "artwork.h"
 #include "jpeg.h"
 #include "osos-2.0.5.h"
+#include "rates.h"
 #include "rv_libc.h"
 #include "rv_media.h"
 
@@ -1278,24 +1279,25 @@ static uint32_t record_rate(uint32_t bits)
 /* The playback rate rv_accessory_status reports while digital audio is on;
  * 0 while it is off. */
 static uint32_t playing_rate;
+static uint8_t playing_rates;
 
 /* The rate the car hears for a track at `track` Hz (0 when unknown). While
  * digital audio is on it is the rate of the playback. Before, it is the rate
  * Apple's player picks: 32, 44.1 or 48 kHz, with 8 and 16 kHz at 32 kHz,
- * 11.025 and 22.05 kHz at 44.1 kHz, 12 and 24 kHz at 48 kHz. */
+ * 11.025 and 22.05 kHz at 44.1 kHz, 12 and 24 kHz at 48 kHz. pick_rate in
+ * main.c keeps it to the rates the car has. */
 static uint32_t playback_rate(uint32_t track, uint32_t fallback)
 {
     if (playing_rate >= 8000 && playing_rate <= 48000)
         return playing_rate;
     if (!track)
         return fallback;
-    if (track == 8000 || track == 16000)
-        return 32000;
+    uint32_t rate = track <= 32000 ? 32000 : track <= 44100 ? 44100 : 48000;
     if (track == 11025 || track == 22050)
-        return 44100;
+        rate = 44100;
     if (track == 12000 || track == 24000)
-        return 48000;
-    return track <= 32000 ? 32000 : track <= 44100 ? 44100 : 48000;
+        rate = 48000;
+    return rates_pick(playing_rates, rate);
 }
 
 /* Power_GetChargeState, as Battery Percentage reads it. */
@@ -1810,9 +1812,10 @@ static void free_idle(void **block, uint8_t *state)
 }
 
 void media_poll(int active, uint32_t connection, const struct iap2_session_summary *summary,
-                uint32_t playback)
+                uint32_t playback, uint8_t rates)
 {
     playing_rate = playback;
+    playing_rates = rates;
     uint32_t irq = rv_irq_save();
     uint32_t mask = actions;
     int has_seek = seek_valid;
