@@ -1,0 +1,14 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#pragma once
+
+#include "rv_api.h"
+#include "rv_sites.h"
+#include "rv_ui.h"
+
+/* One fix: the hooks it binds, all of them or none. */
+struct fix {
+    const struct rv_hook *hooks;
+    uint32_t count;
+};
+
+#define FIX(hooks_) {.hooks = (hooks_), .count = sizeof(hooks_) / sizeof((hooks_)[0])}
