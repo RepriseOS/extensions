@@ -41,7 +41,11 @@ Regenerate this page with `python3 tools/extension_bitmaps_doc.py`.
 | `music-recap` | `settings-music-recap` | 78x121 | mask8 | - | yes |
 | `night-shift` | `settings-night-shift` | 78x121 | mask8 | - | yes |
 | `playback-log` | `settings-playback-log` | 78x121 | mask8 | - | yes |
-| `reprise` | `settings-info` | 78x121 | mask8 | - | yes |
+| `reprise` | `apps` | 78x121 | mask8 | - | yes |
+| `reprise` | `extensions` | 78x121 | mask8 | - | yes |
+| `reprise` | `games` | 78x121 | mask8 | - | yes |
+| `reprise` | `repriseos` | 78x121 | mask8 | - | yes |
+| `reprise` | `themes` | 78x121 | mask8 | - | yes |
 | `scripts` | `settings-emoji` | 78x121 | mask8 | - | yes |
 | `sleep-timer` | `moon` | 11x11 | mask8 | - | no |
 | `sound-menu` | `settings-sound` | 78x121 | mask8 | - | yes |
