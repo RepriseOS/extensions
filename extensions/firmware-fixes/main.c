@@ -6,6 +6,8 @@
 #include "fix.h"
 
 static const struct fix *const fixes[] = {
+    &long_audio,
+    &fast_seek,
     NULL,
 };
 
