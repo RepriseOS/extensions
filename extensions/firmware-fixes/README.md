@@ -8,8 +8,9 @@ Fixes bugs and slowdowns that Apple's firmware has on its own. Each fix is a fil
 | Fast seek | Seeks in AAC and Apple Lossless files jump close to the target. The stock player steps through every sample on the way. A jump of several hours takes it seconds and many disk reads. Files with more than one edit list entry, or with changing frame lengths before the target, seek the stock way. |
 | Now Playing events | Volume, rating and shuffle changes on Now Playing take less work. The stock player reloads the screen's button actions for each change. |
 | Idle clock backlight | Waking from the Now Playing idle clock, the screen lights up once Now Playing is back. The stock player lights the clock's white page first. |
+| Artwork reflection | Cover Flow and Now Playing reflections draw faster. They look the same. |
 
-RepriseOS releases before API 2.42 run only Long audio and Fast seek.
+RepriseOS releases before API 2.42 run only Long audio and Fast seek. Those releases speed up reflections themselves.
 
 | | |
 |---|---|
