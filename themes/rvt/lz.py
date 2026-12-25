@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""The lz codec of the RepriseOS core: the bit layout in payload/rvx/compression.c,
-which the appearance extension decodes on the iPod. A copy of lz_encode and
-lz_decode in rvx-sdk/rvx.py; tests/test_bitmaps.py pins the stream of a
-known input so the two copies cannot drift apart unnoticed.
+"""The lz codec of the RepriseOS core: the bit layout in
+core/runtime/loader/compression.c, which the appearance extension decodes on the
+iPod. A copy of lz_encode and lz_decode in rvx-sdk/rvx.py; tests/test_bitmaps.py
+pins the stream of a known input so the two copies cannot drift apart unnoticed.
 
 Groups of a flag byte and up to 8 items, bit 0 first. A clear bit is a literal
 byte. A set bit is a match of two bytes, LLLLDDDD DDDDDDDD: it copies L + 3
