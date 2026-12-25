@@ -64,6 +64,7 @@ Every codec uses the included [Codec library](extensions/codec/).
 | [Night Shift](extensions/night-shift/) | Warms the display, by hand or from sunset to sunrise. Its row sits in the Appearance menu when that extension runs. |
 | [Scripts](extensions/scripts/) | Shows Hebrew and emoji in menus and song titles. Choose 3D, 2D or monochrome emoji. [Languages](extensions/languages/) adds Hebrew to Settings > Language. |
 | [Sound Menu](extensions/sound-menu/) | Adds Settings > Sound with Apple's Volume Limit, EQ and Sound Check rows and the audio extensions' rows after them. |
+| [USB Audio In](extensions/usb-audio-in/) | Plays a computer's audio through the headphone jack over USB. Settings > Computer picks Ask, Disk or USB Audio for a plugged-in computer. |
 | [USB Debug](extensions/usb-debug/) | Lets a computer inspect and control the iPod over USB with `reprise debug`, for developers. Its Debugging row in Settings turns it on. Its Disk Mode row lets the iPod sync while Debugging is on. |
 
 ## Libraries

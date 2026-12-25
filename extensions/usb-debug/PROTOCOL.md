@@ -32,7 +32,7 @@ Vendor control requests to the device (IN bmRequestType 0xC0, OUT 0x40), all lit
 | 0xE7 EXTENSION_RESULT | IN | 0 / 0 | {state (0 none, 1 pending, 2 done), rv_result} |
 | 0xE8 DISK_MODE | OUT | 1 on, 0 off / 0 | at the next UI timer tick, sets Disk Mode as Settings > USB Debug does. While on, a connected computer can mount the iPod |
 
-INFO: "RVUD", protocol version u16 (2), pad, firmware id, core build, maximum transfer, display pipe base, Apple heap total and free bytes, address of the core's extension list head, u16 offsets of next, owner, file (the extension id), live, peak and failure in a core extension record, the clock rate in Hz, the address of EXTENSION's name buffer, then flags. Bit 0 is set while a connected computer can mount the iPod: Disk Mode is on, or another extension holds the disk client's yield.
+INFO: "RVUD", protocol version u16 (2), pad, firmware id, core build, maximum transfer, display pipe base, Apple heap total and free bytes, address of the core's extension list head, u16 offsets of next, owner, file (the extension id), live, peak and failure in a core extension record, the clock rate in Hz, the address of EXTENSION's name buffer, then flags. Bit 0 is set while USB Debug does not keep the disk on the iPod: Disk Mode is on, a computer had the disk when Disk Mode was turned off, or another extension holds the disk.
 
 ## Host sequencing
 

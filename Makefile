@@ -7,7 +7,8 @@ extensions := album-artists appearance balance bass-enhancement battery-percenta
               fast-seek fatigue-reduction file-info flac folder-sync hires-wav homebrew \
               iap-auth-bypass iap2 languages library-sorting long-audio-fix \
               music-recap night-shift opus playback-log playback-queue progress-indicator \
-              scripts sleep-timer sound-menu surround usb-debug vorbis wavpack
+              scripts sleep-timer sound-menu surround usb-audio-in usb-debug vorbis \
+              wavpack
 
 .PHONY: all $(extensions)
 all: $(extensions) $(OUT)/assets.json
@@ -61,6 +62,9 @@ check: check-credits
 	$(CC) $(TEST_FLAGS) $(call text_flags,playback-log) extensions/playback-log/test.c \
 	    -o "$(OUT)/test-playback-log"
 	"$(OUT)/test-playback-log"
+	$(CC) $(TEST_FLAGS) extensions/usb-audio-in/test.c extensions/usb-audio-in/uac.c \
+	    -o "$(OUT)/test-usb-audio-in"
+	"$(OUT)/test-usb-audio-in"
 
 # The NOTICE and LICENSE files beside each credits.toml are generated from it.
 # `make credits` writes them; `make check-credits` fails when one differs.

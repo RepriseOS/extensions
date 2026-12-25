@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="94" height="101" viewBox="0 0 94 101">
+  <!-- The disc sits 7 rows down, where the stock Connected icon's disc sits. -->
+  <defs>
+    <linearGradient id="disc" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.02" stop-color="#fff7d6"/>
+      <stop offset="0.10" stop-color="#ffefbd"/>
+      <stop offset="0.17" stop-color="#ffe394"/>
+      <stop offset="0.28" stop-color="#ffcb63"/>
+      <stop offset="0.33" stop-color="#f7ae31"/>
+      <stop offset="0.37" stop-color="#f7a218"/>
+      <stop offset="0.41" stop-color="#ef9608"/>
+      <stop offset="0.45" stop-color="#e78a00"/>
+      <stop offset="0.50" stop-color="#de8600"/>
+      <stop offset="0.58" stop-color="#d67d00"/>
+      <stop offset="0.79" stop-color="#e78200"/>
+      <stop offset="0.86" stop-color="#ef8600"/>
+      <stop offset="0.92" stop-color="#ef9200"/>
+      <stop offset="0.96" stop-color="#ef9a18"/>
+      <stop offset="1" stop-color="#e79e31"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.3" stop-color="#f7aa3a" stop-opacity="0"/>
+      <stop offset="0.55" stop-color="#efa030" stop-opacity="0.8"/>
+      <stop offset="1" stop-color="#e79e31" stop-opacity="0.9"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.5" stop-color="#5a3c14" stop-opacity="0"/>
+      <stop offset="0.85" stop-color="#5a3c14" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#5a3c14" stop-opacity="0.2"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(0 7)">
+    <circle cx="47" cy="47" r="46.75" fill="url(#disc)"/>
+    <circle cx="47" cy="47" r="44.75" fill="none" stroke="url(#rim)" stroke-width="3"/>
+    <circle cx="47" cy="47" r="46.4" fill="none" stroke="url(#edge)" stroke-width="0.8"/>
+    <!-- Cupertino Icons U+F6BB, MIT. See LICENSE.cupertino-icons. -->
+    <path fill="black" d="M22.88 61.20Q21.00 61.20 21.00 59.44V45.47Q21.00 35.50 28.10 29.16Q35.20 22.82 46.12 22.82H47.88Q58.80 22.82 65.90 29.16Q73.00 35.50 73.00 45.47V59.44Q73.00 61.20 71.12 61.20H69.83Q69.13 61.20 69.13 60.62V46.41Q69.13 37.49 63.02 32.09Q56.92 26.69 47.06 26.69Q37.20 26.69 31.04 32.09Q24.87 37.49 24.87 46.41V60.62Q24.87 61.20 24.29 61.20ZM30.16 71.18Q27.57 71.18 27.57 68.60V53.81Q27.57 51.23 30.16 51.23H32.50Q37.32 51.23 37.32 55.80V66.60Q37.32 71.18 32.50 71.18ZM61.50 71.18Q56.68 71.18 56.68 66.60V55.80Q56.68 51.23 61.50 51.23H63.96Q66.54 51.23 66.54 53.81V68.60Q66.54 71.18 63.96 71.18Z"/>
+  </g>
+</svg>

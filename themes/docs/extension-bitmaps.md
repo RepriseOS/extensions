@@ -45,4 +45,6 @@ Regenerate this page with `python3 tools/extension_bitmaps_doc.py`.
 | `sleep-timer` | `moon` | 11x11 | mask8 | - | no |
 | `sound-menu` | `settings-sound` | 78x121 | mask8 | - | yes |
 | `surround` | `settings-surround` | 78x121 | mask8 | - | yes |
+| `usb-audio-in` | `settings-computer` | 78x121 | mask8 | - | yes |
+| `usb-audio-in` | `status-headphones` | 94x101 | bgra8888 | - | no |
 | `usb-debug` | `settings-usb-debug` | 78x121 | mask8 | - | yes |
