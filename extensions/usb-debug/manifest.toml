@@ -1,11 +1,11 @@
 id = "usb-debug"
 name = "USB Debug"
 description = "Developer tool. Lets a computer inspect and control the iPod over USB while music plays. Turn on Debugging in its Settings menu."
-version = "0.2.1"
+version = "0.2.2"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.12"
+api = "2.41"
 stability = "beta"
 category = "system"
 
