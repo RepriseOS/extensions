@@ -173,6 +173,8 @@ Screens RepriseOS draws itself use `dim`, `paragraph`, `fill`, `separator` and `
 
 Characters a font lacks draw in Helvetica. The compiler warns when a font lacks any of Basic Latin. It notes the Latin-1, Latin Extended-A, Greek, Cyrillic and punctuation characters of Apple's languages it lacks. Chinese, Japanese and Korean always draw in Apple's CJK fonts.
 
+Text in the font sits where Helvetica's would: the font takes Helvetica's ascent, descent and line height at every size. Glyphs taller than Helvetica's can be cut off at the top of a row.
+
 The iPod reads the font from the theme file while it builds glyphs, and the file stays on disk. Settings > Appearance > Font switches between the theme's font and Helvetica. Credit the font as a `[[part]]` of `credits.toml` with its licence file, such as `OFL-1.1` and the font's `OFL.txt`.
 
 A font subset to the characters the theme needs makes a smaller file:

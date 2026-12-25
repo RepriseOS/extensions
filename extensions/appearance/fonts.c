@@ -171,6 +171,30 @@ int fonts_file(const char *path)
     return -1;
 }
 
+/* Theme face `face` takes the line metrics of Apple's Helvetica at `path`,
+ * scaled to its own units per em: FT_Set_Char_Size makes the size's ascent
+ * and descent from them, ScalableFont_Init places every baseline by those,
+ * and it takes the line gap as max_advance_height less height. */
+static void helvetica_metrics(void *library, const char *path, void *face)
+{
+    void *stock;
+    if (FT_New_Face(library, path, 0, &stock))
+        return;
+    int32_t from = RV_FIELD(stock, FT_Face_units_per_EM, uint16_t);
+    int32_t to = RV_FIELD(face, FT_Face_units_per_EM, uint16_t);
+    if (from && to) {
+        RV_FIELD(face, FT_Face_ascender, int16_t) =
+            (int16_t)(RV_FIELD(stock, FT_Face_ascender, int16_t) * to / from);
+        RV_FIELD(face, FT_Face_descender, int16_t) =
+            (int16_t)(RV_FIELD(stock, FT_Face_descender, int16_t) * to / from);
+        RV_FIELD(face, FT_Face_height, int16_t) =
+            (int16_t)(RV_FIELD(stock, FT_Face_height, int16_t) * to / from);
+        RV_FIELD(face, FT_Face_max_advance_height, int16_t) =
+            (int16_t)(RV_FIELD(stock, FT_Face_max_advance_height, int16_t) * to / from);
+    }
+    FT_Done_Face(stock);
+}
+
 /* The theme's font `font` opened as `*face`; 0 when the theme lacks it or
  * FreeType refuses it. */
 static int open_theme_font(void *library, int font, void **face)
@@ -200,6 +224,7 @@ static int open_theme_font(void *library, int font, void **face)
     /* FreeType closes the stream of a failed open. stream_close frees it. */
     if (FT_Open_Face(library, args, 0, face))
         return 0;
+    helvetica_metrics(library, helvetica_path[font], *face);
     drawing = 1;
     boot_crc = crc;
     return 1;
