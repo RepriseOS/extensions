@@ -9,13 +9,14 @@ The iPod picks the protocol on each plug-in:
 - An accessory that asks for iAP2 gets iAP2.
 - An accessory that asks for iAP2 and then stalls gets Apple's iAP1. The stall is a missing reply, authentication or identification. To switch, the iPod restarts its USB connection for half a second. The cable stays plugged in.
 - An accessory that speaks only iAP1 gets Apple's iAP1, as without the extension.
-- A computer mounts the iPod and syncs as usual.
+- A car that opens the iPod as a disk and then asks for a phone, as UConnect head units do, gets the iPod without the disk. The iPod restarts its USB connection for half a second. The disk is back at the next plug-in.
+- A computer mounts the iPod and syncs as usual. The iPod shows the disk screen once the computer uses the disk.
 
 When an accessory sends nothing the iPod understands, the iPod shows "Accessory Not Connected" once per plug-in. Don't Show turns the dialog off until Reset All Settings.
 
-The log in `/Reprise/Logs/iap2/` names the protocol of each connection. When an iAP2 connection ends, the log holds a report and the connection's trace. The report names the accessory and lists what the link, the session, the audio and USB did. The trace lists the USB events and the iAP2 packets and messages, each with the iPod's time of day. It holds the first 192 and the last 320 events of a connection. For an accessory that stalled or stayed silent, the log holds the trace and the step that failed. The Logging switch on the extension's page in Settings > Extensions turns the log off.
+The log in `/Reprise/Logs/iap2/` names the protocol of each connection. When an iAP2 connection ends, the log holds a report and the connection's trace. The report names the accessory and lists what the link, the session, the audio and USB did. The trace lists the USB events and the iAP2 packets and messages, each with the iPod's time of day. It holds the first 192 and the last 320 events of a connection. For an accessory that stalled or stayed silent, the log holds the trace and the step that failed. It also holds the first 48 USB requests of the plug-in, which show how a car opened the iPod. Every plug-in that ends without iAP leaves these requests in the log, a computer's included. The Logging switch on the extension's page in Settings > Extensions turns the log off.
 
-The USB device descriptor reports USB 2.10 with a BOS descriptor, as Mercedes head units expect. Vendor request 0x53 is answered, as UConnect head units expect.
+The USB device descriptor reports USB 2.10 with a BOS descriptor, as Mercedes head units expect. Vendor request 0x53 is answered with four zero bytes, as UConnect head units expect.
 
 ## Limits
 

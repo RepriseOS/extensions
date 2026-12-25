@@ -14,10 +14,12 @@
 #include "link.h"
 #include "media.h"
 #include "osos-2.0.5.h"
+#include "requests.h"
 #include "route.h"
 #include "rv_accessory.h"
 #include "rv_api.h"
 #include "rv_libc.h"
+#include "rv_sites.h"
 #include "rv_ui.h"
 #include "session.h"
 #include "trace.h"
@@ -27,6 +29,7 @@ enum {
     POLL_MS = 50,
     LOG_LINE = 160,
     LOG_FLUSH_BYTES = 2048,
+    QUIET_US = 5000000,
 };
 
 static const uint8_t detect[IAP2_PROBE_LEN] = {0xff, 0x55, 0x02, 0x00, 0xee, 0x10};
@@ -61,8 +64,11 @@ static struct report ended;
 static uint8_t ended_pending;
 
 /* UI task. */
-static uint8_t audio_on, logged_route;
+static uint8_t audio_on, logged_route, usb_restarting;
+static uint8_t reached; /* this plug ran iAP2 or iAP1, or log_route told why not */
 static uint32_t logged_connection;
+static uint32_t busy_us; /* the last poll with the cable in or a new request */
+static uint32_t seen_requests;
 
 static uint32_t clock_us(void)
 {
@@ -293,12 +299,13 @@ static const struct rv_accessory_callbacks callbacks = {on_event, on_received, o
 
 /* iPod identity and descriptors, which a computer syncs with; USB 2.10 with
  * BOS for the cars that ask for it; vendor request 0x53 answered with four
- * zero bytes, as UConnect head units expect. */
+ * zero bytes, as UConnect head units expect. UConnect asks after it selected
+ * the disk configuration, and takes the HID one only when no disk is offered. */
 static const struct rv_accessory_config config = {
     .struct_size = sizeof config,
     .transport = RV_ACCESSORY_USB_HID,
     .identity = RV_ACCESSORY_IDENTITY_IPOD,
-    .flags = RV_ACCESSORY_USB_210,
+    .flags = RV_ACCESSORY_USB_210 | RV_ACCESSORY_SWITCH_ON_VENDOR,
     .vendor_count = 1,
     .claims =
         {
@@ -312,17 +319,49 @@ static const struct rv_accessory_config config = {
 
 /* ---- UI task ---- */
 
+/* The trace clock and the time of day, read together. */
+struct log_clock {
+    uint32_t now, day_ms;
+};
+
+static struct log_clock log_clock(void)
+{
+    uint32_t clock[6];
+    GameSystem_GetDateTime(clock);
+    return (struct log_clock){clock_us() / 1000,
+                              ((clock[2] * 60 + clock[1]) * 60 + clock[0]) * 1000};
+}
+
+/* The requests the host started the plug with. Those that come in while the
+ * log goes to the disk start a new list. */
+static void log_requests(void)
+{
+    static struct request taken[REQUESTS];
+    char stamp[16], line[LOG_LINE];
+    struct log_clock t = log_clock();
+    /* One step: each request taken has its time of day. */
+    uint32_t irq = rv_irq_save();
+    requests_date(t.now, t.day_ms);
+    uint32_t count = requests_take(taken);
+    rv_irq_restore(irq);
+    for (uint32_t i = 0; i < count && i < REQUESTS; i++) {
+        trace_stamp(0, stamp, sizeof stamp, 0, taken[i].day_ms);
+        requests_format(&taken[i], line, sizeof line);
+        if (rv_log_debug(self, "%s %s", stamp, line) >= LOG_FLUSH_BYTES)
+            rv_log_flush(self);
+    }
+    if (count > REQUESTS)
+        rv_log_debug(self, "[%lu more USB requests]", (unsigned long)(count - REQUESTS));
+}
+
 /* The connection's trace, in parts the log buffer holds. */
 static void log_trace(void)
 {
     struct trace_entry e;
     char line[LOG_LINE];
-    uint32_t clock[6];
-    GameSystem_GetDateTime(clock);
-    uint32_t now = clock_us() / 1000;
-    uint32_t day_ms = ((clock[2] * 60 + clock[1]) * 60 + clock[0]) * 1000;
+    struct log_clock t = log_clock();
     for (uint32_t seq = trace_first(); trace_get(&seq, &e);) {
-        trace_format(&e, line, sizeof line, now, day_ms);
+        trace_format(&e, line, sizeof line, t.now, t.day_ms);
         if (rv_log_debug(self, "%s", line) >= LOG_FLUSH_BYTES)
             rv_log_flush(self);
     }
@@ -390,14 +429,57 @@ static void log_route(uint8_t route, uint8_t stall, uint8_t failure, char names[
     } else if (route == ROUTE_IAP1) {
         rv_log_warn(self, "iAP1 after iAP2 stalled: %s", route_why_text(stall));
         log_car(names);
+        log_requests();
         log_trace();
     } else {
         rv_log_error(self, "The accessory stayed silent: %s", route_why_text(failure));
         if (stall != WHY_NONE)
             rv_log_error(self, "iAP2 stalled before: %s", route_why_text(stall));
         log_car(names);
+        log_requests();
         log_trace();
     }
+    rv_log_flush(self);
+}
+
+/* The iPod owns its disk. In disk mode the computer does. */
+static int disk_is_ours(void)
+{
+    return !RV_FIELD(App, App_in_disk_mode, uint8_t) &&
+           RV_FIELD(App, App_disk_mode_state, uint8_t) == DiskModeState_Idle &&
+           RV_FIELD(StorageArbiter_Get(), StorageArbiter_owner, void *) == (void *)DiskClient;
+}
+
+/* The requests of a plug without iAP go to the log QUIET_US after the cable
+ * came out and the last request arrived: the write holds the UI task while the
+ * disk spins up, and a car may connect again at once. The first requests of a
+ * plug come before the iPod reports power. */
+static void follow_requests(uint8_t route)
+{
+    requests_record(rv_setting_get_int(self, RV_SETTING_KEY_LOGGING) != 0);
+    reached |= route == ROUTE_IAP2_UP || route == ROUTE_IAP1 || route == ROUTE_FAILED;
+    uint32_t now = clock_us(), count = requests_count();
+    int new = count != seen_requests;
+    seen_requests = count;
+    if (new && count) {
+        struct log_clock t = log_clock();
+        requests_date(t.now, t.day_ms);
+    }
+    if (Power_IsExternalPowerConnected() || !disk_is_ours()) {
+        busy_us = now;
+        return;
+    }
+    if (new)
+        busy_us = now;
+    if (reached) {
+        requests_clear();
+        reached = 0;
+        return;
+    }
+    if (!count || now - busy_us < QUIET_US)
+        return;
+    rv_log_info(self, "Unplugged before iAP was up, as after a computer. USB requests:");
+    log_requests();
     rv_log_flush(self);
 }
 
@@ -442,6 +524,7 @@ static void poll(void *arg)
 
     if (reconnect) {
         int started = rv_accessory_reconnect(self, accessory) == RV_OK;
+        usb_restarting = (uint8_t)started;
         irq = rv_irq_save();
         route_reconnecting(&state, clock_us(), started);
         rv_irq_restore(irq);
@@ -455,6 +538,9 @@ static void poll(void *arg)
 
     struct rv_accessory_status usb;
     rv_accessory_status(self, accessory, &usb);
+    if (usb.restarting && !usb_restarting)
+        rv_log_info(self, "Accessory asked for a phone: USB restarts without the disk");
+    usb_restarting = usb.restarting;
     media_poll(route == ROUTE_IAP2_UP, c, &s, usb.audio ? usb.sample_rate : 0);
     follow_audio();
 
@@ -464,6 +550,7 @@ static void poll(void *arg)
         logged_route = route;
         logged_connection = c;
     }
+    follow_requests(route);
     if (show && !rv_setting_get_int(self, KEY_QUIET))
         rv_ui_push(self, "failed", NULL);
 }
@@ -505,8 +592,14 @@ static void unload(void)
     media_free();
 }
 
+static const struct rv_hook hooks[] = {
+    RV_HOOK_FILTER(RV_SITE_USB_DispatchControlRead_call, requests_on_read),
+    RV_HOOK_FILTER(RV_SITE_USB_DispatchNoDataRequest_call, requests_on_no_data),
+};
+
 static const struct rv_descriptor descriptor = {
     .size = sizeof descriptor,
+    RV_HOOKS(hooks),
     RV_SETTINGS(settings),
     RV_SCREENS(screens),
     .unload = unload,
@@ -523,5 +616,7 @@ const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
         poll_timer = rv_timer_start(self, POLL_MS, 1, poll, NULL);
     else
         accessory = NULL;
+    /* The restart that open starts is no request of the accessory. */
+    usb_restarting = 1;
     return &descriptor;
 }

@@ -47,8 +47,12 @@ void trace_messages(enum trace_kind kind, const uint8_t *payload, size_t bytes);
 uint32_t trace_first(void);
 int trace_get(uint32_t *seq, struct trace_entry *entry);
 
-/* One entry as text, stamped with the time of day: `now_ms` is the trace
- * clock and `now_day_ms` the time of day, both read at the same moment. */
+/* The time of day of `ms` on the trace clock, as 14:32:07.500. `now_ms` is
+ * the trace clock and `now_day_ms` the time of day, both read at the same
+ * moment. */
+void trace_stamp(uint32_t ms, char *out, uint32_t capacity, uint32_t now_ms, uint32_t now_day_ms);
+
+/* One entry as text after its trace_stamp. */
 void trace_format(const struct trace_entry *entry, char *out, uint32_t capacity, uint32_t now_ms,
                   uint32_t now_day_ms);
 

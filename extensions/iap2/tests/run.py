@@ -20,6 +20,7 @@ TESTS = {
     "jpeg": ["jpeg.c"],
     "route": ["route.c"],
     "audi": ["session.c", "control.c", "link.c", "protocol.c"],
+    "requests": ["requests.c", "$SDK/rv_libc.c"],
     "trace": ["trace.c", "route.c", "$SDK/rv_libc.c"],
 }
 

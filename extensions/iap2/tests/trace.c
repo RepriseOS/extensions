@@ -66,6 +66,10 @@ static void time_of_day(void)
     e.ms = 4294967u - 1000;
     trace_format(&e, line, sizeof line, 500, 1000);
     assert(!strcmp(line, "23:59:59.500 USB inactive"));
+    /* An event that came in after the clock was read. */
+    e.ms = 520;
+    trace_format(&e, line, sizeof line, 500, 1000);
+    assert(!strcmp(line, "00:00:01.000 USB inactive"));
     printf("ok   events carry the time of day\n");
 }
 
