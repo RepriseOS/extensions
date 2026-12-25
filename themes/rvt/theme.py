@@ -16,7 +16,12 @@ SCHEMA = 1
 # The header's metadata that theme.toml gives; the licence comes from
 # credits.toml.
 METADATA = ("version", "author", "repository")
-THEME_KEYS = {"schema", "id", "name", *METADATA, *rvtfile.APPEARANCES}
+FONT = "font"
+THEME_KEYS = {"schema", "id", "name", *METADATA, FONT, *rvtfile.APPEARANCES}
+# The [font] keys: the regular font replaces Helvetica, the bold one
+# Helvetica Bold.
+FONT_KEYS = set(rvtfile.FONTS)
+FONT_SUFFIXES = (".ttf", ".otf")
 # Keys that belong in credits.toml.
 CREDITS_KEYS = ("license", "copyright", "notice", "license_files")
 APPEARANCE_KEYS = {
@@ -40,7 +45,6 @@ RENDERING = {
 MENU_COVERS_DEFAULT = "menu_covers_default"
 # Named so authors get a precise answer instead of "unknown key".
 UNSUPPORTED = {
-    "fonts": "custom fonts",
     "layouts": "layout overrides",
     "metrics": "metric overrides",
     "animations": "animations",
@@ -115,7 +119,32 @@ def load(folder: Path) -> dict:
     for key in rvtfile.APPEARANCES:
         if key in theme:
             check_keys(theme[key], APPEARANCE_KEYS, key)
+    if FONT in theme:
+        check_font(Path(folder), theme[FONT])
     return theme
+
+
+def check_font(folder: Path, table) -> None:
+    """[font]: a regular font, and a bold one if the theme has it, each a
+    .ttf or .otf file inside the theme folder."""
+    check_keys(table, FONT_KEYS, FONT)
+    if "regular" not in table:
+        fail(f"{FONT}.regular", "required; bold text needs a regular font beside it")
+    root = folder.resolve()
+    for key in rvtfile.FONTS:
+        if key not in table:
+            continue
+        where = f"{FONT}.{key}"
+        value = table[key]
+        if not isinstance(value, str) or not value:
+            fail(where, "expected a path inside the theme folder")
+        path = (folder / value).resolve()
+        if Path(value).is_absolute() or not path.is_relative_to(root):
+            fail(where, "expected a path inside the theme folder")
+        if path.suffix.lower() not in FONT_SUFFIXES:
+            fail(where, "expected a .ttf or .otf file")
+        if not path.is_file():
+            fail(where, f"{value} not found")
 
 
 # Colours, accents and rendering
@@ -381,6 +410,13 @@ def template(identifier: str, name: str) -> str:
         "# .toml for Apple's bitmaps, <appearance>/extensions/<extension-id>/",
         "# <asset>.png for the bitmaps of extensions (rvt catalog list",
         "# --extensions), <appearance>/reprise/<asset>.png for the core's own.",
+        "",
+        "# The theme's font, in light and dark; credit it as a [[part]] of",
+        "# credits.toml. Text the iPod draws in Helvetica uses regular, bold",
+        "# text uses bold. Without bold, bold text stays Helvetica Bold.",
+        f"# [{FONT}]",
+        '# regular = "fonts/Inter-Regular.ttf"',
+        '# bold = "fonts/Inter-Bold.ttf"',
     ]
     for appearance in rvtfile.APPEARANCES:
         defaults = style.COLOR_DEFAULTS[appearance]

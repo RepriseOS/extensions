@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""The .rvt file: header, appearance packs, notice and licence text.
+"""The .rvt file: header, appearance packs, notice, licence text and fonts.
 
 Every constant comes from rvt/data/rvt.h. The appearance extension builds
 against the same header.
@@ -100,6 +100,9 @@ LICENSE_BYTES = DEFINES["RVT_LICENSE_BYTES"]
 REPOSITORY_BYTES = DEFINES["RVT_REPOSITORY_BYTES"]
 NOTICE_MAX = DEFINES["RVT_NOTICE_MAX"]
 LICENSE_TEXT_MAX = DEFINES["RVT_LICENSE_TEXT_MAX"]
+FONT_MAX = DEFINES["RVT_FONT_MAX"]
+# The fonts in file order: the one for Helvetica, then Helvetica Bold.
+FONTS = ("regular", "bold")
 PACK_HEADER_BYTES = DEFINES["RVT_PACK_HEADER_BYTES"]
 APPEARANCES = {
     "light": DEFINES["RVT_APPEARANCE_LIGHT"],
@@ -155,6 +158,7 @@ HEADER = struct.Struct(
     f"<4sHH{FINGERPRINT_BYTES}sIIIIII{ID_BYTES}s{NAME_BYTES}s"
     f"{THEME_VERSION_BYTES}s{AUTHOR_BYTES}s{LICENSE_BYTES}s{REPOSITORY_BYTES}s"
     "IIIIII"
+    "IIIIII"
 )
 HEADER_OFFSETS = (
     DEFINES["RVT_HEADER_MAGIC"],
@@ -179,6 +183,12 @@ HEADER_OFFSETS = (
     DEFINES["RVT_HEADER_LICENSE_TEXT_OFFSET"],
     DEFINES["RVT_HEADER_LICENSE_TEXT_BYTES"],
     DEFINES["RVT_HEADER_LICENSE_TEXT_CRC"],
+    DEFINES["RVT_HEADER_FONT_REGULAR_OFFSET"],
+    DEFINES["RVT_HEADER_FONT_REGULAR_BYTES"],
+    DEFINES["RVT_HEADER_FONT_REGULAR_CRC"],
+    DEFINES["RVT_HEADER_FONT_BOLD_OFFSET"],
+    DEFINES["RVT_HEADER_FONT_BOLD_BYTES"],
+    DEFINES["RVT_HEADER_FONT_BOLD_CRC"],
 )
 CRC_OFFSET = DEFINES["RVT_HEADER_CRC"]
 # A pack header in RVT_PACK_* order: body bytes, record count, body CRC,
@@ -337,10 +347,12 @@ def encode_file(
     metadata: dict,
     license_text: bytes,
     notice: bytes | None = None,
+    fonts: dict[str, bytes] | None = None,
 ) -> bytes:
     """A complete .rvt: packs maps an appearance name to (body, record count,
     extension bitmap count), metadata a key of METADATA to its string; the
-    notice, when given, and the licence text follow the packs."""
+    notice, when given, the licence text and the fonts, a name of FONTS to
+    the file's bytes, follow the packs."""
     if len(fingerprint) != FINGERPRINT_BYTES:
         raise ValueError(f"fingerprint must be {FINGERPRINT_BYTES} bytes")
     check_id(identifier)
@@ -364,8 +376,18 @@ def encode_file(
         raise ValueError(f"notice: expected 1 to {NOTICE_MAX} bytes")
     if not 0 < len(license_text) <= LICENSE_TEXT_MAX:
         raise ValueError(f"license text: expected 1 to {LICENSE_TEXT_MAX} bytes")
+    fonts = fonts or {}
+    if fonts.keys() - set(FONTS):
+        raise ValueError(
+            f"fonts: unknown font {sorted(fonts.keys() - set(FONTS))[0]!r}"
+        )
+    if "bold" in fonts and "regular" not in fonts:
+        raise ValueError("fonts: a bold font needs a regular one")
+    for key, font in fonts.items():
+        if not 0 < len(font) <= FONT_MAX:
+            raise ValueError(f"{key} font: expected 1 to {FONT_MAX} bytes")
     texts = []
-    for text in (notice, license_text):
+    for text in (notice, license_text, *(fonts.get(key) for key in FONTS)):
         if text is None:
             texts.append((0, 0, 0))
             continue
@@ -389,8 +411,7 @@ def encode_file(
         identifier.encode("ascii"),
         name.encode(),
         *(metadata[key].encode() for key in METADATA),
-        *texts[0],
-        *texts[1],
+        *(field for text in texts for field in text),
     )
     struct.pack_into("<I", header, CRC_OFFSET, zlib.crc32(header))
     return bytes(header) + bytes(data)
@@ -431,7 +452,8 @@ def decode_header(data: bytes) -> dict:
         text_offset,
         text_bytes,
         text_crc,
-    ) = HEADER.unpack_from(data)
+    ) = HEADER.unpack_from(data)[: -3 * len(FONTS)]
+    raw_fonts = HEADER.unpack_from(data)[-3 * len(FONTS) :]
     if magic != MAGIC:
         raise ValueError(f"header: bad magic {magic!r}")
     if version != VERSION:
@@ -462,12 +484,17 @@ def decode_header(data: bytes) -> dict:
         packs[appearance] = (offset, size)
         expected = align(offset + size)
     texts = {}
-    for key, offset, size, crc, limit in (
+    sections = [
         ("notice", notice_offset, notice_bytes, notice_crc, NOTICE_MAX),
         ("license_text", text_offset, text_bytes, text_crc, LICENSE_TEXT_MAX),
-    ):
+    ]
+    for index, key in enumerate(FONTS):
+        sections.append(
+            (f"{key}_font", *raw_fonts[3 * index : 3 * index + 3], FONT_MAX)
+        )
+    for key, offset, size, crc, limit in sections:
         where = key.replace("_", " ")
-        if key == "notice" and not (offset or size or crc):
+        if key != "license_text" and not (offset or size or crc):
             texts[key] = None
             continue
         if offset != expected or not 0 < size <= limit:
@@ -477,6 +504,8 @@ def decode_header(data: bytes) -> dict:
             raise ValueError(f"{where}: CRC-32 mismatch")
         texts[key] = text
         expected = align(offset + size)
+    if texts["bold_font"] is not None and texts["regular_font"] is None:
+        raise ValueError("header: a bold font needs a regular one")
     if len(data) != expected:
         raise ValueError(f"file: expected {expected} bytes, got {len(data)}")
     metadata = {

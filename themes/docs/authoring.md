@@ -35,6 +35,10 @@ version = "1.0"         # up to 31 printable ASCII characters
 author = "Your Name"      # up to 63 UTF-8 bytes
 repository = "https://github.com/you/themes"  # an https:// URL of up to 167 characters
 
+[font]                  # optional, for light and dark; see Font
+regular = "fonts/Inter-Regular.ttf"
+bold = "fonts/Inter-Bold.ttf"
+
 [light]
 menu_covers_default = true  # the Menu Covers setting until the listener chooses one
 
@@ -64,7 +68,7 @@ solid_coverage = ["Settings_AppleLogo_Image"]
 
 `version`, `author` and `repository` are required. The compiler writes them into the file's header. One repository can hold several themes.
 
-Declare `[light]`, `[dark]` or both. For a missing appearance the iPod keeps Classic, and turning Dark Mode on with a light-only theme says the theme has no dark appearance. Unknown keys are rejected. `fonts`, `layouts`, `metrics`, `animations`, `sounds`, `strings` and `wallpapers` are rejected as unsupported.
+Declare `[light]`, `[dark]` or both. For a missing appearance the iPod keeps Classic, and turning Dark Mode on with a light-only theme says the theme has no dark appearance. Unknown keys are rejected. `layouts`, `metrics`, `animations`, `sounds`, `strings` and `wallpapers` are rejected as unsupported.
 
 ### Colour roles
 
@@ -162,6 +166,20 @@ Stock blue art for selection, focus and progress that the theme leaves stock is 
 Stock white art of highlighted rows that the theme leaves stock and untinted takes `on_accent` while `on_accent` differs from white. This covers the submenu chevron, the Settings checkmark, the playing and video icons, the Genius icons, the Genius slider icon and the podcast new-item dots.
 
 Screens RepriseOS draws itself use `dim`, `paragraph`, `fill`, `separator` and `accent_wash` for their greys and the selected cell. They draw the highlighted row or the cell being edited on the lists' selection bar with `on_accent` text, and use `accent_text` for accent text.
+
+### Font
+
+`[font]` gives the theme a font for both appearances. `regular` draws the text the iPod draws in Helvetica. `bold`, which needs `regular`, draws the text in Helvetica Bold. Without `bold`, bold text stays Helvetica Bold. Each is a `.ttf` or `.otf` file inside the theme folder: TrueType, or OpenType with CFF outlines, one font per file. Collections, WOFF and CFF2 are refused. A variable font draws its default instance.
+
+Characters a font lacks draw in Helvetica. The compiler warns when a font lacks any of Basic Latin. It notes the Latin-1, Latin Extended-A, Greek, Cyrillic and punctuation characters of Apple's languages it lacks. Chinese, Japanese and Korean always draw in Apple's CJK fonts.
+
+The iPod reads the font from the theme file while it builds glyphs, and the file stays on disk. Settings > Appearance > Font switches between the theme's font and Helvetica. Credit the font as a `[[part]]` of `credits.toml` with its licence file, such as `OFL-1.1` and the font's `OFL.txt`.
+
+A font subset to the characters the theme needs makes a smaller file:
+
+```sh
+pyftsubset Inter-Regular.ttf --unicodes="U+0020-007E,U+00A0-017F,U+0386-03CE,U+0400-045F,U+2013-2014,U+2018-2019,U+201C-201D,U+2026,U+20AC" --output-file=fonts/Inter-Regular.ttf
+```
 
 ## credits.toml
 
@@ -317,7 +335,8 @@ A Settings icon's art box is rows 12..62, centred on column 39. Stock icons hold
 | Aliases of stock art | at most 16 per appearance; an alias between differing layouts is re-encoded on the iPod and allowed for bitmaps of at most 3,840 pixels |
 | Relight | bitmaps of at most 3,840 pixels; the bounds above |
 | Colours | opaque `#rrggbb`; translucent roles are not supported |
+| Fonts | at most 4 MiB each; TrueType or CFF OpenType, one font per file |
 
 ## Unsupported
 
-Fonts, layouts, metrics, animations, sounds, strings, wallpapers, new bitmaps, bitmaps of another size, translucent colours and appearances other than light and dark.
+Layouts, metrics, animations, sounds, strings, wallpapers, italic fonts, new bitmaps, bitmaps of another size, translucent colours and appearances other than light and dark.

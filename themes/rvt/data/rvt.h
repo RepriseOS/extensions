@@ -2,10 +2,10 @@
 
 /* The theme file, /Reprise/Themes/<id>.rvt: a header, then one appearance pack
  * for light and one for dark, either optional, then the theme's notice when it
- * names one and the text of its licence. The layout is documented in
- * themes/docs/format.md; this header is its one source of numbers, which
- * the appearance extension builds against. All integers are
- * little-endian. A reader accepts exactly RVT_VERSION and places the packs by
+ * names one, the text of its licence and its fonts when it has them. The
+ * layout is documented in themes/docs/format.md; this header is its one
+ * source of numbers, which the appearance extension builds against. All
+ * integers are little-endian. A reader accepts exactly RVT_VERSION and places the packs by
  * the header's own header-bytes field, never by RVT_HEADER_BYTES.
  *
  * Invariants the defines cannot say: records are in ascending catalog index
@@ -30,8 +30,8 @@
 #define RVT_H
 
 #define RVT_MAGIC 0x30545652u /* "RVT0" */
-#define RVT_VERSION 7
-#define RVT_HEADER_BYTES 440
+#define RVT_VERSION 8
+#define RVT_HEADER_BYTES 464
 #define RVT_FINGERPRINT_BYTES 8
 #define RVT_ID_BYTES 32
 #define RVT_NAME_BYTES 48
@@ -41,6 +41,7 @@
 #define RVT_REPOSITORY_BYTES 168
 #define RVT_NOTICE_MAX 8192         /* bytes of a notice */
 #define RVT_LICENSE_TEXT_MAX 147456 /* bytes of a licence text */
+#define RVT_FONT_MAX 4194304        /* bytes of a font file */
 
 /* Header field offsets. The CRC covers the first RVT_HEADER_BYTES with its own
  * word as zero. The text fields are non-empty, end in a NUL and are zero after
@@ -71,6 +72,16 @@
 #define RVT_HEADER_LICENSE_TEXT_OFFSET 428 /* u32 */
 #define RVT_HEADER_LICENSE_TEXT_BYTES 432  /* u32, 1 to RVT_LICENSE_TEXT_MAX */
 #define RVT_HEADER_LICENSE_TEXT_CRC 436    /* u32, CRC-32 of the licence text */
+/* The fonts follow the licence text, each 4-byte aligned: a TrueType or
+ * CFF-based OpenType file as the theme ships it. The regular font draws the
+ * text Apple draws in Helvetica, the bold one the text in Helvetica Bold. An
+ * absent font has offset, bytes and CRC 0; a bold font needs a regular one. */
+#define RVT_HEADER_FONT_REGULAR_OFFSET 440 /* u32 */
+#define RVT_HEADER_FONT_REGULAR_BYTES 444  /* u32, at most RVT_FONT_MAX */
+#define RVT_HEADER_FONT_REGULAR_CRC 448    /* u32, CRC-32 of the font file */
+#define RVT_HEADER_FONT_BOLD_OFFSET 452    /* u32 */
+#define RVT_HEADER_FONT_BOLD_BYTES 456     /* u32, at most RVT_FONT_MAX */
+#define RVT_HEADER_FONT_BOLD_CRC 460       /* u32, CRC-32 of the font file */
 
 #define RVT_APPEARANCE_LIGHT 1
 #define RVT_APPEARANCE_DARK 2

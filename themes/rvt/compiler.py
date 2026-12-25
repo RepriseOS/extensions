@@ -10,7 +10,8 @@ Everything is checked and built in memory, the result is read back through the
 inspector, and only then are <id>.rvt and report.json written.
 
 credits.toml gives the theme's licence id for the header, the Notice page as
-the file's notice and the Licence page as its licence text (credits.py).
+the file's notice and the Licence page as its licence text (credits.py). The
+[font] files of theme.toml follow as they are (fonts.py).
 """
 
 import json
@@ -20,7 +21,18 @@ import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from rvt import assets, bitmaps, credits, derive, inspector, lz, rvtfile, style, theme
+from rvt import (
+    assets,
+    bitmaps,
+    credits,
+    derive,
+    fonts,
+    inspector,
+    lz,
+    rvtfile,
+    style,
+    theme,
+)
 from rvt.catalog import Catalog, Entry
 from rvt.derive import Rule
 from rvt.errors import fail
@@ -355,6 +367,29 @@ def texts(folder: Path, document: dict) -> tuple[str, bytes, bytes]:
     return spdx, notice, licence
 
 
+def font_files(folder: Path, document: dict) -> tuple[dict, dict, list, list]:
+    """The [font] files as FONTS name -> bytes, their report, and the
+    warnings and notes about them: a font without all of Basic Latin warns,
+    other gaps of Apple's languages are notes, as they draw in Helvetica."""
+    table = document.get(theme.FONT, {})
+    data, report, warnings, notes = {}, {}, [], []
+    for key in rvtfile.FONTS:
+        if key not in table:
+            continue
+        where = f"{theme.FONT}.{key}"
+        data[key] = (folder / table[key]).read_bytes()
+        info = fonts.check(data[key], where)
+        report[key] = {"file": table[key], **info}
+        for script, count in info["missing"].items():
+            line = f"{where}: lacks {count} {script} characters; they draw in Helvetica"
+            (warnings if script == fonts.BASIC_LATIN else notes).append(line)
+        if info["variable"]:
+            notes.append(
+                f"{where}: a variable font; the iPod draws its default instance"
+            )
+    return data, report, warnings, notes
+
+
 def compile_theme(
     catalog: Catalog,
     folder: Path,
@@ -400,6 +435,7 @@ def compile_theme(
     }
     report = {"id": document["id"], "name": document["name"], **metadata}
     report["appearances"] = {a: plan.report for a, plan in plans.items()}
+    font_data, report["fonts"], font_warnings, font_notes = font_files(folder, document)
     data = rvtfile.encode_file(
         catalog.fingerprint,
         document["id"],
@@ -408,13 +444,14 @@ def compile_theme(
         metadata,
         license_text,
         notice,
+        font_data,
     )
     build = Build(
         data,
         report,
         inspector.inspect(data, catalog, assets.known_names(extensions)),
-        [w for plan in plans.values() for w in plan.warnings],
-        [n for plan in plans.values() for n in plan.notes],
+        [w for plan in plans.values() for w in plan.warnings] + font_warnings,
+        [n for plan in plans.values() for n in plan.notes] + font_notes,
         {a: plan.resolved for a, plan in plans.items()},
     )
     if strict and build.warnings:

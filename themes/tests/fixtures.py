@@ -202,3 +202,52 @@ BITMAPS = (
 
 def catalog(duplicate_name=False):
     return catalog_module.Catalog(catalog_document(duplicate_name))
+
+
+def font(
+    characters=range(0x20, 0x7F),
+    family="Tester",
+    tag=b"\x00\x01\x00\x00",
+    tables=None,
+    glyphs=2,
+):
+    """A TrueType file with the tables the font checks read: a format 4 cmap
+    mapping `characters` (each its own segment, glyph 1), a head with its
+    magic, a maxp of `glyphs` glyphs, a Windows English family name and
+    empty outlines."""
+    characters = sorted(characters)
+    segments = len(characters) + 1
+    cmap4 = struct.pack(">HHHHHHH", 4, 0, 0, 2 * segments, 0, 0, 0)
+    cmap4 += b"".join(struct.pack(">H", c) for c in characters) + b"\xff\xff"
+    cmap4 += b"\0\0" + b"".join(struct.pack(">H", c) for c in characters) + b"\xff\xff"
+    cmap4 += b"".join(struct.pack(">h", 1 - c) for c in characters) + b"\x00\x01"
+    cmap4 += bytes(2 * segments)
+    cmap4 = cmap4[:2] + struct.pack(">H", len(cmap4)) + cmap4[4:]
+    cmap = struct.pack(">HHHHI", 0, 1, 3, 1, 12) + cmap4
+    name_text = family.encode("utf-16-be")
+    name = struct.pack(">HHH", 0, 1, 18) + struct.pack(
+        ">HHHHHH", 3, 1, 0x409, 1, len(name_text), 0
+    )
+    name += name_text
+    head = bytearray(54)
+    struct.pack_into(">I", head, 12, 0x5F0F3CF5)
+    if tables is None:
+        tables = {
+            "cmap": cmap,
+            "glyf": b"",
+            "head": bytes(head),
+            "hhea": bytes(36),
+            "hmtx": bytes(4),
+            "loca": bytes(4),
+            "maxp": struct.pack(">IH", 0x5000, glyphs),
+            "name": name,
+        }
+    directory = struct.pack(">4sHHHH", tag, len(tables), 0, 0, 0)
+    body = b""
+    offset = 12 + 16 * len(tables)
+    for tag_name, data in sorted(tables.items()):
+        directory += struct.pack(
+            ">4sIII", tag_name.encode("latin-1"), 0, offset + len(body), len(data)
+        )
+        body += data + bytes(-len(data) % 4)
+    return directory + body

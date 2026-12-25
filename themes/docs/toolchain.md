@@ -31,6 +31,7 @@ Warnings cover:
 - a tint glob that matches nothing
 - a Settings icon with nothing below its art box while `flat_icons` is off
 - an extension bitmap not in the catalog (compiled as a Settings icon)
+- a font that lacks any of Basic Latin
 
 `report.json` has the theme's id, name, version, author, licence and repository and, per appearance:
 
@@ -43,7 +44,7 @@ Warnings cover:
 | `extension_tinted` | Tinted extension bitmaps and their roles |
 | `palette_reduced` | Palette reductions |
 
-It also has each appearance's size in bytes. The output is deterministic, with sorted keys.
+It also has each appearance's size in bytes, and `fonts`: per font of `[font]` its file, family, outlines (`glyf` or `cff`), whether it is variable, its bytes and the characters of Apple's languages it lacks by script. The output is deterministic, with sorted keys.
 
 ## Layout
 

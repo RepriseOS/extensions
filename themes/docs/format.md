@@ -1,6 +1,6 @@
 # File format
 
-A theme is one file, `/Reprise/Themes/<id>.rvt`: a header, optional light and dark appearance packs, the theme's Notice page and its Licence page. [`rvt/data/rvt.h`](../rvt/data/rvt.h) is the contract. The Appearance extension builds against it, and `rvt/rvtfile.py` parses every `RVT_*` value from it. Integers are little-endian.
+A theme is one file, `/Reprise/Themes/<id>.rvt`: a header, optional light and dark appearance packs, the theme's Notice page, its Licence page and its fonts. [`rvt/data/rvt.h`](../rvt/data/rvt.h) is the contract. The Appearance extension builds against it, and `rvt/rvtfile.py` parses every `RVT_*` value from it. Integers are little-endian.
 ## Header
 
 The offsets are the `RVT_HEADER_*` defines.
@@ -8,12 +8,12 @@ The offsets are the `RVT_HEADER_*` defines.
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | `"RVT0"` |
-| 4 | u16 | Version, `RVT_VERSION` (7); a reader accepts exactly this value |
+| 4 | u16 | Version, `RVT_VERSION` (8); a reader accepts exactly this value |
 | 6 | u16 | Header bytes, where the packs begin |
 | 8 | 8 | Catalog fingerprint, see [Catalog](catalog.md) |
 | 16 | u32 | Appearances present: `RVT_APPEARANCE_LIGHT`, `RVT_APPEARANCE_DARK` |
 | 20 | u32 x 4 | Light offset and bytes, dark offset and bytes; 0 when absent |
-| 36 | u32 | CRC-32 of the first `RVT_HEADER_BYTES` (440) bytes with this word as zero |
+| 36 | u32 | CRC-32 of the first `RVT_HEADER_BYTES` (464) bytes with this word as zero |
 | 40 | 32 | Id, `[a-z0-9][a-z0-9_-]{0,30}`, NUL-padded; the file's stem |
 | 72 | 48 | Name, UTF-8, NUL-padded |
 | 120 | 32 | Theme version, 1 to 31 printable ASCII characters, NUL-padded |
@@ -22,14 +22,20 @@ The offsets are the `RVT_HEADER_*` defines.
 | 248 | 168 | Repository, `https://` and up to 159 printable ASCII characters, NUL-padded |
 | 416 | u32 x 3 | Notice offset, bytes and CRC-32; all 0 when the file has no notice |
 | 428 | u32 x 3 | Licence text offset, bytes and CRC-32 |
+| 440 | u32 x 3 | Regular font offset, bytes and CRC-32; all 0 when the theme has no font |
+| 452 | u32 x 3 | Bold font offset, bytes and CRC-32; all 0 when the theme has no bold font |
 
-The light pack starts at the header bytes, and the dark pack follows it, 4-byte aligned. A pack's bytes include its header. A reader places the packs by the header bytes field, not the constant, and skips fields it does not know in a longer header. The CRC covers the first 440 bytes.
+The light pack starts at the header bytes, and the dark pack follows it, 4-byte aligned. A pack's bytes include its header. A reader places the packs by the header bytes field, not the constant, and skips fields it does not know in a longer header. The CRC covers the first 464 bytes.
 
 ## Notice and licence
 
 The notice follows the last pack, then the licence text, each 4-byte aligned. The compiler generates both from `credits.toml` ([Authoring](authoring.md#creditstoml)): the notice is the Notice page and the licence text is the Licence page. It always writes both. A reader accepts a file without a notice.
 
 Both are raw UTF-8 with line feeds, paragraphs separated by a blank line. The notice is 1 to `RVT_NOTICE_MAX` (8,192) bytes. The licence text is 1 to `RVT_LICENSE_TEXT_MAX` (147,456) bytes and is always there. A form feed separates the Licence page's parts, at most six of 24,000 bytes; the reader cuts the page there. Each CRC-32 covers its text. `rvt` rejects a file whose notice or licence text fails its CRC.
+
+## Fonts
+
+The fonts follow the licence text, the regular font first, each 4-byte aligned. Each is a TrueType or CFF-based OpenType file as the theme ships it, 1 to `RVT_FONT_MAX` (4,194,304) bytes. Each CRC-32 covers its file. The regular font draws the text the iPod draws in Helvetica. The bold font draws the text in Helvetica Bold. A file with a bold font has a regular one. Without a bold font, bold text stays Helvetica Bold.
 
 ## Pack
 
