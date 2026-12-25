@@ -423,11 +423,11 @@ CATEGORY_ROWS(CATEGORY_LIST)
  * author with the stability unless stable, the manifest's note when it has
  * one, the description and what keeps it from running. Rows close the page,
  * as on Settings > About: the libraries it uses or the extensions using it,
- * its file and, while it runs, its memory and its Logging switch when it
- * declares one. A refused file's page says why the core refused it above its
- * File row. The Enabled row is highlighted first and the wheel moves to the
- * Logging row. Releasing Select turns the highlighted switch on or off.
- * Menu goes back. */
+ * its file and, while it runs, its memory. The last row holds its Enabled and
+ * Logging switches, those it has. A refused file's page says why the core
+ * refused it above its File row. The Enabled switch is highlighted first and
+ * the wheel moves to the Logging switch. Releasing Select turns the highlighted
+ * switch on or off. Menu goes back. */
 
 /* The rows end at the bottom of the canvas. */
 #define TOP 10
@@ -435,6 +435,7 @@ CATEGORY_ROWS(CATEGORY_LIST)
 #define ROWS_FROM_BOTTOM(count) ((count) * RV_GFX_ROW_HEIGHT)
 #define PARAGRAPH_SPACING 3 /* between the lines of rv_gfx.paragraph */
 #define ROW_TEXT_LEFT 8     /* where rv_gfx.row starts a label and ends a value */
+#define SWITCH_GAP 6        /* least space between a switch's label and value */
 #define PROBLEM 0xffc0392bu
 
 /* What keeps an extension from running, or NULL. */
@@ -552,21 +553,69 @@ static const char *fitting(int width, const char *label, const char *names,
     return out;
 }
 
+static const char *switch_text(int state)
+{
+    return rv_text(self,
+                   state == REPRISE_SWITCH_ON ? RV_TEXT_STOCK(on) : RV_TEXT_STOCK(off));
+}
+
 struct page_row {
     const char *label, *value;
 };
 
-/* `count` rows from `y` down, each under a line in the separator colour,
- * row `highlighted` on the stock highlight (-1 for none). */
-static void draw_rows(int width, int y, const struct page_row *rows, int count,
-                      int highlighted)
+/* `count` rows from `y` down, each under a line in the separator colour. */
+static void draw_rows(int width, int y, const struct page_row *rows, int count)
 {
     rv_color line = rv_gfx_color(RV_COLOR_SEPARATOR);
     for (int i = 0; i < count; i++, y += RV_GFX_ROW_HEIGHT) {
         struct rv_rect rule = {0, (int16_t)y, (int16_t)width, 1};
         rv_gfx_fill(&rule, line);
-        rv_gfx_row(y, width, rows[i].label, rows[i].value, i == highlighted);
+        rv_gfx_row(y, width, rows[i].label, rows[i].value, 0);
     }
+}
+
+/* A switch as rv_gfx_row draws a row, across `width` from `x`. */
+static void draw_switch(int x, int y, int width, const char *label, int state,
+                        int highlighted)
+{
+    rv_color ink = rv_gfx_color(RV_COLOR_TEXT), detail = rv_gfx_color(RV_COLOR_DIM);
+    if (highlighted) {
+        struct rv_rect bar = {(int16_t)x, (int16_t)y, (int16_t)width,
+                              RV_GFX_ROW_HEIGHT};
+        rv_gfx_bar(&bar);
+        ink = detail = rv_gfx_color(RV_COLOR_HIGHLIGHT_TEXT);
+    }
+    const char *value = switch_text(state);
+    int top = y + (RV_GFX_ROW_HEIGHT - rv_gfx_line_height(RV_FONT_TITLE) + 2) / 2;
+    rv_gfx_text(x + ROW_TEXT_LEFT, top, RV_FONT_TITLE, ink, label);
+    rv_gfx_text(x + width - ROW_TEXT_LEFT - rv_gfx_measure(RV_FONT_TITLE, value), top,
+                RV_FONT_TITLE, detail, value);
+}
+
+/* The bottom row: Enabled in its left half and Logging in its right half, or
+ * the only one of them across it. Logging takes more than half when its text
+ * needs it. */
+static void draw_switches(int width, int y, int startup, int log_state)
+{
+    struct rv_rect rule = {0, (int16_t)y, (int16_t)width, 1};
+    rv_gfx_fill(&rule, rv_gfx_color(RV_COLOR_SEPARATOR));
+    const char *startup_label = rv_text(self, RV_TEXT(enabled));
+    const char *log_label = rv_text(self, RV_TEXT(logging));
+    if (log_state == REPRISE_SWITCH_NONE) {
+        draw_switch(0, y, width, startup_label, startup, 1);
+        return;
+    }
+    if (startup == REPRISE_SWITCH_NONE) {
+        draw_switch(0, y, width, log_label, log_state, 1);
+        return;
+    }
+    int split = width - 2 * ROW_TEXT_LEFT - SWITCH_GAP -
+                rv_gfx_measure(RV_FONT_TITLE, log_label) -
+                rv_gfx_measure(RV_FONT_TITLE, switch_text(log_state));
+    if (split > width / 2)
+        split = width / 2;
+    draw_switch(0, y, split, startup_label, startup, !logging_selected);
+    draw_switch(split, y, width - split, log_label, log_state, logging_selected);
 }
 
 /* Alpha and beta as a pill in the stock highlight blue or the capacity bar's
@@ -614,7 +663,7 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
     char text[72], names[128], counted[24], memory[40];
     int step = rv_gfx_line_height(RV_FONT_TEXT) + PARAGRAPH_SPACING;
     int across = width - 2 * LEFT;
-    struct page_row rows[5];
+    struct page_row rows[3];
     int count = 0;
 
     if (!refused(&e)) {
@@ -643,26 +692,13 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
         put_template(memory, memory + sizeof memory, RV_TEXT(peak), live, peak);
         rows[count++] = (struct page_row){rv_text(self, RV_TEXT(memory)), memory};
     }
-    int highlighted = -1;
-    int switch_state = logging(core_index[page]);
+    int log_state = logging(core_index[page]);
     int startup = startup_switch(core_index[page]);
-    if (startup != REPRISE_SWITCH_NONE) {
-        highlighted = count;
-        rows[count++] = (struct page_row){rv_text(self, RV_TEXT(enabled)),
-                                          rv_text(self, startup == REPRISE_SWITCH_ON
-                                                            ? RV_TEXT_STOCK(on)
-                                                            : RV_TEXT_STOCK(off))};
-    }
-    if (switch_state != REPRISE_SWITCH_NONE) {
-        if (startup == REPRISE_SWITCH_NONE || logging_selected)
-            highlighted = count;
-        rows[count++] = (struct page_row){
-            rv_text(self, RV_TEXT(logging)),
-            rv_text(self, switch_state == REPRISE_SWITCH_ON ? RV_TEXT_STOCK(on)
-                                                            : RV_TEXT_STOCK(off))};
-    }
-    int top = height - ROWS_FROM_BOTTOM(count);
-    draw_rows(width, top, rows, count, highlighted);
+    int switches = log_state != REPRISE_SWITCH_NONE || startup != REPRISE_SWITCH_NONE;
+    int top = height - ROWS_FROM_BOTTOM(count + switches);
+    draw_rows(width, top, rows, count);
+    if (switches)
+        draw_switches(width, height - ROWS_FROM_BOTTOM(1), startup, log_state);
 
     if (refused(&e)) {
         rv_gfx_text(LEFT, TOP, RV_FONT_TITLE, rv_gfx_color(RV_COLOR_TEXT),
