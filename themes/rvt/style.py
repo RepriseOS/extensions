@@ -25,7 +25,7 @@ BAR_ROLES = ("selection_start", "selection_end", "selection_top_line")
 # Roles mixed from two others unless a theme sets them: (from, to, weight),
 # each channel moved from `from` toward `to` by weight / 255. From Classic
 # light's black text, dim and paragraph are Apple's row detail #6d6d6d and
-# paragraph #474747. RepriseOS payload/rvx/graphics.c holds the same Classic
+# paragraph #474747. RepriseOS core/runtime/ui/graphics.c holds the same Classic
 # light values.
 MIXED_ROLES = {
     "dim": ("text", "background", 109),

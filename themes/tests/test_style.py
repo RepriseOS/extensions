@@ -104,7 +104,7 @@ class StyleTests(unittest.TestCase):
 
     def test_derived_roles_match_the_core(self):
         # Classic light's greys are the core's table in RepriseOS
-        # payload/rvx/graphics.c: Apple's row detail and paragraph, then fill
+        # core/runtime/ui/graphics.c: Apple's row detail and paragraph, then fill
         # and separator.
         light, dark = style.COLOR_DEFAULTS["light"], style.COLOR_DEFAULTS["dark"]
         self.assertEqual(
