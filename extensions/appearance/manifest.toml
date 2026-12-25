@@ -1,7 +1,7 @@
 id = "appearance"
 name = "Appearance"
 description = "Dark Mode, Accent, fonts and themes that recolour the screens and replace the artwork."
-version = "0.6.0"
+version = "0.6.1"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
@@ -191,4 +191,14 @@ compress = false
 [[asset]]
 name = "font-gelasio-bold"
 file = "assets/fonts/gelasio-bold.ttf"
+compress = false
+
+[[asset]]
+name = "font-comicneue"
+file = "assets/fonts/comicneue.ttf"
+compress = false
+
+[[asset]]
+name = "font-comicneue-bold"
+file = "assets/fonts/comicneue-bold.ttf"
 compress = false

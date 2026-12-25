@@ -114,3 +114,11 @@ source = "github.com/SorkinType/Gelasio"
 used_for = "a font of the Font row, regular and bold, cut to common punctuation and the letters of Apple's languages, Romanian and Vietnamese"
 license = "OFL-1.1"
 copyright = ["2022 The Gelasio Project Authors (https://github.com/SorkinType/Gelasio)"]
+
+[[part]]
+name = "Comic Neue"
+by = "The Comic Neue Project Authors"
+source = "github.com/crozynski/comicneue"
+used_for = "a font of the Font row, regular and bold, cut to common punctuation and the letters of Apple's languages, Romanian and Vietnamese"
+license = "OFL-1.1"
+copyright = ["2014 The Comic Neue Project Authors (https://github.com/crozynski/comicneue)"]

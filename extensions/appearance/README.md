@@ -7,7 +7,7 @@ Adds Settings > Appearance, after Brightness, with six rows:
 | Row | Does |
 |---|---|
 | Theme | replaces colours and artwork |
-| Font | draws text in the theme's font, in Helvetica, in one of thirteen other fonts or in one of your own |
+| Font | draws text in the theme's font, in Helvetica, in one of fourteen other fonts or in one of your own |
 | Accent | replaces the stock blue in the selection bar, the accent artwork and accent labels |
 | Dark Mode | turns the look dark: Auto, On or Off |
 | Menu Covers | shows the highlighted row's cover in the Main and Music menus. Its Theme value uses the theme's choice, on for Classic. Off also frees the covers these menus keep in memory |
@@ -46,8 +46,9 @@ Font changes the text of the menus and screens. It works with every theme, Class
 | Orbitron | a wide science fiction font |
 | Literata | a serif made for e-books |
 | Gelasio | a serif with the proportions of Georgia |
+| Comic Neue | a handwritten font |
 
-Characters a font lacks draw in Helvetica. Inter, Roboto, Open Sans, Comfortaa and Literata have Greek and Cyrillic. Nunito has Cyrillic. Greek and Cyrillic text in the other fonts draws in Helvetica. All but Figtree, Atkinson and Orbitron have the Vietnamese letters. Varela Round has Hebrew letters. Orbitron lacks `ø`, most accented letters of central and eastern European languages and signs such as `« » ^ „ ™ ©`. Chinese, Japanese and Korean draw in Apple's fonts for them. A theme with a regular font alone keeps Helvetica Bold for bold text. Glyphs of a larger font take more memory. The fonts come from Google Fonts. [`tools/bundled_fonts.py`](tools/bundled_fonts.py) downloads them. It keeps common punctuation and the letters of Apple's languages, Romanian and Vietnamese. Varela Round, Comfortaa and Orbitron are the original files, because their licences reserve the name for unchanged files. [NOTICE](NOTICE) credits them and [LICENSE](LICENSE) has their licences.
+Characters a font lacks draw in Helvetica. Inter, Roboto, Open Sans, Comfortaa and Literata have Greek and Cyrillic. Nunito has Cyrillic. Greek and Cyrillic text in the other fonts draws in Helvetica. All but Figtree, Atkinson, Orbitron and Comic Neue have the Vietnamese letters. Varela Round has Hebrew letters. Orbitron lacks `ø`, most accented letters of central and eastern European languages and signs such as `« » ^ „ ™ ©`. Comic Neue lacks some Turkish, Romanian and Baltic letters, such as `ğ`, `ș` and `ē`. Chinese, Japanese and Korean draw in Apple's fonts for them. A theme with a regular font alone keeps Helvetica Bold for bold text. Glyphs of a larger font take more memory. The fonts come from Google Fonts. [`tools/bundled_fonts.py`](tools/bundled_fonts.py) downloads them. It keeps common punctuation and the letters of Apple's languages, Romanian and Vietnamese. Varela Round, Comfortaa and Orbitron are the original files, because their licences reserve the name for unchanged files. [NOTICE](NOTICE) credits them and [LICENSE](LICENSE) has their licences.
 
 ### Your own fonts
 

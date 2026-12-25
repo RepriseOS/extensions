@@ -5,7 +5,7 @@
     uvx --from fonttools==4.60.1 python tools/bundled_fonts.py FOLDER
 
 FOLDER gets a download of each source when it lacks one. Each font of SOURCES
-becomes a static regular and bold file with the letters of Apple's languages
+and STATIC becomes a static regular and bold file with the letters of Apple's languages
 outside Chinese, Japanese and Korean, of Romanian and of Vietnamese, without
 hinting tables and layout features, as themes/docs/authoring.md describes.
 
@@ -83,6 +83,19 @@ SOURCES = {
     ),
 }
 
+# Fonts with a file for each weight, cut like SOURCES.
+# file: path in the repository, SHA-256
+STATIC = {
+    "comicneue": (
+        "comicneue/ComicNeue-Regular.ttf",
+        "a0ee5a37c8b27c4db0700137d928598b1e23b0089e1546a8961909176b779360",
+    ),
+    "comicneue-bold": (
+        "comicneue/ComicNeue-Bold.ttf",
+        "3e7e5fccfd7e0788f317b43312151c1bd5cf058c9697a8d83eac3939050bd61e",
+    ),
+}
+
 # Fonts whose licence reserves their name for unchanged files. These are copies.
 # file: commit, path in the repository, SHA-256
 ORIGINALS = {
@@ -134,7 +147,10 @@ def make(source: Path, weight: int, out: Path) -> None:
     axes["wght"] = weight
     if "opsz" in axes:
         axes["opsz"] = OPTICAL_SIZE
-    font = instancer.instantiateVariableFont(font, axes)
+    cut(instancer.instantiateVariableFont(font, axes), out)
+
+
+def cut(font: TTFont, out: Path) -> None:
     options = subset.Options(hinting=False, layout_features=[], recalc_bounds=True)
     subsetter = subset.Subsetter(options)
     subsetter.populate(unicodes=subset.parse_unicodes(LATIN))
@@ -144,6 +160,8 @@ def make(source: Path, weight: int, out: Path) -> None:
             subsetter.populate(unicodes=subset.parse_unicodes(letters))
             subsetter.populate(unicodes=subset.parse_unicodes(rare))
     subsetter.subset(font)
+    # Accented letters name their parts by the order the file has.
+    font["glyf"].ensureDecompiled(recurse=True)
     # In the order of their characters: Apple keeps a table per size from the
     # lowest glyph index in use to the highest.
     first = [font.getGlyphOrder()[0], *dict.fromkeys(font.getBestCmap().values())]
@@ -164,6 +182,11 @@ def main() -> None:
             out = OUT / f"{name}{suffix}.ttf"
             make(source, weight, out)
             print(f"{out.name}: {out.stat().st_size:,} bytes")
+    for name, (path, digest) in STATIC.items():
+        out = OUT / f"{name}.ttf"
+        source = fetch(folder, name, path, digest)
+        cut(TTFont(source, recalcTimestamp=False), out)
+        print(f"{out.name}: {out.stat().st_size:,} bytes")
     for name, (commit, path, digest) in ORIGINALS.items():
         out = OUT / f"{name}.ttf"
         out.write_bytes(fetch(folder, name, path, digest, commit).read_bytes())
