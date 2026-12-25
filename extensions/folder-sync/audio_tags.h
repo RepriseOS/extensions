@@ -833,6 +833,7 @@ static int read_mp3_audio(const char *path, struct audio_info *ai, struct tags *
 static int probe_audio(const char *path, uint32_t *sr, uint64_t *frames)
 {
     int rc = OP->probe ? OP->probe(path, sr, frames) : -1;
+    no_decoder = rc < 0;
     if (rc > 0) return 1;
     if (!rc) {
         int fd = open_media(path);
