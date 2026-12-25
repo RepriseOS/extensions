@@ -12,6 +12,7 @@
  */
 
 #include "session.h"
+#include "rates.h"
 
 #define IAP2_MSG_REQUEST_CERTIFICATE        0xAA00U
 #define IAP2_MSG_CERTIFICATE                0xAA01U
@@ -676,19 +677,28 @@ static void cancel_library_sync(struct iap2_session *s, bool notify_stop)
     }
 }
 
+/* USBDeviceModeAudioSampleRate. */
+static const uint32_t usb_rates[9] = {
+    8000U, 11025U, 12000U, 16000U, 22050U, 24000U, 32000U, 44100U, 48000U
+};
+
 static uint8_t usb_rate_index(uint32_t *rate_io)
 {
-    static const uint32_t rates[9] = {
-        8000U, 11025U, 12000U, 16000U, 22050U, 24000U, 32000U, 44100U, 48000U
-    };
     uint32_t rate = *rate_io;
     for (size_t i = 0; i < 9U; i++) {
-        if (rates[i] == rate) {
+        if (usb_rates[i] == rate) {
             return (uint8_t)i;
         }
     }
     *rate_io = 44100U;
     return 7U;
+}
+
+/* The rate to announce. Without a track it is one of the rates the car lists. */
+static uint32_t wanted_rate(const struct iap2_session *s)
+{
+    uint32_t rate = (s->media.sample_rate != 0U) ? s->media.sample_rate : 44100U;
+    return s->media.has_track ? rate : rates_pick(s->summary.car_rates, rate);
 }
 
 static bool send_usb_audio_rate(struct iap2_session *s, uint32_t rate)
@@ -810,6 +820,19 @@ static void take_identification(struct iap2_session *s,
                         s->car_receives_count < IAP2_SESSION_MAX_CAR_MSGS;
          i += 2U) {
         s->car_receives[s->car_receives_count++] = be16(list + i);
+    }
+
+    /* USBDeviceTransportComponent: a USBDeviceSupportedAudioSampleRate for
+     * each rate. */
+    size_t usb_len = 0U;
+    const uint8_t *usb = find_param(params, len, 15U, &usb_len);
+    struct iap2_control_param rate;
+    s->summary.car_rates = 0U;
+    while (usb != NULL &&
+           iap2_control_next_param(&usb, &usb_len, &rate) == IAP2_STATUS_OK) {
+        if (rate.id == 3U && rate.len == 1U && rate.data[0] < 9U) {
+            s->summary.car_rates |= rates_bit(usb_rates[rate.data[0]]);
+        }
     }
 
     size_t bt_len = 0U;
@@ -2278,7 +2301,7 @@ static void on_control_message(void *ctx_ptr, const struct iap2_control_message 
     case IAP2_MSG_START_USB_AUDIO: {
         s->audio_on = true;
         s->summary.audio_active = true;
-        uint32_t rate = (s->media.sample_rate != 0U) ? s->media.sample_rate : 44100U;
+        uint32_t rate = wanted_rate(s);
         if (!send_usb_audio_rate(s, rate)) {
             s->rate_pending = true;
             if (s->ops.on_usb_audio != NULL) {
@@ -2809,8 +2832,7 @@ void iap2_session_tick(struct iap2_session *session, uint32_t now_ms)
     }
 
     if (session->audio_on) {
-        uint32_t wanted = (session->media.sample_rate != 0U)
-            ? session->media.sample_rate : 44100U;
+        uint32_t wanted = wanted_rate(session);
         if (session->rate_pending || wanted != session->rate_sent) {
             (void)send_usb_audio_rate(session, wanted);
         }

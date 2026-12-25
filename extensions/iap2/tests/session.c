@@ -10,6 +10,7 @@
 #include "control.h"
 #include "link.h"
 #include "protocol.h"
+#include "rates.h"
 #include "session.h"
 
 struct host_capture {
@@ -628,6 +629,10 @@ static void test_mib3_full_flow(void)
     (void)rd_be16;
 }
 
+/* USBDeviceTransportComponent of setup_identified_session; none when empty. */
+static const uint8_t *ident_usb;
+static size_t ident_usb_len;
+
 static void setup_identified_session(struct iap2_link *link,
                                      struct iap2_session *session,
                                      struct iap2_control_stream *host_ctrl,
@@ -681,10 +686,35 @@ static void setup_identified_session(struct iap2_link *link,
     drain_device_to_host(link, session, host_ctrl, cap, now_ms, host_seq);
 
     assert(iap2_control_start(msg, sizeof(msg), 0x1D01U, &mlen) == IAP2_STATUS_OK);
+    if (ident_usb_len != 0U)
+        assert(iap2_control_append(msg, sizeof(msg), &mlen, 15U, ident_usb, ident_usb_len) == IAP2_STATUS_OK);
     host_send_ctrl(link, session, msg, mlen, host_seq, *now_ms);
     *now_ms += 35U;
     drain_device_to_host(link, session, host_ctrl, cap, now_ms, host_seq);
     assert(cap->ident_seen);
+}
+
+static void test_car_rates(const uint8_t *usb, size_t usb_len, uint8_t set, uint32_t announced)
+{
+    struct iap2_link link;
+    static struct iap2_session session;
+    uint8_t host_rx_buf[4096];
+    struct iap2_control_stream host_ctrl;
+    static struct host_capture cap;
+    uint32_t now_ms = 1000U;
+    uint8_t host_seq = 50U;
+    ident_usb = usb;
+    ident_usb_len = usb_len;
+    setup_identified_session(&link, &session, &host_ctrl, host_rx_buf, sizeof(host_rx_buf),
+                             &cap, &now_ms, &host_seq);
+    ident_usb_len = 0U;
+    assert(session.summary.car_rates == set);
+    uint8_t msg[16];
+    size_t mlen = 0U;
+    assert(iap2_control_start(msg, sizeof(msg), 0xDA00U, &mlen) == IAP2_STATUS_OK);
+    host_send_ctrl(&link, &session, msg, mlen, &host_seq, now_ms);
+    drain_device_to_host(&link, &session, &host_ctrl, &cap, &now_ms, &host_seq);
+    assert(session.summary.audio_rate == announced);
 }
 
 static void test_artwork_transfers(void)
@@ -1488,6 +1518,13 @@ static void test_challenge_length_and_serial(void)
 int main(void)
 {
     test_mib3_full_flow();
+    static const uint8_t two[] = {0, 5, 0, 3, 7, 0, 5, 0, 3, 8};
+    static const uint8_t only48[] = {0, 5, 0, 3, 8};
+    static const uint8_t bad[] = {0, 5, 0, 3, 9, 0, 6, 0, 3, 7, 7, 0, 9, 0, 3, 7};
+    test_car_rates(NULL, 0U, 0U, 44100U);
+    test_car_rates(two, sizeof(two), RATE_44100 | RATE_48000, 44100U);
+    test_car_rates(only48, sizeof(only48), RATE_48000, 48000U);
+    test_car_rates(bad, sizeof(bad), 0U, 44100U);
     test_artwork_transfers();
     test_library_streaming_and_playlists();
     test_queue_and_play_commands_and_reset();

@@ -146,6 +146,7 @@ struct iap2_session_summary {
     bool now_playing_active;
     bool hid_active;
     uint32_t audio_rate;
+    uint8_t car_rates; /* RATE_ bits the car lists; 0 without a list */
     uint32_t rx_messages;
     uint32_t tx_messages;
     uint16_t last_rx_msg_id;

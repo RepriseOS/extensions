@@ -14,6 +14,7 @@
 #include "link.h"
 #include "media.h"
 #include "osos-2.0.5.h"
+#include "rates.h"
 #include "requests.h"
 #include "route.h"
 #include "rv_accessory.h"
@@ -67,6 +68,10 @@ static uint8_t ended_pending;
 static uint8_t audio_on, logged_route, usb_restarting;
 static uint8_t reached; /* this plug ran iAP2 or iAP1, or log_route told why not */
 static uint32_t logged_connection;
+static uint8_t rate_set; /* rates.h; pick_rate reads it on the player's task */
+static uint8_t car_rate; /* the one rate of a car that stays at its own */
+static struct rates_watch rates_apart;
+static uint32_t rates_connection;
 static uint32_t busy_us; /* the last poll with the cable in or a new request */
 static uint32_t seen_requests;
 
@@ -419,11 +424,20 @@ static void log_car(char names[3][32])
         rv_log_info(self, "Accessory: %s %s (%s)", names[0], names[1], names[2]);
 }
 
+/* The rates the accessory listed. */
+static void log_rates(void)
+{
+    rv_log_info(self, "Audio rates: %s%s%s%s", rate_set & RATE_32000 ? "32 " : "",
+                rate_set & RATE_44100 ? "44.1 " : "", rate_set & RATE_48000 ? "48 " : "",
+                rate_set ? "kHz" : "not listed");
+}
+
 static void log_route(uint8_t route, uint8_t stall, uint8_t failure, char names[3][32])
 {
     if (route == ROUTE_IAP2_UP) {
         rv_log_info(self, "iAP2");
         log_car(names);
+        log_rates();
     } else if (route == ROUTE_IAP1 && stall == WHY_NONE) {
         rv_log_info(self, "iAP1");
     } else if (route == ROUTE_IAP1) {
@@ -483,12 +497,78 @@ static void follow_requests(uint8_t route)
     rv_log_flush(self);
 }
 
-static void follow_audio(void)
+/* Player task: Apple's choice of the rate a track plays at, 0 while digital
+ * audio is off. The player resamples to the answer. */
+static uint32_t pick_rate(void *output, uint32_t rate, const void *next)
+{
+    uint32_t chosen = rv_hook_next(next, (uint32_t)output, rate, 0, 0, 0, 0);
+    return chosen ? rates_pick(rate_set, chosen) : 0;
+}
+
+/* Opening digital audio changes the output device on the UI task, and a track
+ * of another rate restarts the output on the player's task. A restart that
+ * began on the device the UI task has just stopped would wait for it until
+ * digital audio closes, so one waits for the other here. */
+static uint32_t output_lock[2];
+
+static uint32_t set_output_rate(void *mixer, uint32_t *rate, const void *next)
+{
+    Lock_Acquire(output_lock);
+    uint32_t result = rv_hook_next(next, (uint32_t)mixer, (uint32_t)rate, 0, 0, 0, 0);
+    Lock_Release(output_lock);
+    return result;
+}
+
+static uint32_t set_output_route(void *mixer, uint32_t route, const void *next)
+{
+    Lock_Acquire(output_lock);
+    uint32_t result = rv_hook_next(next, (uint32_t)mixer, route, 0, 0, 0, 0);
+    Lock_Release(output_lock);
+    return result;
+}
+
+/* The rates of connection `c`: those the car listed, or the one it stays at. */
+static void follow_rates(uint32_t c, uint8_t listed)
+{
+    if (c != rates_connection) {
+        rates_connection = c;
+        car_rate = 0;
+        memset(&rates_apart, 0, sizeof rates_apart);
+    }
+    rate_set = car_rate ? car_rate : listed;
+}
+
+/* A song that stands still because the car streams at another rate goes on
+ * once digital audio opens again at the car's rate. 1 when it has to. */
+static int car_stays(const struct rv_accessory_status *status, uint32_t announced)
+{
+    static uint32_t logged[3];
+    uint32_t seen[3] = {status->sample_rate, status->host_rate, status->streaming};
+    if (memcmp(seen, logged, sizeof seen)) {
+        memcpy(logged, seen, sizeof logged);
+        rv_log_info(self, "Audio: iPod %lu Hz, car %lu Hz, car streaming %s",
+                    (unsigned long)seen[0], (unsigned long)seen[1], yes_no(status->streaming));
+    }
+    uint8_t stays = rates_watch(&rates_apart, clock_us(), status->streaming,
+                                announced, status->sample_rate, status->host_rate);
+    if (!stays)
+        return 0;
+    car_rate = rate_set = stays;
+    rv_log_warn(self, "The car stays at %lu Hz: the iPod plays at its rate",
+                (unsigned long)status->host_rate);
+    return 1;
+}
+
+static void follow_audio(uint32_t announced)
 {
     struct rv_accessory_status status;
     rv_accessory_status(self, accessory, &status);
     uint32_t rate = 0;
     int on = status.active && media_audio_wanted(&rate);
+    if (!on || !audio_on)
+        rates_apart.apart = 0; /* the car's time starts with the playback */
+    else if (car_stays(&status, announced))
+        on = 0; /* the next poll opens it again */
     if (on == audio_on)
         return;
     /* Apple's player sets the rate of each track's playback once audio is on;
@@ -541,8 +621,9 @@ static void poll(void *arg)
     if (usb.restarting && !usb_restarting)
         rv_log_info(self, "Accessory asked for a phone: USB restarts without the disk");
     usb_restarting = usb.restarting;
-    media_poll(route == ROUTE_IAP2_UP, c, &s, usb.audio ? usb.sample_rate : 0);
-    follow_audio();
+    follow_rates(c, route == ROUTE_IAP2_UP ? s.car_rates : 0);
+    media_poll(route == ROUTE_IAP2_UP, c, &s, usb.audio ? usb.sample_rate : 0, rate_set);
+    follow_audio(s.audio_rate);
 
     int settled = route == ROUTE_IAP2_UP || route == ROUTE_IAP1 || route == ROUTE_FAILED;
     if (settled && (route != logged_route || c != logged_connection)) {
@@ -590,11 +671,15 @@ static void unload(void)
         rv_accessory_close(self, accessory);
     accessory = NULL;
     media_free();
+    Lock_Destroy(output_lock);
 }
 
 static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_USB_DispatchControlRead_call, requests_on_read),
     RV_HOOK_FILTER(RV_SITE_USB_DispatchNoDataRequest_call, requests_on_no_data),
+    RV_HOOK_FILTER(RV_RAW_SITE(0), pick_rate),
+    RV_HOOK_FILTER(RV_RAW_SITE(1), set_output_rate),
+    RV_HOOK_FILTER(RV_RAW_SITE(2), set_output_route),
 };
 
 static const struct rv_descriptor descriptor = {
@@ -608,6 +693,7 @@ static const struct rv_descriptor descriptor = {
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     self = handle;
+    Lock_Init(output_lock);
     media_init(self);
     route_init(&state);
     iap2_link_init(&link, RV_ACCESSORY_MESSAGE_BYTES);
