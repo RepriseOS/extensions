@@ -16,3 +16,4 @@ struct fix {
 extern const struct fix long_audio;
 extern const struct fix fast_seek;
 extern const struct fix now_playing_events;
+extern const struct fix idle_clock_backlight;

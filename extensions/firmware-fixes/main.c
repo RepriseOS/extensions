@@ -9,6 +9,7 @@ static const struct fix *const fixes[] = {
     &long_audio,
     &fast_seek,
     &now_playing_events,
+    &idle_clock_backlight,
     NULL,
 };
 
