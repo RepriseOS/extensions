@@ -235,7 +235,7 @@ static void switch_run(const char *id, int dark, unsigned accent, enum look_pane
                        struct rv_file *file, const uint8_t *header)
 {
     struct look look;
-    struct pack_place pack = {0, 0};
+    struct section pack = {0, 0, 0};
     const struct switch_service *switcher;
     enum switch_result result = SWITCH_LOAD_FAILED;
     enum look_pane at = pane;
@@ -296,7 +296,7 @@ struct waiting {
     int dark;
     unsigned accent;
     enum look_pane pane;
-    uint8_t header[RVT_HEADER_BYTES];
+    uint8_t header[RVT_HEADER_MAX_BYTES];
 };
 static struct waiting *waiting;
 
@@ -304,7 +304,7 @@ static void header_in(void *arg, int result, uint32_t got)
 {
     struct waiting *w = arg;
     waiting = NULL;
-    if (result == RV_OK && got == RVT_HEADER_BYTES) {
+    if (result == RV_OK && got == RVT_HEADER_MAX_BYTES) {
         switch_run(w->id, w->dark, w->accent, w->pane, w->file, w->header);
     } else {
         rv_file_close(self, w->file);
@@ -332,8 +332,8 @@ static int switch_wait(const char *id, int dark, unsigned accent, enum look_pane
         w->accent = accent;
         w->pane = pane;
         waiting = w;
-        if (rv_file_read_async(self, w->file, w->header, RVT_HEADER_BYTES, header_in,
-                               w) == RV_OK)
+        if (rv_file_read_async(self, w->file, w->header, RVT_HEADER_MAX_BYTES,
+                               header_in, w) == RV_OK)
             return 1;
         waiting = NULL;
         rv_file_close(self, w->file);

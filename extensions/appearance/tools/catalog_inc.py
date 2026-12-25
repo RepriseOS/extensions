@@ -100,7 +100,7 @@ WELLS = (
 )
 FIELD = "System_Input_Field_Middle_Image"
 CELLS = ("Calendar_Active_Cell", "Calendar_Inactive_Cell", "Calendar_Hilite_Cell")
-FINGERPRINT_AT = 8
+FINGERPRINT_AT = 12
 FINGERPRINT_BYTES = 8
 
 

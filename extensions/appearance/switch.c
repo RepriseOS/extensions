@@ -63,7 +63,7 @@ static enum switch_result recover(struct look_state *s, const uint32_t *touched)
 }
 
 static enum switch_result switch_apply(struct rv_file *file, const struct look *look,
-                                       const struct pack_place *place)
+                                       const struct section *place)
 {
     struct look_state *s = main_module->state;
     uint32_t target[BITMAP_WORDS], restore[BITMAP_WORDS];

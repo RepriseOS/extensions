@@ -171,7 +171,7 @@ Screens RepriseOS draws itself use `dim`, `paragraph`, `fill`, `separator` and `
 
 `[fonts]` gives the theme a font for both appearances. `regular` draws the text the iPod draws in Helvetica. `bold`, which needs `regular`, draws the text in Helvetica Bold. Without `bold`, bold text stays Helvetica Bold. Each is a `.ttf` or `.otf` file inside the theme folder: TrueType, or OpenType with CFF outlines, one font per file. Collections, WOFF, CFF2 and fonts with embedded bitmaps are refused. A variable font draws its default instance.
 
-Characters a font lacks draw in Helvetica. The compiler warns when a font lacks any of Basic Latin. It notes the Latin-1, Latin Extended-A, Greek, Cyrillic and punctuation characters of Apple's languages it lacks. Chinese, Japanese and Korean always draw in Apple's CJK fonts.
+Characters a font lacks draw in Helvetica. The compiler warns when a font lacks any of Basic Latin. It notes the Latin-1, Latin Extended-A, Greek, Cyrillic and punctuation characters of Apple's languages it lacks. Chinese, Japanese and Korean characters it lacks draw in Apple's CJK fonts.
 
 Text in the font sits where Helvetica's would: the font takes Helvetica's ascent, descent and line height at every size. Glyphs taller than Helvetica's line lose their top.
 

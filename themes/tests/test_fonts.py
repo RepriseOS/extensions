@@ -87,29 +87,37 @@ class FileTests(unittest.TestCase):
             family,
         )
 
-    def test_fonts_follow_the_licence_text(self):
+    @staticmethod
+    def patched(data, at, value):
+        """The file with `value` at `at` and its header's checksum computed again."""
+        data = bytearray(data)
+        data[at : at + len(value)] = value
+        struct.pack_into("<I", data, 8, 0)
+        end = 428 + 24 * struct.unpack_from("<H", data, 6)[0]
+        struct.pack_into("<I", data, 8, zlib.crc32(data[:end]))
+        return bytes(data)
+
+    def test_fonts_follow_the_packs(self):
         regular, bold = fixtures.font(LATIN, "A"), fixtures.font(LATIN, "B") + b"x"
         data = self.encode({"regular": regular, "bold": bold})
-        text_offset, text_bytes = struct.unpack_from("<II", data, 428)
-        at = rvtfile.align(text_offset + text_bytes)
+        places = [struct.unpack_from("<5I", data, 428 + 24 * i + 4) for i in range(4)]
+        at = rvtfile.align(places[0][1] + places[0][2])
         self.assertEqual(
-            struct.unpack_from("<III", data, 440),
-            (at, len(regular), zlib.crc32(regular)),
+            places[1], (1, at, len(regular), len(regular), zlib.crc32(regular))
         )
-        bold_at = rvtfile.align(at + len(regular))
-        self.assertEqual(struct.unpack_from("<II", data, 452), (bold_at, len(bold)))
-        self.assertEqual(len(data), rvtfile.align(bold_at + len(bold)))
+        at = rvtfile.align(at + len(regular))
+        self.assertEqual(places[2], (1, at, len(bold), len(bold), zlib.crc32(bold)))
+        self.assertEqual(places[3][1], rvtfile.align(at + len(bold)))
         decoded = rvtfile.decode_file(data)
         self.assertEqual(
             (decoded["regular_font"], decoded["bold_font"]), (regular, bold)
         )
         plain = rvtfile.decode_file(self.encode())
         self.assertEqual((plain["regular_font"], plain["bold_font"]), (None, None))
-        self.assertEqual(struct.unpack_from("<6I", self.encode(), 440), (0,) * 6)
 
     def test_a_family_replaces_font_files(self):
         data = self.encode(family="inter")
-        self.assertEqual(data[464:496], b"inter".ljust(32, b"\0"))
+        self.assertEqual(data[396:428], b"inter".ljust(32, b"\0"))
         self.assertEqual(rvtfile.decode_file(data)["font_family"], "inter")
         self.assertIsNone(rvtfile.decode_file(self.encode())["font_family"])
         with self.assertRaisesRegex(ValueError, "font family: expected"):
@@ -118,12 +126,8 @@ class FileTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "without font files"):
             self.encode(fonts, "inter")
         data = self.encode(fonts)
-        header = bytearray(data[:496])
-        header[464:469] = b"inter"
-        struct.pack_into("<I", header, 36, 0)
-        struct.pack_into("<I", header, 36, zlib.crc32(header))
         with self.assertRaisesRegex(ValueError, "without font files"):
-            rvtfile.decode_file(bytes(header) + data[496:])
+            rvtfile.decode_file(self.patched(data, 396, b"inter"))
 
     def test_rejects_bad_font_sections(self):
         regular = fixtures.font(LATIN)
@@ -132,15 +136,12 @@ class FileTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "expected 1 to"):
             self.encode({"regular": b""})
         data = self.encode({"regular": regular})
-        with self.assertRaisesRegex(ValueError, "regular font: CRC-32"):
-            rvtfile.decode_file(data[:-8] + bytes([data[-8] ^ 1]) + data[-7:])
-        header = bytearray(data[:496])
-        header[452:464] = header[440:452]
-        header[440:452] = bytes(12)
-        struct.pack_into("<I", header, 36, 0)
-        struct.pack_into("<I", header, 36, zlib.crc32(header))
-        with self.assertRaises(ValueError):
-            rvtfile.decode_file(bytes(header) + data[496:])
+        with self.assertRaisesRegex(ValueError, "font-regular: CRC-32"):
+            at = struct.unpack_from("<I", data, 428 + 24 + 8)[0] + 8
+            rvtfile.decode_file(data[:at] + bytes([data[at] ^ 1]) + data[at + 1 :])
+        bold = struct.pack("<I", rvtfile.SECTIONS["font-bold"])
+        with self.assertRaisesRegex(ValueError, "needs a regular one"):
+            rvtfile.decode_file(self.patched(data, 428 + 24, bold))
 
 
 class ThemeTests(unittest.TestCase):

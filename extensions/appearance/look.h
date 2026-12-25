@@ -21,10 +21,10 @@ struct look {
     uint32_t header_crc; /* the header checksum word of the look's file */
 };
 
-/* Where a look's pack is in its file: the pack header's offset and the
- * pack's size, header included. */
-struct pack_place {
-    uint32_t offset, bytes;
+/* A section of a theme file as its table places it: where it starts, its size
+ * and its CRC-32. */
+struct section {
+    uint32_t offset, bytes, crc;
 };
 
 enum switch_result {

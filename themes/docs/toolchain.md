@@ -50,7 +50,7 @@ It also has each appearance's size in bytes, and `fonts`: per font of `[fonts]` 
 
 | Path | Contents |
 |---|---|
-| `rvt/rvtfile.py` | The `.rvt` header and packs; every constant parsed from `rvt/data/rvt.h` |
+| `rvt/rvtfile.py` | The `.rvt` header, section table and packs; every constant parsed from `rvt/data/rvt.h` |
 | `rvt/data/` | The vendored contracts: the format header, the two catalogs and the SDK's bitmap encoder |
 | `rvt/data/rvt.h` | The file format; the Appearance extension compiles against this header |
 | `rvt/data/osos-2.0.5.json` | The [catalog](catalog.md) of Apple's bitmaps |

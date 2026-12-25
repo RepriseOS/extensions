@@ -239,14 +239,16 @@ static void helvetica_metrics(void *library, const char *path, void *face)
 static int open_theme_font(void *library, int font, void **face, uint32_t *crc)
 {
     struct font_stream *s = rv_alloc(self, sizeof *s);
-    uint32_t bytes;
+    struct section place;
     if (!s)
         return 0;
     memset(s, 0, sizeof *s);
-    if (!theme_font(boot_id, (uint32_t)font, &s->file, &s->base, &bytes, crc)) {
+    if (!theme_font(boot_id, (uint32_t)font, &s->file, &place)) {
         rv_free(self, s);
         return 0;
     }
+    s->base = place.offset;
+    *crc = place.crc;
     if (opened & 1u << font && *crc != opened_crc[font]) {
         refused = 1;
         rv_file_close(self, s->file);
@@ -255,7 +257,7 @@ static int open_theme_font(void *library, int font, void **face, uint32_t *crc)
     }
     s->at = 0xffffffffu;
     s->font = font;
-    RV_FIELD(s->record, FT_Stream_size, uint32_t) = bytes;
+    RV_FIELD(s->record, FT_Stream_size, uint32_t) = place.bytes;
     RV_FIELD(s->record, FT_Stream_read, void *) = (void *)stream_read;
     RV_FIELD(s->record, FT_Stream_close, void *) = (void *)stream_close;
     uint8_t args[FT_Open_Args_bytes];
