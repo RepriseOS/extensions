@@ -12,3 +12,6 @@ struct fix {
 };
 
 #define FIX(hooks_) {.hooks = (hooks_), .count = sizeof(hooks_) / sizeof((hooks_)[0])}
+
+extern const struct fix long_audio;
+extern const struct fix fast_seek;

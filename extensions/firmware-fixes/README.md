@@ -1,6 +1,12 @@
 # Firmware Fixes
 
-Fixes bugs and slowdowns that Apple's firmware has on its own. [Fixes to Apple's firmware](https://github.com/RepriseOS/repriseos/blob/main/docs/fixes.md) describes which fixes go here and which stay in the core.
+Fixes bugs and slowdowns that Apple's firmware has on its own. Each fix is a file in [fixes/](fixes/). [Fixes to Apple's firmware](https://github.com/RepriseOS/repriseos/blob/main/docs/fixes.md) describes which fixes go here and which stay in the core.
+
+| Fix | What changes |
+|---|---|
+| Long audio | AAC and Apple Lossless files (M4A, M4B) longer than 13.5 hours play to the end. The stock player ends them at 13:31:35 at 44.1 kHz, or 12:25:39 at 48 kHz. A seek past that point ends the track too. The fix covers files with an edit list. iTunes, ffmpeg and most audiobook tools write one. |
+| Fast seek | Seeks in AAC and Apple Lossless files jump close to the target. The stock player steps through every sample on the way. A jump of several hours takes it seconds and many disk reads. Files with more than one edit list entry, or with changing frame lengths before the target, seek the stock way. |
+
 
 | | |
 |---|---|
