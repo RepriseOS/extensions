@@ -67,7 +67,7 @@
 #define RVT_FONT_FAMILIES(FONT)                                                    \
     FONT(inter) FONT(roboto) FONT(opensans) FONT(figtree) FONT(lexend)             \
     FONT(atkinson) FONT(nunito) FONT(varelaround) FONT(comfortaa) FONT(baloo2)     \
-    FONT(orbitron) FONT(literata) FONT(gelasio)
+    FONT(orbitron) FONT(literata) FONT(gelasio) FONT(comicneue)
 
 /* The section table follows the header, RVT_HEADER_SECTIONS entries in the
  * order of the file. The first 20 bytes of an entry are a catalog entry of an

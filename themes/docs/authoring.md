@@ -194,8 +194,9 @@ family = "inter"
 | `orbitron` | Orbitron | no | no | no |
 | `literata` | Literata | yes | yes | yes |
 | `gelasio` | Gelasio, with the proportions of Georgia | no | no | yes |
+| `comicneue` | Comic Neue, a handwritten font | no | no | no |
 
-Varela Round's regular font draws bold text too. Orbitron lacks `ø`, most accented letters of central and eastern European languages and signs such as `« » ^ „ ™ ©`. Those characters draw in Helvetica.
+Varela Round's regular font draws bold text too. Orbitron lacks `ø`, most accented letters of central and eastern European languages and signs such as `« » ^ „ ™ ©`. Comic Neue lacks some Turkish, Romanian and Baltic letters, such as `ğ`, `ș` and `ē`. Those characters draw in Helvetica.
 
 An Appearance version without the named font draws Helvetica.
 
