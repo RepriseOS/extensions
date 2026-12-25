@@ -9,6 +9,8 @@ static const char *const why_texts[] = {
     [WHY_LINK_RETRIES] = "link retries ran out twice",
     [WHY_USB_RESETS] = "the car reset USB during iAP2 twice",
     [WHY_NO_MESSAGES] = "no iAP messages",
+    [WHY_DETECTS] = "the car started over during iAP2 twice",
+    [WHY_BLOCKED] = "the car stopped reading",
 };
 
 const char *route_why_text(uint8_t why)
@@ -43,6 +45,7 @@ uint32_t route_active(struct route_state *r, uint32_t us, uint32_t passed)
     r->route = ROUTE_WAITING;
     r->failure = WHY_NONE;
     r->started = 0;
+    r->restarts = 0;
     r->passed = passed;
     start_link(r);
     return ACT_RELEASE_TX | ACT_RESET;
@@ -54,6 +57,7 @@ uint32_t route_inactive(struct route_state *r, uint32_t us)
         r->attempts++;
     r->route = ROUTE_IDLE;
     r->inactive_us = us ? us : 1;
+    r->ended_us = us;
     return ACT_RESET;
 }
 
@@ -63,8 +67,19 @@ void route_reconnecting(struct route_state *r, uint32_t us, int started)
     r->reconnect_us = us;
 }
 
-void route_idle(struct route_state *r, uint32_t us)
+void route_blocked(struct route_state *r)
 {
+    r->fallback = 1;
+    r->stall = WHY_BLOCKED;
+}
+
+void route_idle(struct route_state *r, uint32_t us, int cable)
+{
+    if (cable && r->route == ROUTE_IDLE && r->inactive_us &&
+        (r->fallback || (r->attempts && us - r->ended_us < ROUTE_FAILED_PLUG_US))) {
+        r->inactive_us = us ? us : 1;
+        return;
+    }
     if (r->route == ROUTE_IDLE && r->inactive_us && !r->reconnecting &&
         us - r->inactive_us >= ROUTE_SAME_PLUG_US)
         r->inactive_us = 0;
@@ -87,6 +102,10 @@ uint32_t route_detect(struct route_state *r)
 {
     if (may_start(r))
         return start_iap2(r);
+    /* A car that waits for the echo may repeat the detect. One that had the
+     * link and sends it again starts over. */
+    if (r->route == ROUTE_IAP2 && r->link_up)
+        r->restarts++;
     /* A detect during iAP2 starts the link again. */
     if (r->route == ROUTE_IAP2 || r->route == ROUTE_IAP2_UP)
         return ACT_RESET | start_iap2(r);
@@ -117,6 +136,11 @@ static uint32_t fall_back(struct route_state *r, uint8_t why, uint32_t passed)
 static uint32_t watch_iap2(struct route_state *r, uint32_t ms, const struct route_link *l,
                            uint32_t passed)
 {
+    /* route_blocked ended iAP2; the reconnect is on its way. */
+    if (r->fallback)
+        return 0;
+    if (r->restarts >= ROUTE_ATTEMPTS)
+        return fall_back(r, WHY_DETECTS, passed);
     if (r->detect_due) {
         r->detect_due = 0;
         r->detect_ms = ms;
@@ -142,6 +166,7 @@ static uint32_t watch_iap2(struct route_state *r, uint32_t ms, const struct rout
     }
     if (l->identified) {
         r->route = ROUTE_IAP2_UP;
+        r->attempts = r->restarts = 0;
         return 0;
     }
     if (r->route == ROUTE_IAP2_UP)

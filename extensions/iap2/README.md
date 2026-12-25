@@ -7,7 +7,7 @@ Connects the iPod to accessories that speak iAP2 over USB, the protocol of curre
 The iPod picks the protocol on each plug-in:
 
 - An accessory that asks for iAP2 gets iAP2.
-- An accessory that asks for iAP2 and then stalls gets Apple's iAP1. The stall is a missing reply, authentication or identification. To switch, the iPod restarts its USB connection for half a second. The cable stays plugged in.
+- An accessory that asks for iAP2 and then stalls gets Apple's iAP1. The stall is a missing reply, authentication or identification. An accessory that starts over twice before it identifies itself has stalled too. So has one that stops reading before it identifies itself or in the 3 seconds after, unless its USB audio has started. To switch, the iPod restarts its USB connection for half a second. The cable stays plugged in. The accessory gets iAP1 until it is unplugged.
 - An accessory that speaks only iAP1 gets Apple's iAP1, as without the extension.
 - A car that opens the iPod as a disk and then asks for a phone, as UConnect head units do, gets the iPod without the disk. The iPod restarts its USB connection for half a second. The disk is back at the next plug-in.
 - A computer mounts the iPod and syncs as usual. The iPod shows the disk screen once the computer uses the disk.

@@ -1431,6 +1431,47 @@ static void test_power_now_playing_and_new_link(void)
     printf("ok   power, repeated Now Playing requests and a new link\n");
 }
 
+/* The requests a 2021 Nissan Rogue sends in one go once it is identified
+ * (aurelian-th/ipod-things issue 31). Each gets its answer. */
+static void test_rogue_requests(void)
+{
+    struct iap2_link link;
+    struct iap2_session session;
+    struct iap2_control_stream host_ctrl;
+    uint8_t host_rx_buf[IAP2_SESSION_TX_CAPACITY];
+    static struct host_capture cap;
+    uint32_t now_ms = 1000U;
+    uint8_t host_seq = 0x40U;
+    setup_identified_session(&link, &session, &host_ctrl, host_rx_buf, sizeof(host_rx_buf),
+                             &cap, &now_ms, &host_seq);
+    struct iap2_media_state media = {.has_track = true, .track_id = 1U, .title = "Song"};
+    iap2_session_set_media(&session, &media);
+
+    static const uint16_t requests[] = {0xAE03U, 0xAE00U, 0x4C00U, 0x5000U, 0x4E03U};
+    static const uint8_t component[] = {0U, 7U};
+    cap.ctrl_count = 0U;
+    for (size_t i = 0U; i < sizeof(requests) / sizeof(requests[0]); i++) {
+        uint8_t msg[64];
+        size_t mlen = 0U;
+        assert(iap2_control_start(msg, sizeof(msg), requests[i], &mlen) == IAP2_STATUS_OK);
+        if (requests[i] == 0xAE00U) {
+            assert(iap2_control_append(msg, sizeof(msg), &mlen, 4U, NULL, 0U) == IAP2_STATUS_OK);
+            assert(iap2_control_append(msg, sizeof(msg), &mlen, 5U, NULL, 0U) == IAP2_STATUS_OK);
+        }
+        if (requests[i] == 0x4E03U) {
+            assert(iap2_control_append(msg, sizeof(msg), &mlen, 0U, component,
+                                       sizeof(component)) == IAP2_STATUS_OK);
+        }
+        host_send_ctrl(&link, &session, msg, mlen, &host_seq, now_ms);
+    }
+    drain_device_to_host(&link, &session, &host_ctrl, &cap, &now_ms, &host_seq);
+    assert(count_msgs(&cap, 0xAE01U) == 1U);
+    assert(count_msgs(&cap, 0x4C01U) == 1U);
+    assert(count_msgs(&cap, 0x5001U) >= 1U);
+    assert(count_msgs(&cap, 0x4E04U) == 1U);
+    printf("ok   five requests in one go\n");
+}
+
 static void link_up_session(struct iap2_link *link, struct iap2_session *session,
                             struct iap2_control_stream *host_ctrl, uint8_t *host_rx_buf,
                             size_t host_rx_cap, struct host_capture *cap, uint32_t *now_ms,
@@ -1530,6 +1571,7 @@ int main(void)
     test_queue_and_play_commands_and_reset();
     test_power_now_playing_and_new_link();
     test_challenge_length_and_serial();
+    test_rogue_requests();
     printf("iAP2 session flow tests passed\n");
     return 0;
 }

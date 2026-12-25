@@ -1956,6 +1956,40 @@ static void test_peer_syn_ack_handshake_completion(void)
     printf("PASS: test_peer_syn_ack_handshake_completion\n");
 }
 
+/* The SYN of a 2020 Toyota Tacoma (aurelian-th/ipod-things issue 15), with an
+ * external accessory session. */
+static void test_tacoma_syn(void)
+{
+    static const uint8_t car_syn[] = {
+        0x01, 0x05, 0x10, 0x00, 0x07, 0xD0, 0x00, 0x42, 0x1E, 0x03,
+        0x04, 0x00, 0x01, 0x05, 0x01, 0x02, 0x06, 0x02, 0x01,
+    };
+    struct iap2_link link;
+    struct iap2_link_rx_result rx;
+    struct iap2_packet_view view;
+    uint8_t wire[64];
+    size_t wire_len = 0;
+    const uint8_t *frame = NULL;
+    size_t frame_len = 0;
+
+    assert(iap2_link_init(&link, 4096) == IAP2_STATUS_OK);
+    build_test_packet(wire, sizeof(wire), IAP2_CTL_SYN, 0x10, 0, 0,
+                      car_syn, sizeof(car_syn), &wire_len);
+    assert(wire_len == 29U);
+    assert(iap2_link_receive_packet(&link, wire, wire_len, &rx) == IAP2_STATUS_OK);
+    assert(iap2_link_peek_tx(&link, &frame, &frame_len) == IAP2_STATUS_OK);
+    assert(iap2_decode_packet(frame, frame_len, &view) == IAP2_STATUS_OK);
+    assert(view.header.control == (IAP2_CTL_SYN | IAP2_CTL_ACK));
+    assert(view.payload_len == sizeof(car_syn));
+    assert(memcmp(view.payload, car_syn, sizeof(car_syn)) == 0);
+    assert(iap2_link_finish_tx(&link, true) == IAP2_STATUS_OK);
+    build_test_packet(wire, sizeof(wire), IAP2_CTL_ACK, 0x10, 1, 0, NULL, 0, &wire_len);
+    assert(iap2_link_receive_packet(&link, wire, wire_len, &rx) == IAP2_STATUS_OK);
+    assert(link.link_up && link.control_session == 4U && link.file_session == 5U);
+
+    printf("PASS: test_tacoma_syn\n");
+}
+
 /* After PodBox 76ca084: a car whose SYN asks for no retransmission never
  * resends a lost packet, so the next one it sends is taken. */
 static void test_no_retransmit_gap_goes_on(void)
@@ -2040,6 +2074,7 @@ int main(void)
     test_no_retransmission_zero_rto();
     test_no_retransmit_gap_goes_on();
     test_syn_limits_and_handshakes();
+    test_tacoma_syn();
     test_time_wrap_safe();
     test_mutation_fuzz_and_null_pointers();
 
