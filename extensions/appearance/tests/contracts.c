@@ -4233,7 +4233,7 @@ static void bar_pixel_contracts(void)
                     .right = 2};
     for (uint32_t alpha = 1; alpha < 256; alpha++)
         for (uint32_t i = 0; i < 256; i++) {
-            uint32_t j = i * 167 + alpha & 255, k = i * 59 + 3 * alpha & 255;
+            uint32_t j = (i * 167 + alpha) & 255, k = (i * 59 + 3 * alpha) & 255;
             picture[1] = 0xff000000 | i << 16 | j << 8 | k;
             screen[1] = 0xff000000 | j << 16 | k << 8 | i;
             uint32_t want = 0xff000000 | apple_mix(j, i, alpha) << 16 |
