@@ -268,6 +268,12 @@ static int row_y(int row)
     return row * GLOW_STEP + 1;
 }
 
+/* 0 to 256 from `start` to `end`. */
+static int between(int at, int start, int end)
+{
+    return at <= start ? 0 : at >= end ? 256 : (at - start) * 256 / (end - start);
+}
+
 void glow_make_shape(struct glow_shape *shape, const struct glow_light *light)
 {
     for (int i = 0; i < GLOW_COLUMNS; i++) {
@@ -278,6 +284,7 @@ void glow_make_shape(struct glow_shape *shape, const struct glow_light *light)
     }
     for (int i = 0; i < GLOW_ROWS; i++) {
         int y = row_y(i);
+        shape->lower[i] = (uint16_t)between(y, light->top, light->bottom);
         shape->down[i] =
             (uint8_t)(y < light->top ? falloff(light->top - y, light->above)
                                      : falloff(y - light->bottom, light->below));
@@ -338,12 +345,6 @@ FAST static void mix_zones(int16_t to[3], const uint16_t parts[GLOW_ZONES],
         to[c] = (int16_t)limit(sum[c] >> 8, behind[c]);
 }
 
-/* 0 to 256 from `start` to `end`. */
-static int between(int at, int start, int end)
-{
-    return at <= start ? 0 : at >= end ? 256 : (at - start) * 256 / (end - start);
-}
-
 /* A square has light if one of the points around it has. */
 static void set_range(struct glow_map *map, int from, int to, int top, int bottom)
 {
@@ -382,7 +383,22 @@ FAST void glow_make_map(struct glow_map *map, const struct glow_light *light,
     for (int j = 0; j < GLOW_ROWS; j++) {
         uint32_t *to = map->points[j];
         int32_t down = shape->down[j];
-        int y = row_y(j), lower = between(y, light->top, light->bottom);
+        int y = row_y(j), lower = shape->lower[j];
+        /* In Cover Flow only the upper and lower edges contribute. Outside
+         * the cover, an entire row uses one of those edges unmixed. */
+        if (!light->rows && (lower == 0 || lower == 256)) {
+            const int16_t (*edge)[3] = lower ? under : above;
+            for (int i = 0; i < GLOW_COLUMNS; i++) {
+                int32_t strength = shape->across[i] * down >> 8;
+                int32_t rest = 256 - strength;
+                to[i] = strength
+                            ? point((behind[0] * rest >> 8) + edge[i][0] * strength,
+                                    (behind[1] * rest >> 8) + edge[i][1] * strength,
+                                    (behind[2] * rest >> 8) + edge[i][2] * strength)
+                            : plain;
+            }
+            continue;
+        }
         int off = y < light->top ? light->top - y : y - light->bottom;
         int16_t left[3], right[3];
         off = off < 0 ? 0 : off * off;

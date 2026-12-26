@@ -172,6 +172,14 @@ static void test_shape(void)
                        : i < 26 || across[i] <= across[i - 1]);
     for (int l = 0; l < LIGHTS; l++) {
         glow_make_shape(&shape, &lights[l]);
+        for (int row = 0; row < GLOW_ROWS; row++) {
+            int y = row * GLOW_STEP + 1;
+            int first = lights[l].top, last = lights[l].bottom;
+            int share = y <= first  ? 0
+                        : y >= last ? 256
+                                    : (y - first) * 256 / (last - first);
+            assert(shape.lower[row] == share);
+        }
         for (int i = 0; i < GLOW_COLUMNS + GLOW_ROWS; i++) {
             const uint16_t *parts = i < GLOW_COLUMNS
                                         ? shape.column_zones[i]

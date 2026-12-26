@@ -131,6 +131,9 @@ static void keep_depth(const void *tile)
 /* GLTile_TestDepth keeps the bits of a row for the rows below it, but writes the
  * depth only of pixels that pass. A pixel with its old depth is behind a cover drawn
  * earlier: its bit goes. A row where nothing was drawn before has no such pixel. */
+#ifdef __arm__
+__attribute__((optimize("O2", "unroll-loops")))
+#endif
 static void drop_hidden(const void *tile, uint8_t *mask)
 {
     const uint16_t *depth = RV_FIELD(tile, GLTile_depth, const uint16_t *);
@@ -138,10 +141,19 @@ static void drop_hidden(const void *tile, uint8_t *mask)
         const uint32_t *row = depth_before[y / 2].rows + y % 2 * (TILE / 2);
         if ((row[0] & row[1] & row[2] & row[3]) == EMPTY)
             continue;
-        const uint16_t *before = (const uint16_t *)row;
-        for (int x = 0; mask[y] >> x; x++)
-            if (depth[x] == before[x])
-                mask[y] &= (uint8_t)~(1u << x);
+        /* Test both halves of a word against the saved row. Only the
+         * depth changes count, even if an earlier row set the mask bit. */
+        unsigned bits = mask[y];
+        typedef uint32_t __attribute__((may_alias)) word;
+        const word *after = (const word *)depth;
+        for (int i = 0; i < TILE / 2; i++) {
+            uint32_t changed = row[i] ^ after[i];
+            if (!(changed & 0xffff))
+                bits &= ~(1u << (2 * i));
+            if (!(changed >> 16))
+                bits &= ~(2u << (2 * i));
+        }
+        mask[y] = (uint8_t)bits;
     }
 }
 
@@ -315,7 +327,6 @@ struct line {
     int32_t at, step;  /* the left pixel, and from pixel to pixel */
     int32_t far, near; /* the most and the least a pixel lies past the start. In a row
                         * across the middle near is 0. */
-    int falls;         /* the left pixel lies further past the start */
 };
 
 /* `start` is where the curve starts. Without a far `end` no pixel gets to the
@@ -340,8 +351,7 @@ static void set_line(struct line *line, int32_t left, int32_t right)
     line->step = (right - left) / TILE;
     int32_t last = line->at + (TILE - 1) * line->step;
     int32_t a = past_start(line, line->at), b = past_start(line, last);
-    line->falls = a > b;
-    line->far = line->falls ? a : b;
+    line->far = larger(a, b);
     line->near = (line->at ^ last) >= 0 ? a + b - line->far : 0;
 }
 
