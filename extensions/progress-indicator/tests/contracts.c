@@ -145,7 +145,7 @@ void *rv_alloc(rv_extension_handle h, uint32_t bytes)
     (void)h;
     if (fail_alloc)
         return NULL;
-    allocations++;
+    allocations += bytes == sizeof(struct borrower); /* not the icon bitmaps */
     return calloc(1, bytes);
 }
 
@@ -321,7 +321,7 @@ int main(void)
     assert(!render());
     native_result = 1;
     assert(!render_on(model, Property_PodcastStatus, UINT32_MAX));
-    uint8_t saved[sizeof half_icons[3]];
+    uint8_t saved[output_size];
     assert(render());
     memcpy(saved, half_icons[3], sizeof saved);
     unsigned colors = icon_word(images[3] + BMap_payload), pixels = 32 + colors * 4;
