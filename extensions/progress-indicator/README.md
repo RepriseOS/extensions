@@ -5,5 +5,5 @@ Shows a half-filled status circle for partially played podcasts and iTunes U ite
 | | |
 |---|---|
 | Default | on |
-| Memory | image, plus 16 bytes per list it has drawn in |
+| Memory | image, plus 16 bytes per list it has drawn in and 692 bytes for each of the four icon variants that has shown |
 | Settings | none |
