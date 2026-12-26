@@ -11,6 +11,12 @@ The iPod is restarted in one of the following ways:
 
 In both cases, the music fades out and pauses, and the screen darkens and displays the spinner of Apple's software. Afterwards, the audio chip is turned off in the same way as before the sleep of the iPod, and the voltage that the iPod supplies to a dock is lowered within one second by default. Normally, a restart interrupts this supply abruptly, which causes a loud noise at the audio output of the Universal Dock. For this reason, a restart from the menu requires approximately five seconds. If the buttons are released before the restart, everything is turned on again.
 
+## Shutting down
+
+**Shut Down** in **Settings > Better Reboot** turns the iPod off completely. All data are stored, and the music and the voltage for the dock are lowered, in the same way as before a restart. Afterwards, the hard drive is stopped, and the iPod is turned off through the function that Apple's software contains for this purpose. A button, a USB connection or an alarm turns the iPod on again. The start requires as much time as a restart, and the song returns paused.
+
+Sleep, which begins when Play/Pause is held, remains more convenient for short breaks, since the iPod is then available immediately.
+
 ## The options
 
 The following options are available in **Settings > Better Reboot**:
@@ -29,7 +35,7 @@ Normally, Apple's software starts without a song, and the queue has to be select
 
 The song is stored only in situations in which a restart is likely:
 
-- **The iPod is restarted** in one of the ways above. The song is stored together with its position before the music fades out.
+- **The iPod is restarted or shut down** in one of the ways above. The song is stored together with its position before the music fades out.
 - **The iPod falls asleep.** Its battery may be empty before the next use. The song is stored once, and the sleep begins approximately one second later than usual.
 - **The battery is almost empty.** While music is playing with less than about 5% of the charge and without external power, the song is stored every five minutes by default.
 

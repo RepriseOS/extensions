@@ -13,7 +13,7 @@
  *   without a warning. The menus do not get to know of the two buttons. The song is
  *   saved soon after they are down. Only then do the fade and the spinner begin, which
  *   would stand still during the save.
- * - Restart iPod was chosen.
+ * - Restart iPod or Shut Down was chosen.
  * - The iPod falls asleep. Its battery may be empty before somebody wakes it.
  * - The battery is almost empty while the music plays. */
 
@@ -57,7 +57,7 @@ static uint32_t dock_fade; /* ms */
 static uint8_t starting; /* the saved song has not come back yet */
 static uint8_t settled;  /* polls since the menus are there */
 
-static uint8_t chosen; /* Restart iPod was */
+static enum { NOTHING, RESTART, SHUT_DOWN } chosen; /* in the menus */
 
 /* Why a song is saved. */
 static uint8_t pressed; /* the buttons are down, or as good as */
@@ -235,7 +235,8 @@ static void on_poll(void *arg)
         veil_hide();
         quiet_end();
         release_disk();
-        settled = chosen = 0;
+        settled = 0;
+        chosen = NOTHING;
         return;
     }
     if (starting || sound) {
@@ -263,8 +264,12 @@ static void on_poll(void *arg)
     }
     if (chosen && quiet_is_done()) {
         flush_storage();
-        TaskMessage_PostKind4(); /* as RepriseOS does before a reset */
-        ResetSocAndWait();
+        if (chosen == SHUT_DOWN) {
+            Hibernate_Enter(1); /* stops the disk, and is off after that */
+        } else {
+            TaskMessage_PostKind4(); /* as RepriseOS does before a reset */
+            ResetSocAndWait();
+        }
         return;
     }
     if (!restart && pressed) {
@@ -377,15 +382,26 @@ static void setting_changed(uint16_t key)
         start_timer();
 }
 
-/* Restart iPod. The storage gets a whole period to start up. */
+/* The storage gets a whole period to start up. */
+static void choose(int what)
+{
+    if (chosen || !ready())
+        return;
+    chosen = what;
+    hold_disk();
+    start_timer();
+}
+
 static void on_restart(const struct rv_context *ctx)
 {
     (void)ctx;
-    if (chosen || !ready())
-        return;
-    chosen = 1;
-    hold_disk();
-    start_timer();
+    choose(RESTART);
+}
+
+static void on_shut_down(const struct rv_context *ctx)
+{
+    (void)ctx;
+    choose(SHUT_DOWN);
 }
 
 /* The arrows of Apple's sync screen, where that has them. */
@@ -459,6 +475,7 @@ static const struct rv_setting settings[] = {
 
 static const struct rv_row rows[] = {
     RV_ROW_ACTION(RV_TEXT(restart_now), on_restart),
+    RV_ROW_ACTION(RV_TEXT(shut_down), on_shut_down),
     RV_ROW_SETTING(RV_TEXT(resume_song), RESUME),
     RV_ROW_SETTING(RV_TEXT(autosave), AUTOSAVE),
     RV_ROW_SETTING(RV_TEXT(anti_pop), DOCK_FADE),
@@ -467,6 +484,7 @@ static const struct rv_row rows[] = {
 static const struct rv_pane panes[] = {
     {.caption = RV_TEXT(caption, restart_now),
      .bitmap = RV_BITMAP("settings-better-reboot")},
+    {.caption = RV_TEXT(caption, shut_down), .bitmap = RV_BITMAP("settings-shut-down")},
     {.caption = RV_TEXT(caption, resume_song),
      .bitmap = RV_BITMAP("settings-resume-song")},
     {.caption = RV_TEXT(caption, autosave), .bitmap = RV_BITMAP("settings-autosave")},

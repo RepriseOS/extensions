@@ -29,6 +29,7 @@ Regenerate this page with `python3 tools/extension_bitmaps_doc.py`.
 | `better-reboot` | `settings-autosave` | 78x121 | mask8 | - | yes |
 | `better-reboot` | `settings-better-reboot` | 78x121 | mask8 | - | yes |
 | `better-reboot` | `settings-resume-song` | 78x121 | mask8 | - | yes |
+| `better-reboot` | `settings-shut-down` | 78x121 | mask8 | - | yes |
 | `channels` | `settings-channels` | 78x121 | mask8 | - | yes |
 | `compressor` | `settings-compressor` | 78x121 | mask8 | - | yes |
 | `crossfeed` | `settings-crossfeed` | 78x121 | mask8 | - | yes |

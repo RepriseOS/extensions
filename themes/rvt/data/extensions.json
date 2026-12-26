@@ -14,6 +14,7 @@
 {"asset": "settings-autosave", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "better-reboot", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-better-reboot", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "better-reboot", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-resume-song", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "better-reboot", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
+{"asset": "settings-shut-down", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "better-reboot", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-channels", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "channels", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-compressor", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "compressor", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-crossfeed", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "crossfeed", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}

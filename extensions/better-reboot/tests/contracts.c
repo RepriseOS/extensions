@@ -399,7 +399,7 @@ int Accessory_SetPowerMode(int state)
 }
 
 /* A restart from the menu: Apple's save of everything, and the reset. */
-static int saves, flushes, resets, posts;
+static int saves, flushes, resets, posts, shutdowns;
 
 void System_SaveAll(void *of)
 {
@@ -450,6 +450,17 @@ void ResetSocAndWait(void)
     assert(saves == 1 && flushes == 1 && posts == 1 && chip_is_off && SHOWN);
     assert(!dock || timers_fail_from >= 0 || (!dock_step && dock == 3300));
     resets++;
+}
+
+/* Stops the disk and turns the iPod off. It does not come back either. */
+void Hibernate_Enter(int power_off)
+{
+    if (shutdowns)
+        return;
+    assert(power_off == 1 && held); /* 0 would be deep sleep */
+    assert(saves == 1 && flushes == 1 && !posts && chip_is_off && SHOWN);
+    assert(!dock || timers_fail_from >= 0 || (!dock_step && dock == 3300));
+    shutdowns++;
 }
 
 /* The buttons on their way to the menus. A button that goes down is ignored, and so is
@@ -547,7 +558,7 @@ static void start_ipod(void)
     dock = 3300;
     dock_since = 0;
     frames = no_font = icons_asked = 0;
-    chip_is_off = chip_calls = saves = flushes = resets = posts = 0;
+    chip_is_off = chip_calls = saves = flushes = resets = posts = shutdowns = 0;
     written = NULL;
     now = began = started_at = old_position = paused_at = silent_from = 0;
     sound_after = 300;
@@ -1912,6 +1923,68 @@ static void test_a_restart_from_the_menu(void)
         }
 }
 
+static void choose_shutdown(void)
+{
+    struct rv_context ctx = {0};
+    const struct rv_row *row = &extension->screens[0].list.rows[1];
+    assert(!strcmp(rv_text(self, row->label), "Shut Down"));
+    row->action(&ctx);
+}
+
+/* Shut Down is a restart whose other half comes when somebody turns the iPod on. */
+static void test_a_shutdown(void)
+{
+    for (int song = 0; song < 3; song++) {
+        fresh("abcdef");
+        if (song)
+            play("abcdef", 0, 2, 83 * SECOND);
+        if (song == 2)
+            pause_music();
+        run(350);
+        choose_shutdown();
+        assert(held);
+        uint32_t since = now;
+        listen();
+        while (!shutdowns) {
+            run(STEP);
+            assert(!resets && now - since < 6 * SECOND);
+        }
+        assert(STATE != PLAYING && !written && !slow_writes);
+        if (song == 1)
+            assert(loudest == FULL && largest_jump <= FULL / 10);
+        run(5 * SECOND);
+        assert(shutdowns == 1 && saves == 1 && !resets);
+        restart();
+        if (song)
+            assert_back(2, "abcdef");
+        else
+            assert(!starts);
+    }
+    /* The first choice counts. */
+    fresh("abcdef");
+    choose_shutdown();
+    run(200);
+    choose_restart();
+    run(7 * SECOND);
+    assert(shutdowns == 1 && !resets);
+    fresh("abcdef");
+    choose_restart();
+    run(200);
+    choose_shutdown();
+    run(7 * SECOND);
+    assert(resets == 1 && !shutdowns);
+    /* A computer gets the disk first, and it does not come later. */
+    fresh("abcdef");
+    play("abcdef", 0, 2, 83 * SECOND);
+    choose_shutdown();
+    run(2 * SECOND);
+    give_disk();
+    assert(!SHOWN && !chip_is_off && !held && dock == 3300);
+    take_disk_back();
+    run(10 * SECOND);
+    assert(!shutdowns && !resets && !held);
+}
+
 static void test_a_restart_that_does_not_come(void)
 {
     /* A computer gets the disk first. */
@@ -1986,18 +2059,19 @@ static void test_the_menus(void)
     const struct rv_screen *page = extension->screens;
     assert(page->kind == RV_SCREEN_KIND_LIST && !strcmp(page->id, entry->row.screen));
     assert(page->title == entry->row.label);
-    assert(page->layout == RV_LAYOUT_SPLIT && page->list.count == 4);
-    static const char *const names[] = {"Restart Now", "Resume Song", "Autosave",
-                                        "Anti-Pop"};
+    assert(page->layout == RV_LAYOUT_SPLIT && page->list.count == 5);
+    static const char *const names[] = {"Restart Now", "Shut Down", "Resume Song",
+                                        "Autosave", "Anti-Pop"};
     /* What each one does, beside it. */
     static const char *const captions[] = {"Saves Everything, Fades Out and Restarts",
+                                           "Saves Everything and Turns the iPod Off",
                                            "Brings Your Song Back After a Restart",
                                            "Saves the Song This Often on Low Battery",
                                            "Fades Out Dock Power to Prevent Pops"};
-    static const char *const icons[] = {"settings-better-reboot",
+    static const char *const icons[] = {"settings-better-reboot", "settings-shut-down",
                                         "settings-resume-song", "settings-autosave",
                                         "settings-anti-pop"};
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 5; i++) {
         const struct rv_pane *pane = &page->list.panes[i];
         assert(!strcmp(rv_text(self, page->list.rows[i].label), names[i]));
         assert(!strcmp(rv_text(self, pane->caption), captions[i]));
@@ -2007,14 +2081,16 @@ static void test_the_menus(void)
     const struct rv_setting *autosave = setting("Autosave");
     assert(!strcmp(rv_text(self, autosave->captions[0]), "Not Saved on Low Battery"));
     for (uint32_t i = 1; i < autosave->label_count; i++)
-        assert(!strcmp(rv_text(self, autosave->captions[i]), captions[2]));
+        assert(!strcmp(rv_text(self, autosave->captions[i]), captions[3]));
     assert(page->list.rows[0].kind == RV_ROW_KIND_ACTION);
     assert(home->row.action && page->list.rows[0].action == home->row.action);
+    assert(page->list.rows[1].kind == RV_ROW_KIND_ACTION);
+    assert(page->list.rows[1].action != home->row.action);
     const struct rv_setting *resume = setting("Resume Song");
     assert(resume->type == RV_SETTING_TYPE_BOOL && resume->fallback == 1);
     assert(setting("Autosave")->screen == RV_SCREEN_KIND_CHOICE);
     assert(setting("Anti-Pop")->screen == RV_SCREEN_KIND_SLIDER);
-    for (int i = 2; i < 4; i++) /* the title of the screen that the row opens */
+    for (int i = 3; i < 5; i++) /* the title of the screen that the row opens */
         assert(!strcmp(rv_text(self, setting(names[i])->label), names[i]));
 
     /* The one in Settings is always there, the other one is off at first. */
@@ -2113,6 +2189,7 @@ int main(int count, char **arguments)
     test_the_audio_chip();
     test_the_time_of_the_fall();
     test_a_restart_from_the_menu();
+    test_a_shutdown();
     test_a_restart_that_does_not_come();
     test_the_menus();
     test_the_picture();
