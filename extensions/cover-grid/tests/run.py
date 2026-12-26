@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Run the host contracts with a staged SDK: python3 tests/run.py SDK.
 
-The box filter and the geometry have no Apple dependency, so they build
+The box filter, the zoom and the geometry have no Apple dependency, so they build
 natively under the sanitizers from the sources themselves."""
 
 import subprocess

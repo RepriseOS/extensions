@@ -7,13 +7,22 @@ The grid shows four columns, two full rows and part of a third. The selected cov
 | Action | Result |
 |---|---|
 | Wheel | moves the selection |
-| Select | opens the album's songs |
+| Select | opens the album |
 | Menu | leaves the grid |
+
+An album opens as a card. Its cover grows out of the grid. It then fades to the track list. The grid stays dimmed around the card. The playing track has a speaker mark. A long title scrolls while its track is selected.
+
+| Action in the card | Result |
+|---|---|
+| Wheel | moves through the tracks |
+| Select | plays the album from the track and opens Now Playing |
+| Hold Select | opens the menu that Music > Songs shows for a song |
+| Menu | returns the cover to its place in the grid |
 
 Colours follow the theme.
 
 | | |
 |---|---|
 | Default | off |
-| Memory | image, plus about 160 KB while the grid is on screen |
+| Memory | image, plus about 160 KB while the grid is on screen, 32 KB more while an album is open and another 94 KB while its card moves |
 | Settings | the two menu visibility flags |
