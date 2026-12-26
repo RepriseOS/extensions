@@ -3,7 +3,8 @@ main_SOURCES := main.c fixes/long_audio.c fixes/fast_seek.c fixes/now_playing_ev
                 fixes/idle_clock_backlight.c fixes/artwork_reflection.c \
                 fixes/menu_slide.c fixes/bitmap_blit_hooks.c fixes/text_width.c \
                 fixes/gl_tiles.c fixes/gl_texture_loops.c fixes/gl_generated_loops.c \
-                fixes/cover_redraw.c fixes/cover_edges.c fixes/array_get.c fixes/font_lookup.c \
+                fixes/cover_redraw.c fixes/cover_edges.c fixes/cover_arrival.c \
+                fixes/array_get.c fixes/font_lookup.c \
                 fixes/extent_map.c fixes/voice_mix.c fixes/event_tables.c fixes/cover_paths.c \
                 fixes/scrub_knob.c
 main_ARM_SOURCES := fixes/bitmap_blits.c fixes/frame_copy.c fixes/heap_index.c \

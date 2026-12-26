@@ -3,7 +3,10 @@
 
 #include <stdint.h>
 
-enum { EDGE_COVERS = 23 }; /* the covers in the list */
+enum {
+    EDGE_COVERS = 23,      /* the covers in the list */
+    EDGE_CURVE_SIDE = 128, /* steps along the side of a cover with round corners */
+};
 
 /* The picture and the depths behind it. Both have `width` pixels to a row. The
  * depths lie in tiles of 8 by 8, one tile after the other. */
@@ -14,9 +17,12 @@ struct edge_surface {
 };
 
 /* A cover in space, all 16.16. Its sides are upright: x and z are those of the
- * first and the second side, y of the upper and the lower end of each. */
+ * first and the second side, y of the upper and the lower end of each. `drops` is how
+ * far its round corners lie below the upper edge, in 1/65536 of the height, at each
+ * step from the side to the middle. It is NULL for square corners. */
 struct edge_cover {
     int32_t x[2], z[2], upper[2], lower[2];
+    const uint16_t *drops;
 };
 
 /* The view: a point at x, y, z is at x * scale_x / (away - z) and
@@ -26,5 +32,7 @@ struct edge_view {
     int32_t scale_x, scale_y, away, depth_scale;
 };
 
+/* `fills` draws the rows that the firmware leaves out at the upper edge of some covers.
+ * They look like a round corner without its `drops`. */
 void cover_edges_smooth(const struct edge_surface *to, const struct edge_view *view,
-                        const struct edge_cover *covers, int count);
+                        const struct edge_cover *covers, int count, int fills);

@@ -22,6 +22,7 @@ static const struct fix *const fixes[] = {
     &gl_generated_loops,
     &cover_redraw,
     &cover_edges,
+    &cover_arrival,
     &array_get,
     &font_lookup,
     &fill_rows,

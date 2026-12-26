@@ -7,22 +7,30 @@
 #include "gl_texture_loops.h"
 #include "../fix.h"
 
-void gl_bilinear_loop(void);
+void gl_bilinear_loop(void *tile, void *varyings, const void *coverage);
 void gl_nearest_loop(void *tile, void *varyings, const void *coverage);
-void gl_soft_loop(void *tile, void *varyings, const void *coverage);
+void gl_soft_loop(void *tile, void *varyings, const void *coverage, int down);
 
 int gl_soft_textures;
 
 void gl_near_loop(void *tile, void *varyings, const void *coverage)
 {
     if (gl_soft_textures)
-        gl_soft_loop(tile, varyings, coverage);
+        gl_soft_loop(tile, varyings, coverage, gl_soft_textures);
     else
         gl_nearest_loop(tile, varyings, coverage);
 }
 
+void gl_linear_loop(void *tile, void *varyings, const void *coverage)
+{
+    if (gl_soft_textures)
+        gl_soft_loop(tile, varyings, coverage, gl_soft_textures);
+    else
+        gl_bilinear_loop(tile, varyings, coverage);
+}
+
 static const struct rv_hook hooks[] = {
-    RV_HOOK_POINTER(RV_SITE_GLTile_DrawBilinear_literal, gl_bilinear_loop),
+    RV_HOOK_POINTER(RV_SITE_GLTile_DrawBilinear_literal, gl_linear_loop),
     RV_HOOK_POINTER(RV_SITE_GLTile_DrawNearest_literal, gl_near_loop),
 };
 

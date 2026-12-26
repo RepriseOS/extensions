@@ -329,6 +329,7 @@ static void unload(void)
 }
 
 static const struct main_service service = {
+    .cover_curve = {COVER_CURVE_ID, cover_corners_drops, cover_corners_blend},
     .state = &look_state,
     .catalog_count = catalog_count,
     .catalog_fingerprint = catalog_fingerprint,
