@@ -32,7 +32,7 @@ Text pages needs API 2.44.
 Menu slide needs API 2.45.
 Memory search needs API 2.46.
 Cover drawing, 3D drawing, Now Playing cover, Menu lists, Font search, Filled areas, Opening files, Sorting and Game sounds need API 2.49.
-Scrubbing knob needs API 2.51.
+Scrubbing knob needs API 2.53.
 
 | | |
 |---|---|
