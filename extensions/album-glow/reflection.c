@@ -3,8 +3,8 @@
 /* The firmware makes the picture of a reflection once. It fades each row to the
  * plain background, so the picture covers the glow with a box. The part of the
  * background in a row is known, and each pixel gets the glow in the same part:
- * pixel + part * (glow - background). The second term comes from a table for each
- * part, made when a reflection first needs it.
+ * pixel + part * (glow - background). The glow is a sum of points of the map, the
+ * background is kept for each part.
  *
  * The software GL draws in tiles of 8 by 8 pixels. While it draws a reflection, its
  * draw function runs behind draw_tile. */
@@ -33,13 +33,17 @@ static void *drawn_tile;
 static int active, in_reflection;
 
 static const uint16_t *glow_picture;
-static const struct glow_shape *glow_shape;
+static const struct glow_map *glow_map;
 static uint16_t glow_background;
-static uint8_t glow_color[3];
-static struct glow_share shares[GLOW_PARTS - LEAST_PART + 1];
-static uint8_t made[GLOW_PARTS - LEAST_PART + 1]; /* how much of each of `shares` */
+static uint32_t plain;                                   /* the sum of the background */
+static uint32_t plain_part[GLOW_PARTS - LEAST_PART + 1]; /* and each part of it */
 
 typedef uint32_t __attribute__((may_alias)) word;
+
+static inline uint32_t half_turn(uint32_t value)
+{
+    return value >> 16 | value << 16;
+}
 
 /* Adds to the pixels of a row in `bits`. */
 FAST static void add_some(uint16_t *row, uint32_t bits, const uint32_t *pair, int odd)
@@ -74,7 +78,7 @@ FAST static inline void add_row(uint16_t *row, uint32_t bits, const uint32_t *pa
 }
 
 /* Draws the picture and adds the glow, two rows at a time with one part and one
- * strength. The sides of a turned cover differ by less than a row within a tile. */
+ * colour. The sides of a turned cover differ by less than a row within a tile. */
 FAST static void draw_tile(void *tile, int32_t *varyings, uint8_t *mask)
 {
     const int32_t *t = &RV_FIELD(varyings, GLTileVaryings_t, int32_t);
@@ -88,26 +92,22 @@ FAST static void draw_tile(void *tile, int32_t *varyings, uint8_t *mask)
     if (!in_reflection || offset >= GLOW_WIDTH * GLOW_HEIGHT || offset % TILE)
         return;
     uint32_t top = offset / GLOW_WIDTH;
-    const uint8_t *down = glow_shape->down + top;
-    const uint8_t *cells = glow_shape->across + (offset - top * GLOW_WIDTH) / GLOW_CELL;
-    uint32_t across = (uint32_t)(cells[0] + cells[1]) / 2;
+    const uint32_t *points =
+        &glow_map->points[top / TILE][(offset - top * GLOW_WIDTH) / TILE];
+    uint32_t upper = points[0] + points[1];
+    uint32_t lower = points[GLOW_COLUMNS] + points[GLOW_COLUMNS + 1];
+    if (upper * 4 == plain && lower * 4 == plain)
+        return;
     for (int y = 0; y < TILE / 2; y++, row += 2 * GLOW_WIDTH, at += 2 * step) {
-        uint32_t bits = drawn[y], strength = down[2 * y];
-        if (!bits || !strength)
+        uint32_t bits = drawn[y];
+        uint32_t sum = upper * (uint32_t)(4 - y) + lower * (uint32_t)y;
+        if (!bits || sum == plain)
             continue;
         int32_t place = at >> 12;
-        int part = background_part[place < 0       ? 0
-                                   : place > STEPS ? STEPS
-                                                   : place] -
-                   LEAST_PART;
-        uint32_t level = across * strength >> 11;
-        if (level >= made[part]) {
-            uint32_t levels = (glow_shape->most * strength >> 11) + 3;
-            made[part] = (uint8_t)(levels < GLOW_SHARES ? levels : GLOW_SHARES);
-            glow_make_share(&shares[part], glow_background, glow_color,
-                            part + LEAST_PART, made[part]);
-        }
-        const uint32_t *pair = shares[part].pair[level];
+        uint32_t part = background_part[place < 0 ? 0 : place > STEPS ? STEPS : place];
+        /* Whole words, as no channel leaves its range. */
+        uint32_t lit = glow_part(sum, part), less = plain_part[part - LEAST_PART];
+        uint32_t pair[2] = {lit - less, half_turn(lit) - half_turn(less)};
         add_row(row, bits & 0xff, pair, 0);
         add_row(row + GLOW_WIDTH, bits >> 8, pair, 1);
     }
@@ -159,17 +159,15 @@ static uint32_t draw_reflection(uint32_t mesh, const void *next)
     return result;
 }
 
-void reflection_begin(const uint16_t *picture, const struct glow_shape *shape,
-                      uint16_t background, const uint8_t peak[3])
+void reflection_begin(const uint16_t *picture, const struct glow_map *map,
+                      uint16_t background)
 {
     glow_picture = picture;
-    glow_shape = shape;
-    if (background != glow_background || peak[0] != glow_color[0] ||
-        peak[1] != glow_color[1] || peak[2] != glow_color[2])
-        memset(made, 0, sizeof made);
+    glow_map = map;
     glow_background = background;
-    for (int c = 0; c < 3; c++)
-        glow_color[c] = peak[c];
+    plain = glow_sum(background);
+    for (uint32_t i = 0; i <= GLOW_PARTS - LEAST_PART; i++)
+        plain_part[i] = glow_part(plain, i + LEAST_PART);
     active = 1;
 }
 

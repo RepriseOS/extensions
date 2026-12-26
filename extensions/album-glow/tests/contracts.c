@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* The colour of the glow, its painting and its share in the reflections. */
+/* The colours of the glow, its painting and its share in the reflections. */
 
 #include "glow.h"
 #include <assert.h>
@@ -14,7 +14,7 @@ static const int FULL[3] = {31, 63, 31}, SHIFT[3] = {11, 5, 0};
 
 static uint16_t cover[SIDE * SIDE];
 static struct glow_shape shape;
-static struct glow_ramp ramp;
+static struct glow_map map;
 
 static int channel(unsigned pixel, int c)
 {
@@ -27,31 +27,78 @@ static void fill(uint16_t left, uint16_t right)
         cover[i] = i % SIDE < SIDE / 2 ? left : right;
 }
 
-static void pick(uint8_t rgb[3])
+static struct glow_colors colors;
+
+static const uint8_t *pick(int width, int height)
 {
-    glow_pick(cover, SIDE, SIDE, SIDE, rgb);
+    glow_pick(cover, width, height, SIDE, &colors);
+    return colors.main;
+}
+
+static int luma(const uint8_t rgb[3])
+{
+    return (54 * rgb[0] + 183 * rgb[1] + 19 * rgb[2]) >> 8;
 }
 
 static void test_pick(void)
 {
-    uint8_t rgb[3];
     fill(0xf800, 0xf800);
-    pick(rgb);
+    const uint8_t *rgb = pick(SIDE, SIDE);
     assert(rgb[0] == 255 && !rgb[1] && !rgb[2]);
     /* Blue and orange give one of the two, not their brown. */
     fill(0x001f, 0xfb80);
-    pick(rgb);
+    pick(SIDE, SIDE);
     assert(abs(rgb[0] - rgb[2]) > 200);
     fill(0, 0);
-    pick(rgb);
+    pick(SIDE, SIDE);
     assert(!rgb[0] && !rgb[1] && !rgb[2]);
     fill(0, 0xffff);
-    pick(rgb);
+    pick(SIDE, SIDE);
     assert(rgb[0] == rgb[1] && rgb[1] == rgb[2] && rgb[0] > 100 && rgb[0] < 155);
     /* A cover in the left part of a wider picture. */
     fill(0x001f, 0xf800);
-    glow_pick(cover, SIDE / 2, SIDE / 4, SIDE, rgb);
+    pick(SIDE / 2, SIDE / 4);
     assert(!rgb[0] && !rgb[1] && rgb[2] == 255);
+}
+
+/* Each zone has the colour of its place on the cover. */
+static void test_zones(void)
+{
+    fill(0x001f, 0xf800);
+    pick(SIDE, SIDE);
+    for (int i = 0; i < GLOW_ZONES; i++) {
+        int late = i >= GLOW_ZONES / 2;
+        const uint8_t *top = colors.edge[GLOW_TOP][i];
+        const uint8_t *bottom = colors.edge[GLOW_BOTTOM][i];
+        assert(late ? top[0] > top[2] + 60 : top[2] > top[0] + 60);
+        assert(!memcmp(top, bottom, 3));
+        assert(colors.edge[GLOW_LEFT][i][2] > colors.edge[GLOW_LEFT][i][0] + 60);
+        assert(colors.edge[GLOW_RIGHT][i][0] > colors.edge[GLOW_RIGHT][i][2] + 60);
+    }
+    /* Black edges take the main colour. */
+    for (int i = 0; i < SIDE * SIDE; i++) {
+        int x = i % SIDE - SIDE / 2, y = i / SIDE - SIDE / 2;
+        cover[i] = x * x + y * y < 20 * 20 ? 0xf81f : 0;
+    }
+    pick(SIDE, SIDE);
+    for (int i = 0; i < GLOW_EDGES * GLOW_ZONES; i++) {
+        const uint8_t *rgb = colors.edge[i / GLOW_ZONES][i % GLOW_ZONES];
+        assert(rgb[0] > rgb[1] + 60 && rgb[2] > rgb[1] + 60);
+    }
+}
+
+/* The light is not as bright as the edge it comes from. */
+static void test_apart(void)
+{
+    for (int i = 0; i < 16 * 16 * 16; i++) {
+        uint8_t rgb[3] = {(uint8_t)(i / 256 * 17), (uint8_t)(i / 16 % 16 * 17),
+                          (uint8_t)(i % 16 * 17)};
+        uint16_t pixel = (uint16_t)(rgb[0] >> 3 << 11 | rgb[1] >> 2 << 5 | rgb[2] >> 3);
+        fill(pixel, pixel);
+        pick(SIDE, SIDE);
+        int edge = luma(rgb), light = luma(colors.edge[GLOW_TOP][0]);
+        assert(edge < 24 || light * 10 < edge * 8 || light * 10 > edge * 15);
+    }
 }
 
 static void test_peak(void)
@@ -98,81 +145,110 @@ static void test_contrast(void)
     }
 }
 
-/* The light is full at the cover, about half at a third of its reach and gone at the
- * end of it. The reach is different on each side. */
+static const struct glow_light lights[] = {
+    {120, 60, 200, 180, 90, 60, 30, 200, 40, 256},
+    {10, 36, 146, 150, 120, 80, 80, 175, 42, 256},
+    {96, 40, 224, 130, 240, 70, 96, 190, 65, 0},
+    {0, 0, 320, 240, 1, 1, 1, 255, 20, 128},
+    {150, 101, 151, 102, 3, 3, 3, 255, 1, 256},
+};
+
+enum { LIGHTS = sizeof lights / sizeof *lights };
+
+/* The light is full at the cover and gone at the end of its reach, which is different
+ * on each side. The zones share each place. */
 static void test_shape(void)
 {
-    static const struct glow_light light = {120, 60, 200, 180, 90, 60, 30, 200};
-    glow_make_shape(&shape, &light);
+    glow_make_shape(&shape, &lights[0]);
     const uint8_t *across = shape.across, *down = shape.down;
-    /* Cell i has its middle at 4 * i + 2. */
-    assert(across[30] == 200 && across[49] == 200 && shape.most == 200);
-    assert(across[22] > 80 && across[22] < 100 && across[57] == across[22]);
-    assert(across[8] && !across[7] && across[71] && !across[72]);
-    assert(down[60] == 255 && down[180] == 255);
-    assert(down[40] > 100 && down[40] < 128 && down[190] == down[40]);
-    assert(down[2] && !down[0] && down[208] && !down[210]);
-    for (int i = 1; i < GLOW_CELLS; i++)
-        assert(i <= 30 ? across[i] >= across[i - 1]
-                       : i < 50 || across[i] <= across[i - 1]);
-    for (int i = 0; i < GLOW_CELLS; i++)
-        assert(!across[i] || (i >= shape.from && i < shape.to));
-    for (int y = 0; y < GLOW_HEIGHT; y++)
-        assert(!down[y] || (y >= shape.top && y < shape.bottom));
-    assert(shape.from % 2 == 0 && shape.to % 2 == 0);
-    static const struct glow_light odd = {100, 60, 204, 181, 2, 60, 30, 255};
-    glow_make_shape(&shape, &odd); /* an odd number of cells */
-    for (int i = 0; i < GLOW_CELLS; i++)
-        assert(!shape.across[i] || (i >= shape.from && i < shape.to));
+    /* Column i is at 8 * i + 2, row i at 8 * i + 1. */
+    assert(across[15] == 200 && across[24] == 200);
+    assert(across[11] > 80 && across[11] < 110 && across[4] && !across[3]);
+    assert(across[35] && !across[36]);
+    assert(down[8] == 255 && down[22] == 255 && down[1] && !down[0]);
+    assert(down[26] && !down[27]);
+    for (int i = 1; i < GLOW_COLUMNS; i++)
+        assert(i <= 15 ? across[i] >= across[i - 1]
+                       : i < 26 || across[i] <= across[i - 1]);
+    for (int l = 0; l < LIGHTS; l++) {
+        glow_make_shape(&shape, &lights[l]);
+        for (int i = 0; i < GLOW_COLUMNS + GLOW_ROWS; i++) {
+            const uint16_t *parts = i < GLOW_COLUMNS
+                                        ? shape.column_zones[i]
+                                        : shape.row_zones[i - GLOW_COLUMNS];
+            int sum = 0;
+            for (int z = 0; z < GLOW_ZONES; z++)
+                sum += parts[z];
+            assert(sum == 256);
+        }
+        assert(shape.column_zones[0][0] >= shape.column_zones[0][GLOW_ZONES - 1]);
+    }
 }
 
-/* Over 4 by 4 pixels each strength has its exact colour on average. */
-static void test_ramp(void)
+static void random_colors(void)
 {
-    static const uint8_t peak[3] = {168, 20, 90};
-    glow_make_ramp(&ramp, DARK, peak, GLOW_LEVELS);
-    for (int level = 1; level < GLOW_LEVELS; level++)
-        for (int c = 0; c < 3; c++) {
-            double sum = 0, behind = channel(DARK, c);
-            for (int i = 0; i < 16; i++)
-                sum += channel(ramp.pixels[i / 8][level][i / 4 % 2][i % 4], c);
-            double wanted = behind + (peak[c] * FULL[c] / 255.0 - behind) * level / 63;
-            assert(fabs(sum / 16 - wanted) < 0.15);
-        }
+    for (int i = 0; i < GLOW_EDGES * GLOW_ZONES; i++) {
+        uint8_t rgb[3] = {(uint8_t)rand(), (uint8_t)rand(), (uint8_t)rand()};
+        glow_peak(rgb, colors.edge[i / GLOW_ZONES][i % GLOW_ZONES]);
+    }
+}
+
+static double at_point(int row, int column, int c)
+{
+    static const int at[3] = {11, 21, 0};
+    return (map.points[row][column] >> at[c] & (c == 1 ? 0xff : 0x7f)) / 4.0;
 }
 
 /* Paints with a border around the picture and looks for changes in it. */
 static void test_paint(void)
 {
     enum { BORDER = 2 * GLOW_WIDTH, ALL = GLOW_WIDTH * GLOW_HEIGHT };
-    static const struct glow_light lights[] = {
-        {10, 36, 146, 150, 120, 80, 80, 175},
-        {96, 40, 224, 130, 400, 400, 96, 170},
-        {0, 0, 320, 240, 1, 1, 1, 255},
-        {150, 101, 151, 102, 3, 3, 3, 255},
-    };
+
     static _Alignas(uint32_t) uint16_t all[ALL + 2 * BORDER];
     uint16_t *picture = all + BORDER;
-    static const uint8_t peak[3] = {168, 20, 90};
-    for (unsigned l = 0; l < sizeof lights / sizeof *lights; l++) {
+    for (int round = 0; round < 40; round++) {
+        const struct glow_light *light = &lights[round % LIGHTS];
+        uint16_t background = round % 3 ? DARK : (uint16_t)(rand() & 0x39e7);
+        random_colors();
         for (int i = 0; i < ALL + 2 * BORDER; i++)
-            all[i] = DARK;
-        glow_make_shape(&shape, &lights[l]);
-        glow_make_ramp(&ramp, DARK, peak, (shape.most * 255 >> 10) + 1);
-        glow_paint(picture, &shape, &ramp);
+            all[i] = background;
+        glow_make_shape(&shape, light);
+        glow_make_map(&map, light, &shape, background, &colors);
+        glow_paint(picture, &map);
         for (int i = 0; i < BORDER; i++)
-            assert(all[i] == DARK && picture[ALL + i] == DARK);
-        for (int i = 0; i < ALL; i++) {
-            int strength = shape.across[i % GLOW_WIDTH / GLOW_CELL] *
-                           shape.down[i / GLOW_WIDTH & ~1];
-            assert(strength >> 10 || picture[i] == DARK);
-            /* Each channel lies between the background and the peak. */
+            assert(all[i] == background && picture[ALL + i] == background);
+        /* A point is between the background and the strongest light. */
+        for (int i = 0; i < GLOW_ROWS * GLOW_COLUMNS; i++)
             for (int c = 0; c < 3; c++) {
-                double behind = channel(DARK, c), full = peak[c] * FULL[c] / 255.0;
-                double wanted = behind + (full - behind) * (strength >> 10) / 63;
-                assert(fabs(channel(picture[i], c) - wanted) <= 1.6);
+                int row = i / GLOW_COLUMNS, column = i % GLOW_COLUMNS;
+                double value = at_point(row, column, c);
+                double strength = shape.across[column] * shape.down[row] / 65025.0;
+                double most = channel(background, c), least = most;
+                double low = fmin(least, 40 * FULL[c] / 255.0);
+                for (int z = 0; z < GLOW_EDGES * GLOW_ZONES; z++) {
+                    double zone = colors.edge[z / GLOW_ZONES][z % GLOW_ZONES][c] *
+                                  FULL[c] / 255.0;
+                    double lit = channel(background, c) +
+                                 (zone - channel(background, c)) * strength;
+                    most = fmax(most, lit);
+                    least = fmin(least, lit);
+                }
+                assert(value <= most + 0.4 && value >= fmax(least, low) - 0.4);
             }
-        }
+        /* Over 2 by 4 pixels the picture has the colour between the points. */
+        for (int y = 0; y < GLOW_HEIGHT; y += 4)
+            for (int x = 0; x < GLOW_WIDTH; x += 4)
+                for (int c = 0; c < 3; c++) {
+                    double sum = 0, wanted = 0;
+                    for (int i = 0; i < 16; i++)
+                        sum +=
+                            channel(picture[(y + i / 4) * GLOW_WIDTH + x + i % 4], c);
+                    double low = (y % 8 / 2 + 0.5) / 4, late = x % 8 / 8.0;
+                    for (int i = 0; i < 4; i++)
+                        wanted += at_point(y / 8 + i / 2, x / 8 + i % 2, c) *
+                                  (i / 2 ? low : 1 - low) * (i % 2 ? late : 1 - late);
+                    assert(fabs(sum / 16 - wanted) < 0.2);
+                }
     }
 }
 
@@ -209,7 +285,6 @@ static void test_tint(void)
  * channel leaves its range, so that both pixels of a word stay right. */
 static void test_share(void)
 {
-    static struct glow_share share;
     srand(1);
     for (int i = 0; i < 40000; i++) {
         uint16_t background = i % 4 == 0   ? LIGHT
@@ -225,7 +300,14 @@ static void test_share(void)
         int part = 16 + i % 17;
         /* The part of a row is not exact. */
         double real = fmin(1, (part + (rand() % 100 - 50) / 100.0) / GLOW_PARTS);
-        glow_make_share(&share, background, peak, part, GLOW_SHARES);
+        glow_make_even_map(&map, background, peak);
+        uint32_t light = 0, plain = glow_sum(background), share[2];
+        for (int p = 0; p < 8; p++)
+            light += map.points[p][p];
+        uint32_t lit = glow_part(light, (uint32_t)part);
+        uint32_t less = glow_part(plain, (uint32_t)part);
+        share[0] = lit - less;
+        share[1] = (lit >> 16 | lit << 16) - (less >> 16 | less << 16);
         unsigned pixel[2];
         for (int p = 0; p < 2; p++) {
             unsigned seen = i % 5 == 0 ? 0 : i % 5 == 1 ? 0xffff : (unsigned)rand();
@@ -235,24 +317,22 @@ static void test_share(void)
                                        channel(background, c) * real)
                             << SHIFT[c];
         }
-        int level = rand() % GLOW_SHARES, order = rand() % 2;
-        uint32_t sum = (pixel[0] | pixel[1] << 16) + share.pair[level][order];
+        int order = rand() % 2;
+        uint32_t sum = (pixel[0] | pixel[1] << 16) + share[order];
         for (int p = 0; p < 2; p++) {
             for (int c = 0; c < 3; c++) {
                 int before = channel(pixel[p], c), behind = channel(background, c);
                 int after = channel(sum >> 16 * p & 0xffff, c);
-                double most = (peak[c] * FULL[c] / 255.0 - behind) * part / GLOW_PARTS *
-                              level / (GLOW_SHARES - 1);
+                double most = (at_point(0, 0, c) - behind) * part / GLOW_PARTS;
                 assert(after - before >= fmin(most, 0) - 1);
                 assert(after - before <= fmax(most, 0) + 1);
             }
         }
-        assert(!share.pair[0][0] && !share.pair[0][1]);
         /* On the usual backgrounds the glow reaches its strength. */
-        uint32_t full = background * 0x10001u + share.pair[GLOW_SHARES - 1][0];
+        uint32_t full = background * 0x10001u + share[0];
         for (int c = 0; (background == LIGHT || background == DARK) && c < 3; c++) {
             int behind = channel(background, c);
-            double most = (peak[c] * FULL[c] / 255.0 - behind) * part / GLOW_PARTS;
+            double most = (at_point(0, 0, c) - behind) * part / GLOW_PARTS;
             for (int p = 0; p < 2 && (background == LIGHT || most > 0); p++)
                 assert(fabs(channel(full >> 16 * p & 0xffff, c) - behind - most) <=
                        1.6);
@@ -263,10 +343,11 @@ static void test_share(void)
 int main(void)
 {
     test_pick();
+    test_zones();
+    test_apart();
     test_contrast();
     test_peak();
     test_shape();
-    test_ramp();
     test_paint();
     test_tint();
     test_share();
