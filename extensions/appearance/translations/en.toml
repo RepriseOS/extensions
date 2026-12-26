@@ -84,10 +84,11 @@ rounded = "Rounded"
 places = "Now Playing and Cover Flow"  # where the setting applies
 
 [selection_bar]
-label = "Selection Bar"
+label = "Bar Corners"
 square = "Square"
 rounded = "Rounded"
 pill = "Pill"
+places = "Lists and Now Playing"  # where the setting applies
 
 # Problems a pane or the Theme list shows
 [problem]

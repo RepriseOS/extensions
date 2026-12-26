@@ -144,6 +144,8 @@ void put_album(const struct album *a);
 int build_db(const char *out_path);
 
 /* sort.c */
+void rank_keys(uint32_t *ix);
+void keep_orders(size_t reserve);
 int put_index(int si, int st, uint32_t *ix);
 
 /* playlist_records.c */

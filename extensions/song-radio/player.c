@@ -96,7 +96,7 @@ static int insert_mix(void *player, const struct radio_mix *mix)
     struct MediaEntry *added[RADIO_TRACKS];
     stop_artwork(player);
     for (unsigned i = 0; i < mix->count; ++i) {
-        added[i] = insert_source_at(player, NULL, mix->picks[i].record, position + i);
+        added[i] = insert_record_at(player, mix->picks[i].record, position + i);
         if (!added[i]) {
             remove_entries(list, added, i);
             changed(player);

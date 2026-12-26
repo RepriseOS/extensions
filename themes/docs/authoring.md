@@ -55,6 +55,9 @@ yellow = { accent = "#ffcc00", on_accent = "#000000" }
 flat_selection = false
 flat_now_playing = false
 selection_bar_radius = 6
+playback_bar_radius = 5
+
+[light.glass]           # glass panes; see Glass
 
 [light.tint]            # role = [catalog names, globs or id/asset]; see Tint
 icon_tint = ["Settings_EQ_*_Image", "Media_*Proxy_Image"]
@@ -163,8 +166,9 @@ A role the theme sets keeps that colour. The zero line of an editor's plot is ha
 | `flat_now_playing` | `false` | `true`: the cover face-on, no reflection; Cover Flow is unchanged. `false`: the tilted cover with its reflection. The flag holds until the listener changes Now Playing Cover |
 | `flat_icons` | `false` | `true`: the Settings icons of [extensions](#extension-bitmaps) the theme does not replace are drawn without their reflection. `false`: they keep it |
 | `full_width_menus` | `false` | `true`: the menus are full width and show no preview. The [Appearance README](../../extensions/appearance/README.md) lists the menus that stay split. `false`: the menus are split. The flag holds until the listener changes Menu Layout |
-| `selection_bar_radius` | `0` | the corner radius of the selection bar in pixels, 0 to 11. `0`: Apple's square bar. Rounded in the Selection Bar row is `6`, Pill is `11`. With a radius the bar leaves a gap to the edges of the screen, and the text moves in for the larger ones. Applies until the listener changes Selection Bar |
-| `list_artwork_radius` | follows the bar | the corner radius of the pictures in tall list rows, 0 to 22: covers, film posters, podcasts, game icons and the All Songs icon. The pictures are 44 pixels wide. `22` makes them circles. Needs a `selection_bar_radius` above 0. Applies until the listener changes Selection Bar |
+| `selection_bar_radius` | `0` | the corner radius of the selection bar in pixels, 0 to 11. `0`: Apple's square bar. Rounded in the Bar Corners row is `6`, Pill is `11`. With a radius the bar leaves a gap to the edges of the screen, and the text moves in for the larger ones. Applies until the listener changes Bar Corners |
+| `playback_bar_radius` | `0` | the corner radius in pixels, 0 to 14, of the bar in Now Playing and in the video player. It shows playback, scrubbing, volume and, for videos, brightness. The bar uses at most half its height, `7` with Apple's art. `0`: square. Rounded in the Bar Corners row is `5`, Pill is half the height. The reflection under the bar gets the same corners. It works without `selection_bar_radius`. Applies until the listener changes Bar Corners |
+| `list_artwork_radius` | follows the selection bar | the corner radius of the pictures in tall list rows, 0 to 22: covers, film posters, podcasts, game icons and the All Songs icon. The pictures are 44 pixels wide. `22` makes them circles. Needs a `selection_bar_radius` above 0. Applies until the listener changes Bar Corners |
 | `cover_radius` | `0` | the corner radius of the covers in Now Playing and Cover Flow, 0 to 64. It is measured on a cover 128 pixels wide and scales with the cover. Up to `44` the corners ease into the edges and look as round as a circle of this radius. Above that they turn into a circle. The cover is round at `64`. `0`: square. Rounded in the Cover Corners row is `12`. The page with an album's tracks in Cover Flow has corners of at most `24`. It works with the tilted and with the flat cover. Applies until the listener changes Cover Corners |
 
 Stock blue art for selection, focus and progress that the theme leaves stock is recoloured with `selection` or `accent_fill`, keeping its shading. This covers option bar thumbs, the active button, picker and calendar highlights, the Settings checkmark, the progress and Genius sliders, new-item dots, rating stars and playback glyphs. The bluish calendar day cell takes the hue of `accent_fill` and keeps its lightness. Classic's dark appearance gives the day cells of the shown month the same hue under every accent but Mono. Replaced art is not recoloured.
@@ -172,6 +176,95 @@ Stock blue art for selection, focus and progress that the theme leaves stock is 
 Stock white art of highlighted rows that the theme leaves stock and untinted takes `on_accent` while `on_accent` differs from white. This covers the submenu chevron, the Settings checkmark, the playing and video icons, the Genius icons, the Genius slider icon and the podcast new-item dots.
 
 Screens RepriseOS draws itself use `dim`, `paragraph`, `fill`, `separator` and `accent_wash` for their greys and the selected cell. They draw the highlighted row or the cell being edited on the lists' selection bar with `on_accent` text, and use `accent_text` for accent text.
+
+### Glass
+
+`[light.glass]` and `[dark.glass]` put glass panes behind the controls of Now Playing and the title in Cover Flow. An empty table is enough. Without the table there is no glass. Glass works with tilted, flat and round covers and with Album Glow.
+
+```toml
+[light.glass]           # both panes, with the default look
+clearness = 40          # a value for both
+
+[light.glass.now_playing]
+round_scrubber = true   # a value for one
+
+[dark.glass]
+cover_flow = false      # only Now Playing
+selection_bar = true    # and a glass bar in lists
+```
+
+| Element | Default | What it is |
+|---|---|---|
+| `now_playing` | on | a pane behind the times, the volume, the rating, the shuffle choice and Genius. The playback and volume bars are slim, with round ends. Chapters are gaps in the playback bar. The pane slides with its controls |
+| `cover_flow` | on | a pane behind the album and the artist. It is as wide as the longer line needs |
+| `selection_bar` | off | light and shade on the bar behind the highlighted row in lists |
+
+An element is `true`, `false` or a table of its own values. A value in `[<appearance>.glass]` applies to `now_playing` and `cover_flow`. A value in the element's table comes first. The selection bar only takes values from its own table.
+
+The panes blur what lies behind them. Where that is too bright or too dark for the `text` colour, the pane is made darker or lighter. The accent colours the playback bar and the chosen shuffle mode. The theme's own art is used for the scrubber, the volume icons, the stars, the shuffle icon and the knob of Genius, so draw it for a pane.
+
+**Both panes**
+
+| Key | Values | Light | Dark | |
+|---|---|---|---|---|
+| `tint` | a colour or `"accent"` | `"#ffffff"` | `"#ffffff"` | the colour of the glass |
+| `tint_top` | 0 to 100 | `8` | `6` | percent of the tint at the top |
+| `tint_bottom` | 0 to 100 | `5` | `2` | percent of the tint at the bottom |
+| `clearness` | 0 to 100 | `34` | `34` | percent of the picture behind that shows sharp. `0` is frosted glass |
+| `saturation` | 0 to 200 | `141` | `125` | strength of the colours behind, in percent. `100` leaves them |
+| `bend` | 0 to 10 | `9` | `9` | how far the edge bends the picture, in pixels |
+| `light_top` | 0 to 100 | `96` | `55` | light on the upper edge, in percent |
+| `light_side` | 0 to 100 | `53` | `16` | light on the round ends |
+| `light_bottom` | 0 to 100 | `80` | `31` | light on the lower edge |
+| `edge_reflection` | 0 to 100 | `90` | `90` | percent of that light that takes the colours around the pane. `0` is white light |
+| `edge_min_brightness` | 0 to 100 | `100` | `35` | the least brightness of these colours, in percent |
+| `edge_spill` | 0 to 100 | `26`, Cover Flow `39` | `26`, Cover Flow `39` | percent of these colours that runs into the pane |
+| `edge_shade` | 0 to 100 | `5` | `3` | percent of shade just inside the edge |
+| `shadow` | 0 to 100 | `15` | `0` | percent of shadow around the pane |
+
+**`now_playing`**
+
+| Key | Values | Light | Dark | |
+|---|---|---|---|---|
+| `corner_radius` | 0 to 15 | `15` | `15` | of the pane, in pixels. `15` makes round ends |
+| `fit_controls` | `true`, `false` | `true` | `true` | `true`: the panes of the rating, the shuffle choice and Genius are as wide as these. `false`: all are as wide as the playback pane |
+| `round_scrubber` | `true`, `false` | `false` | `false` | `true`: a white round scrubber in place of the art |
+| `bar_height` | 2 to 9 | `5` | `5` | of the playback and volume bars, in pixels |
+| `groove_color` | a colour | `"#000000"` | `"#ffffff"` | of the empty part of the bars and of the slider of Genius |
+| `groove_opacity` | 0 to 100 | `15` | `20` | of the groove, in percent |
+
+**`cover_flow`**
+
+| Key | Values | Light | Dark | |
+|---|---|---|---|---|
+| `corner_radius` | 0 to 22 | `22` | `22` | of the pane, in pixels. `22` makes round ends |
+| `min_width` | 60 to 300 | `170` | `170` | the least width, in pixels. Odd values round down |
+| `max_width` | 60 to 300 | `300` | `300` | the greatest width |
+
+**`selection_bar`**
+
+| Key | Values | Light | Dark | |
+|---|---|---|---|---|
+| `tint` | a colour or `"accent"` | `"accent"` | `"accent"` | of the bar. A grey gives one bar for every accent |
+| `tint_top` | 0 to 100 | `78` | `78` | percent of the tint at the top, the rest is `background` |
+| `tint_bottom` | 0 to 100 | `90` | `90` | percent of the tint at the bottom |
+| `light_top` | 0 to 100 | `90` | `90` | light on the upper edge, in percent |
+| `light_side` | 0 to 100 | `35` | `35` | light on the ends |
+| `light_bottom` | 0 to 100 | `55` | `55` | light on the lower edge |
+| `edge_shade` | 0 to 100 | `4` | `4` | percent of shade just inside the edge |
+
+A glass bar needs round corners. `selection_bar_radius` is `11` when the theme leaves it out, and `0` is an error. With Square in the Bar Corners row the bar is Apple's. The text on the bar is `on_accent`. For a flat bar leave `selection_bar` out and set `flat_selection`.
+
+### Round shapes
+
+A key rounds the shapes in the first row. Art rounds the others.
+
+| Shape | Rounded by |
+|---|---|
+| Selection bar, pictures in lists, covers, the bar in Now Playing and in the video player | the [rendering keys](#rendering) |
+| Dialog buttons and their tray, option bars, the shuffle selector, the Search field, the Brightness slider, the bars of TV output, storage, disk mode and the charging screen | their `Left` and `Right` art |
+| Pickers, lock digits, calendar days, the Quick Scroll letter | the whole picture |
+| Title bar | keep it square: split menus show only a part of it |
 
 ### Fonts
 

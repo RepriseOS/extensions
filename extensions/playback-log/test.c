@@ -173,6 +173,28 @@ static int mock_delete(const struct osos_path *p)
 #pragma weak reprise_legacy_preference
 #include "main.c"
 
+/* The header and the file name a row under the staged settings goes with. */
+static char report_header[PLAYBACK_LOG_HEADER_MAX];
+
+static const char *report_name(void)
+{
+    static char name[PLAYBACK_LOG_NAME_MAX];
+    uint32_t size =
+        playback_log_header(&staging.layout, staging.csv ? ',' : '\t', report_header);
+    playback_log_file_name(&staging.layout, report_header, size, staging.csv, name);
+    return name;
+}
+
+static int allocation_fails;
+
+void *rv_alloc(rv_extension_handle ext, uint32_t bytes)
+{
+    (void)ext;
+    assert(bytes == sizeof *buffers);
+    static struct buffers block;
+    return allocation_fails ? NULL : memset(&block, 0, sizeof block);
+}
+
 enum { FINISH, COMPLETE };
 
 uint32_t rv_hook_next(const void *next, uint32_t a, uint32_t b, uint32_t c, uint32_t d,
@@ -532,9 +554,8 @@ static void test_import(void)
         mask |= bit(readme_columns[i]);
     assert((uint32_t)stored[KEY_COLUMNS] == playback_log_setting_from_mask(mask));
     assert(!memcmp(stored_order, readme_columns, sizeof readme_columns));
-    assert(!strcmp(staging.name, "playback-v3-86549DAA.tsv"));
-    assert(staging.header_size == strlen(readme_header) &&
-           !memcmp(staging.header, readme_header, staging.header_size));
+    assert(!strcmp(report_name(), "playback-v3-86549DAA.tsv"));
+    assert(!strncmp(report_header, readme_header, strlen(readme_header)));
     assert(staging.outputs == 3 && staging.podcasts && !staging.audiobooks);
 
     /* With both files, /Reprise wins and both go. */
@@ -565,7 +586,7 @@ static void test_import(void)
     assert(!strcmp(events, "1562FD") && file_index(config_paths[1]) < 0);
     assert(stored[KEY_FORMAT] == FORMAT_DETAILED && !has[KEY_COLUMNS] &&
            !has[KEY_ORDER]);
-    assert(!strcmp(staging.name, "playback-v3.tsv"));
+    assert(!strcmp(report_name(), "playback-v3.tsv"));
 
     /* Every column in a new order stores the order only. */
     store_clear();
@@ -581,7 +602,7 @@ static void test_import(void)
            stored_order[1] == PLAYBACK_LOG_COLUMN_VERSION &&
            stored_order[2] == PLAYBACK_LOG_COLUMN_END_UTC);
     assert(staging.layout.count == PLAYBACK_LOG_COLUMN_COUNT &&
-           strcmp(staging.name, "playback-v3.tsv"));
+           strcmp(report_name(), "playback-v3.tsv"));
 
     /* No cfg: only the marker. */
     store_clear();
@@ -641,8 +662,9 @@ static void test_import(void)
     store_clear();
     filenames[3][0] = 0;
     legacy_switch = 1;
+    assert(!buffers); /* off takes no memory */
     first_load();
-    assert(stored[KEY_ENABLED] == 1 && enabled);
+    assert(stored[KEY_ENABLED] == 1 && enabled && buffers);
     store_clear();
     settings_ready = 1;
     changed(RV_SETTING_KEY_ALL);
@@ -687,8 +709,14 @@ int main(void)
     struct osos_player *player = osos_player_get();
     player->current = &track;
     player_data[0x93d] = 1;
+    /* No memory for the row leaves logging off. */
+    buffers = NULL;
+    allocation_fails = 1;
     apply("format=both");
-    assert(enabled);
+    assert(!enabled && !buffers);
+    allocation_fails = 0;
+    apply("format=both");
+    assert(enabled && buffers);
     observe(player);
     assert(listening.started && listening.start_utc == now_utc);
     now_us += 10000000;
@@ -749,13 +777,14 @@ int main(void)
     tag = tagbuf;
     listening.listened_ms = 1000;
     log_session(&track.item, 4, 1000, ENDED_CHANGE, 0, 0);
-    assert(count(line.data, line.size, '\t') == 31 && line.data[line.size - 1] == '\n');
-    assert(line.size < sizeof(line.data));
+    assert(count(buffers->line.data, buffers->line.size, '\t') == 31 &&
+           buffers->line.data[buffers->line.size - 1] == '\n');
+    assert(buffers->line.size < sizeof(buffers->line.data));
     memset(tagbuf, 'x', 254);
     memcpy(tagbuf + 254, "\xe2\x82\xac", 4);
-    line.size = 0;
+    buffers->line.size = 0;
     field_text(tagbuf);
-    assert(line.size == 255 && line.data[254] == '\t');
+    assert(buffers->line.size == 255 && buffers->line.data[254] == '\t');
     tag = "A\tB\nC";
 
     /* The old README's list appends to the report RepriseOS started for it. */
@@ -769,7 +798,7 @@ int main(void)
     listening.start_utc = 1700000000;
     listening.listened_ms = 30000;
     log_session(&track.item, 4, 170000, ENDED_SKIP, 0, 0);
-    assert(!strcmp(current.name, "playback-v3-86549DAA.tsv"));
+    assert(!strcmp(buffers->name, "playback-v3-86549DAA.tsv"));
     const char *row = "1700000000\tA B C\tA B C\tA B C\t30000\t180000\tskip\n";
     assert(sizes[4] == started + strlen(row));
     assert(!memcmp(output[4] + started, row, strlen(row)));
@@ -780,12 +809,12 @@ int main(void)
     uint32_t preserved = sizes[4];
     apply("format=detailed\ncolumns=title,artist");
     log_session(&track.item, 4, 1, ENDED_CHANGE, 0, 0);
-    int reordered = file_index(current.name);
+    int reordered = file_index(buffers->name);
     assert(reordered != 4 && sizes[4] == preserved);
     assert(!strcmp(output[reordered], "title\tartist\nA B C\tA B C\n"));
     apply("format=detailed\ncolumns=title");
     log_session(&track.item, 4, 1, ENDED_CHANGE, 0, 0);
-    int single = file_index(current.name);
+    int single = file_index(buffers->name);
     assert(!strcmp(output[single], "title\nA B C\n"));
     /* A conflicting or unreadable header leaves the file intact until the settings
      * change. */
@@ -813,8 +842,8 @@ int main(void)
     configure();
     before = sizes[0];
     log_session(&track.item, 4, 1, ENDED_CHANGE, 0, 0);
-    int csv = file_index(current.name);
-    assert(!strcmp(current.name + strlen(current.name) - 4, ".csv"));
+    int csv = file_index(buffers->name);
+    assert(!strcmp(buffers->name + strlen(buffers->name) - 4, ".csv"));
     assert(!strcmp(output[csv],
                    "title,artist\n\"A, \"\"B\"\"\tC\",\"A, \"\"B\"\"\tC\"\n"));
     assert(strstr(output[0] + before, "A, \"B\" C\tA, \"B\" C\tA, \"B\" C\t"));
@@ -824,32 +853,33 @@ int main(void)
     log_session(&track.item, 4, 1, ENDED_CHANGE, 0, 0);
     assert(strstr(output[0] + before, fixed) && strstr(output[csv], fixed));
     separator = '\t';
-    line.size = 0;
+    buffers->line.size = 0;
     field_media_text(&track.item, OSOS_MEDIA_TITLE);
-    assert(line.size == strlen(fixed) + 1 && !memcmp(line.data, fixed, strlen(fixed)));
+    assert(buffers->line.size == strlen(fixed) + 1 &&
+           !memcmp(buffers->line.data, fixed, strlen(fixed)));
     memset(tagbuf, 'a', 252);
     strcpy(tagbuf + 252, "\xed\xa0\xbc\xed\xbd\x94");
     tag = tagbuf;
-    line.size = 0;
+    buffers->line.size = 0;
     field_media_text(&track.item, OSOS_MEDIA_TITLE);
-    assert(line.size == 253 && line.data[252] == '\t');
+    assert(buffers->line.size == 253 && buffers->line.data[252] == '\t');
     separator = ',';
     /* The 255-byte cut counts the doubled quotes and never splits one. */
     memset(tagbuf, '"', 300);
     tagbuf[300] = 0;
-    line.size = 0;
+    buffers->line.size = 0;
     field_text(tagbuf);
-    assert(line.size == 257 && line.data[0] == '"' && line.data[255] == '"' &&
-           line.data[256] == ',');
+    assert(buffers->line.size == 257 && buffers->line.data[0] == '"' &&
+           buffers->line.data[255] == '"' && buffers->line.data[256] == ',');
     tag = "A\tB\nC";
     put(KEY_FILE_TYPE, FILE_TSV);
 
     sizes[0] = 0;
     short_header = 1;
-    scrobble(output_now(), &track.item, track_length, 1000);
+    scrobble(&track.item, track_length, 1000);
     assert(sizes[0] == sizeof(scrobbler_header) - 2);
     short_header = 0;
-    scrobble(output_now(), &track.item, track_length, 1000);
+    scrobble(&track.item, track_length, 1000);
     assert(sizes[0] == sizeof(scrobbler_header) - 2);
     put(KEY_ENABLED, 0);
     changed(KEY_ENABLED);

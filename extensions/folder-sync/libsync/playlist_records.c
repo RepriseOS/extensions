@@ -62,6 +62,9 @@ static int check_playlist_items(const struct playlist *pl)
         if (item && read_le32(h + 20) > ls_state.item_base) {
             ls_state.item_base = read_le32(h + 20);
         }
+        if (item && pl->header[20] == 1 && read_le32(h + 8) > ls_state.item_max) {
+            ls_state.item_max = read_le32(h + 8);
+        }
         off += read_le32(h + 8);
     }
 
@@ -70,7 +73,7 @@ static int check_playlist_items(const struct playlist *pl)
 
 int playlist_limits(uint32_t *max_items)
 {
-    *max_items = ls_state.item_base = 0;
+    *max_items = ls_state.item_base = ls_state.item_max = 0;
 
     for (int s = 0; s < ls_state.section_count; ++s) {
         uint32_t pos;

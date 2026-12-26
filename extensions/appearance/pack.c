@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 #include "pack.h"
+#include "crc.h"
 #include "derive.h"
 #include "ext.h"
+#include "lz.h"
 #include "pixel.h"
 #include "rv_libc.h"
 #include "stock.h"
@@ -10,7 +12,7 @@
 
 static uint32_t checksum(uint32_t sum, const void *data, uint32_t size)
 {
-    return main_module->crc32_update(sum, data, size);
+    return crc32_update(sum, data, size);
 }
 
 static const uint8_t *tint_bytes(const struct pack *pack)
@@ -24,14 +26,17 @@ static const uint8_t *tint_bytes(const struct pack *pack)
 static int style_valid(const uint8_t *style, uint32_t catalog_count)
 {
     const uint8_t *p = style + RVT_STYLE_COLORS;
+    unsigned selection = style[RVT_STYLE_BAR_RADII] & RVT_SELECTION_RADIUS_MASK;
     for (unsigned i = 0; i < RVT_ROLES; i++)
         if (p[i * 4 + 3] != 255)
             return 0;
     if (style[RVT_STYLE_FLAGS] & ~RVT_FLAGS_ALL ||
-        style[RVT_STYLE_SELECTION_RADIUS] > RVT_SELECTION_RADIUS_MAX ||
+        selection > RVT_SELECTION_RADIUS_MAX ||
+        style[RVT_STYLE_BAR_RADII] >> RVT_PLAYBACK_RADIUS_SHIFT >
+            RVT_PLAYBACK_RADIUS_MAX ||
         style[RVT_STYLE_ARTWORK_RADIUS] > RVT_ARTWORK_RADIUS_MAX + 1 ||
         style[RVT_STYLE_COVER_RADIUS] > RVT_COVER_RADIUS_MAX ||
-        (style[RVT_STYLE_ARTWORK_RADIUS] && !style[RVT_STYLE_SELECTION_RADIUS]))
+        (style[RVT_STYLE_ARTWORK_RADIUS] && !selection))
         return 0;
     p = style + RVT_STYLE_PALETTES;
     for (unsigned i = 0; i < RVT_ACCENTS * RVT_ACCENT_SLOTS; i++)
@@ -258,7 +263,7 @@ int pack_apply(struct pack *pack, uint32_t *written, const uint32_t *current)
                 whole = read_exact(file, data, size);
                 sum = checksum(sum, data, size);
             } else {
-                whole = main_module->lz_decode(file, size, data, bytes, &sum);
+                whole = lz_decode(file, size, data, bytes, &sum);
             }
             if (!whole || !indices_valid(&b, data)) {
                 memset(data, 0, bytes);

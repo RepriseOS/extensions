@@ -13,6 +13,7 @@
 #include "render.h"
 #include "catalog.h"
 #include "ext.h"
+#include "glass_views.h"
 #include "osos-2.0.5.h"
 #include "rv_libc.h"
 #include "pixel.h"
@@ -25,6 +26,8 @@
 /* Set while a view that keeps its light artwork fills its background, so
  * the fill underneath stays stock too. */
 static int stock_fill;
+
+static unsigned bound; /* how many of themed_hooks are bound, from the first */
 
 enum {
     SURFACE_LIGHT_MIN = 0xb0, /* greys from here up are surfaces */
@@ -163,10 +166,11 @@ static int background_themed(void)
     return style_dark() || style_from_theme();
 }
 
+/* White also while a look could not bind its hooks: the text is Apple's then. */
 void render_background(uint8_t *rgba)
 {
     memset(rgba, 255, 4);
-    if (background_themed())
+    if (bound && background_themed())
         memcpy(rgba, style_color(RVT_ROLE_BACKGROUND), 4);
 }
 
@@ -246,7 +250,8 @@ static int focused_picker_value(uint32_t id, const void *view)
         return 0;
 
     void *picker = RV_FIELD(view, View_parent, void *);
-    void *selection = picker ? View_FindViewById(picker, RES_DateTimePicker_Focus) : NULL;
+    void *selection =
+        picker ? View_FindViewById(picker, RES_DateTimePicker_Focus) : NULL;
     return selection && RV_FIELD(selection, View_bounds + Rect_left, int32_t) ==
                             RV_FIELD(view, View_bounds + Rect_left, int32_t);
 }
@@ -323,9 +328,9 @@ static uint32_t background_fill(uint32_t context, uint32_t rect, uint32_t view,
 
 /* A channel as a 16.16 fraction of 255: c * 65536 / 255 is c * 257 plus one
  * for c = 255. */
-static uint32_t fraction(uint8_t channel)
+int32_t render_fraction(uint8_t channel)
 {
-    return channel * 257u + ((channel + 1u) >> 8);
+    return channel * 257 + ((channel + 1) >> 8);
 }
 
 /* (red, green, blue, alpha) in 16.16: the GLES clear behind Cover Flow and album art. */
@@ -334,9 +339,9 @@ static uint32_t clear_color(uint32_t red, uint32_t green, uint32_t blue, uint32_
 {
     if (background_themed()) {
         const uint8_t *background = style_color(RVT_ROLE_BACKGROUND);
-        red = fraction(background[0]);
-        green = fraction(background[1]);
-        blue = fraction(background[2]);
+        red = (uint32_t)render_fraction(background[0]);
+        green = (uint32_t)render_fraction(background[1]);
+        blue = (uint32_t)render_fraction(background[2]);
     }
     return rv_hook_next(next, red, green, blue, alpha, 0, 0);
 }
@@ -404,6 +409,7 @@ static int bind_display_background(int themed)
  * cached so a reflection never needs to look up the palette per pixel. */
 static struct rv_hook reflection_word =
     RV_HOOK_WORD(RV_SITE_ArtworkReflection_Background_word, 0xffff);
+
 static uint32_t reflection_blend(uint32_t pixel, uint32_t background, uint32_t weight,
                                  const void *next)
 {
@@ -441,8 +447,7 @@ static uint32_t bitmap_color(uint32_t context, uint32_t rgba, uint32_t view,
                              const void *next)
 {
     const uint8_t *tinted = tint_mask_color((const void *)view);
-    return rv_hook_next(next, context, tinted ? (uint32_t)tinted : rgba, view, 0, 0,
-                          0);
+    return rv_hook_next(next, context, tinted ? (uint32_t)tinted : rgba, view, 0, 0, 0);
 }
 
 /* Which of the view's two label colour fields `color` is, by address. */
@@ -473,11 +478,15 @@ static uint32_t option_bar_color(uint32_t context, uint32_t rgba, uint32_t view,
     uint8_t mapped[4];
     const uint8_t *color = (const uint8_t *)rgba;
     unsigned well = RV_FIELD(view, OptionBarView_style, uint8_t);
-    if (well < WELLS)
-        color = map_bar_label(color,
-                              bar_slot(rgba, view, OptionBarView_label_color,
-                                       OptionBarView_selected_label_color),
-                              well, mapped);
+    enum bar_slot slot = bar_slot(rgba, view, OptionBarView_label_color,
+                                  OptionBarView_selected_label_color);
+    if (glass_holds((const void *)view) && slot != BAR_OTHER)
+        color = recolor(
+            color,
+            style_color(slot == BAR_SELECTED ? RVT_ROLE_ON_ACCENT : RVT_ROLE_TEXT),
+            mapped);
+    else if (well < WELLS)
+        color = map_bar_label(color, slot, well, mapped);
     return rv_hook_next(next, context, (uint32_t)color, view, 0, 0, 0);
 }
 
@@ -487,7 +496,10 @@ static uint32_t genius_label_color(uint32_t context, uint32_t rgba, uint32_t vie
                                    const void *next)
 {
     uint8_t mapped[4];
-    const uint8_t *color = map_text((const uint8_t *)rgba, view_id(view), mapped);
+    const uint8_t *color =
+        glass_holds((const void *)view)
+            ? recolor((const uint8_t *)rgba, style_color(RVT_ROLE_TEXT), mapped)
+            : map_text((const uint8_t *)rgba, view_id(view), mapped);
     return rv_hook_next(next, context, (uint32_t)color, view, 0, 0, 0);
 }
 
@@ -528,7 +540,8 @@ static uint32_t marker_blit(uint32_t context, uint32_t source, uint32_t source_r
                             uint32_t rect, const void *next, uint32_t alpha,
                             uint32_t flags)
 {
-    tint_marker_highlight_begin((const void *)rv_hook_added(next), (const void *)source);
+    tint_marker_highlight_begin((const void *)rv_hook_added(next),
+                                (const void *)source);
     uint32_t result =
         rv_hook_next(next, context, source, source_rect, rect, alpha, flags);
     tint_highlight_end();
@@ -557,8 +570,6 @@ static const struct rv_hook themed_hooks[] = {
     RV_HOOK_FILTER(RV_SITE_CalendarDayCell_BottomMarkerBlit_call, marker_blit),
 };
 #define THEMED_HOOKS RV_COUNT(themed_hooks)
-
-static unsigned bound; /* how many of themed_hooks are bound, from the first */
 
 static const struct rv_hook engraved_hook =
     RV_HOOK_FILTER(RV_SITE_TextView_DrawString_entry, label_draw);

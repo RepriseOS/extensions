@@ -49,7 +49,8 @@ int verify_id_order(const struct verify_context *ctx, uint32_t *ids, uint32_t co
     return 0;
 }
 
-int contains_id(const uint32_t *ids, uint32_t count, uint32_t target)
+/* The index of `target`, or `count`. */
+uint32_t find_id(const uint32_t *ids, uint32_t count, uint32_t target)
 {
     uint32_t low = 0, high = count;
 
@@ -63,7 +64,12 @@ int contains_id(const uint32_t *ids, uint32_t count, uint32_t target)
         }
     }
 
-    return low < count && ids[low] == target;
+    return low < count && ids[low] == target ? low : count;
+}
+
+int contains_id(const uint32_t *ids, uint32_t count, uint32_t target)
+{
+    return find_id(ids, count, target) < count;
 }
 
 static int verify_header(struct verify_context *ctx)
@@ -121,7 +127,7 @@ static int verify_album_list(struct verify_context *ctx, const struct verify_sec
     if (section->end - section->body < 12 || memcmp(list, "mhla", 4)) {
         return verify_error(ctx, "album list header", section->body);
     }
-    if (ctx->album_ids != NULL) {
+    if (ctx->sorted_albums != NULL) {
         return verify_error(ctx, "two album lists", section->body);
     }
 
@@ -132,10 +138,9 @@ static int verify_album_list(struct verify_context *ctx, const struct verify_sec
 
     offset = section->body + header_size;
     count = read_le32(list + 8);
-    ctx->album_ids = verify_alloc(ctx, count, sizeof(*ctx->album_ids));
     ctx->sorted_albums = verify_alloc(ctx, count, sizeof(*ctx->sorted_albums));
     ctx->album_used = verify_alloc(ctx, count, sizeof(*ctx->album_used));
-    if (ctx->album_ids == NULL || ctx->sorted_albums == NULL || ctx->album_used == NULL) {
+    if (ctx->sorted_albums == NULL || ctx->album_used == NULL) {
         return verify_error(ctx, "out of memory", 0);
     }
 
@@ -161,7 +166,6 @@ static int verify_album_list(struct verify_context *ctx, const struct verify_sec
             return verify_error(ctx, "album id 0", offset);
         }
 
-        ctx->album_ids[index] = id;
         ctx->sorted_albums[index] = id;
         offset += size;
     }

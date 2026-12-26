@@ -1,7 +1,7 @@
 id = "music-recap"
 name = "Music Recap"
 description = "Explore your music and listening stats every December."
-version = "0.2.3"
+version = "0.2.4"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
@@ -12,6 +12,11 @@ category = "media"
 [[module]]
 name = "main"
 trigger = "always"
+
+[[module]]
+name = "recap"
+trigger = "screen"
+screens = ["recap"]
 
 [[asset]]
 name = "settings-music-recap"

@@ -12,4 +12,7 @@ int render_bind(int on);
 /* The colour behind Cover Flow and album art, four bytes. */
 void render_background(uint8_t *rgba);
 
+/* A channel as the 16.16 fraction GL takes. */
+int32_t render_fraction(uint8_t channel);
+
 #endif

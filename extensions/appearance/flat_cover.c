@@ -8,6 +8,7 @@
 
 #include "flat_cover.h"
 #include "corner.h"
+#include "cover_background.h"
 #include "cover_corners.h"
 #include "ext.h"
 #include "osos-2.0.5.h"
@@ -34,6 +35,11 @@ static int cover_choice; /* the setting */
 static void *
     drawing_view; /* the album art view inside its draw, where the renderer is called */
 
+void *flat_cover_view(void)
+{
+    return drawing_view;
+}
+
 void flat_cover_set(int value)
 {
     cover_choice = value;
@@ -49,6 +55,7 @@ int flat_cover_flat(void)
 uint32_t flat_cover_view_draw(uint32_t view, uint32_t argument, uint32_t clip,
                               const void *next)
 {
+    cover_background_view((void *)view);
     drawing_view = (void *)view;
     uint32_t result = rv_hook_next(next, view, argument, clip, 0, 0, 0);
     drawing_view = NULL;

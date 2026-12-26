@@ -9,7 +9,7 @@ Adds Settings > Appearance, after Brightness, with nine rows:
 | Theme | replaces colours and artwork |
 | Font | draws text in the theme's font, in Helvetica, in one of fourteen other fonts or in one of your own |
 | Accent | replaces the stock blue in the selection bar, the accent artwork and accent labels |
-| Selection Bar | sets the shape of the bar behind the highlighted row. Square is Apple's bar. Rounded and Pill have round corners and leave a gap to the edges of the screen. Its Theme value uses the theme's choice, Square for Classic |
+| Bar Corners | sets the corners of the bar behind the highlighted row and of the bar in Now Playing and in the video player. Square is Apple's shape. With Rounded and Pill the bar behind the highlighted row also leaves a gap to the edges of the screen. Its Theme value uses the theme's choice, Square for Classic |
 | Dark Mode | turns the look dark: Auto, On or Off |
 | Menu Layout | sets how wide the menus are. Split shows the list with a preview beside it. Full shows the list alone, across the screen. Its Theme value uses the theme's choice, Split for Classic |
 | Menu Covers | shows the highlighted row's cover in the Main and Music menus. Its Theme value uses the theme's choice, on for Classic. Off also frees the covers these menus keep in memory |
@@ -31,6 +31,8 @@ Turning Menu Covers back on offers a library reload. Changing Menu Layout back t
 Other extensions can add rows after any of these. Their ids are `theme`, `accent`, `dark-mode`, `menu-layout`, `menu-covers`, `now-playing-cover`, `cover-corners`, `font` and `selection-bar`. Night Shift's row follows Dark Mode.
 
 ## Themes
+
+A theme can put glass behind the controls of Now Playing and the title in Cover Flow, and on the bar behind the highlighted row. The [authoring guide](../../themes/docs/authoring.md#glass) lists the options. Classic has none.
 
 Themes are `<id>.rvt` files in `/Reprise/Themes/`. Build them with the compiler in the [themes directory](../../themes/README.md), which also holds the Classic theme. The Theme row lists Classic and up to 64 themes by name. A theme with the id `classic` is skipped.
 
@@ -117,4 +119,4 @@ The accents are Blue, Teal, Green, Yellow, Orange, Red, Pink, Purple, Graphite a
 |---|---|
 | Default | off |
 | Memory | the main module; more while a theme is on, while the look or the font changes and while the Theme list is open |
-| Settings | Theme, Font, Accent, Selection Bar, Dark Mode, Menu Layout, Menu Covers, Now Playing Cover, Cover Corners |
+| Settings | Theme, Font, Accent, Bar Corners, Dark Mode, Menu Layout, Menu Covers, Now Playing Cover, Cover Corners |

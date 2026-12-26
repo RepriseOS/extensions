@@ -229,3 +229,8 @@ repo = "DrRetroMod/lock-screen"
 
 [skip]
 repo = "matteosandrin/ipod-skip"
+
+[album-glow]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/album-glow"
+tag_prefix = "album-glow/v"

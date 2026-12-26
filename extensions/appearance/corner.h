@@ -61,13 +61,15 @@ static inline unsigned eased_coverage(int x, int y, int width, int height, int r
 /* `weight` of 255 parts `a`, the rest `b`. */
 static inline uint16_t mix565(unsigned a, unsigned b, unsigned weight)
 {
-    static const uint16_t channels[] = {0xf800, 0x07e0, 0x001f};
-    unsigned out = 0;
-    for (unsigned i = 0; i < sizeof channels / sizeof *channels; i++) {
-        unsigned mask = channels[i];
-        out |= ((a & mask) * weight + (b & mask) * (255 - weight)) / 255 & mask;
-    }
-    return (uint16_t)out;
+    /* Red and blue go 16 bits apart in one word. (n + 1 + (n >> 8)) >> 8 is
+     * n / 255 for these sizes. */
+    unsigned rest = 255 - weight;
+    unsigned outer =
+        (a >> 11 << 16 | (a & 31)) * weight + (b >> 11 << 16 | (b & 31)) * rest;
+    unsigned green = (a >> 5 & 63) * weight + (b >> 5 & 63) * rest;
+    outer = (outer + 0x10001 + (outer >> 8 & 0x1f001f)) >> 8;
+    green = (green + 1 + (green >> 8)) >> 8;
+    return (uint16_t)((outer >> 16) << 11 | green << 5 | (outer & 31));
 }
 
 #endif

@@ -10,39 +10,47 @@ static uint32_t rol(uint32_t x, int s)
     return x << s | x >> (32 - s);
 }
 
+/* One round. `e` takes the result and the caller passes the words in turn. */
+#define ROUND(a, b, c, d, e, f, k, w)     \
+    do {                                  \
+        e += rol(a, 5) + (f) + (k) + (w); \
+        b = rol(b, 30);                   \
+    } while (0)
+#define FIVE(F, k)                                     \
+    do {                                               \
+        ROUND(a, b, c, d, e, F(b, c, d), k, w[i]);     \
+        ROUND(e, a, b, c, d, F(a, b, c), k, w[i + 1]); \
+        ROUND(d, e, a, b, c, F(e, a, b), k, w[i + 2]); \
+        ROUND(c, d, e, a, b, F(d, e, a), k, w[i + 3]); \
+        ROUND(b, c, d, e, a, F(c, d, e), k, w[i + 4]); \
+    } while (0)
+#define CHOOSE(b, c, d) (((c ^ d) & b) ^ d)
+#define PARITY(b, c, d) (b ^ c ^ d)
+#define MAJORITY(b, c, d) ((b & c) + ((b ^ c) & d))
+
 static void sha1_blk(uint32_t *h, const uint8_t *p)
 {
-    uint32_t w[80], a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f, k, t;
+    uint32_t w[80], a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
     int i;
 
     for (i = 0; i < 16; ++i) {
         w[i] = (uint32_t)p[4 * i] << 24 | p[4 * i + 1] << 16 | p[4 * i + 2] << 8 | p[4 * i + 3];
     }
-
     for (; i < 80; ++i) {
         w[i] = rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
     }
 
-    for (i = 0; i < 80; ++i) {
-        if (i < 20) {
-            f = (b & c) | (~b & d);
-            k = 0x5a827999;
-        } else if (i < 40) {
-            f = b ^ c ^ d;
-            k = 0x6ed9eba1;
-        } else if (i < 60) {
-            f = (b & c) | (b & d) | (c & d);
-            k = 0x8f1bbcdc;
-        } else {
-            f = b ^ c ^ d;
-            k = 0xca62c1d6;
-        }
-        t = rol(a, 5) + f + e + k + w[i];
-        e = d;
-        d = c;
-        c = rol(b, 30);
-        b = a;
-        a = t;
+    for (i = 0; i < 20; i += 5) {
+        FIVE(CHOOSE, 0x5a827999);
+    }
+    for (; i < 40; i += 5) {
+        FIVE(PARITY, 0x6ed9eba1);
+    }
+    for (; i < 60; i += 5) {
+        FIVE(MAJORITY, 0x8f1bbcdc);
+    }
+    for (; i < 80; i += 5) {
+        FIVE(PARITY, 0xca62c1d6);
     }
 
     h[0] += a;

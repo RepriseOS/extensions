@@ -94,6 +94,29 @@ def desktop_library(count, padding):
     return result
 
 
+def listed_library(count, items, size):
+    """A desktop library whose master playlist lists its first tracks without item IDs."""
+    data = desktop_library(count, 1)
+    rows = b"".join(
+        bytes(record(b"mhip", 76, size, 1, 0, 0, i + 1)) + bytes(size - 76) for i in range(items)
+    )
+    out = data[:244]
+    pos = 244
+    while pos < len(data):
+        length, kind = struct.unpack_from("<II", data, pos + 8)
+        part = bytearray(data[pos : pos + length])
+        if kind in (2, 3):
+            struct.pack_into("<I", part, 8, length + len(rows))
+            struct.pack_into("<I", part, 96 + 92 + 8, 108 + len(rows))
+            struct.pack_into("<I", part, 96 + 92 + 16, items)
+            part += rows
+        out += part
+        pos += length
+    out = bytearray(out)
+    struct.pack_into("<I", out, 8, len(out))
+    return out
+
+
 def red_png(side):
     def chunk(tag, data):
         return (
@@ -229,8 +252,21 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
                 target,
             ]
         ))
+    arena = root / "arena"
+    builds.append(subprocess.Popen(
+        [*compiler, f"-I{extension}", *sorted((extension / "libsync").glob("*.c")),
+         *sorted((extension / "libsync/audio").glob("*.c")), *sorted((extension / "artwork").glob("*.c")),
+         extension / "jpeg/tjpgd.c", extension / "tests/arena.c", "-o", arena]
+    ))
     for build in builds:
         assert build.wait() == 0, build.args
+
+    # Every arena from the smallest: long items, short ones and a master without most tracks.
+    for count, items, size in ((67, 67, 180), (67, 67, 100), (300, 40, 1500), (600, 1, 76)):
+        listed = root / "listed"
+        listed.write_bytes(listed_library(count, items, size))
+        subprocess.run([arena, listed, str(items), str(size)], check=True)
+    print("Database writes in the smallest arenas passed")
 
     original_root = root
     root = original_root / "reported-mixes"

@@ -1,6 +1,6 @@
 # File format
 
-A theme is one file, `/Reprise/Themes/<id>.rvt`: a header, a section table and the sections. The sections are the light and dark appearance packs, the theme's fonts, its Notice page and its Licence page. [`rvt/data/rvt.h`](../rvt/data/rvt.h) is the contract. The Appearance extension builds against it, and `rvt/rvtfile.py` parses every `RVT_*` value from it. Integers are little-endian.
+A theme is one file, `/Reprise/Themes/<id>.rvt`: a header, a section table and the sections. The sections are the light and dark appearance packs, their glass, the theme's fonts, its Notice page and its Licence page. [`rvt/data/rvt.h`](../rvt/data/rvt.h) is the contract. The Appearance extension builds against it, and `rvt/rvtfile.py` parses every `RVT_*` value from it. Integers are little-endian.
 
 ## Header
 
@@ -49,6 +49,18 @@ The compiler writes the sections after the table in this order without gaps, eac
 
 Each section has its own CRC-32, so the iPod checks a pack without reading the fonts. It does not add up a font. It uses the font's CRC-32 to notice that a file on the disk has another font than before.
 
+## Glass
+
+A pack's glass, `RVT_GLASS_BYTES` (76) long. The iPod uses the first 76 bytes of a longer section. An appearance without the section has no glass. A reader that does not know the section draws the appearance without glass.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | u8 | Bit `1 << rvt_glass_element` for each element that is glass: Now Playing, Cover Flow, the selection bar. At least one is set |
+| 1 | 3 | 0 |
+| 4 | 3 x 24 | One pane per element, in the order of `enum rvt_glass_element`. The pane of an element that is not glass is 0 |
+
+`enum rvt_glass_byte` in `rvt.h` describes the bytes of a pane. Strengths are of 255. The compiler writes a value for every key, so a reader needs no defaults. The selection bar's corner radius is the one in the [style prefix](#style-prefix), and must not be 0 when the bar is glass. The iPod refuses a section with a value outside its limits. It ignores flags that it does not know.
+
 ## Fonts
 
 Each is a TrueType or CFF-based OpenType file as the theme ships it, 1 to `RVT_FONT_MAX` (4,194,304) bytes. The regular font draws the text the iPod draws in Helvetica. The bold font draws the text in Helvetica Bold. A file with a bold font has a regular one. Without a bold font, bold text stays Helvetica Bold.
@@ -81,7 +93,7 @@ A pack is at least `RVT_PACK_HEADER_BYTES` (8) plus `RVT_STYLE_BYTES` long.
 |---|---|---|
 | 0 | 16 x 4 | Colour roles in `enum rvt_role` order: background, text, accent fill, accent text, on accent, selection, cover border, icon tint, selection start, selection end, selection top line, dim, paragraph, fill, separator, accent wash |
 | 64 | u8 | Rendering flags: `RVT_FLAG_MENU_COVERS_OFF`, `RVT_FLAG_FLAT_NOW_PLAYING`, `RVT_FLAG_FLAT_ICONS`, `RVT_FLAG_FULL_WIDTH_MENUS` |
-| 65 | u8 | Corner radius of the selection bar in pixels, at most `RVT_SELECTION_RADIUS_MAX` (11); 0 is the square bar |
+| 65 | u8 | Low four bits: corner radius of the selection bar in pixels, at most `RVT_SELECTION_RADIUS_MAX` (11); 0 is the square bar. High four bits: corner radius of the bar in Now Playing, at most `RVT_PLAYBACK_RADIUS_MAX` (14); 0 is square |
 | 66 | u8 | Corner radius of the pictures in tall list rows plus 1, at most `RVT_ARTWORK_RADIUS_MAX` (22) plus 1; 0 follows the selection bar, and must be 0 with the square bar |
 | 67 | u8 | Corner radius of the covers in Now Playing and Cover Flow, in pixels of a cover 128 pixels wide, at most `RVT_COVER_RADIUS_MAX` (64); 0 is square |
 | 68 | 10 x 9 x 4 | One palette per accent in `enum rvt_accent` order, each in `enum rvt_accent_slot` order: accent fill, accent text, selection, on accent, icon tint, selection start, selection end, selection top line, accent wash; a slot replaces the role of its name while that accent is picked |

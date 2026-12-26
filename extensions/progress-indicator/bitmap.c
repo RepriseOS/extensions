@@ -12,10 +12,10 @@ enum {
     output_size = output_pixels + icon_width * icon_height,
 };
 
-/* Drawables borrow module-lifetime, word-aligned BMaps for each icon variant. */
-static uint32_t half_icons[4][(output_size + 3) / 4];
+/* Drawables borrow a word-aligned BMap for each icon variant. It is allocated
+ * when the variant first shows and stays until the module unloads. */
+static uint32_t *half_icons[4];
 static const uint16_t icon_sizes[] = {537, 597, 533, 593};
-_Static_assert(sizeof half_icons[0] >= output_size, "Half-circle bitmap capacity");
 
 /* Inner semicircle coverage, out of 64 samples per pixel. Rows start at y=0
  * for video and y=10 for audio; columns start at x=6. The 23 partial pixels
@@ -67,6 +67,10 @@ const void *progress_bitmap(const uint8_t *source, unsigned variant)
         if (source[pixels + i] >= colors)
             return NULL;
 
+    if (!half_icons[variant])
+        half_icons[variant] = progress_allocate((output_size + 3) & ~3u);
+    if (!half_icons[variant])
+        return NULL;
     uint8_t *image = (void *)half_icons[variant];
     for (unsigned i = 0; i < output_pixels; i++)
         image[i] = i < pixels ? source[i] : 0;
@@ -111,7 +115,7 @@ const void *progress_bitmap(const uint8_t *source, unsigned variant)
 int progress_bitmap_owns(const void *payload)
 {
     for (unsigned i = 0; i < 4; i++)
-        if (payload == (const uint8_t *)half_icons[i] + BMap_payload)
+        if (half_icons[i] && payload == (const uint8_t *)half_icons[i] + BMap_payload)
             return 1;
     return 0;
 }

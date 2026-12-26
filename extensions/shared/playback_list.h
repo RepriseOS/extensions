@@ -104,9 +104,9 @@ static inline void changed(void *player)
     Audio_SetPlaybackSource(RV_FIELD(player, MediaPlayer_playback_source, void *));
 }
 
-/* A copy of an entry, or a new entry from a library record. */
-static inline struct MediaEntry *insert_source_at(void *player, struct MediaEntry *entry,
-                                           void *record, uint32_t position)
+/* A new entry from a library record at a playback index. */
+static inline struct MediaEntry *insert_record_at(void *player, void *record,
+                                                  uint32_t position)
 {
     struct MediaList *list = list_of(player);
     uint32_t count = count_of(player);
@@ -144,12 +144,10 @@ static inline struct MediaEntry *insert_source_at(void *player, struct MediaEntr
             RV_FIELD(entries[i], MediaEntry_song_shuffle_rank, uint32_t) =
                 i + (i >= rank);
     }
-    struct MediaEntry *inserted =
-        entry ? MediaList_CopyEntryAtPosition(entry, list, cursor, 0)
-              : MediaList_AddRecordEntry(list, record, cursor);
+    struct MediaEntry *inserted = MediaList_AddRecordEntry(list, record, cursor);
     if (inserted && shuffle) {
         RV_FIELD(inserted, MediaEntry_song_shuffle_rank, uint32_t) = rank;
-        /* Copy notifications may rebuild the order before the rank is set. */
+        /* Insert notifications may rebuild the order before the rank is set. */
         MediaList_InvalidateOrderCache(list, MediaOrderMode_Shuffle);
     }
     TrackData_ReleaseStringCaches(track_data);

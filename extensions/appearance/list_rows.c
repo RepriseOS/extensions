@@ -17,6 +17,8 @@
 #include "list_rows.h"
 #include "corner.h"
 #include "ext.h"
+#include "glass.h"
+#include "glass_views.h"
 #include "osos-2.0.5.h"
 #include "picture_row.h"
 #include "rv_libc.h"
@@ -44,12 +46,16 @@ enum {
 const rv_text_id selection_bar_labels[BARS] = {
     RV_TEXT(theme), RV_TEXT(selection_bar, square), RV_TEXT(selection_bar, rounded),
     RV_TEXT(selection_bar, pill)};
+const rv_text_id selection_bar_captions[BARS] = {
+    RV_TEXT(covers, use_theme_default), RV_TEXT(selection_bar, places),
+    RV_TEXT(selection_bar, places), RV_TEXT(selection_bar, places)};
 
 static int bar_choice;      /* the setting */
 static int bar_radius;      /* on the screen; 0 is Apple's bar */
 static int picture_radius;  /* of the pictures in tall rows */
 static int text_inset;      /* how far text moves in beside the corners */
 static int in_rounded_list; /* a list with these rows is drawing one */
+static int glass_is_bar;    /* the bar is glass */
 
 #define WORD(view, offset) RV_FIELD(view, View_constraints + (offset), int32_t)
 
@@ -270,7 +276,9 @@ static uint32_t shape_new_screen(uint32_t manager, uint32_t screen, void *view,
 {
     uint32_t result =
         rv_hook_next(next, manager, screen, (uint32_t)view, instance, type, own_views);
-    shape_lists(view, DEPTH);
+    /* The last of the three resources that lay out a screen. */
+    if (type == Resource_VCvs)
+        shape_lists(view, DEPTH);
     return result;
 }
 
@@ -301,30 +309,59 @@ static uint32_t mix(uint32_t a, uint32_t b, uint32_t weight)
 /* The corner pixels of a bar's curve, worked out once per radius. The bar's first
  * and last row are its light and dark line. They follow the corners: a pixel takes
  * the line's colour as far as the pixel outside it is uncovered. */
-static struct bar_curve {
+struct bar_curve {
     int radius;
     uint8_t width[RVT_SELECTION_RADIUS_MAX]; /* corner pixels in each row */
 
     struct {
         uint8_t under, line; /* parts of 255 of the bar, then of the line over it */
     } at[RVT_SELECTION_RADIUS_MAX][RVT_SELECTION_RADIUS_MAX];
-} bar_curve;
+};
+
+/* The coverage of a picture's corner, worked out once per radius. */
+struct picture_curve {
+    int radius;
+    uint8_t at[RVT_ARTWORK_RADIUS_MAX][RVT_ARTWORK_RADIUS_MAX];
+};
+
+enum { GLASS_BAR_ROWS = 53 }; /* the tallest row */
+
+enum { STRIP = 5, STRIPS = PICTURE / STRIP, STRIP_SMALL = PICTURE_SMALL / STRIPS };
+
+/* What the hooks below keep while they are bound. */
+static struct rounded {
+    uint32_t strip[STRIP * PICTURE]; /* STRIP rows of a picture */
+    struct bar_curve bar;
+    struct picture_curve picture;
+
+    /* The bar as glass: the pixels at its ends and the colour between them, by row. */
+    struct glass_bar_rows {
+        struct glass_selection bar;
+        uint32_t end[GLASS_BAR_ROWS][RVT_SELECTION_RADIUS_MAX], middle[GLASS_BAR_ROWS];
+    } glass;
+
+    /* Where the visible rows were drawn last. */
+    struct drawn {
+        void *list;
+        int32_t row, rect[4];
+    } drawn[16];
+} *rounded;
 
 static void set_bar_curve(int r)
 {
-    if (bar_curve.radius == r)
+    if (rounded->bar.radius == r)
         return;
-    bar_curve.radius = r;
+    rounded->bar.radius = r;
     for (int y = 0; y < r; y++) {
         int x = 0;
         for (; x < r && corner_coverage(x, y ? y - 1 : 0, r) < 255; x++) {
             int outside = y ? (int)corner_coverage(x, y - 1, r) : 0;
             int line = (int)corner_coverage(x, y, r) - outside;
-            bar_curve.at[y][x].line = (uint8_t)line;
-            bar_curve.at[y][x].under =
+            rounded->bar.at[y][x].line = (uint8_t)line;
+            rounded->bar.at[y][x].under =
                 (uint8_t)(outside ? 255 * outside / (255 - line) : 0);
         }
-        bar_curve.width[y] = (uint8_t)x;
+        rounded->bar.width[y] = (uint8_t)x;
     }
 }
 
@@ -395,6 +432,34 @@ static void bar_pixel(const struct bar *b, int from_row, int row, int x, unsigne
     copy(b->to, b->from, from_row, b->source, b->target, row, x, row + 1, x + 1, alpha);
 }
 
+/* The bar as glass. Without the pixels at hand Apple's copy draws it. */
+static int glass_bar(const struct bar *b, int width, int height, int radius)
+{
+    struct glass_bar_rows *g = &rounded->glass;
+    if (!glass_is_bar || !b->picture || height > GLASS_BAR_ROWS || width < 2 * radius)
+        return 0;
+    if (g->bar.height != height || g->bar.radius != radius || g->bar.width != width) {
+        g->bar.width = width;
+        g->bar.height = height;
+        g->bar.radius = radius;
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < radius; x++)
+                g->end[y][x] = glass_selection_color(&g->bar, x, y);
+            g->middle[y] = glass_selection_color(&g->bar, width / 2, y);
+        }
+    }
+    int first = b->left > 0 ? b->left : 0, last = b->right < width ? b->right : width;
+    for (int y = b->top > 0 ? b->top : 0; y < height && y < b->bottom; y++) {
+        uint32_t *out = (uint32_t *)(b->screen + y * (int32_t)b->screen_stride);
+        uint32_t middle = g->middle[y];
+        for (int x = first; x < last; x++)
+            out[x] = x < radius            ? g->end[y][x]
+                     : x >= width - radius ? g->end[y][width - 1 - x]
+                                           : middle;
+    }
+    return 1;
+}
+
 /* The bar from its cached picture. A row a pixel higher than the others leaves
  * that pixel empty below the bar. */
 static uint32_t copy_bar(void *to, void *from, const int32_t *source,
@@ -411,13 +476,15 @@ static uint32_t copy_bar(void *to, void *from, const int32_t *source,
     int r = tall && bar_radius > TALL_RADIUS_MAX ? TALL_RADIUS_MAX : bar_radius;
     r = r > half ? half : r;
     r = r > width / 2 ? width / 2 : r;
+    struct bar b = {.to = to, .from = from, .source = source, .target = target};
+    find_pixels(&b);
+    if (glass_bar(&b, width, bar, r))
+        return 0;
     copy(to, from, r, source, target, r, 0, half, width, 255);
     copy(to, from, half + spare, source, target, half, 0, bar - r, width, 255);
     set_bar_curve(r);
-    struct bar b = {.to = to, .from = from, .source = source, .target = target};
-    find_pixels(&b);
     for (int y = 0; y < r; y++) {
-        int in = bar_curve.width[y];
+        int in = rounded->bar.width[y];
         for (int low = 0; low < 2; low++) {
             int row = low ? bar - 1 - y : y;
             int from_row = low ? row + spare : row, line_row = low ? height - 1 : 0;
@@ -425,24 +492,20 @@ static uint32_t copy_bar(void *to, void *from, const int32_t *source,
             for (int x = 0; x < in; x++)
                 for (int side = 0; side < 2; side++) {
                     int at = side ? width - 1 - x : x;
-                    bar_pixel(&b, from_row, row, at, bar_curve.at[y][x].under);
-                    bar_pixel(&b, line_row, row, at, bar_curve.at[y][x].line);
+                    bar_pixel(&b, from_row, row, at, rounded->bar.at[y][x].under);
+                    bar_pixel(&b, line_row, row, at, rounded->bar.at[y][x].line);
                 }
         }
     }
     return 0;
 }
 
-enum { STRIP = 5, STRIPS = PICTURE / STRIP, STRIP_SMALL = PICTURE_SMALL / STRIPS };
-
-static uint32_t *strip; /* STRIP rows of a picture, while the hooks are bound */
-
 /* What an icon with clear parts shows: the row behind it, which has one colour
  * across. `x` is the column to take it from and `y` the strip's first row. */
 static void fill_strip(const uint8_t *pixels, uint32_t stride, int x, int y,
                        const int32_t *clip)
 {
-    uint32_t *out = strip;
+    uint32_t *out = rounded->strip;
     for (int row = 0; row < STRIP; row++) {
         int from = y + (row < STRIP_SMALL ? row : STRIP_SMALL - 1);
         from = from < clip[0] ? clip[0] : from >= clip[2] ? clip[2] - 1 : from;
@@ -452,27 +515,21 @@ static void fill_strip(const uint8_t *pixels, uint32_t stride, int x, int y,
     }
 }
 
-/* The coverage of a picture's corner, worked out once per radius. */
-static struct {
-    int radius;
-    uint8_t at[RVT_ARTWORK_RADIUS_MAX][RVT_ARTWORK_RADIUS_MAX];
-} picture_curve;
-
 static void set_picture_curve(int r)
 {
-    if (picture_curve.radius == r)
+    if (rounded->picture.radius == r)
         return;
-    picture_curve.radius = r;
+    rounded->picture.radius = r;
     for (int y = 0; y < r; y++)
         for (int x = 0; x < r; x++)
-            picture_curve.at[y][x] = (uint8_t)corner_coverage(x, y, r);
+            rounded->picture.at[y][x] = (uint8_t)corner_coverage(x, y, r);
 }
 
 /* Rounds a row's ends over what is on the screen. */
 static void round_ends(uint32_t *row, const uint32_t *screen, const uint8_t *covered,
                        int first, int end)
 {
-    for (int i = 0; i < picture_curve.radius && covered[i] < 255; i++) {
+    for (int i = 0; i < rounded->picture.radius && covered[i] < 255; i++) {
         int ends[] = {i, PICTURE_SMALL - 1 - i};
         for (unsigned k = 0; k < RV_COUNT(ends); k++)
             if (ends[k] >= first && ends[k] < end)
@@ -499,13 +556,13 @@ static void draw_strip(uint8_t *pixels, uint32_t stride, const int32_t *clip, in
         int y = first + k;
         if (top + y < clip[0] || top + y >= clip[2])
             continue;
-        const uint32_t *above = strip + k * PICTURE;
+        const uint32_t *above = rounded->strip + k * PICTURE;
         uint32_t *out = (uint32_t *)(pixels + (uint32_t)(top + y) * stride) + left;
         uint32_t row[SIDE];
         picture_row(row, above, above + PICTURE, (unsigned)k);
         int edge = y < SIDE / 2 ? y : SIDE - 1 - y;
         if (edge < picture_radius)
-            round_ends(row, out, picture_curve.at[edge], begin, end);
+            round_ends(row, out, rounded->picture.at[edge], begin, end);
         memcpy(out + begin, row + begin, (uint32_t)(end - begin) * sizeof *row);
     }
 }
@@ -531,7 +588,7 @@ static uint32_t copy_picture(void *to, void *from, const int32_t *source,
     const int32_t whole[] = {0, 0, STRIP, PICTURE};
     memcpy(bitmap, screen, sizeof bitmap);
     memcpy(context, to, sizeof context);
-    RV_FIELD(bitmap, Bitmap_pixels, void *) = strip;
+    RV_FIELD(bitmap, Bitmap_pixels, void *) = rounded->strip;
     RV_FIELD(bitmap, Bitmap_stride, uint32_t) = PICTURE * 4;
     memcpy((uint8_t *)bitmap + Bitmap_bounds, whole, sizeof whole);
     RV_FIELD(context, GraphicsContext_bitmap, void *) = bitmap;
@@ -608,12 +665,6 @@ static int highlighted_row(void *list)
                : -1;
 }
 
-/* Where the visible rows were drawn last. */
-static struct drawn {
-    void *list;
-    int32_t row, rect[4];
-} drawn[16];
-
 static uint32_t draw_row(void *list, uint32_t argument, uint32_t clip, int32_t row,
                          const void *next, const int32_t *rect, uint32_t highlighted)
 {
@@ -621,7 +672,7 @@ static uint32_t draw_row(void *list, uint32_t argument, uint32_t clip, int32_t r
     in_rounded_list = is_rounded(list, &tall);
     int hide = in_rounded_list && tall && highlighted_row(list) == row + 1;
     if (in_rounded_list && tall) {
-        struct drawn *d = &drawn[(uint32_t)row % RV_COUNT(drawn)];
+        struct drawn *d = &rounded->drawn[(uint32_t)row % RV_COUNT(rounded->drawn)];
         d->list = list;
         d->row = row;
         memcpy(d->rect, rect, sizeof d->rect);
@@ -644,7 +695,7 @@ static uint32_t invalidate_row(void *list, int32_t row, const void *next)
     uint32_t result = rv_hook_next(next, (uint32_t)list, (uint32_t)row, 0, 0, 0, 0);
     if (row <= 0 || !is_rounded(list, &tall) || !tall)
         return result;
-    const struct drawn *d = &drawn[(uint32_t)row % RV_COUNT(drawn)];
+    const struct drawn *d = &rounded->drawn[(uint32_t)row % RV_COUNT(rounded->drawn)];
     if (d->list == list && d->row == row) {
         int32_t line[] = {d->rect[0] - 1, d->rect[1], d->rect[0], d->rect[3]};
         View_InvalidateRect(list, line);
@@ -673,8 +724,12 @@ static int bind(int wanted)
     if (wanted == rows_hooked)
         return 1;
     unsigned done = rows_hooked ? RV_COUNT(row_hooks) : 0;
-    if (wanted && !(strip = rv_alloc(self, STRIP * PICTURE * sizeof *strip)))
-        return 0;
+    if (wanted) {
+        rounded = rv_alloc(self, sizeof *rounded);
+        if (!rounded)
+            return 0;
+        memset(rounded, 0, sizeof *rounded);
+    }
     while (wanted && done < RV_COUNT(row_hooks) &&
            rv_hook_bind(self, &row_hooks[done]) == RV_OK)
         done++;
@@ -682,8 +737,8 @@ static int bind(int wanted)
     while (!rows_hooked && done)
         rv_hook_unbind(self, &row_hooks[--done]);
     if (!rows_hooked) {
-        rv_free(self, strip);
-        strip = NULL;
+        rv_free(self, rounded);
+        rounded = NULL;
     }
     return rows_hooked == wanted;
 }
@@ -730,9 +785,26 @@ static void shape(int radius, int pictures)
     struct rv_selection_shape out;
     rv_ui_selection_shape(&out);
     text_inset = radius ? out.padding : 0;
-    memset(drawn, 0, sizeof drawn);
+    if (rounded)
+        memset(rounded->drawn, 0, sizeof rounded->drawn);
     shape_lists(UI_GetRootView(), 2 * DEPTH);
     rv_ui_redraw(self);
+}
+
+/* Takes the bar's look from the theme. The next draw makes its pixels. */
+static void follow_glass(void)
+{
+    const uint8_t *pane = glass_pane(RVT_GLASS_SELECTION_BAR);
+    glass_is_bar = pane && rounded;
+    if (!glass_is_bar)
+        return;
+    struct glass_selection *bar = &rounded->glass.bar;
+    memcpy(&bar->look, pane, sizeof bar->look);
+    if (pane[RVT_GLASS_FLAGS] & RVT_GLASS_FLAG_ACCENT)
+        memcpy(bar->look.tint, style_color(RVT_ROLE_ACCENT_FILL),
+               sizeof bar->look.tint);
+    memcpy(bar->under, style_color(RVT_ROLE_BACKGROUND), sizeof bar->under);
+    bar->height = 0;
 }
 
 void list_rows_follow(void)
@@ -741,9 +813,11 @@ void list_rows_follow(void)
     if (bar_choice == BAR_THEME && style_artwork_radius() >= 0)
         pictures = style_artwork_radius();
     shape(radius, pictures);
+    follow_glass();
 }
 
 void list_rows_restore(void)
 {
+    glass_is_bar = 0;
     shape(0, 0);
 }

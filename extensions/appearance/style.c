@@ -47,7 +47,7 @@ static const uint8_t accent_slot[RVT_ROLES] = {
 /* The pack's style prefix, tint roles packed two per byte. */
 static struct {
     uint8_t colors[RVT_ROLES][4];
-    uint8_t flags, selection_radius, artwork_radius, cover_radius;
+    uint8_t flags, selection_radius, playback_radius, artwork_radius, cover_radius;
     uint8_t accents[RVT_ACCENTS][RVT_ACCENT_SLOTS][4];
     uint8_t tint[RVT_CATALOG_MAX / 2];
 } pack;
@@ -91,7 +91,8 @@ void style_set(const uint8_t *prefix, int theme)
     const uint8_t *tint = prefix + RVT_STYLE_TINTS;
     memcpy(pack.colors, prefix + RVT_STYLE_COLORS, sizeof pack.colors);
     pack.flags = prefix[RVT_STYLE_FLAGS];
-    pack.selection_radius = prefix[RVT_STYLE_SELECTION_RADIUS];
+    pack.selection_radius = prefix[RVT_STYLE_BAR_RADII] & RVT_SELECTION_RADIUS_MASK;
+    pack.playback_radius = prefix[RVT_STYLE_BAR_RADII] >> RVT_PLAYBACK_RADIUS_SHIFT;
     pack.artwork_radius = prefix[RVT_STYLE_ARTWORK_RADIUS];
     pack.cover_radius = prefix[RVT_STYLE_COVER_RADIUS];
     memcpy(pack.accents, prefix + RVT_STYLE_PALETTES, sizeof pack.accents);
@@ -155,6 +156,11 @@ unsigned style_flags(void)
 int style_selection_radius(void)
 {
     return style_from_theme() ? pack.selection_radius : 0;
+}
+
+int style_playback_radius(void)
+{
+    return style_from_theme() ? pack.playback_radius : 0;
 }
 
 int style_artwork_radius(void)

@@ -149,6 +149,18 @@ static inline uint32_t *first_pixel(const struct blit *blit)
            blit->left;
 }
 
+/* Whether every color is opaque. Reads the whole palette, so only for a bitmap
+ * with several pixels to a color. */
+static int is_opaque(const uint32_t *palette, int32_t pixels)
+{
+    uint32_t colors = palette[-1], all = 0xff000000;
+    if (colors > (uint32_t)pixels / 4)
+        return 0;
+    for (const uint32_t *end = palette + colors; palette < end; palette++)
+        all &= *palette;
+    return all == 0xff000000;
+}
+
 /* index_bytes is a constant at each call, so each size gets its own loop. */
 static inline __attribute__((always_inline)) int draw_indexed(const struct blit *blit,
                                                               uint32_t index_bytes)
@@ -161,10 +173,18 @@ static inline __attribute__((always_inline)) int draw_indexed(const struct blit 
     int32_t width = blit->right - blit->left;
     uint32_t gap = blit->stride - (uint32_t)width * sizeof *to;
     uint32_t source_gap = blit->source_stride - (uint32_t)width * index_bytes;
-    for (int32_t rows = blit->bottom - blit->top; rows > 0; rows--) {
-        for (uint32_t *end = to + width; to < end; to++) {
-            uint32_t pixel =
-                palette[index_bytes == 1 ? *from : *(const uint16_t *)from];
+    int32_t rows = blit->bottom - blit->top;
+    int opaque = is_opaque(palette, rows * width);
+#define COLOR(n)                                                                       \
+    palette[index_bytes == 1 ? from[n] : ((const uint16_t *)(const void *)from)[n]]
+    for (; rows > 0; rows--) {
+        uint32_t *end = to + width;
+        for (; opaque && end - to >= 4; to += 4, from += 4 * index_bytes) {
+            uint32_t a = COLOR(0), b = COLOR(1), c = COLOR(2), d = COLOR(3);
+            to[0] = a, to[1] = b, to[2] = c, to[3] = d;
+        }
+        for (; to < end; to++) {
+            uint32_t pixel = COLOR(0);
             from += index_bytes;
             if (pixel >> 24 == 0)
                 continue;
@@ -173,6 +193,7 @@ static inline __attribute__((always_inline)) int draw_indexed(const struct blit 
         from += source_gap;
         to = (uint32_t *)((uint8_t *)to + gap);
     }
+#undef COLOR
     return 1;
 }
 

@@ -39,9 +39,11 @@ int style_mono(void);
 int style_not_stock(void);
 /* RVT_FLAG_* of the pack, 0 for the stock look. */
 unsigned style_flags(void);
-/* The theme's corner radii: the selection bar in lists, the pictures in tall
- * list rows (-1 follows the bar) and the covers of Now Playing and Cover Flow. */
+/* The theme's corner radii: the selection bar in lists, Now Playing's bar,
+ * the pictures in tall list rows (-1 follows the selection bar) and the covers of
+ * Now Playing and Cover Flow. */
 int style_selection_radius(void);
+int style_playback_radius(void);
 int style_artwork_radius(void);
 int style_cover_radius(void);
 /* Whether a catalog bitmap is tinted, and the colour of the role it is

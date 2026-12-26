@@ -11,16 +11,6 @@ static const struct sm1_section sections[] = {
 };
 const struct sm1_image flac_sm1_image = {2, sections};
 
-struct buffer {
-    void *allocation;
-    uint8_t *data;
-    uint32_t capacity;
-};
-
-/* The DMA descriptor can outlive a parser teardown. Keep its transfer buffer
- * until the next serialized native feed, or until codec_unbind stops playback. */
-static struct buffer dma_packet;
-
 struct source {
     struct flac_info info;
     uint64_t sample, next;
@@ -28,7 +18,7 @@ struct source {
     uint8_t assignment, halve, reset, initialized, padded, reuse;
 };
 
-static int reserve(struct buffer *b, uint32_t size, uint32_t preserve)
+static int reserve(struct flac_dma *b, uint32_t size, uint32_t preserve)
 {
     if (size <= b->capacity)
         return 1;
@@ -71,12 +61,6 @@ void flac_sm1_stop(void *state)
 {
     struct source *s = state;
     rv_free(flac_self, s);
-}
-
-void flac_sm1_release(void)
-{
-    rv_free(flac_self, dma_packet.allocation);
-    dma_packet = (struct buffer){0};
 }
 
 static void word(uint8_t *out, uint32_t value)
@@ -210,12 +194,12 @@ static int load(struct source *s, const struct codec_packet_source *input, uint3
             used = HEADER;
         s->payload_at = used + RECORD;
         if (s->size > CODEC_CHUNK_MAX ||
-            !reserve(&dma_packet, s->payload_at + s->size, used == HEADER ? 0 : used)) {
+            !reserve(flac_dma, s->payload_at + s->size, used == HEADER ? 0 : used)) {
             input->release(input->context);
             return -1;
         }
         if (s->size)
-            memcpy(dma_packet.data + s->payload_at, p + h.bytes, s->size);
+            memcpy(flac_dma->data + s->payload_at, p + h.bytes, s->size);
         input->release(input->context);
         return 1;
     }
@@ -283,14 +267,16 @@ int flac_sm1_packet(void *state, const struct codec_packet_source *input, uint8_
         uint32_t payload = s->reuse ? 0 : s->size;
         /* Only zero-output preroll records precede the record that publishes
          * PCM. A seek may put the filter history in the preceding frame. */
-        if (!length || records >= 255 || (s->padded && !reserve(&dma_packet, used + RECORD, used)))
+        if (!length || records >= 255 ||
+            (s->padded && !reserve(flac_dma, used + RECORD, used)))
             return -1;
         /* A later window of a multi-window frame no longer needs preroll. */
         if (payload && s->payload_at != used + RECORD) {
-            memmove(dma_packet.data + used + RECORD, dma_packet.data + s->payload_at, payload);
+            memmove(flac_dma->data + used + RECORD, flac_dma->data + s->payload_at,
+                    payload);
             s->payload_at = used + RECORD;
         }
-        uint8_t *r = dma_packet.data + used;
+        uint8_t *r = flac_dma->data + used;
         word(r, s->frames);
         r[2] = s->info.bps;
         r[3] = s->assignment;
@@ -312,7 +298,7 @@ int flac_sm1_packet(void *state, const struct codec_packet_source *input, uint8_
         s->reset = 0;
         if (!count)
             continue;
-        uint8_t *p = dma_packet.data;
+        uint8_t *p = flac_dma->data;
         word(p, input->seed);
         word(p + 2, input->seed >> 16);
         p[4] = records;

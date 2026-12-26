@@ -27,7 +27,6 @@ struct verify_context {
     size_t message_size;
 
     uint32_t album_count;
-    uint32_t *album_ids;
     uint32_t *sorted_albums;
     uint8_t *album_used;
 
@@ -47,6 +46,7 @@ void *verify_alloc(struct verify_context *ctx, uint32_t count, size_t width);
 int verify_section_at(const struct verify_context *ctx, uint32_t offset, struct verify_section *section);
 int verify_id_order(const struct verify_context *ctx, uint32_t *ids, uint32_t count, const char *error,
                     uint32_t offset);
+uint32_t find_id(const uint32_t *ids, uint32_t count, uint32_t target);
 int contains_id(const uint32_t *ids, uint32_t count, uint32_t target);
 int verify_tracks(struct verify_context *ctx);
 int verify_playlists(struct verify_context *ctx);

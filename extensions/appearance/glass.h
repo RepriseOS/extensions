@@ -1,0 +1,119 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+
+/* A pane of glass over an RGB565 picture: what is behind it blurred, bent at the rim
+ * and tinted, with light on the rim. Calls no firmware.
+ *
+ * The blur works on cells of 4 by 4 pixels. Tint and colour are put into the cells
+ * too, so a pixel in the straight part of a row costs three averages for four pixels
+ * and one addition. Only a ring along the rim at the ends looks up each pixel. */
+
+#ifndef GLASS_H
+#define GLASS_H
+#include <stdint.h>
+
+enum {
+    GLASS_RADIUS_MAX = 24,
+    GLASS_CELL = 4,
+    GLASS_AROUND = 3,  /* cells around the pane, for the bend */
+    GLASS_WIDTH = 320, /* the widest pane */
+    GLASS_COLUMNS = GLASS_WIDTH / GLASS_CELL + 2 * GLASS_AROUND + 2,
+    GLASS_ROWS = 64 / GLASS_CELL + 2 * GLASS_AROUND + 2,
+    GLASS_EDGE = 8, /* how deep the light and shade of the edge reach */
+    GLASS_SOFT = 6, /* width of the shadow */
+    GLASS_DOWN = 2, /* the shadow lies this much lower */
+    GLASS_LEVELS = 992 / 8 + 1,
+    GLASS_CLEAR_FULL = 32,
+    GLASS_DIMS = 400, /* up to the brightest cell, a saturated green */
+};
+
+struct glass_look {
+    uint8_t tint[3];
+    uint8_t tint_top, tint_bottom;               /* parts of 255, first and last row */
+    uint8_t light_top, light_side, light_bottom; /* white in the rim, of 255 */
+    uint8_t shade;  /* darkness of the ring inside the rim, of 255 */
+    uint8_t shadow; /* darkness of the shadow around the pane, of 255 */
+    uint8_t bend;   /* how far outside the rim reads from, in pixels */
+    uint8_t vivid;  /* saturation, 128 leaves it */
+    uint8_t clear;  /* part of the sharp picture inside the rim, of 32 */
+    uint8_t cast;   /* part of the light in the colours around the pane, of 255 */
+    uint8_t spill;  /* how much of them runs into the pane, of 255 */
+    uint8_t floor;  /* the least brightness of these colours, of 255 */
+};
+
+struct glass_rect {
+    int16_t left, top, width, height;
+};
+
+/* A pixel at (x, y) from a corner. Index `radius` is the straight part. */
+struct glass_edge {
+    uint8_t cover;           /* of 32 */
+    int8_t shift_x, shift_y; /* toward the outside, in quarter pixels */
+
+    /* What a pixel is mixed from, in the top and in the bottom half. */
+    struct glass_mix {
+        uint8_t stays;         /* of the blurred picture, of 64 */
+        uint8_t clear;         /* of the sharp one, of 32 */
+        uint8_t white, around; /* white, and the colours around, of 64 */
+    } mix[2];
+};
+
+/* All that depends on the radius and the look, made once. */
+struct glass_shape {
+    uint8_t round;  /* the radius of the corners */
+    uint8_t radius; /* of the tables: at least as far as the edge changes a pixel */
+    uint8_t light_text;
+    uint16_t pull; /* how strongly the blurred picture gives way to text, of 256 */
+    /* By every second brightness that is too much for light text: what stays, of 256. */
+    uint8_t dim[GLASS_DIMS];
+    uint8_t start[GLASS_RADIUS_MAX + 1]; /* by row: the first pixel of the pane */
+    uint8_t flat[GLASS_RADIUS_MAX + 1];  /* and the first that is like the middle */
+    /* The last pixel repeats up to the end of a cell. */
+    struct glass_edge edge[GLASS_RADIUS_MAX + 1][GLASS_RADIUS_MAX + 1 + GLASS_CELL];
+    uint8_t shadow[GLASS_RADIUS_MAX + GLASS_SOFT + 1]
+                  [GLASS_RADIUS_MAX + GLASS_SOFT + 1];
+    /* By the brightness of a colour around, in eighths: how much its channels move
+     * apart when it becomes light. */
+    uint16_t apart[GLASS_LEVELS];
+};
+
+/* Red and blue, and green, with 5 bits below the RGB565 value. */
+struct glass_cell {
+    uint32_t red_blue, green;
+};
+
+struct glass_work {
+    struct glass_cell cells[GLASS_ROWS][GLASS_COLUMNS];
+    struct glass_cell around[2][GLASS_COLUMNS]; /* the colours at the top and bottom */
+    uint32_t line[GLASS_COLUMNS];
+    uint16_t row[GLASS_WIDTH]; /* of a pane that is partly outside the picture */
+};
+
+/* A slim bar with round ends on a 32-bit layer (blue, green, red, alpha). */
+struct glass_bar {
+    uint8_t groove[4], fill_top[4], fill_bottom[4]; /* red, green, blue, alpha */
+};
+
+/* The selection bar of a list: an opaque pane on one colour. */
+struct glass_selection {
+    int width, height, radius;
+    uint8_t under[3]; /* the list's colour */
+    struct glass_look look;
+};
+
+/* Pixel (x, y) of the bar for a 32-bit layer. */
+uint32_t glass_selection_color(const struct glass_selection *s, int x, int y);
+
+void glass_make_shape(struct glass_shape *shape, int radius,
+                      const struct glass_look *look, int light_text);
+/* The pane is at least 16 pixels and twice the radius high. It may lie partly outside the left or
+ * right edge of the picture, but not outside the other two. */
+void glass_draw(uint16_t *picture, int width, int height, int stride,
+                const struct glass_rect *at, const struct glass_shape *shape,
+                const struct glass_look *look, struct glass_work *work);
+/* `over` on `under`, pixels of such a layer, as far as `part` of 255 goes. */
+uint32_t glass_mix_layers(uint32_t under, uint32_t over, unsigned part);
+/* `filled` in quarter pixels. Only the pixels inside `clip` change. */
+void glass_draw_bar(uint8_t *layer, int stride, const struct glass_rect *at, int filled,
+                    const struct glass_bar *look, const struct glass_rect *clip);
+
+#endif

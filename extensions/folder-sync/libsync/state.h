@@ -64,6 +64,7 @@ struct sync_context {
     uint32_t tmpl_hl;
     uint32_t next_item;
     uint32_t item_base; /* Existing item ID limit */
+    uint32_t item_max;  /* Longest master item */
 
     int scanning_video;
     int in_playlist_root;
@@ -87,6 +88,9 @@ struct sync_context {
     int o_nj_have;
 
     struct key *keys;
+    uint32_t *order_scratch; /* Half of the tracks, NULL without room */
+    uint32_t *orders[6];     /* One per sort, kept for every pass, NULL without room */
+    int order_ready[6];
     struct playlist_item *items; /* Master items */
     struct playlist_item pattern;
     struct playlist_source *playlists;

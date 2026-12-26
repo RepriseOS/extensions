@@ -11,6 +11,12 @@ void ls_qsort(void *base, size_t n, size_t size, int (*cmp)(const void *, const 
     if (n < 2 || size > sizeof(temp)) {
         return;
     }
+    /* The tracks and playlist items of a library stand in order already. */
+    for (start = 1; start < n && cmp(b + (start - 1) * size, b + start * size) < 0; ++start) {
+    }
+    if (start == n) {
+        return;
+    }
 #define SWAP(x, y)                                    \
     do {                                              \
         memcpy(temp, b + (x) * size, size);           \

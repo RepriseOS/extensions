@@ -84,10 +84,11 @@ rounded = "Abgerundet"
 places = "„Sie hören“ und Cover Flow"
 
 [selection_bar]
-label = "Auswahlbalken"
+label = "Balken-Ecken"
 square = "Eckig"
 rounded = "Abgerundet"
 pill = "Pille"
+places = "Listen und „Sie hören“"
 
 [problem]
 not_enough_memory = "Nicht genug Arbeitsspeicher"
