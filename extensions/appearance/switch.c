@@ -88,21 +88,34 @@ static int glass_read(struct rv_file *file, const struct section *place,
     }
     if (~crc != place->crc)
         return 0;
-    const uint8_t *playing = glass + RVT_GLASS_PANES,
-                  *flow = playing + RVT_GLASS_PANE_BYTES;
-    for (const uint8_t *pane = playing; pane <= flow; pane += RVT_GLASS_PANE_BYTES)
+    static const uint8_t radius_max[RVT_GLASS_ELEMENTS] = {
+        [RVT_GLASS_NOW_PLAYING] = RVT_GLASS_NOW_PLAYING_RADIUS_MAX,
+        [RVT_GLASS_COVER_FLOW] = RVT_GLASS_COVER_FLOW_RADIUS_MAX,
+        [RVT_GLASS_QUICK_SCROLL] = RVT_GLASS_QUICK_SCROLL_RADIUS_MAX,
+        [RVT_GLASS_SEARCH] = RVT_GLASS_SEARCH_RADIUS_MAX,
+    };
+    for (unsigned i = 0; i < RVT_GLASS_ELEMENTS; i++) {
+        const uint8_t *pane = glass + RVT_GLASS_PANES + i * RVT_GLASS_PANE_BYTES;
+        const uint8_t *extra = pane + RVT_GLASS_EXTRA;
+        if (!(glass[0] & 1u << i))
+            continue;
         if (pane[RVT_GLASS_BEND] > RVT_GLASS_BEND_MAX ||
             pane[RVT_GLASS_CLEARNESS] > RVT_GLASS_CLEARNESS_MAX ||
-            pane[RVT_GLASS_RADIUS] > (pane == flow ? RVT_GLASS_COVER_FLOW_RADIUS_MAX
-                                                   : RVT_GLASS_NOW_PLAYING_RADIUS_MAX))
+            pane[RVT_GLASS_RADIUS] > radius_max[i])
             return 0;
-    return (!(glass[0] & 1 << RVT_GLASS_NOW_PLAYING) ||
-            (playing[RVT_GLASS_EXTRA] >= RVT_GLASS_BAR_MIN &&
-             playing[RVT_GLASS_EXTRA] <= RVT_GLASS_BAR_MAX)) &&
-           (!(glass[0] & 1 << RVT_GLASS_COVER_FLOW) ||
-            (flow[RVT_GLASS_EXTRA] >= RVT_GLASS_WIDTH_MIN / 2 &&
-             flow[RVT_GLASS_EXTRA] <= flow[RVT_GLASS_EXTRA + 1] &&
-             flow[RVT_GLASS_EXTRA + 1] <= RVT_GLASS_WIDTH_MAX / 2));
+        if (i == RVT_GLASS_NOW_PLAYING &&
+            (extra[0] < RVT_GLASS_BAR_MIN || extra[0] > RVT_GLASS_BAR_MAX ||
+             (extra[5] & 15) > RVT_GLASS_BAR_RADIUS_MAX ||
+             extra[5] >> RVT_GLASS_CONTROL_RADIUS_SHIFT > RVT_GLASS_CONTROL_RADIUS_MAX))
+            return 0;
+        if (i == RVT_GLASS_SEARCH && extra[4] > RVT_GLASS_FIELD_RADIUS_MAX)
+            return 0;
+        if (i == RVT_GLASS_COVER_FLOW &&
+            (extra[0] < RVT_GLASS_WIDTH_MIN / 2 || extra[0] > extra[1] ||
+             extra[1] > RVT_GLASS_WIDTH_MAX / 2))
+            return 0;
+    }
+    return 1;
 }
 
 static enum switch_result switch_apply(struct rv_file *file, const struct look *look,

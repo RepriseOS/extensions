@@ -51,13 +51,13 @@ Each section has its own CRC-32, so the iPod checks a pack without reading the f
 
 ## Glass
 
-A pack's glass, `RVT_GLASS_BYTES` (76) long. The iPod uses the first 76 bytes of a longer section. An appearance without the section has no glass. A reader that does not know the section draws the appearance without glass.
+A pack's glass, `RVT_GLASS_BYTES` (124) long. The iPod uses the first 124 bytes of a longer section. An appearance without the section has no glass. A reader that does not know the section draws the appearance without glass.
 
 | Offset | Size | Field |
 |---|---|---|
-| 0 | u8 | Bit `1 << rvt_glass_element` for each element that is glass: Now Playing, Cover Flow, the selection bar. At least one is set |
+| 0 | u8 | Bit `1 << rvt_glass_element` for each element that is glass: Now Playing, Cover Flow, the selection bar, the letter of fast scrolling, Search. At least one is set |
 | 1 | 3 | 0 |
-| 4 | 3 x 24 | One pane per element, in the order of `enum rvt_glass_element`. The pane of an element that is not glass is 0 |
+| 4 | 5 x 24 | One pane per element, in the order of `enum rvt_glass_element`. The pane of an element that is not glass is 0 |
 
 `enum rvt_glass_byte` in `rvt.h` describes the bytes of a pane. Strengths are of 255. The compiler writes a value for every key, so a reader needs no defaults. The selection bar's corner radius is the one in the [style prefix](#style-prefix), and must not be 0 when the bar is glass. The iPod refuses a section with a value outside its limits. It ignores flags that it does not know.
 

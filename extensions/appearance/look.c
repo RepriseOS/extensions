@@ -465,6 +465,7 @@ void look_unload(void)
         waiting = NULL;
     }
     list_rows_restore();
+    glass_choose(GLASS_OFF);
     glass_set(NULL);
     glass_follow();
     const struct switch_service *switcher = switcher_load();

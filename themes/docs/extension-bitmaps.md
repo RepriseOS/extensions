@@ -20,6 +20,7 @@ Regenerate this page with `python3 tools/extension_bitmaps_doc.py`.
 | `appearance` | `settings-cover` | 78x121 | mask8 | - | yes |
 | `appearance` | `settings-covers` | 78x121 | mask8 | - | yes |
 | `appearance` | `settings-font` | 78x121 | mask8 | - | yes |
+| `appearance` | `settings-glass` | 78x121 | mask8 | - | yes |
 | `appearance` | `settings-layout` | 78x121 | mask8 | - | yes |
 | `appearance` | `settings-moon` | 78x121 | mask8 | - | yes |
 | `appearance` | `settings-selection` | 78x121 | mask8 | - | yes |

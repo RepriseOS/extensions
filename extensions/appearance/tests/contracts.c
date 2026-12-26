@@ -392,6 +392,11 @@ void glass_set(const uint8_t *section)
         memcpy(glass_section, section, sizeof glass_section);
 }
 
+void glass_choose(int choice)
+{
+    (void)choice;
+}
+
 void glass_follow(void)
 {
 }
@@ -1382,10 +1387,22 @@ static void glass_sections(const struct built *plain)
          RVT_GLASS_WIDTH_MIN / 2 - 1},
         {RVT_GLASS_PANES + RVT_GLASS_PANE_BYTES + RVT_GLASS_EXTRA + 1,
          RVT_GLASS_WIDTH_MAX / 2 + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_QUICK_SCROLL * RVT_GLASS_PANE_BYTES +
+             RVT_GLASS_RADIUS,
+         RVT_GLASS_QUICK_SCROLL_RADIUS_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_SEARCH * RVT_GLASS_PANE_BYTES + RVT_GLASS_RADIUS,
+         RVT_GLASS_SEARCH_RADIUS_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_EXTRA + 5, RVT_GLASS_BAR_RADIUS_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_EXTRA + 5, (RVT_GLASS_CONTROL_RADIUS_MAX + 1)
+                                                    << RVT_GLASS_CONTROL_RADIUS_SHIFT},
+        {RVT_GLASS_PANES + RVT_GLASS_SEARCH * RVT_GLASS_PANE_BYTES + RVT_GLASS_EXTRA +
+             4,
+         RVT_GLASS_FIELD_RADIUS_MAX + 1},
     };
     struct look look = TEST_LOOK;
-    uint8_t good[RVT_GLASS_BYTES + 40] = {1 << RVT_GLASS_NOW_PLAYING |
-                                          1 << RVT_GLASS_COVER_FLOW};
+    uint8_t good[RVT_GLASS_BYTES + 40] = {
+        1 << RVT_GLASS_NOW_PLAYING | 1 << RVT_GLASS_COVER_FLOW |
+        1 << RVT_GLASS_QUICK_SCROLL | 1 << RVT_GLASS_SEARCH};
     good[RVT_GLASS_PANES + RVT_GLASS_EXTRA] = 5;
     uint8_t *flow = good + RVT_GLASS_PANES + RVT_GLASS_PANE_BYTES;
     flow[RVT_GLASS_EXTRA] = RVT_GLASS_WIDTH_MIN / 2;

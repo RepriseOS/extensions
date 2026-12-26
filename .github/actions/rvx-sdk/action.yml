@@ -6,7 +6,7 @@ runs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         repository: RepriseOS/repriseos
-        ref: 24136af8b8c12c8b54df0f2b6b294d6da567d5f1
+        ref: 24bc0b88ebfe4d150047b5e520a09bf644c160a6
         path: .sdk
         sparse-checkout: rvx-sdk
         persist-credentials: false
