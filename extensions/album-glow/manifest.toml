@@ -1,0 +1,19 @@
+id = "album-glow"
+name = "Album Glow"
+description = "A glow in the album's color behind the covers in Now Playing and Cover Flow."
+version = "0.1.0"
+author = "RepriseOS contributors"
+license = "GPL-3.0-only"
+repository = "https://github.com/RepriseOS/extensions"
+api = "2.52"
+stability = "beta"
+category = "system"
+
+[[module]]
+name = "main"
+trigger = "always"
+
+[[asset]]
+name = "settings-album-glow"
+file = "assets/settings-album-glow.png"
+kind = "icon"

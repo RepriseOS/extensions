@@ -51,6 +51,7 @@ Every codec uses the included [Codec library](extensions/codec/).
 
 | Extension | What it does |
 | --- | --- |
+| [Album Glow](extensions/album-glow/) | Lights the background behind the covers in Now Playing and Cover Flow in the album's color. |
 | [Appearance](extensions/appearance/) | Adds Dark Mode with Auto, accent colours and themes from `/Reprise/Themes` that recolour the screens and replace the artwork. |
 | [Battery Percentage](extensions/battery-percentage/) | Shows the battery charge percentage beside the status bar battery icon. |
 | [Clicker Modes](extensions/clicker-modes/) | Lets Settings > Clicker choose the speaker, the headphones, both or off. |

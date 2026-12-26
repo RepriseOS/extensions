@@ -1,0 +1,6 @@
+[package]
+copyright = ["RepriseOS contributors"]
+contributors = ["paviro (Maintainer)"]
+notice = """
+The idea of a glow in the album's colour behind Cover Flow and Now Playing is from RevisionOS Ambient Art by 0xAu (github.com/aurelian-th/ipod-things).
+"""

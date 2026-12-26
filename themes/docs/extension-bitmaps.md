@@ -13,6 +13,7 @@ Regenerate this page with `python3 tools/extension_bitmaps_doc.py`.
 
 | Id | Asset | Size | Format | Palette | Menu |
 |---|---|---|---|---|---|
+| `album-glow` | `settings-album-glow` | 78x121 | mask8 | - | yes |
 | `appearance` | `settings-accent` | 78x121 | mask8 | - | yes |
 | `appearance` | `settings-appearance` | 78x121 | mask8 | - | yes |
 | `appearance` | `settings-corners` | 78x121 | mask8 | - | yes |
