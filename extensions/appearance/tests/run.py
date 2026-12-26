@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Run the appearance contracts with a staged SDK: python3 tests/run.py SDK.
 
-The extension's logic is built natively, both modules in one program, over a
-bitmap bank and a firmware file in host memory. Hook handlers carry pointers in
+contracts.c builds the extension's logic natively, both modules in one program,
+over a bitmap bank and a firmware file in host memory. font_files.c builds the
+font file code over a FreeType of two faces, font_folder.c the list of the font
+folder over font files it makes. Hook handlers carry pointers in
 uint32_t by the ARM convention, so the host build allows the narrowing casts and
 reads Apple's struct fields unaligned."""
 
@@ -31,40 +33,41 @@ with tempfile.TemporaryDirectory(prefix="appearance-tests-") as name:
     import testtext
 
     text_flags = testtext.flags(sdk, root.parent, work)
-    executable = work / "contracts"
     classic = root.parent / "build" / "classic.rvt"
     if not classic.is_file():
         sys.exit(f"{classic} is missing: build the extension first")
-    subprocess.run(
-        [
-            "cc",
-            "-std=c11",
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-            "-Wno-int-to-pointer-cast",
-            "-Wno-pointer-to-int-cast",
-            "-g",
-            "-fsanitize=address,undefined",
-            "-fno-sanitize=alignment",
-            "-fno-sanitize-recover=undefined",
-            "-I",
-            str(root),
-            "-I",
-            str(work),
-            "-I",
-            str(root.parent),
-            "-I",
-            str(root.parents[1] / "shared"),
-            "-I",
-            str(root.parents[2] / "themes" / "rvt" / "data"),
-            f'-DCLASSIC_RVT="{classic}"',
-            *text_flags,
-            str(root / "contracts.c"),
-            "-o",
-            str(executable),
-        ],
-        check=True,
-    )
-    subprocess.run([str(executable)], check=True)
+    for test in ("contracts", "font_files", "font_folder"):
+        executable = work / test
+        subprocess.run(
+            [
+                "cc",
+                "-std=c11",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                "-Wno-int-to-pointer-cast",
+                "-Wno-pointer-to-int-cast",
+                "-g",
+                "-fsanitize=address,undefined",
+                "-fno-sanitize=alignment",
+                "-fno-sanitize-recover=undefined",
+                "-I",
+                str(root),
+                "-I",
+                str(work),
+                "-I",
+                str(root.parent),
+                "-I",
+                str(root.parents[1] / "shared"),
+                "-I",
+                str(root.parents[2] / "themes" / "rvt" / "data"),
+                f'-DCLASSIC_RVT="{classic}"',
+                *text_flags,
+                str(root / f"{test}.c"),
+                "-o",
+                str(executable),
+            ],
+            check=True,
+        )
+        subprocess.run([str(executable)], check=True)
 print("Appearance contracts passed")

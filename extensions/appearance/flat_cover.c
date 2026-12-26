@@ -7,15 +7,19 @@
  * it with a flag; the Now Playing Cover setting can say otherwise. */
 
 #include "flat_cover.h"
+#include "corner.h"
+#include "cover_corners.h"
 #include "ext.h"
 #include "osos-2.0.5.h"
+#include "rv_libc.h"
+#include "rv_ui.h"
 #include "rvt.h"
 #include "style.h"
 #include <stddef.h>
 
 enum {
     TARGET_WIDTH = 320,
-    ART_SIZE = 128,
+    ART_SIZE = COVER_SIDE,
     ART_STRIDE = ART_SIZE * 2,
     FLAT_X = 18,
     FLAT_Y = 38
@@ -61,6 +65,19 @@ static int copyable(const uint8_t *image)
            bounds[2] - bounds[0] == ART_SIZE && bounds[3] - bounds[1] == ART_SIZE;
 }
 
+/* One row of the cover. Only the rows of a corner have pixels to blend. */
+static void copy_row(uint16_t *to, const uint16_t *from, int row, int reach)
+{
+    int edge = row < reach || row >= ART_SIZE - reach ? reach : 0;
+    memcpy(to + edge, from + edge, (size_t)(ART_SIZE - 2 * edge) * sizeof *to);
+    for (int i = 0; i < 2 * edge; i++) {
+        int column = i < edge ? i : ART_SIZE - 1 - (i - edge);
+        unsigned covered = eased_coverage(column, row, ART_SIZE, ART_SIZE, reach,
+                                          cover_corners_round());
+        to[column] = mix565(from[column], to[column], covered);
+    }
+}
+
 uint32_t flat_cover_renderer_draw(uint32_t renderer, const void *next)
 {
     if (!flat_cover_flat() || !drawing_view)
@@ -73,9 +90,9 @@ uint32_t flat_cover_renderer_draw(uint32_t renderer, const void *next)
         return rv_hook_next(next, renderer, 0, 0, 0, 0, 0);
     const uint16_t *pixels = RV_FIELD(image, Bitmap_pixels, const uint16_t *);
     uint16_t *target = (uint16_t *)buffer + FLAT_Y * TARGET_WIDTH + FLAT_X;
-    for (int row = 0; row < ART_SIZE; row++, target += TARGET_WIDTH)
-        for (int column = 0; column < ART_SIZE; column++)
-            target[column] = *pixels++;
+    int reach = cover_corners_reach();
+    for (int row = 0; row < ART_SIZE; row++)
+        copy_row(target + row * TARGET_WIDTH, pixels + row * ART_SIZE, row, reach);
     return 0;
 }
 

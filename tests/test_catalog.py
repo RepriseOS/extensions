@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import sys
+import tarfile
 import tempfile
 import tomllib
 import unittest
@@ -36,6 +37,7 @@ class CatalogTests(unittest.TestCase):
             k: v
             for k, v in catalog.registry(catalog.ROOT / "catalog/sources.toml").items()
             if v["repo"] == catalog.FIRST_PARTY
+            and (catalog.ROOT / v.get("path", "")).is_dir()
         }
         self.packages = catalog.ROOT / "build/Extensions"
 
@@ -49,6 +51,17 @@ class CatalogTests(unittest.TestCase):
                 "extensions"
             ]
         }
+
+    def test_v1_marks_a_deprecated_extension_with_its_replacement(self):
+        sources = {k: self.sources[k] for k in ("balance", "dsp")}
+        rules = {"balance": {"deprecated": "Renamed.", "replacement": "dsp"}}
+        self.assertEqual(catalog.generate(sources, self.out, self.preview, rules), [])
+        entries = self.entries()
+        self.assertEqual(entries["balance"]["deprecated"], "Renamed.")
+        self.assertEqual(entries["balance"]["replacement"], "dsp")
+        self.assertNotIn("deprecated", entries["dsp"])
+        self.assertEqual(catalog.generate(sources, self.out, self.preview), [])
+        self.assertNotIn("deprecated", self.entries()["balance"])
 
     def test_preview_packages_and_referenced_images(self):
         self.assertEqual(catalog.generate(self.sources, self.out, self.preview), [])
@@ -244,16 +257,17 @@ class CatalogTests(unittest.TestCase):
 
     def test_core_releases_read_the_api_at_each_tag(self):
         tags = ["v0.5.0", "sdk/v1.84.0", "v0.4.0", "v0.3.1", "v0.4.1-beta"]
-        headers = {
-            "v0.4.0": b"RVX_API_MAJOR = 1,\n    RVX_API = (RVX_API_MAJOR << 16) | 82\n",
-            "v0.5.0": b"RVX_API_MAJOR = 1,\n    RVX_API = (RVX_API_MAJOR << 16) | 84\n",
+        configs = {
+            "v0.4.0": b"RV_API := 1.82\nRV_FIRMWARE_ID := 0x660eb6ff\n",
+            "v0.5.0": b"RV_API := 1.84\nRV_FIRMWARE_ID := 0x660eb6ff\n",
         }
 
         def download(url, limit):
+            self.assertTrue(url.endswith("/rvx-sdk/rv_firmware.mk"))
             tag = url.split("/")[5].replace("%2F", "/")
-            if tag not in headers:
+            if tag not in configs:
                 raise HTTPError(url, 404, "Not Found", None, None)
-            return headers[tag]
+            return configs[tag]
 
         with (
             patch.object(
@@ -304,6 +318,66 @@ class CatalogTests(unittest.TestCase):
             catalog.submission_body(body.replace("/tag/v1.0.0", ""), "example/timer")
         with self.assertRaisesRegex(ValueError, "description"):
             catalog.submission_body("<!-- " + body + " -->", "example/timer")
+
+    def raw_value_report(self, files, links=()):
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
+            for name, text in files:
+                data = text.encode()
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+            for name, target in links:
+                info = tarfile.TarInfo(name)
+                info.type = tarfile.SYMTYPE
+                info.linkname = target
+                tar.addfile(info)
+        entry = {"repo": "a/b", "source_path": "ext", "release": {"commit": "abc"}}
+        output = io.StringIO()
+        with (
+            patch.object(catalog, "read_url", return_value=buffer.getvalue()),
+            contextlib.redirect_stdout(output),
+        ):
+            catalog.report_raw_values("demo", entry)
+        return output.getvalue().splitlines()
+
+    def test_raw_firmware_values_in_a_submission_are_notices(self):
+        header = Path(catalog.manifest.__file__).with_name("osos-2.0.5.h")
+        address = next(
+            line.split()[2]
+            for line in header.read_text().splitlines()
+            if line.startswith("#define ADDR_")
+        )
+        code = f"void *f = (void *){address};\n"
+        lines = self.raw_value_report(
+            [
+                ("repo-abc/ext/main.c", code),
+                ("repo-abc/ext/bad\n::error::x.c", code),
+                ("repo-abc/ext/vendor/lib.c", code),
+                ("repo-abc/ext/names.allow", "vendor\n"),
+                ("repo-abc/other/main.c", code),
+            ],
+            links=[("repo-abc/ext/link.c", "/etc/passwd")],
+        )
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(
+            lines[0].startswith("::notice title=demo firmware value::ext/bad%0A")
+        )
+        self.assertTrue(
+            lines[1].startswith("::notice title=demo firmware value::ext/main.c:1:")
+        )
+        self.assertIn("firmware values written as numbers: 2.", lines[2])
+        self.assertEqual(self.raw_value_report([]), [])
+
+    def test_an_outside_package_without_a_notice_gets_a_warning(self):
+        outside = {"repo": "creator/timer"}
+        first_party = {"repo": catalog.FIRST_PARTY}
+        self.assertIn(
+            "carries no Notice page", catalog.missing_notice("timer", outside, False)
+        )
+        self.assertIsNone(catalog.missing_notice("timer", outside, True))
+        self.assertIsNone(catalog.missing_notice("balance", first_party, False))
+        self.assertFalse(catalog.carries_notice(b"not a package"))
 
     def test_submission_checks_changed_external_sources_only(self):
         sources = {

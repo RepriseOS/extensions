@@ -8,12 +8,23 @@ import re
 import tomllib
 from pathlib import Path
 
-from rvt import assets, bitmaps, derive, rvtfile, style
+from rvt import assets, bitmaps, derive, fonts, rvtfile, style
 from rvt.catalog import Catalog
 from rvt.errors import fail
 
 SCHEMA = 1
-THEME_KEYS = {"schema", "id", "name", *rvtfile.METADATA, *rvtfile.APPEARANCES}
+# The header's metadata that theme.toml gives; the licence comes from
+# credits.toml.
+METADATA = ("version", "author", "repository")
+FONTS = "fonts"
+THEME_KEYS = {"schema", "id", "name", *METADATA, FONTS, *rvtfile.APPEARANCES}
+# The [fonts] keys: the regular font replaces Helvetica, the bold one
+# Helvetica Bold; family names a font of the appearance extension.
+FAMILY = "family"
+FONT_KEYS = {FAMILY, *rvtfile.FONTS}
+FONT_SUFFIXES = (".ttf", ".otf")
+# Keys that belong in credits.toml.
+CREDITS_KEYS = ("license", "copyright", "notice", "license_files")
 APPEARANCE_KEYS = {
     "colors",
     "accents",
@@ -22,20 +33,29 @@ APPEARANCE_KEYS = {
     "tint",
     "derive",
 }
-# Rendering keys, each a boolean that is false by default, and the flag true
+# Rendering keys that are a boolean, false by default, and the flag true
 # sets. flat_selection makes the derived bar one colour; its value is None.
 FLAT_SELECTION = "flat_selection"
 RENDERING = {
     FLAT_SELECTION: None,
     "flat_now_playing": "flat_now_playing",
     "flat_icons": "flat_icons",
+    "full_width_menus": "full_width_menus",
+}
+# Rendering keys that are a corner radius in pixels, and the largest one.
+BAR_RADIUS = "selection_bar_radius"
+ARTWORK_RADIUS = "list_artwork_radius"
+COVER_RADIUS = "cover_radius"
+RADII = {
+    BAR_RADIUS: rvtfile.SELECTION_RADIUS_MAX,
+    ARTWORK_RADIUS: rvtfile.ARTWORK_RADIUS_MAX,
+    COVER_RADIUS: rvtfile.COVER_RADIUS_MAX,
 }
 # The Menu Covers setting a theme applies until the listener chooses one; off
 # sets the flag.
 MENU_COVERS_DEFAULT = "menu_covers_default"
 # Named so authors get a precise answer instead of "unknown key".
 UNSUPPORTED = {
-    "fonts": "custom fonts",
     "layouts": "layout overrides",
     "metrics": "metric overrides",
     "animations": "animations",
@@ -59,10 +79,20 @@ def check_keys(table, allowed, where: str) -> None:
         fail(where, "expected a table")
     for key in sorted(table):
         at = f"{where}.{key}" if where else key
+        if not where and key in CREDITS_KEYS:
+            target = (
+                "license_file of [package] or a [[part]]"
+                if key == "license_files"
+                else key
+            )
+            fail(
+                at,
+                f"goes in credits.toml beside theme.toml as {target} (docs/authoring.md)",
+            )
         if key in UNSUPPORTED:
             fail(at, f"unsupported capability: {UNSUPPORTED[key]} are not themeable")
         if key not in allowed:
-            fail(at, "unknown key")
+            fail(at, f"unknown key; known: {', '.join(sorted(allowed))}")
 
 
 def color(value, where: str) -> str:
@@ -86,20 +116,55 @@ def load(folder: Path) -> dict:
     except tomllib.TOMLDecodeError as error:
         fail(path.name, f"invalid TOML: {error}")
     check_keys(theme, THEME_KEYS, "")
-    for key in ("schema", "id", "name", *rvtfile.METADATA):
+    for key in ("schema", "id", "name", *METADATA):
         if key not in theme:
             fail(key, "required")
     if type(theme["schema"]) is not int or theme["schema"] != SCHEMA:
         fail("schema", f"unsupported schema {theme['schema']!r}; expected {SCHEMA}")
     rvtfile.check_id(theme["id"])
     rvtfile.check_name(theme["name"])
-    rvtfile.check_metadata({key: theme[key] for key in rvtfile.METADATA})
+    for key in METADATA:
+        rvtfile.METADATA[key](theme[key])
     if not any(key in theme for key in rvtfile.APPEARANCES):
         fail("", "declare [light], [dark] or both")
     for key in rvtfile.APPEARANCES:
         if key in theme:
             check_keys(theme[key], APPEARANCE_KEYS, key)
+    if FONTS in theme:
+        check_fonts(Path(folder), theme[FONTS])
     return theme
+
+
+def check_fonts(folder: Path, table) -> None:
+    """[fonts]: the family of a font the appearance extension ships, or a
+    regular font and a bold one if the theme has it, each a .ttf or .otf file
+    inside the theme folder."""
+    check_keys(table, FONT_KEYS, FONTS)
+    if FAMILY in table:
+        where = f"{FONTS}.{FAMILY}"
+        if len(table) > 1:
+            fail(where, "goes without regular and bold")
+        if table[FAMILY] not in fonts.BUNDLED:
+            known = ", ".join(fonts.BUNDLED)
+            fail(where, f"unknown font {table[FAMILY]!r}; known: {known}")
+        return
+    if "regular" not in table:
+        fail(f"{FONTS}.regular", "required; bold text needs a regular font beside it")
+    root = folder.resolve()
+    for key in rvtfile.FONTS:
+        if key not in table:
+            continue
+        where = f"{FONTS}.{key}"
+        value = table[key]
+        if not isinstance(value, str) or not value:
+            fail(where, "expected a path inside the theme folder")
+        path = (folder / value).resolve()
+        if Path(value).is_absolute() or not path.is_relative_to(root):
+            fail(where, "expected a path inside the theme folder")
+        if path.suffix.lower() not in FONT_SUFFIXES:
+            fail(where, "expected a .ttf or .otf file")
+        if not path.is_file():
+            fail(where, f"{value} not found")
 
 
 # Colours, accents and rendering
@@ -124,12 +189,20 @@ def resolve_style(appearance: str, table: dict) -> tuple[tuple, dict, list[str]]
         fail(f"{where}.rendering", "expected a table")
     for key in sorted(rendering):
         at = f"{where}.rendering.{key}"
+        if key in RADII:
+            if type(rendering[key]) is not int or not 0 <= rendering[key] <= RADII[key]:
+                fail(at, f"expected a whole number from 0 to {RADII[key]}")
+            continue
         if key not in RENDERING:
-            fail(at, "unknown key")
+            known = ", ".join(sorted([*RENDERING, *RADII]))
+            fail(at, f"unknown key; known: {known}")
         if not isinstance(rendering[key], bool):
             fail(at, "expected true or false")
         if rendering[key] and RENDERING[key]:
             flags |= rvtfile.FLAGS[RENDERING[key]]
+    if ARTWORK_RADIUS in rendering and not rendering.get(BAR_RADIUS, 0):
+        fail(f"{where}.rendering.{ARTWORK_RADIUS}", f"needs {BAR_RADIUS} above 0")
+    flags |= style.radii(*(rendering.get(key) for key in RADII))
     flat = rendering.get(FLAT_SELECTION, False)
 
     colors = table.get("colors", {})
@@ -358,13 +431,21 @@ def template(identifier: str, name: str) -> str:
         f'name = "{name}"',
         'version = "1.0"',
         'author = "Your Name"',
-        'license = "CC-BY-4.0"',
         f'repository = "https://github.com/you/{identifier}"',
+        "# The copyright lines and the licence are in credits.toml.",
         "",
         "# Art goes beside this file: <appearance>/apple/<CatalogName>.png or",
         "# .toml for Apple's bitmaps, <appearance>/extensions/<extension-id>/",
         "# <asset>.png for the bitmaps of extensions (rvt catalog list",
         "# --extensions), <appearance>/reprise/<asset>.png for the core's own.",
+        "",
+        "# The theme's font, in light and dark; credit it as a [[part]] of",
+        "# credits.toml. Text the iPod draws in Helvetica uses regular, bold",
+        "# text uses bold. Without bold, bold text stays Helvetica Bold.",
+        "# docs/authoring.md says how to prepare the files.",
+        f"# [{FONTS}]",
+        '# regular = "fonts/Inter-Regular.ttf"',
+        '# bold = "fonts/Inter-Bold.ttf"',
     ]
     for appearance in rvtfile.APPEARANCES:
         defaults = style.COLOR_DEFAULTS[appearance]
@@ -412,6 +493,13 @@ def template(identifier: str, name: str) -> str:
             "# flat_now_playing = false # true: face-on cover art, no reflection",
             "# flat_icons = false       # true: extension icons this theme does not",
             "#                          # replace lose their reflection",
+            "# full_width_menus = false # true: menus without a preview",
+            "# selection_bar_radius = 0 # corners of the selection bar in pixels",
+            "# list_artwork_radius = 0  # corners of the pictures in tall list",
+            "#                          # rows, needs a round bar; left out,",
+            "#                          # they follow the bar",
+            "# cover_radius = 0         # corners of the covers in Now Playing",
+            "#                          # and Cover Flow",
             "",
             "# Bitmaps the iPod draws in one live colour, by role; globs allowed.",
             f"[{appearance}.tint]",
@@ -428,3 +516,30 @@ def template(identifier: str, name: str) -> str:
             '# "Clock_*_Image_*" = { kind = "alias", from_other = true }',
         ]
     return "\n".join(out) + "\n"
+
+
+def credits_template() -> str:
+    """A credits.toml with the package table filled in and a part as a
+    comment."""
+    return "\n".join(
+        [
+            "# The theme's copyright lines, its licence and every outside work it",
+            "# contains (docs/authoring.md).",
+            "[package]",
+            'copyright = ["2026 Your Name"]',
+            'license = "CC-BY-4.0"         # an SPDX id or LicenseRef-<Name>',
+            '# license_file = "LICENSE"    # the licence text, when rvt has none',
+            '# notice = "Free text on the Notice page, after the contributors."',
+            "",
+            "# One [[part]] per outside work, such as an icon font.",
+            "# [[part]]",
+            '# name = "Cupertino Icons"',
+            '# by = "Vladimir Kharlampidi"',
+            '# source = "github.com/flutter/packages, CupertinoIcons.ttf"',
+            '# used_for = "the glyphs of the artwork"',
+            '# license = "MIT"',
+            '# copyright = ["2016 Vladimir Kharlampidi"]',
+            '# license_file = "LICENSE.cupertino-icons"  # the upstream licence file',
+            "",
+        ]
+    )

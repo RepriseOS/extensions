@@ -1,0 +1,13 @@
+Copyright (C) RepriseOS contributors
+
+GPL-3.0-only. Provided as is, without warranty of any kind.
+
+Source: github.com/RepriseOS/extensions
+
+Contributors:
+lgreitis (Maintainer)
+paviro (Maintainer)
+
+Playback through Apple's player is based on native codec playback by morgenman (RepriseOS pull request #110).
+
+The licence texts are in the LICENSE file.

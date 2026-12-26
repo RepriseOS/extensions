@@ -4,8 +4,12 @@
 #include "ext.h"
 #include "osos-2.0.5.h"
 #include "assets.h"
+#include "cover_corners.h"
 #include "dark_mode.h"
+#include "fonts.h"
 #include "latch.h"
+#include "list_rows.h"
+#include "menu_layout.h"
 #include "render.h"
 #include "rv_libc.h"
 #include "selection_bar.h"
@@ -20,6 +24,7 @@ static int busy;            /* a switch is writing settings */
 static int theming_off;     /* a restore failed: no theming until the next boot */
 static rv_text_id problem;  /* what the last switch could not do; 0 for nothing */
 static enum look_pane problem_at; /* the pane that shows it */
+static int font_failed; /* the last font change; the Font pane says so */
 static int
     standing_in; /* Classic is on screen for a stored theme whose file is missing */
 
@@ -49,6 +54,8 @@ const char *look_appearance_note(void)
 
 const char *look_problem(enum look_pane pane)
 {
+    if (pane == PANE_FONT)
+        return font_failed ? rv_text(self, RV_TEXT(problem, not_enough_memory)) : NULL;
     return problem && problem_at == pane ? rv_text(self, problem) : NULL;
 }
 
@@ -125,13 +132,14 @@ static uint32_t theme_setting(char id[RVT_ID_BYTES])
 static void settings_write_back(int asked)
 {
     char id[RVT_ID_BYTES];
+    int32_t stored = rv_setting_get_int(self, KEY_DARK);
     busy = 1;
     theme_setting(id);
     if (!standing_in && memcmp(id, look_state.active.id, RVT_ID_BYTES))
         rv_setting_write(self, KEY_THEME, RV_SETTING_TYPE_STRING,
                            look_state.active.id,
                            (uint32_t)strlen(look_state.active.id));
-    if (asked != look_state.active.dark)
+    if ((stored == DARK_AUTO ? asked : stored == DARK_ON) != look_state.active.dark)
         rv_setting_set_int(self, KEY_DARK,
                              look_state.active.dark ? DARK_ON : DARK_OFF);
     if ((unsigned)rv_setting_get_int(self, KEY_ACCENT) != look_state.active.accent)
@@ -150,6 +158,46 @@ static void switcher_unload(void)
     if (switcher_loaded)
         rv_module_unload(self, SWITCH_MODULE);
     switcher_loaded = 0;
+}
+
+/* A font change tries again after this long while it has to wait. */
+#define FONT_POLL_MS 500
+static struct rv_timer *font_timer;
+
+static void font_retry(void *arg)
+{
+    (void)arg;
+    font_timer = NULL;
+    look_font();
+}
+
+static void font_later(void)
+{
+    if (!font_timer)
+        font_timer = rv_timer_start(self, FONT_POLL_MS, 0, font_retry, NULL);
+    font_failed = !font_timer;
+}
+
+/* Whether the fonts the Font setting and the look ask for are to be switched
+ * to now: 0 when they are on the screen or wait for a glyph pass. */
+static int font_due(void)
+{
+    font_failed = 0;
+    if (fonts_drawn(fonts_wanted()))
+        return 0;
+    if (fonts_settled())
+        return 1;
+    font_later();
+    return 0;
+}
+
+/* Those fonts from the switch module, held or loaded here; the caller lets
+ * it go. */
+static void font_switch(void)
+{
+    const struct switch_service *switcher =
+        switcher_loaded ? rv_module_service(self, SWITCH_MODULE) : switcher_load();
+    font_failed = !switcher || !switcher->fonts(fonts_wanted());
 }
 
 /* After a switch or an accent change, `accent` saying which: the settings,
@@ -171,6 +219,8 @@ static void finish(enum switch_result result, int asked, int accent,
         rv_setting_set_int(self, KEY_AVAILABLE, 0);
         busy = 0;
     }
+    if (!accent && font_due())
+        font_switch();
     switcher_unload();
     settings_write_back(asked);
     apply_roles();
@@ -190,27 +240,28 @@ static void finish(enum switch_result result, int asked, int accent,
     latch_finish();
 }
 
-void look_switch(const char *id, int dark, unsigned accent, enum look_pane pane)
+/* A switch from `file`, whose header is in `header`; both NULL to open and
+ * read the look's file here. */
+static void switch_run(const char *id, int dark, unsigned accent, enum look_pane pane,
+                       struct rv_file *file, const uint8_t *header)
 {
     struct look look;
-    struct pack_place pack = {0, 0};
-    struct rv_file *file = NULL;
+    struct section pack = {0, 0, 0};
     const struct switch_service *switcher;
     enum switch_result result = SWITCH_LOAD_FAILED;
     enum look_pane at = pane;
     int asked = dark;
     memset(&look, 0, sizeof look);
-    if (!latch_begin()) {
-        /* Presses queued behind a switch change nothing; the settings follow the screen. */
-        settings_write_back(dark_mode_wanted());
-        return;
-    }
-    problem = 0;
-    standing_in = 0;
     if (id[0]) {
-        enum theme_result opened = theme_open(id, dark, &file, &look, &pack);
+        enum theme_result opened = header ? theme_header(header, id, dark, &look, &pack)
+                                          : theme_open(id, dark, &file, &look, &pack);
         if (opened == THEME_UNAVAILABLE) {
             /* Classic in the same appearance and accent, the stored theme kept. */
+            if (header)
+                rv_file_close(self, file);
+            file = NULL;
+            header = NULL;
+            memset(&look, 0, sizeof look);
             problem = RV_TEXT(problem, theme_unavailable);
             standing_in = 1;
             id = "";
@@ -230,8 +281,9 @@ void look_switch(const char *id, int dark, unsigned accent, enum look_pane pane)
     }
     look.dark = dark;
     look.accent = accent;
-    if (!id[0] &&
-        (!look_file_open(&look, &file) || !look_pack_place(file, &look, &pack))) {
+    if (!id[0] && !(header ? look_header_place(header, &look, &pack)
+                           : look_file_open(&look, &file) &&
+                                 look_pack_place(file, &look, &pack))) {
         problem =
             dark ? RV_TEXT(problem, load_dark_artwork) : RV_TEXT(problem, load_classic);
         if (dark)
@@ -244,6 +296,104 @@ void look_switch(const char *id, int dark, unsigned accent, enum look_pane pane)
     if (file)
         rv_file_close(self, file);
     finish(result, asked, 0, at);
+}
+
+/* A switch waiting for the header of its look's file. The core's reader task
+ * reads it, so a disk that spins up holds that task and the screen keeps
+ * drawing; the reads after it find the disk running. */
+struct waiting {
+    struct rv_file *file;
+    char id[RVT_ID_BYTES];
+    int dark;
+    unsigned accent;
+    enum look_pane pane;
+    enum follow_cause cause; /* for look_follow once the switch is done */
+    uint8_t header[RVT_HEADER_MAX_BYTES];
+};
+static struct waiting *waiting;
+
+static void header_in(void *arg, int result, uint32_t got)
+{
+    struct waiting *w = arg;
+    enum follow_cause cause = w->cause;
+    waiting = NULL;
+    if (result == RV_OK && got == RVT_HEADER_MAX_BYTES) {
+        switch_run(w->id, w->dark, w->accent, w->pane, w->file, w->header);
+    } else {
+        rv_file_close(self, w->file);
+        switch_run(w->id, w->dark, w->accent, w->pane, NULL, NULL);
+    }
+    rv_free(self, w);
+    look_follow(cause);
+}
+
+void look_follow(enum follow_cause cause)
+{
+    if (waiting) {
+        if (cause < waiting->cause)
+            waiting->cause = cause;
+        return;
+    }
+    menu_layout_follow();
+    list_rows_follow();
+    cover_corners_follow();
+    menu_covers_follow(cause);
+}
+
+/* Opens the look's file and starts the header read; 0 when the switch has to
+ * read here: no latch holds presses off, no memory, or the file does not open. */
+static int switch_wait(const char *id, int dark, unsigned accent, enum look_pane pane)
+{
+    struct look look;
+    struct waiting *w;
+    uint32_t n = 0;
+    if (!latch_held() || !(w = rv_alloc(self, sizeof *w)))
+        return 0;
+    memset(&look, 0, sizeof look);
+    while (n < RVT_ID_BYTES - 1 && id[n])
+        n++;
+    memcpy(look.id, id, n);
+    if (!id[n] && look_file_open(&look, &w->file)) {
+        memcpy(w->id, look.id, RVT_ID_BYTES);
+        w->dark = dark;
+        w->accent = accent;
+        w->pane = pane;
+        w->cause = FOLLOW_SCHEDULE;
+        waiting = w;
+        if (rv_file_read_async(self, w->file, w->header, RVT_HEADER_MAX_BYTES,
+                               header_in, w) == RV_OK)
+            return 1;
+        waiting = NULL;
+        rv_file_close(self, w->file);
+    }
+    rv_free(self, w);
+    return 0;
+}
+
+static void look_begin(const char *id, int dark, unsigned accent, enum look_pane pane,
+                       int wait)
+{
+    if (!latch_begin()) {
+        /* Presses queued behind a switch change nothing; the settings follow the
+         * screen, or the waiting switch once it finishes. */
+        if (!waiting)
+            settings_write_back(dark_mode_wanted());
+        return;
+    }
+    problem = 0;
+    standing_in = 0;
+    if (!wait || !switch_wait(id, dark, accent, pane))
+        switch_run(id, dark, accent, pane, NULL, NULL);
+}
+
+void look_switch(const char *id, int dark, unsigned accent, enum look_pane pane)
+{
+    look_begin(id, dark, accent, pane, 1);
+}
+
+void look_switch_at_load(const char *id, int dark, unsigned accent)
+{
+    look_begin(id, dark, accent, PANE_THEME, 0);
 }
 
 void look_select(const char *id)
@@ -271,7 +421,8 @@ void look_accent(unsigned accent)
         return;
     }
     if (!latch_begin()) {
-        settings_write_back(asked);
+        if (!waiting)
+            settings_write_back(asked);
         return;
     }
     problem = 0;
@@ -283,9 +434,44 @@ void look_accent(unsigned accent)
     finish(switcher->accent(accent), asked, 1, PANE_ACCENT);
 }
 
+void look_font(void)
+{
+    if (waiting || !font_due())
+        return;
+    /* Presses queued behind a switch end in one more switch, to the last font
+     * they chose. */
+    if (!latch_begin()) {
+        font_later();
+        return;
+    }
+    font_switch();
+    switcher_unload();
+    rv_ui_refresh(self, NULL);
+    rv_ui_redraw(self);
+    latch_finish();
+}
+
 void look_unload(void)
 {
+    if (waiting) {
+        /* The read goes with the file, its callback with it. */
+        rv_file_close(self, waiting->file);
+        rv_free(self, waiting);
+        waiting = NULL;
+    }
+    list_rows_restore();
     const struct switch_service *switcher = switcher_load();
+    /* Apple's faces read the source's font through this extension's code. */
+    if (fonts_streamed()) {
+        if (switcher) {
+            switcher->fonts(NULL);
+        } else {
+            /* Without memory for the module Apple's faces close as in disk
+             * mode. Letters stay wrong until a restart. */
+            FontCache_CloseAll();
+            fonts_use("");
+        }
+    }
     if (switcher)
         switcher->restore_all();
     switcher_unload();

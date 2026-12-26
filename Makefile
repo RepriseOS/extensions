@@ -3,11 +3,12 @@ SDK ?= ../osos-lab/rvx-sdk
 OUT ?= build
 extensions := album-artists appearance balance bass-enhancement battery-percentage \
               channels chapter-marks chapter-menu clicker-modes codec compressor \
-              cover-grid crossfeed dsp equalizer eu-volume-limit extension-info \
-              fast-seek fatigue-reduction file-info flac folder-sync hires-wav homebrew \
-              iap-auth-bypass languages library-sorting long-audio-fix \
+              cover-grid crossfeed dsp equalizer eu-volume-limit extension-management \
+              fatigue-reduction file-info firmware-fixes flac folder-sync hires-wav homebrew \
+              iap-auth-bypass iap2 languages library-sorting \
               music-recap night-shift opus playback-log playback-queue progress-indicator \
-              scripts sleep-timer sound-menu surround usb-debug vorbis wavpack
+              scripts sleep-timer song-radio sound-menu surround usb-audio-in usb-debug vorbis \
+              wavpack
 
 .PHONY: all $(extensions)
 all: $(extensions) $(OUT)/assets.json
@@ -26,8 +27,10 @@ $(OUT)/assets.json: $(extensions)
 	        "$(OUT)/Extensions/$$extension.rvx" >> $@ || exit 1; \
 	done
 
-.PHONY: check
-check:
+.PHONY: check check-credits
+# Every extension credits its sources in a credits.toml. The SDK checks the
+# file.
+check: check-credits
 	$(PYTHON) extensions/album-artists/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/appearance/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/balance/tests/run.py "$(abspath $(SDK))"
@@ -46,6 +49,7 @@ check:
 	$(PYTHON) extensions/file-info/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/flac/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/folder-sync/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/iap2/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/library-sorting/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/music-recap/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/scripts/tests/run.py "$(abspath $(SDK))"
@@ -58,9 +62,39 @@ check:
 	$(CC) $(TEST_FLAGS) $(call text_flags,playback-log) extensions/playback-log/test.c \
 	    -o "$(OUT)/test-playback-log"
 	"$(OUT)/test-playback-log"
-	$(CC) $(TEST_FLAGS) extensions/playback-queue/test.c extensions/playback-queue/radio.c \
+	$(CC) $(TEST_FLAGS) extensions/song-radio/test.c extensions/song-radio/radio.c \
 	    -o "$(OUT)/test-song-radio"
 	"$(OUT)/test-song-radio"
+	$(CC) $(TEST_FLAGS) extensions/usb-audio-in/test.c extensions/usb-audio-in/uac.c \
+	    -o "$(OUT)/test-usb-audio-in"
+	"$(OUT)/test-usb-audio-in"
+
+# The NOTICE and LICENSE files beside each credits.toml are generated from it.
+# `make credits` writes them; `make check-credits` fails when one differs.
+credits_flags :=
+.PHONY: credits
+credits: credits_flags :=
+credits: write-credits
+check-credits: credits_flags := --check
+check-credits: write-credits
+
+.PHONY: write-credits
+write-credits:
+	@for extension in $(extensions); do \
+	    $(PYTHON) "$(abspath $(SDK))/credits.py" write --kind extension \
+	        extensions/$$extension/credits.toml $(credits_flags) || exit 1; \
+	done
+	@$(PYTHON) "$(abspath $(SDK))/credits.py" write --kind theme --name Classic \
+	    --repository https://github.com/RepriseOS/extensions \
+	    themes/themes/classic/credits.toml $(credits_flags)
+
+check-credits:
+	@for extension in $(extensions); do \
+	    test -f extensions/$$extension/credits.toml || \
+	        { echo "$$extension: no credits.toml"; exit 1; }; \
+	    $(PYTHON) "$(abspath $(SDK))/credits.py" check --kind extension \
+	        extensions/$$extension/credits.toml || exit 1; \
+	done
 
 PYTHON ?= python3
 # The text ids and an English rv_text for a host test (extensions/shared/testtext.py).

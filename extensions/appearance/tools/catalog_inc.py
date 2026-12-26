@@ -16,12 +16,17 @@ import json
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "themes"))
+from rvt import rvtfile  # noqa: E402
+
 # Stock blue artwork and the role it is recoloured with. Blue that marks content
 # (capacity legends, playlist kinds) is not listed. The on-accent group is the
 # white art of highlighted rows, painted only while on_accent is not white. The
 # accent-text group is art Classic dark paints in its accent text colour. There
 # it takes the picked accent's. The ACCENT_HUE group is art tinted toward the
-# stock blue. It takes the hue of accent_fill and keeps its lightness.
+# stock blue. It takes the hue of accent_fill and keeps its lightness. The
+# ACCENT_PLAYBACK group is the play and pause icons. Classic dark swaps in white
+# glyphs, painted in the accent text colour for every accent but Mono.
 ACCENT_ART = {
     "RVT_ROLE_SELECTION": (
         "OptionBar_White_Thumb_LeftCap_Image",
@@ -51,12 +56,14 @@ ACCENT_ART = {
         "NowPlaying_Blue_Star_Image",
         "NowPlaying_Large_Blue_Star_Image",
         "StatusBarWhite_PlayStatus_Image",
-        "NowPlaying_White_Play_Image",
-        "NowPlaying_White_Pause_Image",
         "NowPlaying_White_FF_Image",
         "NowPlaying_White_Rew_Image",
         "Radio_Preset_Image",
         "Radio_Signal_Indicator_Light_Image",
+    ),
+    "ACCENT_PLAYBACK": (
+        "NowPlaying_White_Play_Image",
+        "NowPlaying_White_Pause_Image",
     ),
     "RVT_ROLE_ON_ACCENT": (
         "System_Submenu_Image",
@@ -75,6 +82,7 @@ ACCENT_ART = {
     "RVT_ROLE_ACCENT_TEXT": ("Settings_MainMenu_CheckmarkBlack_Image",),
     "ACCENT_HUE": ("Calendar_Active_Cell",),
 }
+# BMapFormat_Indexed8, BMapFormat_Indexed16 and BMapFormat_BGRA8888.
 RECOLORABLE_FORMATS = (0x64, 0x65, 0x1888)
 
 # Stock labels drawn in a fixed colour over art a theme may replace, by the
@@ -95,13 +103,12 @@ WELLS = (
 )
 FIELD = "System_Input_Field_Middle_Image"
 CELLS = ("Calendar_Active_Cell", "Calendar_Inactive_Cell", "Calendar_Hilite_Cell")
-FINGERPRINT_AT = 8
-FINGERPRINT_BYTES = 8
+FINGERPRINT_AT = rvtfile.DEFINES["RVT_HEADER_FINGERPRINT"]
 
 
 def check(catalog, rvt):
     stored = bytes.fromhex(catalog["fingerprint"])
-    found = rvt.read_bytes()[FINGERPRINT_AT : FINGERPRINT_AT + FINGERPRINT_BYTES]
+    found = rvt.read_bytes()[FINGERPRINT_AT : FINGERPRINT_AT + len(stored)]
     if found != stored:
         raise SystemExit(f"{rvt} was compiled against another catalog")
 

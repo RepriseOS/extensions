@@ -18,17 +18,20 @@ static const uint8_t *tint_bytes(const struct pack *pack)
     return (const uint8_t *)pack->style + RVT_STYLE_TINTS;
 }
 
-/* Opaque colours, known flags, and tint bytes that name a role on a bitmap
- * the catalog has; checked before anything is written. */
+/* Opaque colours, known flags, radii in range and with what they round, and tint
+ * bytes that name a role on a bitmap the catalog has; checked before anything is
+ * written. */
 static int style_valid(const uint8_t *style, uint32_t catalog_count)
 {
     const uint8_t *p = style + RVT_STYLE_COLORS;
     for (unsigned i = 0; i < RVT_ROLES; i++)
         if (p[i * 4 + 3] != 255)
             return 0;
-    if (le32(style + RVT_STYLE_FLAGS) &
-        ~(uint32_t)(RVT_FLAG_MENU_COVERS_OFF | RVT_FLAG_FLAT_NOW_PLAYING |
-                    RVT_FLAG_FLAT_ICONS))
+    if (style[RVT_STYLE_FLAGS] & ~RVT_FLAGS_ALL ||
+        style[RVT_STYLE_SELECTION_RADIUS] > RVT_SELECTION_RADIUS_MAX ||
+        style[RVT_STYLE_ARTWORK_RADIUS] > RVT_ARTWORK_RADIUS_MAX + 1 ||
+        style[RVT_STYLE_COVER_RADIUS] > RVT_COVER_RADIUS_MAX ||
+        (style[RVT_STYLE_ARTWORK_RADIUS] && !style[RVT_STYLE_SELECTION_RADIUS]))
         return 0;
     p = style + RVT_STYLE_PALETTES;
     for (unsigned i = 0; i < RVT_ACCENTS * RVT_ACCENT_SLOTS; i++)
@@ -57,7 +60,7 @@ int pack_plain(const struct pack *pack)
     return 1;
 }
 
-int pack_open(struct rv_file *file, uint32_t header_crc, const struct pack_place *place,
+int pack_open(struct rv_file *file, uint32_t header_crc, const struct section *place,
               struct pack *pack)
 {
     uint8_t pack_header[RVT_PACK_HEADER_BYTES];
@@ -69,12 +72,11 @@ int pack_open(struct rv_file *file, uint32_t header_crc, const struct pack_place
         !read_exact(file, pack_header, sizeof pack_header))
         return 0;
     pack->body = place->offset + RVT_PACK_HEADER_BYTES;
-    pack->body_bytes = le32(pack_header + RVT_PACK_BODY_BYTES);
+    pack->body_bytes = place->bytes - RVT_PACK_HEADER_BYTES;
     pack->count = le32(pack_header + RVT_PACK_RECORDS);
-    pack->crc = le32(pack_header + RVT_PACK_CRC);
+    pack->crc = place->crc;
     pack->extension_bitmaps = le32(pack_header + RVT_PACK_EXTENSION_BITMAPS);
-    if (pack->body_bytes != place->bytes - RVT_PACK_HEADER_BYTES ||
-        pack->count > main_module->catalog_count() ||
+    if (pack->count > main_module->catalog_count() ||
         pack->extension_bitmaps > RVT_EXTENSION_BITMAPS_MAX ||
         !read_exact(file, pack->style, RVT_STYLE_BYTES) ||
         !style_valid((const uint8_t *)pack->style, main_module->catalog_count()))
@@ -221,7 +223,10 @@ int pack_apply(struct pack *pack, uint32_t *written, const uint32_t *current)
 {
     struct rv_file *file = pack->file;
     uint32_t pending[BITMAP_WORDS], previous = 0;
-    uint32_t sum = checksum(0xffffffffu, pack->style, RVT_STYLE_BYTES);
+    const uint32_t pack_header[2] = {pack->count, pack->extension_bitmaps};
+    _Static_assert(sizeof pack_header == RVT_PACK_HEADER_BYTES, "pack header size");
+    uint32_t sum = checksum(0xffffffffu, pack_header, sizeof pack_header);
+    sum = checksum(sum, pack->style, RVT_STYLE_BYTES);
     uint32_t consumed = RVT_STYLE_BYTES;
     struct alias aliases[RVT_ALIASES_MAX];
     uint32_t naliases = 0;

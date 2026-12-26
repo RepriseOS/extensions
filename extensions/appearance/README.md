@@ -2,19 +2,33 @@
 
 Derives from the core's former Dark Mode (payload/dark_mode.c, 01c89f6) by lgreitis and Alex Ball (alexballvideos-netizen). The Classic theme's dark background is the core's former themes/dark/background-dark-image.png by lgreitis.
 
-Adds Settings > Appearance, after Brightness, with five rows:
+Adds Settings > Appearance, after Brightness, with nine rows:
 
 | Row | Does |
 |---|---|
 | Theme | replaces colours and artwork |
+| Font | draws text in the theme's font, in Helvetica, in one of fourteen other fonts or in one of your own |
 | Accent | replaces the stock blue in the selection bar, the accent artwork and accent labels |
+| Selection Bar | sets the shape of the bar behind the highlighted row. Square is Apple's bar. Rounded and Pill have round corners and leave a gap to the edges of the screen. Its Theme value uses the theme's choice, Square for Classic |
 | Dark Mode | turns the look dark: Auto, On or Off |
+| Menu Layout | sets how wide the menus are. Split shows the list with a preview beside it. Full shows the list alone, across the screen. Its Theme value uses the theme's choice, Split for Classic |
 | Menu Covers | shows the highlighted row's cover in the Main and Music menus. Its Theme value uses the theme's choice, on for Classic. Off also frees the covers these menus keep in memory |
 | Now Playing Cover | shows the Now Playing cover tilted with its reflection, or flat. Its Theme value uses the theme's choice, tilted for Classic |
+| Cover Corners | sets the corners of the covers in Now Playing and Cover Flow: square or rounded. The covers in rental details and on a TV follow it. Its Theme value uses the theme's choice, square for Classic |
 
-Turning Menu Covers back on offers a library reload. Reload shows the covers right away. Later reloads once the main menu has sat a minute with nothing playing.
+Full applies to the main menu, Music, Videos, Photos, Extras and the list of calendars. These menus stay split, because their preview shows content or describes the row:
 
-Other extensions can add rows after any of these. Their ids are `theme`, `accent`, `dark-mode`, `menu-covers` and `now-playing-cover`. Night Shift's row follows Dark Mode.
+- Clocks, Voice Memos, Alarms and Stopwatch
+- Settings
+- the lists extensions add
+
+With Rounded and Pill, the pictures in lists are 44 pixels wide instead of 55 and have round corners. The scroll bar is 2 pixels wide on every page. In lists it sits in the gap beside the bar. The list of clocks keeps the square bar. Sound editors and the details page of Extension Management follow the setting.
+
+The Menu Covers row is hidden while the menus are full width. Its choice comes back with split menus.
+
+Turning Menu Covers back on offers a library reload. Changing Menu Layout back to Split offers one too if the library loaded while the menus were full width. Reload shows the covers right away. Later reloads once the main menu has sat a minute with nothing playing.
+
+Other extensions can add rows after any of these. Their ids are `theme`, `accent`, `dark-mode`, `menu-layout`, `menu-covers`, `now-playing-cover`, `cover-corners`, `font` and `selection-bar`. Night Shift's row follows Dark Mode.
 
 ## Themes
 
@@ -23,6 +37,52 @@ Themes are `<id>.rvt` files in `/Reprise/Themes/`. Build them with the compiler 
 A theme may have a light appearance, a dark one or both. With only one, Dark Mode shows that one and the pane says "Theme only supports dark mode" or "Theme only supports light mode". If the chosen theme's file is missing, Classic shows and Theme says "Theme unavailable". The theme returns once the file is back.
 
 If a theme fails to load, the row you changed shows the error. Turning the extension off restores the stock look.
+
+## Fonts
+
+Font changes the text of the menus and screens. It works with every theme, Classic included.
+
+| Value | Draws |
+|---|---|
+| Theme | the theme's own font, or Helvetica for a theme without one |
+| Helvetica | Apple's font |
+| Inter | a clean sans serif |
+| Roboto | the sans serif of Android |
+| Open Sans | a neutral sans serif |
+| Figtree | a geometric sans serif |
+| Lexend | a wide sans serif, made for easy reading |
+| Atkinson | Atkinson Hyperlegible Next, made for easy reading |
+| Nunito | a rounded sans serif |
+| Varela Round | a light rounded sans serif, for bold text too |
+| Comfortaa | a wide rounded font |
+| Baloo 2 | a heavy rounded sans serif |
+| Orbitron | a wide science fiction font |
+| Literata | a serif made for e-books |
+| Gelasio | a serif with the proportions of Georgia |
+| Comic Neue | a handwritten font |
+
+Characters a font lacks draw in Helvetica. Inter, Roboto, Open Sans, Comfortaa and Literata have Greek and Cyrillic. Nunito has Cyrillic. Greek and Cyrillic text in the other fonts draws in Helvetica. All but Figtree, Atkinson, Orbitron and Comic Neue have the Vietnamese letters. Varela Round has Hebrew letters. Orbitron lacks `ø`, most accented letters of central and eastern European languages and signs such as `« » ^ „ ™ ©`. Comic Neue lacks some Turkish, Romanian and Baltic letters, such as `ğ`, `ș` and `ē`. Chinese, Japanese and Korean draw in Apple's fonts for them. A theme with a regular font alone keeps Helvetica Bold for bold text. Glyphs of a larger font take more memory. The fonts come from Google Fonts. [`tools/bundled_fonts.py`](tools/bundled_fonts.py) downloads them. It keeps common punctuation and the letters of Apple's languages, Romanian and Vietnamese. Varela Round, Comfortaa and Orbitron are the original files, because their licences reserve the name for unchanged files. [NOTICE](NOTICE) credits them and [LICENSE](LICENSE) has their licences.
+
+### Your own fonts
+
+1. Copy the regular and the bold file of a font to `/Reprise/Fonts/`. Both `.ttf` and `.otf` files work.
+2. Open Settings > Appearance > Font. Your fonts are at the end of the list and appear after a moment.
+
+The files can have any name. The iPod reads the font's name and weight from the file.
+
+Most menu text is bold. If there is no bold file, bold text uses the regular one.
+
+If a font has more than two weights, the iPod uses the ones closest to 400 and 700. It uses italic files only if there are no others. The list shows up to 64 fonts and reads up to 128 files.
+
+If a file doesn't work, the list shows its file name and "Can't Use This Font". The reason is in the extension's log. A font file must:
+
+- contain a single font. Collections, WOFF and WOFF2 don't work
+- be 4 MiB or smaller, with at most 16,384 glyphs
+- have outlines and no embedded bitmaps
+- have a Unicode character map and a family name
+- have a file name of at most 95 bytes
+
+If you delete the files of the font you use, the iPod shows Helvetica and "Font unavailable". Copy them back to get the font back.
 
 ## Auto
 
@@ -56,5 +116,5 @@ The accents are Blue, Teal, Green, Yellow, Orange, Red, Pink, Purple, Graphite a
 | | |
 |---|---|
 | Default | off |
-| Memory | the main module; more while a theme is on, while the look changes and while the Theme list is open |
-| Settings | theme, Accent, Dark Mode, Menu Covers, Now Playing Cover |
+| Memory | the main module; more while a theme is on, while the look or the font changes and while the Theme list is open |
+| Settings | Theme, Font, Accent, Selection Bar, Dark Mode, Menu Layout, Menu Covers, Now Playing Cover, Cover Corners |

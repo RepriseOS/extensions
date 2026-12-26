@@ -1,0 +1,63 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+
+/* Fixes to Apple's firmware, one file each in fixes/. Each fix binds on its
+ * own: a fix whose sites this core lacks stays off, and the others bind. */
+
+#include "fix.h"
+
+static const struct fix *const fixes[] = {
+    &long_audio,
+    &fast_seek,
+    &now_playing_events,
+    &idle_clock_backlight,
+    &artwork_reflection,
+    &menu_slide,
+    &frame_copy,
+    &frame_clean,
+    &bitmap_blits,
+    &text_width,
+    &heap_index,
+    &gl_texture_loops,
+    &gl_generated_loops,
+    &cover_redraw,
+    &array_get,
+    &font_lookup,
+    &fill_rows,
+    &extent_map,
+    &sort_compare,
+    &voice_mix,
+    NULL,
+};
+
+static int bind_all(rv_extension_handle self, const struct fix *fix)
+{
+    for (uint32_t i = 0; i < fix->count; i++) {
+        if (rv_hook_bind(self, &fix->hooks[i]) != RV_OK) {
+            while (i--)
+                rv_hook_unbind(self, &fix->hooks[i]);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void bind(rv_extension_handle self, const struct fix *fix)
+{
+    if (fix->begin)
+        fix->begin();
+    int bound = bind_all(self, fix);
+    if (fix->end)
+        fix->end(bound);
+}
+
+static const struct rv_descriptor extension = {
+    .size = sizeof extension,
+};
+
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
+{
+    text_width_start();
+    for (const struct fix *const *fix = fixes; *fix; fix++)
+        bind(handle, *fix);
+    return &extension;
+}

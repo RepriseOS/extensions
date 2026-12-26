@@ -8,86 +8,16 @@
  * brilliant-alien. */
 
 #include "queue.h"
-#include "radio.h"
+#include "../shared/playback_list.h"
 #include "osos-2.0.5.h"
 #include "rv_api.h"
 #include "rv_libc.h"
 #include "rv_media.h"
 #include <stddef.h>
 
-static void *view_of(void *player)
-{
-    return (uint8_t *)player + MediaPlayer_playback_view;
-}
-
-static struct MediaList *list_of(void *player)
-{
-    return RV_FIELD(view_of(player), MediaListView_list, struct MediaList *);
-}
-
-static struct MediaEntry *root_of(struct MediaList *list)
-{
-    return RV_FIELD(list, MediaList_root, struct MediaEntry *);
-}
-
-/* The core keeps a list's track count as a word at MediaEntry_groups, so a
- * library may pass 65,535 tracks. */
-static uint32_t tracks_of(struct MediaList *list)
-{
-    return RV_FIELD(root_of(list), MediaEntry_groups, uint32_t);
-}
-
-static uint32_t count_of(void *player)
-{
-    return tracks_of(list_of(player));
-}
-
-static int32_t *current_index(void *player)
-{
-    return &RV_FIELD(player, MediaPlayer_current_index, int32_t);
-}
-
-static int shuffled(struct MediaList *list)
-{
-    return RV_FIELD(list, MediaList_flags, uint8_t) & MediaListFlags_Shuffled;
-}
-
-static int reversed(struct MediaList *list)
-{
-    return (RV_FIELD(list, MediaList_order_flags, uint8_t) &
-            MediaListOrderFlags_Reversed) != 0;
-}
-
 static uint32_t rank_of(struct MediaEntry *entry)
 {
     return RV_FIELD(entry, MediaEntry_song_shuffle_rank, uint32_t);
-}
-
-/* The current song when the list is a flat song list the queue can change. */
-static struct MediaEntry *current_entry(void *player)
-{
-    void *view = view_of(player);
-    if (!RV_FIELD(player, MediaPlayer_current_track, void *) ||
-        !MediaListView_IsValid(view))
-        return NULL;
-    struct MediaList *list = list_of(player);
-    uint32_t count = count_of(player);
-    if (!(RV_FIELD(list, MediaList_flags, uint8_t) & MediaListFlags_Unlisted))
-        return NULL;
-    if (*current_index(player) < 0 || (uint32_t)*current_index(player) >= count)
-        return NULL;
-    struct MediaEntry *current =
-        PlaybackList_GetEntryByIndex(view, *current_index(player));
-    if (!current ||
-        RV_FIELD(current, MediaEntry_parent, struct MediaEntry *) != root_of(list) ||
-        (RV_FIELD(current, MediaEntry_flags, uint32_t) & MediaEntryFlags_Group))
-        return NULL;
-    if (shuffled(list)) {
-        void *order = RV_FIELD(list, MediaList_shuffle_index, void *);
-        if (!order || RV_FIELD(order, MediaOrder_count, uint32_t) != count)
-            return NULL;
-    }
-    return current;
 }
 
 static int editable(void *player)
@@ -116,13 +46,6 @@ static int editable(void *player)
     return 1;
 }
 
-static uint32_t first_pending(void *player)
-{
-    return RV_FIELD(player, MediaPlayer_current_track, void *)
-               ? (uint32_t)*current_index(player) + 1
-               : 0;
-}
-
 static uint32_t upcoming(void *player)
 {
     return count_of(player) - first_pending(player);
@@ -138,74 +61,6 @@ static int prepare_queue(void *player)
      * loading a current track. Repeat 3 preserves the native preference. */
     MediaPlayer_InitializePlaybackList(player, 0, 3);
     return editable(player);
-}
-
-/* Artwork is indexed by list position: stopped before a change, rebuilt after. */
-static void stop_artwork(void *player)
-{
-    ArtworkSession_Stop((uint8_t *)player + MediaPlayer_artwork_session);
-}
-
-/* After a change the prepared next track may be the wrong one, and the source
- * caches the track order. */
-static void changed(void *player)
-{
-    if (RV_FIELD(player, MediaPlayer_current_track, void *))
-        MediaPlayer_RebuildArtwork(player);
-    MediaPlayer_ClearPreparedTrack(player);
-    Audio_SetPlaybackSource(RV_FIELD(player, MediaPlayer_playback_source, void *));
-}
-
-/* A copy of an entry, or a new entry from a library record. */
-static struct MediaEntry *insert_source_at(void *player, struct MediaEntry *entry,
-                                           void *record, uint32_t position)
-{
-    struct MediaList *list = list_of(player);
-    uint32_t count = count_of(player);
-    if (position > count)
-        return NULL;
-
-    int reverse = reversed(list);
-    uint32_t rank = reverse ? count - position : position;
-    struct MediaEntry *after =
-        reverse && !position
-            ? RV_FIELD(root_of(list), MediaEntry_group_last, struct MediaEntry *)
-            : NULL;
-    if (position) {
-        after = PlaybackList_GetEntryByIndex(view_of(player), position - 1);
-        if (!after)
-            return NULL;
-        if (reverse)
-            after = RV_FIELD(after, MediaEntry_previous, struct MediaEntry *);
-    }
-    struct MediaEntry *cursor[] = {root_of(list), after};
-
-    void *track_data = RV_FIELD(list, MediaList_track_data, void *);
-    TrackData_AcquireStringCaches(track_data);
-    int shuffle = shuffled(list);
-    if (shuffle && count) {
-        /* The shuffle order sorts by rank; leave a gap at `rank`. */
-        void *order = RV_FIELD(list, MediaList_shuffle_index, void *);
-        if (!order || RV_FIELD(order, MediaOrder_count, uint32_t) != count) {
-            TrackData_ReleaseStringCaches(track_data);
-            return NULL;
-        }
-        struct MediaEntry **entries =
-            (struct MediaEntry **)((uint8_t *)order + MediaOrder_entries);
-        for (uint32_t i = 0; i < count; i++)
-            RV_FIELD(entries[i], MediaEntry_song_shuffle_rank, uint32_t) =
-                i + (i >= rank);
-    }
-    struct MediaEntry *inserted =
-        entry ? MediaList_CopyEntryAtPosition(entry, list, cursor, 0)
-              : MediaList_AddRecordEntry(list, record, cursor);
-    if (inserted && shuffle) {
-        RV_FIELD(inserted, MediaEntry_song_shuffle_rank, uint32_t) = rank;
-        /* Copy notifications may rebuild the order before the rank is set. */
-        MediaList_InvalidateOrderCache(list, MediaOrderMode_Shuffle);
-    }
-    TrackData_ReleaseStringCaches(track_data);
-    return inserted;
 }
 
 static struct MediaEntry *insert_at(void *player, struct MediaEntry *entry,
@@ -373,133 +228,6 @@ void queue_add_browser(void *browser, int last)
     else
         MediaPlayer_RebuildArtwork(player);
     rv_player_unlock(player);
-}
-
-static int is_music(const void *record)
-{
-    return record &&
-           RV_FIELD(record, MediaRecord_media_kind, uint32_t) == MediaKind_Music;
-}
-
-static void *radio_seed(void *player, const void *item, struct MediaEntry *current)
-{
-    if (!current || !rv_item_valid(item) || MediaPlayer_IsStopped(player))
-        return NULL;
-    void *record = RV_FIELD(current, MediaEntry_song_record, void *);
-    if (!is_music(record) || record != RV_FIELD(item, MediaItem_record, void *))
-        return NULL;
-    return record;
-}
-
-int queue_can_start_radio(const void *item)
-{
-    void *player = rv_player_lock();
-    int available = radio_seed(player, item, current_entry(player)) != NULL;
-    rv_player_unlock(player);
-    return available;
-}
-
-static struct radio_track radio_track(const void *record)
-{
-    return (struct radio_track){
-        RV_FIELD(record, MediaRecord_artist, uint32_t),
-        RV_FIELD(record, MediaRecord_album, uint32_t),
-        RV_FIELD(record, MediaRecord_genre, uint32_t),
-        RV_FIELD(record, MediaRecord_year, uint16_t),
-    };
-}
-
-static void build_mix(struct radio_mix *mix, void *track_data, const void *seed)
-{
-    uint32_t count = RV_FIELD(track_data, TrackData_record_count, uint32_t);
-    void *record = RV_FIELD(track_data, TrackData_records, void *);
-    for (; count && record; --count, record = RV_FIELD(record, MediaRecord_next, void *))
-        if (record != seed && is_music(record))
-            radio_offer(mix, radio_track(record),
-                        RV_FIELD(record, MediaRecord_track_id, uint32_t), record);
-    radio_order(mix);
-}
-
-/* Remember the first pending copy of each pick, in playback order. */
-static int find_pending_matches(void *player, uint32_t position,
-                                const struct radio_mix *mix, struct MediaEntry **matches)
-{
-    uint32_t count = count_of(player);
-    unsigned remaining = mix->count;
-    for (; position < count && remaining; ++position) {
-        struct MediaEntry *entry = PlaybackList_GetEntryByIndex(view_of(player), position);
-        if (!entry)
-            return 0;
-        const void *record = RV_FIELD(entry, MediaEntry_song_record, void *);
-        for (unsigned i = 0; i < mix->count; ++i) {
-            if (!matches[i] && mix->picks[i].record == record) {
-                matches[i] = entry;
-                --remaining;
-                break;
-            }
-        }
-    }
-    return 1;
-}
-
-static void remove_entries(struct MediaList *list, struct MediaEntry **entries,
-                           unsigned count)
-{
-    int removed = 0;
-    for (unsigned i = 0; i < count; ++i) {
-        if (entries[i]) {
-            MediaEntry_Remove(entries[i]);
-            removed = 1;
-        }
-    }
-    if (removed)
-        MediaList_NotifyChanged(list);
-}
-
-static int insert_mix(void *player, const struct radio_mix *mix)
-{
-    struct MediaList *list = list_of(player);
-    uint32_t position = first_pending(player);
-    struct MediaEntry *matches[RADIO_TRACKS] = {0};
-    if (!find_pending_matches(player, position, mix, matches))
-        return 0;
-
-    struct MediaEntry *added[RADIO_TRACKS];
-    stop_artwork(player);
-    for (unsigned i = 0; i < mix->count; ++i) {
-        added[i] = insert_source_at(player, NULL, mix->picks[i].record, position + i);
-        if (!added[i]) {
-            remove_entries(list, added, i);
-            changed(player);
-            return 0;
-        }
-    }
-    /* Move the matches by removing their old entries only after every insert succeeds. */
-    remove_entries(list, matches, mix->count);
-    changed(player);
-    return 1;
-}
-
-enum queue_radio_result queue_start_radio(const void *item)
-{
-    enum queue_radio_result result = QUEUE_RADIO_UNAVAILABLE;
-    void *player = rv_player_lock();
-    struct MediaEntry *current = current_entry(player);
-    void *seed = radio_seed(player, item, current);
-    if (seed) {
-        void *track_data = RV_FIELD(list_of(player), MediaList_track_data, void *);
-        if (track_data && TrackData_IsValid(track_data)) {
-            struct radio_mix mix = {.seed = radio_track(seed),
-                                    .salt = Clock_GetMicroseconds()};
-            build_mix(&mix, track_data, seed);
-            if (!mix.count)
-                result = QUEUE_RADIO_EMPTY;
-            else if (insert_mix(player, &mix))
-                result = QUEUE_RADIO_STARTED;
-        }
-    }
-    rv_player_unlock(player);
-    return result;
 }
 
 uint32_t queue_rows(void)

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Compile a theme folder (theme.toml, light/, dark/) into <id>.rvt.
+"""Compile a theme folder (theme.toml, credits.toml, light/, dark/) into
+<id>.rvt.
 
 An appearance folder holds `apple/`, a PNG or TOML per catalog bitmap,
 `extensions/<id>/<asset>.png`, the bitmap assets of extensions, and
@@ -7,6 +8,10 @@ An appearance folder holds `apple/`, a PNG or TOML per catalog bitmap,
 
 Everything is checked and built in memory, the result is read back through the
 inspector, and only then are <id>.rvt and report.json written.
+
+credits.toml gives the theme's licence id for the header, the Notice page as
+the file's notice and the Licence page as its licence text (credits.py). The
+[fonts] files of theme.toml follow as they are (fonts.py).
 """
 
 import json
@@ -16,7 +21,18 @@ import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from rvt import assets, bitmaps, derive, inspector, lz, rvtfile, style, theme
+from rvt import (
+    assets,
+    bitmaps,
+    credits,
+    derive,
+    fonts,
+    inspector,
+    lz,
+    rvtfile,
+    style,
+    theme,
+)
 from rvt.catalog import Catalog, Entry
 from rvt.derive import Rule
 from rvt.errors import fail
@@ -24,6 +40,9 @@ from rvt.errors import fail
 FILE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._ -]{0,127}")
 APPLE = "apple"
 FOLDERS = (APPLE, assets.CORE_FOLDER, assets.FOLDER)
+CREDITS = "credits.toml"
+# What a theme's Notice page names as its project.
+PROJECT = "RepriseOS"
 
 
 @dataclass
@@ -321,6 +340,69 @@ class Plan:
         return self.colors, self.flags, self.palettes
 
 
+def texts(folder: Path, document: dict) -> tuple[str, bytes, bytes]:
+    """The licence id, the Notice page and the Licence page that credits.toml
+    in `folder` gives. A theme has no package folder, so a Licence page too
+    large for the file is an error."""
+    path = folder / CREDITS
+    if not path.is_file():
+        fail(str(path), "missing; a theme credits its work there (docs/authoring.md)")
+    loaded = credits.load(path, kind="theme", name=document["name"])
+    spdx = loaded.package.license
+    if not rvtfile.LICENSE_PATTERN.fullmatch(spdx):
+        fail(
+            str(path),
+            f'package: license "{spdx}" does not fit the file header; write an '
+            f"SPDX id or a LicenseRef of at most {rvtfile.LICENSE_BYTES - 1} "
+            "characters, and put an exception in license_file",
+        )
+    notice = credits.notice_page(
+        loaded,
+        kind="theme",
+        name=document["name"],
+        project=PROJECT,
+        repository=document["repository"],
+    )
+    licence, _ = credits.license_page(loaded, name=document["name"])
+    return spdx, notice, licence
+
+
+def font_files(folder: Path, document: dict) -> tuple[dict, dict, list, list]:
+    """The [fonts] files as FONTS name -> bytes, their report, and the
+    warnings and notes about them: a font without all of Basic Latin warns,
+    other gaps of Apple's languages are notes, as they draw in Helvetica."""
+    table = document.get(theme.FONTS, {})
+    data, report, warnings, notes = {}, {}, [], []
+    for key in rvtfile.FONTS:
+        if key not in table:
+            continue
+        where = f"{theme.FONTS}.{key}"
+        data[key] = (folder / table[key]).read_bytes()
+        info = fonts.check(data[key], where)
+        report[key] = {"file": table[key], **info}
+        for script, count in info["missing"].items():
+            line = f"{where}: lacks {count} {script} characters; they draw in Helvetica"
+            (warnings if script == fonts.BASIC_LATIN else notes).append(line)
+        if info["variable"]:
+            notes.append(
+                f"{where}: a variable font; the iPod draws its default weight,"
+                " see Preparing a font in docs/authoring.md"
+            )
+        if info["fixed_width"] and len(set(info["fixed_width"])) == 2:
+            widest, usual = info["fixed_width"]
+            warnings.append(
+                f"{where}: a fixed-width font; the iPod spaces every letter by"
+                f" {widest:,} units, its widest, and most are {usual:,} wide;"
+                " subset it with pyftsubset --recalc-bounds"
+            )
+        if info["hdmx"]:
+            notes.append(
+                f"{where}: its hdmx table keeps {info['hdmx']:,} bytes of memory"
+                " while the font is open; the iPod does not use it"
+            )
+    return data, report, warnings, notes
+
+
 def compile_theme(
     catalog: Catalog,
     folder: Path,
@@ -359,18 +441,31 @@ def compile_theme(
         a: (plan.body(), len(plan.records), plan.bitmap_count)
         for a, plan in plans.items()
     }
-    metadata = {key: document[key] for key in rvtfile.METADATA}
+    license_id, notice, license_text = texts(folder, document)
+    metadata = {
+        key: license_id if key == "license" else document[key]
+        for key in rvtfile.METADATA
+    }
     report = {"id": document["id"], "name": document["name"], **metadata}
     report["appearances"] = {a: plan.report for a, plan in plans.items()}
+    font_data, report["fonts"], font_warnings, font_notes = font_files(folder, document)
     data = rvtfile.encode_file(
-        catalog.fingerprint, document["id"], document["name"], packs, metadata
+        catalog.fingerprint,
+        document["id"],
+        document["name"],
+        packs,
+        metadata,
+        license_text,
+        notice,
+        font_data,
+        document.get(theme.FONTS, {}).get(theme.FAMILY),
     )
     build = Build(
         data,
         report,
         inspector.inspect(data, catalog, assets.known_names(extensions)),
-        [w for plan in plans.values() for w in plan.warnings],
-        [n for plan in plans.values() for n in plan.notes],
+        [w for plan in plans.values() for w in plan.warnings] + font_warnings,
+        [n for plan in plans.values() for n in plan.notes] + font_notes,
         {a: plan.resolved for a, plan in plans.items()},
     )
     if strict and build.warnings:

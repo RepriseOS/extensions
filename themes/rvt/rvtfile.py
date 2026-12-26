@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""The .rvt file: header and appearance packs.
+"""The .rvt file: header, appearance packs, notice, licence text and fonts.
 
-Every constant comes from rvt/data/rvt.h, which the appearance extension
-vendors byte for byte, so the two sides cannot drift apart.
+Every constant comes from rvt/data/rvt.h. The appearance extension builds
+against the same header.
 """
 
 import ast
@@ -98,6 +98,12 @@ THEME_VERSION_BYTES = DEFINES["RVT_THEME_VERSION_BYTES"]
 AUTHOR_BYTES = DEFINES["RVT_AUTHOR_BYTES"]
 LICENSE_BYTES = DEFINES["RVT_LICENSE_BYTES"]
 REPOSITORY_BYTES = DEFINES["RVT_REPOSITORY_BYTES"]
+NOTICE_MAX = DEFINES["RVT_NOTICE_MAX"]
+LICENSE_TEXT_MAX = DEFINES["RVT_LICENSE_TEXT_MAX"]
+FONT_MAX = DEFINES["RVT_FONT_MAX"]
+FONT_FAMILY_BYTES = DEFINES["RVT_FONT_FAMILY_BYTES"]
+# The fonts in file order: the one for Helvetica, then Helvetica Bold.
+FONTS = ("regular", "bold")
 PACK_HEADER_BYTES = DEFINES["RVT_PACK_HEADER_BYTES"]
 APPEARANCES = {
     "light": DEFINES["RVT_APPEARANCE_LIGHT"],
@@ -107,7 +113,11 @@ FLAGS = {
     "menu_covers_off": DEFINES["RVT_FLAG_MENU_COVERS_OFF"],
     "flat_now_playing": DEFINES["RVT_FLAG_FLAT_NOW_PLAYING"],
     "flat_icons": DEFINES["RVT_FLAG_FLAT_ICONS"],
+    "full_width_menus": DEFINES["RVT_FLAG_FULL_WIDTH_MENUS"],
 }
+SELECTION_RADIUS_MAX = DEFINES["RVT_SELECTION_RADIUS_MAX"]
+ARTWORK_RADIUS_MAX = DEFINES["RVT_ARTWORK_RADIUS_MAX"]
+COVER_RADIUS_MAX = DEFINES["RVT_COVER_RADIUS_MAX"]
 TINT_NONE = DEFINES["RVT_TINT_NONE"]
 TINT_ROLE = DEFINES["RVT_TINT_ROLE"]
 TINT_DARKNESS = DEFINES["RVT_TINT_DARKNESS"]
@@ -150,35 +160,62 @@ RELIGHT_FIELDS = _names("rvt_relight", "RVT_RELIGHT_")
 
 # The header fields in RVT_HEADER_* order.
 HEADER = struct.Struct(
-    f"<4sHH{FINGERPRINT_BYTES}sIIIIII{ID_BYTES}s{NAME_BYTES}s"
+    f"<4sHHI{FINGERPRINT_BYTES}s{ID_BYTES}s{NAME_BYTES}s"
     f"{THEME_VERSION_BYTES}s{AUTHOR_BYTES}s{LICENSE_BYTES}s{REPOSITORY_BYTES}s"
+    f"{FONT_FAMILY_BYTES}s"
 )
 HEADER_OFFSETS = (
     DEFINES["RVT_HEADER_MAGIC"],
     DEFINES["RVT_HEADER_VERSION"],
-    DEFINES["RVT_HEADER_HEADER_BYTES"],
-    DEFINES["RVT_HEADER_FINGERPRINT"],
-    DEFINES["RVT_HEADER_APPEARANCES"],
-    DEFINES["RVT_HEADER_LIGHT_OFFSET"],
-    DEFINES["RVT_HEADER_LIGHT_BYTES"],
-    DEFINES["RVT_HEADER_DARK_OFFSET"],
-    DEFINES["RVT_HEADER_DARK_BYTES"],
+    DEFINES["RVT_HEADER_SECTIONS"],
     DEFINES["RVT_HEADER_CRC"],
+    DEFINES["RVT_HEADER_FINGERPRINT"],
     DEFINES["RVT_HEADER_ID"],
     DEFINES["RVT_HEADER_NAME"],
     DEFINES["RVT_HEADER_THEME_VERSION"],
     DEFINES["RVT_HEADER_AUTHOR"],
     DEFINES["RVT_HEADER_LICENSE"],
     DEFINES["RVT_HEADER_REPOSITORY"],
+    DEFINES["RVT_HEADER_FONT_FAMILY"],
 )
 CRC_OFFSET = DEFINES["RVT_HEADER_CRC"]
-# A pack header in RVT_PACK_* order: body bytes, record count, body CRC,
-# extension bitmap count.
-PACK = struct.Struct("<IIII")
+# An entry of the section table in RVT_SECTION_* order: name hash, kind, codec,
+# zero, offset, stored bytes, decoded bytes, CRC-32 of the decoded bytes.
+SECTION = struct.Struct("<IBBHIIII")
+SECTION_OFFSETS = (
+    DEFINES["RVT_SECTION_NAME"],
+    DEFINES["RVT_SECTION_KIND"],
+    DEFINES["RVT_SECTION_CODEC"],
+    DEFINES["RVT_SECTION_ZERO"],
+    DEFINES["RVT_SECTION_OFFSET"],
+    DEFINES["RVT_SECTION_STORED"],
+    DEFINES["RVT_SECTION_SIZE"],
+    DEFINES["RVT_SECTION_CRC"],
+)
+SECTIONS_MAX = DEFINES["RVT_SECTIONS_MAX"]
+SECTION_DATA = DEFINES["RVT_SECTION_DATA"]
+RAW, LZ = DEFINES["RVT_CODEC_RAW"], DEFINES["RVT_CODEC_LZ"]
+# The sections in the order of the file, name -> name hash.
+SECTIONS = {
+    "light": DEFINES["RVT_HASH_LIGHT"],
+    "dark": DEFINES["RVT_HASH_DARK"],
+    "font-regular": DEFINES["RVT_HASH_FONT_REGULAR"],
+    "font-bold": DEFINES["RVT_HASH_FONT_BOLD"],
+    "notice": DEFINES["RVT_HASH_NOTICE"],
+    "license": DEFINES["RVT_HASH_LICENSE"],
+}
+# The most bytes of each section but the packs, and the ones lz may store.
+SECTION_LIMITS = {
+    "font-regular": FONT_MAX,
+    "font-bold": FONT_MAX,
+    "notice": NOTICE_MAX,
+    "license": LICENSE_TEXT_MAX,
+}
+TEXTS = ("notice", "license")
+# A pack header in RVT_PACK_* order: record count, extension bitmap count.
+PACK = struct.Struct("<II")
 PACK_OFFSETS = (
-    DEFINES["RVT_PACK_BODY_BYTES"],
     DEFINES["RVT_PACK_RECORDS"],
-    DEFINES["RVT_PACK_CRC"],
     DEFINES["RVT_PACK_EXTENSION_BITMAPS"],
 )
 # A record: catalog index, kind, payload bytes.
@@ -188,6 +225,14 @@ RECORD = struct.Struct("<III")
 EXTENSION_BITMAP = struct.Struct("<IIIIII")
 PAIR = struct.Struct("<4s4s")
 RELIGHT = struct.Struct(f"<{len(RELIGHT_FIELDS)}i")
+
+
+def fnv1a(data: bytes) -> int:
+    """FNV-1a, the hash the core keys extension ids and asset names with."""
+    value = 2166136261
+    for byte in data:
+        value = (value ^ byte) * 16777619 & 0xFFFFFFFF
+    return value
 
 
 def _field_offsets(layout: struct.Struct) -> tuple[int, ...]:
@@ -207,6 +252,9 @@ if (
     MAGIC != b"RVT0"
     or HEADER.size != HEADER_BYTES
     or _field_offsets(HEADER) != HEADER_OFFSETS
+    or SECTION.size != DEFINES["RVT_SECTION_BYTES"]
+    or _field_offsets(SECTION) != SECTION_OFFSETS
+    or any(fnv1a(name.encode()) != value for name, value in SECTIONS.items())
     or PACK.size != PACK_HEADER_BYTES
     or _field_offsets(PACK) != PACK_OFFSETS
     or RECORD.size != RECORD_BYTES
@@ -282,7 +330,8 @@ def check_repository(value: str, where: str = "repository") -> str:
     return value
 
 
-# The metadata keys of theme.toml and the header, each required, with its check.
+# The metadata keys of the header, each required, with its check. theme.toml
+# gives all but the licence, which credits.toml gives.
 METADATA = {
     "version": check_version,
     "author": check_author,
@@ -303,20 +352,12 @@ def check_metadata(metadata: dict) -> dict:
     return {key: metadata[key] for key in METADATA}
 
 
-def fnv1a(data: bytes) -> int:
-    """FNV-1a, the hash the core keys extension ids and asset names with."""
-    value = 2166136261
-    for byte in data:
-        value = (value ^ byte) * 16777619 & 0xFFFFFFFF
-    return value
-
-
 def encode_pack(body: bytes, count: int, bitmaps: int = 0) -> bytes:
     """Pack header and body; the body is the style prefix, the padded records
     and the `bitmaps` extension bitmaps after them."""
     if len(body) % 4:
         raise ValueError("pack body is not a multiple of 4 bytes")
-    return PACK.pack(len(body), count, zlib.crc32(body), bitmaps) + body
+    return PACK.pack(count, bitmaps) + body
 
 
 def encode_file(
@@ -325,9 +366,18 @@ def encode_file(
     name: str,
     packs: dict[str, tuple[bytes, int, int]],
     metadata: dict,
+    license_text: bytes,
+    notice: bytes | None = None,
+    fonts: dict[str, bytes] | None = None,
+    font_family: str | None = None,
 ) -> bytes:
     """A complete .rvt: packs maps an appearance name to (body, record count,
-    extension bitmap count), metadata a key of METADATA to its string."""
+    extension bitmap count), metadata a key of METADATA to its string, fonts a
+    name of FONTS to the file's bytes. font_family, the id of a font that
+    ships with the appearance extension, goes without fonts. The notice and
+    the licence text are stored as lz where that is smaller."""
+    from rvt import lz  # lz takes its constants from this module
+
     if len(fingerprint) != FINGERPRINT_BYTES:
         raise ValueError(f"fingerprint must be {FINGERPRINT_BYTES} bytes")
     check_id(identifier)
@@ -335,33 +385,56 @@ def encode_file(
     metadata = check_metadata(metadata)
     if not packs:
         raise ValueError("a theme needs a light or dark appearance")
-    mask = 0
-    placement = {}
+    fonts = fonts or {}
+    if fonts.keys() - set(FONTS):
+        raise ValueError(
+            f"fonts: unknown font {sorted(fonts.keys() - set(FONTS))[0]!r}"
+        )
+    if "bold" in fonts and "regular" not in fonts:
+        raise ValueError("fonts: a bold font needs a regular one")
+    if font_family is not None:
+        check_id(font_family, "font family")
+        if fonts:
+            raise ValueError("fonts: a font family goes without font files")
+    sections = {key: encode_pack(*packs[key]) for key in APPEARANCES if key in packs}
+    sections |= {f"font-{key}": fonts[key] for key in FONTS if key in fonts}
+    if notice is not None:
+        sections["notice"] = notice
+    sections["license"] = license_text
+    for key, limit in SECTION_LIMITS.items():
+        if key in sections and not 0 < len(sections[key]) <= limit:
+            raise ValueError(f"{key}: expected 1 to {limit} bytes")
+    table = bytearray()
     data = bytearray()
-    offset = HEADER_BYTES
-    for appearance, bit in APPEARANCES.items():
-        if appearance not in packs:
-            continue
-        pack = encode_pack(*packs[appearance])
-        mask |= bit
-        placement[appearance] = (offset, len(pack))
-        data += pack
-        offset += len(pack)
-    header = bytearray(HEADER_BYTES)
-    HEADER.pack_into(
-        header,
-        0,
-        MAGIC,
-        VERSION,
-        HEADER_BYTES,
-        fingerprint,
-        mask,
-        *placement.get("light", (0, 0)),
-        *placement.get("dark", (0, 0)),
-        0,
-        identifier.encode("ascii"),
-        name.encode(),
-        *(metadata[key].encode() for key in METADATA),
+    start = HEADER_BYTES + len(sections) * SECTION.size
+    for key, content in sections.items():
+        stored, codec = content, RAW
+        if key in TEXTS and len(stream := lz.lz_encode(content)) < len(content):
+            stored, codec = stream, LZ
+        table += SECTION.pack(
+            SECTIONS[key],
+            SECTION_DATA,
+            codec,
+            0,
+            start + len(data),
+            len(stored),
+            len(content),
+            zlib.crc32(content),
+        )
+        data += stored + bytes(-len(stored) % 4)
+    header = bytearray(
+        HEADER.pack(
+            MAGIC,
+            VERSION,
+            len(sections),
+            0,
+            fingerprint,
+            identifier.encode("ascii"),
+            name.encode(),
+            *(metadata[key].encode() for key in METADATA),
+            (font_family or "").encode("ascii"),
+        )
+        + table
     )
     struct.pack_into("<I", header, CRC_OFFSET, zlib.crc32(header))
     return bytes(header) + bytes(data)
@@ -379,55 +452,98 @@ def _cstring(field, where, encoding):
         raise ValueError(f"{where}: invalid {encoding}") from None
 
 
-def decode_header(data: bytes) -> dict:
+def decode_sections(data: bytes, count: int) -> dict[str, bytes]:
+    """The decoded sections of a file by name, after checking the table, that
+    the sections follow it without gaps, and their CRCs. A section of an
+    unknown name is left out, whatever its kind and codec: a later compiler may
+    write it. Its place is checked, and its CRC when the codec is known."""
+    from rvt import lz  # lz takes its constants from this module
+
+    names = {value: key for key, value in SECTIONS.items()}
+    sections = {}
+    seen = set()
+    expected = HEADER_BYTES + count * SECTION.size
+    for index in range(count):
+        value, kind, codec, zero, offset, stored, size, crc = SECTION.unpack_from(
+            data, HEADER_BYTES + index * SECTION.size
+        )
+        key = names.get(value)
+        where = f"section {key or f'{value:#010x}'}"
+        if value in seen:
+            raise ValueError(f"{where}: occurs twice")
+        seen.add(value)
+        if key is not None:
+            if kind != SECTION_DATA or zero or codec not in (RAW, LZ):
+                raise ValueError(f"{where}: bad kind or codec")
+            if codec == LZ and key not in TEXTS:
+                raise ValueError(f"{where}: is not stored raw")
+            if not stored or (codec == RAW and stored != size):
+                raise ValueError(f"{where}: bad size")
+        if key in SECTION_LIMITS and not 0 < size <= SECTION_LIMITS[key]:
+            raise ValueError(f"{where}: expected 1 to {SECTION_LIMITS[key]} bytes")
+        if offset != expected or offset + stored > len(data):
+            raise ValueError(f"{where}: is misplaced")
+        content = bytes(data[offset : offset + stored])
+        expected = align(offset + stored)
+        if any(data[offset + stored : expected]):
+            raise ValueError(f"{where}: padding must be zero")
+        if codec == LZ:
+            content = lz.lz_decode(content, size)
+        if codec in (RAW, LZ) and zlib.crc32(content) != crc:
+            raise ValueError(f"{where}: CRC-32 mismatch")
+        if key is not None:
+            sections[key] = content
+    if len(data) != expected:
+        raise ValueError(f"file: expected {expected} bytes, got {len(data)}")
+    return sections
+
+
+def decode_pack(pack: bytes, where: str) -> tuple[bytes, int, int]:
+    """(body, record count, extension bitmap count) of a pack section."""
+    if len(pack) < PACK_HEADER_BYTES + STYLE_BYTES or len(pack) % 4:
+        raise ValueError(f"section {where}: a pack of {len(pack)} bytes")
+    count, bitmaps = PACK.unpack_from(pack)
+    if bitmaps > EXTENSION_BITMAPS_MAX:
+        raise ValueError(f"section {where}: {bitmaps} extension bitmaps")
+    return pack[PACK_HEADER_BYTES:], count, bitmaps
+
+
+def decode_file(data: bytes) -> dict:
+    """The header fields, the fonts and texts (None for an absent one) and the
+    packs as appearance -> (body, record count, extension bitmap count)."""
     if len(data) < HEADER_BYTES:
         raise ValueError(f"header: expected {HEADER_BYTES} bytes, got {len(data)}")
-    (
-        magic,
-        version,
-        header_bytes,
-        fingerprint,
-        mask,
-        light_offset,
-        light_bytes,
-        dark_offset,
-        dark_bytes,
-        crc,
-        raw_id,
-        raw_name,
-        *raw_metadata,
-    ) = HEADER.unpack_from(data)
+    magic, version, count, crc, fingerprint, raw_id, raw_name, *rest = (
+        HEADER.unpack_from(data)
+    )
+    *raw_metadata, raw_family = rest
     if magic != MAGIC:
         raise ValueError(f"header: bad magic {magic!r}")
     if version != VERSION:
         raise ValueError(f"header: version {version} is not {VERSION}")
-    # The packs start where the header says.
-    if header_bytes < HEADER_BYTES or header_bytes % 4 or header_bytes > len(data):
-        raise ValueError(f"header: expected at least {HEADER_BYTES} header bytes")
-    sealed = bytearray(data[:HEADER_BYTES])
+    if not 0 < count <= SECTIONS_MAX:
+        raise ValueError(f"header: {count} sections, expected 1 to {SECTIONS_MAX}")
+    if len(data) < HEADER_BYTES + count * SECTION.size:
+        raise ValueError("header: the section table is cut off")
+    sealed = bytearray(data[: HEADER_BYTES + count * SECTION.size])
     struct.pack_into("<I", sealed, CRC_OFFSET, 0)
     if zlib.crc32(sealed) != crc:
         raise ValueError("header: CRC-32 mismatch")
-    if not mask or mask & ~sum(APPEARANCES.values()):
-        raise ValueError(f"header: invalid appearance bits {mask:#x}")
-    placement = {
-        "light": (light_offset, light_bytes),
-        "dark": (dark_offset, dark_bytes),
+    sections = decode_sections(data, count)
+    packs = {
+        key: decode_pack(sections[key], key) for key in APPEARANCES if key in sections
     }
-    expected = header_bytes
-    packs = {}
-    for appearance, bit in APPEARANCES.items():
-        offset, size = placement[appearance]
-        if not mask & bit:
-            if offset or size:
-                raise ValueError(f"header: {appearance} is absent but placed")
-            continue
-        if offset != expected or size < PACK_HEADER_BYTES:
-            raise ValueError(f"header: {appearance} pack is misplaced")
-        packs[appearance] = (offset, size)
-        expected = align(offset + size)
-    if len(data) != expected:
-        raise ValueError(f"file: expected {expected} bytes, got {len(data)}")
+    if not packs:
+        raise ValueError("file: has no light or dark pack")
+    if "license" not in sections:
+        raise ValueError("file: has no licence text")
+    if "font-bold" in sections and "font-regular" not in sections:
+        raise ValueError("file: a bold font needs a regular one")
+    family = _cstring(raw_family, "header font family", "ascii") or None
+    if family is not None:
+        check_id(family, "header font family")
+        if "font-regular" in sections:
+            raise ValueError("header: a font family goes without font files")
     metadata = {
         key: check(_cstring(raw, f"header {key}", "utf-8"), f"header {key}")
         for (key, check), raw in zip(METADATA.items(), raw_metadata)
@@ -438,30 +554,9 @@ def decode_header(data: bytes) -> dict:
         "id": check_id(_cstring(raw_id, "header id", "ascii"), "header id"),
         "name": check_name(_cstring(raw_name, "header name", "utf-8"), "header name"),
         **metadata,
+        **{f"{key}_font": sections.get(f"font-{key}") for key in FONTS},
+        "font_family": family,
+        "notice": sections.get("notice"),
+        "license_text": sections["license"],
         "packs": packs,
     }
-
-
-def decode_pack(data: bytes, offset: int, size: int) -> tuple[bytes, int, int]:
-    """(body, record count, extension bitmap count) of the pack at offset,
-    after checking its CRC."""
-    body_bytes, count, crc, bitmaps = PACK.unpack_from(data, offset)
-    if body_bytes != size - PACK_HEADER_BYTES or body_bytes < STYLE_BYTES:
-        raise ValueError(f"pack at {offset}: body of {body_bytes} bytes does not fit")
-    body = bytes(data[offset + PACK_HEADER_BYTES : offset + size])
-    if zlib.crc32(body) != crc:
-        raise ValueError(f"pack at {offset}: CRC-32 mismatch")
-    if bitmaps > EXTENSION_BITMAPS_MAX:
-        raise ValueError(f"pack at {offset}: {bitmaps} extension bitmaps")
-    return body, count, bitmaps
-
-
-def decode_file(data: bytes) -> dict:
-    """Header fields plus packs as appearance -> (body, record count, extension
-    bitmap count)."""
-    header = decode_header(data)
-    header["packs"] = {
-        appearance: decode_pack(data, offset, size)
-        for appearance, (offset, size) in header["packs"].items()
-    }
-    return header

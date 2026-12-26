@@ -1,7 +1,7 @@
 id = "channels"
 name = "Channels"
 description = "Narrow or widen the stereo image, or play mono, one channel in both ears, karaoke or swapped channels."
-version = "0.2.0"
+version = "0.2.2"
 author = "RepriseOS contributors"
 note = "Ported from Rockbox"
 license = "GPL-3.0-only"

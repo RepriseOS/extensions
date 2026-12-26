@@ -25,7 +25,7 @@ BAR_ROLES = ("selection_start", "selection_end", "selection_top_line")
 # Roles mixed from two others unless a theme sets them: (from, to, weight),
 # each channel moved from `from` toward `to` by weight / 255. From Classic
 # light's black text, dim and paragraph are Apple's row detail #6d6d6d and
-# paragraph #474747. RepriseOS payload/rvx/graphics.c holds the same Classic
+# paragraph #474747. RepriseOS core/runtime/ui/graphics.c holds the same Classic
 # light values.
 MIXED_ROLES = {
     "dim": ("text", "background", 109),
@@ -226,11 +226,33 @@ def tint_byte(role: str, coverage: str = "alpha") -> int:
     return rvtfile.TINT_ROLE + TINT_ROLES.index(role) | COVERAGE_BITS[coverage]
 
 
+def radii(selection: int | None, artwork: int | None, cover: int | None) -> int:
+    """The bits above the flags: the corner radii of the selection bar, of
+    the pictures in tall list rows (None follows the bar) and of the covers of
+    Now Playing and Cover Flow."""
+    follows = 0 if artwork is None else artwork + 1
+    return (selection or 0) << 8 | follows << 16 | (cover or 0) << 24
+
+
+def split_radii(rendering: int) -> tuple[int, int | None, int]:
+    """The inverse of radii; ValueError for a radius the iPod refuses."""
+    selection, follows, cover = rendering.to_bytes(4, "little")[1:]
+    if (
+        selection > rvtfile.SELECTION_RADIUS_MAX
+        or follows > rvtfile.ARTWORK_RADIUS_MAX + 1
+        or (follows and not selection)
+        or cover > rvtfile.COVER_RADIUS_MAX
+    ):
+        raise ValueError(f"corner radii out of range in {rendering:#x}")
+    return selection, follows - 1 if follows else None, cover
+
+
 def encode(colors: dict, flags: int, palettes: dict, tinted: dict) -> bytes:
-    """The style prefix. tinted maps a catalog index to a tint role or a
-    (role, coverage) pair."""
-    if flags & ~ALL_FLAGS:
+    """The style prefix. flags holds the radii in its upper bytes. tinted maps
+    a catalog index to a tint role or a (role, coverage) pair."""
+    if flags & 0xFF & ~ALL_FLAGS:
         raise ValueError(f"unknown rendering flags {flags:#x}")
+    split_radii(flags)
     tints = bytearray(rvtfile.CATALOG_MAX)
     for index, tint in tinted.items():
         if not 0 <= index < rvtfile.CATALOG_MAX:
@@ -258,8 +280,9 @@ def decode(data: bytes) -> dict:
     if any(data[i] != 255 for i in range(3, TINT_OFFSET, 4) if i != FLAGS_OFFSET + 3):
         raise ValueError("style colours must be opaque")
     flags = struct.unpack_from("<I", data, FLAGS_OFFSET)[0]
-    if flags & ~ALL_FLAGS:
+    if flags & 0xFF & ~ALL_FLAGS:
         raise ValueError(f"unknown rendering flags {flags:#x}")
+    selection, artwork, cover = split_radii(flags)
     at = PALETTE_OFFSET
     palettes = {}
     for name in ACCENTS:
@@ -284,7 +307,8 @@ def decode(data: bytes) -> dict:
         "colors": {
             role: "#" + data[i * 4 : i * 4 + 3].hex() for i, role in enumerate(ROLES)
         },
-        "rendering": flags,
+        "rendering": flags & 0xFF,
+        "radii": {"selection": selection, "artwork": artwork, "cover": cover},
         "accents": palettes,
         "tinted": tinted,
     }

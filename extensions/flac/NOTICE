@@ -1,0 +1,21 @@
+Copyright (C) RepriseOS contributors
+
+GPL-3.0-only. Provided as is, without warranty of any kind.
+
+Source: github.com/RepriseOS/extensions
+
+Contributors:
+paviro (Maintainer)
+lgreitis (Maintainer)
+
+Playback through Apple's player is based on native codec playback by morgenman (RepriseOS pull request #110).
+
+FFmpeg FLAC decoder by Alex Beregszaszi and Michael Niedermayer, ported to Rockbox by Dave Chapman. Source: github.com/Rockbox/rockbox, lib/rbcodec/codecs/libffmpegFLAC. Used for decoding FLAC. LGPL-2.0-or-later.
+
+FFmpeg bit reader by Michael Niedermayer. Source: github.com/Rockbox/rockbox, lib/rbcodec/codecs/lib/ffmpeg_get_bits.h and ffmpeg_intreadwrite.h. Used for reading FLAC frames. LGPL-2.1-or-later.
+
+Rockbox FLAC ARM routines by Thom Johansen, Michael Giacomelli and Ciro Iriarte. Source: github.com/Rockbox/rockbox, lib/rbcodec/codecs/libffmpegFLAC/arm.S. Used for the LPC filters. GPL-2.0-or-later, used here under GPL-3.0-only.
+
+FLAC logo by Xiph.Org Foundation. Source: wiki.xiph.org/Logos. Used for the catalog icon. CC-BY-3.0. Adapted by RepriseOS contributors, 2026.
+
+The licence texts are in the LICENSE file.

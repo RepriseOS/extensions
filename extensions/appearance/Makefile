@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 main_SOURCES := main.c look.c style.c render.c catalog.c crc.c tint.c selection_bar.c \
-    menu_covers.c flat_cover.c latch.c theme.c theme_picker.c lz.c assets.c dark_mode.c \
+    menu_covers.c menu_layout.c list_rows.c flat_cover.c latch.c theme.c theme_picker.c lz.c assets.c dark_mode.c fonts.c \
+    font_source.c font_folder.c \
     ../shared/schedule.c ../shared/sun.c
-switch_SOURCES := switch.c pack.c derive.c stock.c
+main_ARM_SOURCES := picture_row.c cover_corners.c
+switch_SOURCES := switch.c pack.c derive.c stock.c font_switch.c
 OUT ?= build
 # The theme compiler and the Classic theme live in themes/ at the repository
 # root: rvt.h and the bitmap catalog come from there, and Classic's colours and
@@ -19,7 +21,12 @@ $(OUT)/catalog.inc: $(CATALOG) tools/catalog_inc.py | $(OUT)
 	$(PYTHON) tools/catalog_inc.py $< $@
 $(OUT)/main/catalog.c.o: $(OUT)/catalog.inc
 
-$(CLASSIC): $(THEMES)/themes/classic/theme.toml \
+# Classic's credits.toml and the licence and notice files it names.
+CLASSIC_CREDITS := $(THEMES)/themes/classic/credits.toml
+CLASSIC_CREDIT_FILES := $(addprefix $(THEMES)/themes/classic/,$(shell sed -nE \
+    's/^[[:space:]]*(license|notice)_file[[:space:]]*=[[:space:]]*"([^"]*)".*/\2/p' $(CLASSIC_CREDITS) 2>/dev/null))
+$(CLASSIC): $(THEMES)/themes/classic/theme.toml $(CLASSIC_CREDITS) $(CLASSIC_CREDIT_FILES) \
+    $(wildcard $(THEMES)/rvt/licences/*) \
     $(wildcard $(THEMES)/themes/classic/dark/apple/*) $(wildcard $(THEMES)/rvt/*.py) \
     $(wildcard $(RVT_DATA)/*) tools/catalog_inc.py
 	mkdir -p build

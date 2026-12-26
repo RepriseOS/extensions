@@ -3,11 +3,13 @@
 /* The grid canvas: covers from Cover Flow's artwork session downscaled into a
  * cache of the visible cells, the selected one lifted over its neighbours, a
  * caption strip on the Now Playing status bar's art, the stock scrollbar while
- * the grid scrolls, and Center opening the album's song list. The cache and
- * the session live from the first draw to the close, or until the grid has
- * sat a second under an album's songs. */
+ * the grid scrolls, and Center opening the album as a card (card.c). The cache
+ * and the session live from the first draw to the close, or until the grid has
+ * sat two seconds under another screen. */
 
+#include "card.h"
 #include "geometry.h"
+#include "paint.h"
 #include "scale.h"
 #include "shared.h"
 #include "osos-2.0.5.h"
@@ -25,7 +27,7 @@ enum {
     /* Downscales per draw; covers loaded beyond it follow with the next. */
     SCALES_PER_DRAW = 4,
     /* Rows of the lifted cover filtered per blit. */
-    LIFT_STRIP = 8,
+    LIFT_STRIP = STRIP_PIXELS / GRID_LIFT_SIZE,
     /* Pixels the lifted cover's edge and shadow reach beyond it. */
     DECOR = GRID_EDGE + GRID_SHADOW + 1,
     /* The hairline inside each cover's edge: the text colour at 15 %, so a cover
@@ -36,17 +38,11 @@ enum {
      * rest falls below the screen. The caption is centred on the whole of it,
      * as the stock bar's title is. */
     CAPTION_ART_ROWS = 24,
-    SCROLLBAR_HOLD_MS = 1500,
-    SCROLLBAR_FADE_MS = 500,
-    SCROLLBAR_TICK_MS = 50,
-    MARQUEE_TICK_MS = 40,
-    MARQUEE_HOLD_TICKS = 25,
-    MARQUEE_GAP = 40,
     /* The caption rises with the title bar's drop when the grid settles:
      * 90 ms in three steps. */
     RISE_TICK_MS = 30,
     RISE_STEPS = 3,
-    IDLE_MS = 1000,
+    IDLE_MS = 2000,
     /* After the session starts or the grid scrolls, cells still showing the
      * placeholder are checked this often, this many times, for a cover the
      * session holds without having reported it. */
@@ -54,8 +50,6 @@ enum {
     POLL_TICKS = 30,
 };
 
-static const uint8_t shadow_alpha[GRID_SHADOW] = {72, 38, 14};
-#define SHADOW 0x000000u
 #define CAPTION_INK 0xffffffffu /* the status bar's title on its black art */
 
 /* A downscaled cover as a BMap, keyed by artwork id (0: empty); the slots are
@@ -75,10 +69,12 @@ static struct {
     uint32_t clock;
     rv_color hairline; /* the text colour baked into the cache */
     int width, height; /* the canvas, and the covers' area above the caption */
+    int shown_height;  /* the covers' area while a card pushes the caption out */
     uint16_t late;     /* visible cells whose cover loaded beyond a draw's budget */
     uint16_t waiting; /* visible cells drawn with the placeholder for want of a cover */
-    uint8_t placeholder_ready, drawn, poll_ticks;
-    uint8_t covered, idle_ticks; /* an album's songs are above the grid */
+    uint8_t placeholder_ready, poll_ticks;
+    uint8_t covered; /* another screen is above the grid */
+    uint8_t pressed; /* Select went down on the grid */
     struct rv_timer *start_timer, *late_timer, *scrollbar_timer, *marquee_timer,
         *idle_timer, *poll_timer, *rise_timer;
     uint8_t rise; /* steps left: the caption sits rise / RISE_STEPS of its height low */
@@ -108,23 +104,6 @@ static uint32_t artwork_of(int index)
     return RV_FIELD(albums + index * AlbumGroup_bytes, AlbumGroup_artwork, uint32_t);
 }
 
-static const uint8_t *stock_bitmap(uint32_t id)
-{
-    return ResourceService_GetBitmap(UI_GetResourceService(), id);
-}
-
-static int bmap_height(const uint8_t *bmap)
-{
-    const int32_t *bounds = (const int32_t *)(bmap + BMap_bounds);
-    return bounds[2] - bounds[0];
-}
-
-static int meets(const struct rv_rect *clip, int x, int y, int width, int height)
-{
-    return width > 0 && height > 0 && x < clip->x + clip->width &&
-           x + width > clip->x && y < clip->y + clip->height && y + height > clip->y;
-}
-
 static void invalidate(int x, int y, int width, int height)
 {
     struct rv_rect rect = {(int16_t)x, (int16_t)y, (int16_t)width, (int16_t)height};
@@ -151,13 +130,6 @@ static void invalidate_cover(int index, int lifted)
                GRID_LIFT_SIZE + 2 * DECOR);
 }
 
-static void stop_timer(struct rv_timer **timer)
-{
-    if (*timer)
-        rv_timer_stop(self, *timer);
-    *timer = NULL;
-}
-
 /* Artwork session */
 
 static void late_fired(void *arg);
@@ -165,8 +137,7 @@ static void poll_start(void);
 
 /* The session reports each cover its worker finishes through slot 2 of this
  * listener's vtable, on the UI task; the other slots are never called. The
- * redraw waits for the late-cell timer: an invalidation made while a frame
- * renders is lost. */
+ * redraw waits for the late-cell timer, which gathers the covers of a turn. */
 static void cover_loaded(void *listener, void *item, int index)
 {
     (void)listener;
@@ -205,7 +176,7 @@ static void start_session(void *arg)
 
 static void release_session(void)
 {
-    stop_timer(&grid.start_timer);
+    rv_timer_cancel(self, &grid.start_timer);
     if (grid.session) {
         ArtworkSession_Stop(grid.session);
         ArtworkSession_Destroy(grid.session);
@@ -218,12 +189,12 @@ static void release_session(void)
  * them; never waits. */
 static const uint8_t *session_cover(int index)
 {
-    uint32_t image[10];
+    uint32_t image[ArtworkSessionImage_bytes / 4];
     uint8_t found = 0;
     if (!grid.session || index < 0)
         return NULL;
     ArtworkSession_GetImage(grid.session, image, index, &found, ArtworkFormat_Cover128);
-    return found ? (const uint8_t *)image[0] : NULL;
+    return found ? (const uint8_t *)image[ArtworkSessionImage_pixels / 4] : NULL;
 }
 
 /* Cover Flow's placeholder cover's pixels and row bytes, or NULL when the
@@ -239,6 +210,20 @@ static const uint8_t *placeholder_source(uint32_t *row_bytes)
         bounds[3] - bounds[1] != SCALE_SOURCE || *row_bytes < SCALE_SOURCE * 2)
         return NULL;
     return bmap + BMap_payload;
+}
+
+int grid_copy_cover(int index, uint8_t *out, int placeholder)
+{
+    uint32_t row_bytes = SCALE_SOURCE * 2;
+    const uint8_t *pixels = session_cover(index);
+    if (!pixels && placeholder)
+        pixels = placeholder_source(&row_bytes);
+    if (!pixels)
+        return 0;
+    for (int row = 0; row < SCALE_SOURCE; row++)
+        memcpy(out + row * SCALE_SOURCE * 2, pixels + row * row_bytes,
+               SCALE_SOURCE * 2);
+    return 1;
 }
 
 /* Cache */
@@ -375,7 +360,7 @@ static void poll_tick(void *arg)
         }
     }
     if (!grid.waiting || !--grid.poll_ticks)
-        stop_timer(&grid.poll_timer);
+        rv_timer_cancel(self, &grid.poll_timer);
 }
 
 static void poll_start(void)
@@ -385,31 +370,22 @@ static void poll_start(void)
         grid.poll_timer = rv_timer_start(self, POLL_MS, 1, poll_tick, NULL);
 }
 
-/* Like the stock lists, the scrollbar shows when the grid scrolls, holds for
- * 1.5 s after the last scroll, then fades out over 0.5 s. */
-static uint32_t scrollbar_alpha(void)
+static uint32_t grid_scrollbar_alpha(void)
 {
-    if (!grid.scrollbar_timer)
-        return 0;
-    if (grid.scrollbar_ms < SCROLLBAR_HOLD_MS)
-        return 255;
-    if (grid.scrollbar_ms >= SCROLLBAR_HOLD_MS + SCROLLBAR_FADE_MS)
-        return 0;
-    return 255 - (grid.scrollbar_ms - SCROLLBAR_HOLD_MS) * 255 / SCROLLBAR_FADE_MS;
+    return grid.scrollbar_timer ? scrollbar_alpha(grid.scrollbar_ms) : 0;
 }
 
 static void scrollbar_tick(void *arg)
 {
     (void)arg;
     grid.scrollbar_ms += SCROLLBAR_TICK_MS;
-    uint32_t alpha = scrollbar_alpha();
+    uint32_t alpha = grid_scrollbar_alpha();
     if (alpha == grid.scrollbar_alpha)
         return;
-    const uint8_t *art = stock_bitmap(RES_System_ScrollbarCenter_Image);
-    int width = art ? ((const int32_t *)(art + BMap_bounds))[3] : 0;
+    int width = scrollbar_width();
     invalidate(grid.width - width, 0, width, grid.height);
     if (!alpha)
-        stop_timer(&grid.scrollbar_timer);
+        rv_timer_cancel(self, &grid.scrollbar_timer);
 }
 
 static void scrollbar_show(void)
@@ -436,45 +412,18 @@ static void marquee_tick(void *arg)
     invalidate(0, grid.height, grid.width, GRID_CAPTION);
 }
 
-/* While an album's songs cover the grid, its covers are worth keeping for a
- * moment in case the list is left at once, and not worth keeping after that.
- * The core tells a screen when it is pushed and when it closed, but not when
- * another screen covers or uncovers it, so a draw stands in for the latter:
- * the first tick absorbs the frames of the push transition, and a draw in any
- * tick after it means the grid is on top again. Input means the same and is
- * the surer signal, since a grid nobody touches never draws. */
-static void idle_tick(void *arg)
+/* While another screen covers the grid, its covers are worth keeping for a
+ * moment in case that screen is left at once, and not worth keeping after
+ * that. */
+static void idle_fired(void *arg)
 {
     (void)arg;
-    if (!grid.covered || !grid.idle_ticks++) {
-        grid.drawn = 0;
-        return;
-    }
-    if (grid.drawn) {
-        grid.covered = 0;
-        stop_timer(&grid.idle_timer);
-        return;
-    }
+    grid.idle_timer = NULL;
     release_cache();
     release_session();
-    stop_timer(&grid.poll_timer);
-    stop_timer(&grid.idle_timer);
 }
 
 /* Caption */
-
-/* The album's name, as the stock Albums list shows it. */
-static void album_name(void *browser, int index, struct NativeString *out)
-{
-    struct {
-        uint16_t units;
-        uint16_t text[255];
-    } name;
-
-    name.units = 0;
-    MediaBrowser_ReadAlbumName(browser, index, &name.units);
-    NativeString_AssignUtf16(out, name.text, name.units < 255 ? name.units : 255);
-}
 
 static uint32_t append(uint32_t length, const char *text)
 {
@@ -496,7 +445,7 @@ static void update_caption(void)
     grid.caption[0] = 0;
     if (library && selected < count()) {
         NativeString_InitEmpty(string);
-        album_name(grid_browser(library), selected, string);
+        grid_album_name(grid_browser(library), selected, string);
         length = append(length, NativeString_GetUtf8(string));
         NativeString_Destroy(string);
         NativeString_InitEmpty(string);
@@ -511,35 +460,18 @@ static void update_caption(void)
     grid.caption_width = -1;
     grid.marquee_offset = 0;
     grid.marquee_hold = MARQUEE_HOLD_TICKS;
-    stop_timer(&grid.marquee_timer);
+    rv_timer_cancel(self, &grid.marquee_timer);
     if (grid.width)
         invalidate(0, grid.height, grid.width, GRID_CAPTION);
 }
 
 /* Drawing */
 
-static void fill(int x, int y, int width, int height, rv_color color)
-{
-    struct rv_rect rect = {(int16_t)x, (int16_t)y, (int16_t)width, (int16_t)height};
-    if (width > 0 && height > 0)
-        rv_gfx_fill(&rect, color);
-}
-
-/* A rectangle's outline `thickness` px wide, inside it. */
-static void frame(int x, int y, int width, int height, int thickness, rv_color color)
-{
-    fill(x, y, width, thickness, color);
-    fill(x, y + height - thickness, width, thickness, color);
-    fill(x, y + thickness, thickness, height - 2 * thickness, color);
-    fill(x + width - thickness, y + thickness, thickness, height - 2 * thickness,
-         color);
-}
-
 /* Background in the margins and gaps around the covers; the covers and the
  * caption paint the rest. */
 static void draw_gaps(const struct rv_rect *clip, rv_color background)
 {
-    int width = grid.width, height = grid.height;
+    int width = grid.width, height = grid.shown_height;
     if (meets(clip, 0, 0, width, GRID_MARGIN))
         fill(0, 0, width, GRID_MARGIN, background);
     for (int column = 0; column <= GRID_COLUMNS; column++) {
@@ -566,9 +498,7 @@ static void draw_lifted(const struct rv_rect *clip, int x, int y, rv_color tile)
     if (!meets(clip, x - DECOR, y - DECOR, GRID_LIFT_SIZE + 2 * DECOR,
                GRID_LIFT_SIZE + 2 * DECOR))
         return;
-    for (int d = GRID_SHADOW; d >= 1; d--)
-        frame(x - GRID_EDGE - d, y - GRID_EDGE - d + 1, edge + 2 * d, edge + 2 * d, 1,
-              (rv_color)shadow_alpha[d - 1] << 24 | SHADOW);
+    shadow(x - GRID_EDGE, y - GRID_EDGE, edge, edge);
     frame(x - GRID_EDGE, y - GRID_EDGE, edge, edge, GRID_EDGE,
           rv_gfx_color(RV_COLOR_HIGHLIGHT));
     uint32_t row_bytes = SCALE_SOURCE * 2;
@@ -580,10 +510,7 @@ static void draw_lifted(const struct rv_rect *clip, int x, int y, rv_color tile)
         return;
     }
 
-    enum { PITCH = RV_CANVAS_BMAP_PITCH(GRID_LIFT_SIZE) };
-
-    uint32_t strip[RV_CANVAS_BMAP_BYTES(GRID_LIFT_SIZE, LIFT_STRIP) / 4];
-    uint16_t *pixels = rv_canvas_bmap(strip, GRID_LIFT_SIZE, LIFT_STRIP);
+    uint16_t filtered[GRID_LIFT_SIZE];
     struct scale scale;
     scale_init(&scale, GRID_LIFT_SIZE);
     for (int first = 0; first < GRID_LIFT_SIZE; first += LIFT_STRIP) {
@@ -591,49 +518,34 @@ static void draw_lifted(const struct rv_rect *clip, int x, int y, rv_color tile)
             GRID_LIFT_SIZE - first < LIFT_STRIP ? GRID_LIFT_SIZE - first : LIFT_STRIP;
         if (!meets(clip, x, y + first, GRID_LIFT_SIZE, rows))
             continue;
-        for (int row = 0; row < rows; row++)
-            scale_row(pixels + row * PITCH, &scale, source, row_bytes, first + row, 0,
+        uint32_t *pixels = strip(GRID_LIFT_SIZE, rows);
+        for (int row = 0; row < rows; row++) {
+            scale_row(filtered, &scale, source, row_bytes, first + row, 0,
                       GRID_LIFT_SIZE);
-        rv_gfx_bmap_rows(x, y + first, strip, rows, 0);
+            strip_fill(pixels + row * GRID_LIFT_SIZE, filtered, GRID_LIFT_SIZE, 256);
+        }
+        strip_draw(x, y + first, rows);
     }
 }
 
-/* Caps and a tiled centre, flush with the right edge over the covers. */
+/* Flush with the right edge over the covers. */
 static void draw_scrollbar(const struct rv_rect *clip, int albums)
 {
-    uint32_t alpha = scrollbar_alpha();
+    uint32_t alpha = grid_scrollbar_alpha();
     grid.scrollbar_alpha = (uint8_t)alpha;
     if (!alpha)
         return;
-    const uint8_t *top = stock_bitmap(RES_System_ScrollbarTop_Image);
-    const uint8_t *centre = stock_bitmap(RES_System_ScrollbarCenter_Image);
-    const uint8_t *bottom = stock_bitmap(RES_System_ScrollbarBottom_Image);
-    if (!top || !centre || !bottom)
-        return;
-    int width = ((const int32_t *)(centre + BMap_bounds))[3];
-    int top_rows = bmap_height(top), centre_rows = bmap_height(centre),
-        bottom_rows = bmap_height(bottom);
-    int y0, y1;
-    if (!grid_scrollbar_span(albums, grid.link->top, grid.height,
-                             top_rows + bottom_rows - 3, &y0, &y1))
-        return;
-    int x = grid.width - width;
-    if (!meets(clip, x, y0, width, y1 - y0))
-        return;
-    int end = y1 - bottom_rows;
-    rv_gfx_bmap_rows_blend(x, y0, top, top_rows, (uint8_t)alpha);
-    for (int y = y0 + top_rows; y < end; y += centre_rows)
-        rv_gfx_bmap_rows_blend(x, y, centre,
-                               end - y < centre_rows ? end - y : centre_rows,
-                               (uint8_t)alpha);
-    rv_gfx_bmap_rows_blend(x, end, bottom, bottom_rows, (uint8_t)alpha);
+    int y0, y1, caps = scrollbar_caps();
+    if (caps &&
+        grid_scrollbar_span(albums, grid.link->top, grid.height, caps - 3, &y0, &y1))
+        scrollbar_thumb(clip, grid.width, y0, y1, (uint8_t)alpha);
 }
 
 /* The status bar's art with the caption on it, centred when it fits. */
 static void draw_caption(const struct rv_rect *clip, rv_color background)
 {
-    int y = grid.height, width = grid.width;
-    if (!meets(clip, 0, y, width, GRID_CAPTION))
+    int y = grid.shown_height, width = grid.width;
+    if (y >= grid.height + GRID_CAPTION || !meets(clip, 0, y, width, GRID_CAPTION))
         return;
     if (grid.rise) {
         int low = GRID_CAPTION * grid.rise / RISE_STEPS;
@@ -655,7 +567,7 @@ static void draw_caption(const struct rv_rect *clip, rv_color background)
         grid.caption_width = rv_gfx_measure(RV_FONT_TITLE, grid.caption);
     int text_y = y + (CAPTION_ART_ROWS - rv_gfx_line_height(RV_FONT_TITLE)) / 2;
     if (grid.caption_width <= width - 2 * CAPTION_INSET) {
-        stop_timer(&grid.marquee_timer);
+        rv_timer_cancel(self, &grid.marquee_timer);
         rv_gfx_text((width - grid.caption_width) / 2, text_y, RV_FONT_TITLE,
                     CAPTION_INK, grid.caption);
         return;
@@ -665,49 +577,49 @@ static void draw_caption(const struct rv_rect *clip, rv_color background)
     if (x + grid.caption_width + MARQUEE_GAP < width)
         rv_gfx_text(x + grid.caption_width + MARQUEE_GAP, text_y, RV_FONT_TITLE,
                     CAPTION_INK, grid.caption);
-    if (!grid.marquee_timer)
+    if (!grid.marquee_timer && !grid.covered && !card_shown())
         grid.marquee_timer =
             rv_timer_start(self, MARQUEE_TICK_MS, 1, marquee_tick, NULL);
 }
 
-static void draw(const struct rv_context *ctx, int width, int height)
+/* A cover without the part behind the card. */
+static void draw_around(const struct rv_rect *clip, int x, int y, const void *bmap,
+                        int rows, uint32_t keep)
 {
-    const struct rv_rect *clip = rv_gfx_clip();
-    rv_color background = rv_gfx_color(RV_COLOR_BACKGROUND),
-             text = rv_gfx_color(RV_COLOR_TEXT);
-    rv_color tile = rv_gfx_color(RV_COLOR_FILL); /* an empty tile */
-    grid.width = width;
-    grid.height = height - GRID_CAPTION;
-    grid.drawn = 1;
-    /* A theme that changed the text colour changes the baked hairlines. */
-    if (grid.cache && grid.hairline != text)
-        empty_cache();
-    grid.hairline = text;
-    if (!grid.cache &&
-        (grid.cache = rv_alloc(self, (CACHE_SLOTS + 1) * sizeof *grid.cache)))
-        empty_cache();
+    struct rv_rect parts[4];
+    int count = card_around(clip, parts);
+    for (int i = 0; i < count; i++)
+        draw_cover(&parts[i], x, y, bmap, GRID_COVER, rows, keep);
+}
 
+/* The covers' area: every cell but the selected one, which is lifted over the
+ * others or leaves its cell empty while it is the card. */
+static void draw_covers(const struct rv_rect *clip, rv_color background, rv_color tile)
+{
+    int card = card_shown();
+    uint32_t keep = card_keep();
     draw_gaps(clip, background);
     int albums = count(), budget = SCALES_PER_DRAW;
     int lifted_x = -1, lifted_y = 0;
     uint16_t late = 0;
     for (int row = 0; row < GRID_VISIBLE_ROWS; row++) {
         int y = GRID_MARGIN + row * GRID_PITCH;
-        int below = grid.height - y;
+        int below = grid.shown_height - y;
         if (below <= 0)
             break;
         int side = below < GRID_COVER ? below : GRID_COVER;
         for (int column = 0; column < GRID_COLUMNS; column++) {
             int index = (grid.link->top + row) * GRID_COLUMNS + column;
             int x = GRID_MARGIN + column * GRID_PITCH;
-            if (index == grid.link->selected && index < albums) {
+            if (!card && index == grid.link->selected && index < albums) {
                 lifted_x = x;
                 lifted_y = y;
                 continue;
             }
-            if (!meets(clip, x, y, GRID_COVER, side))
+            if (!meets(clip, x, y, GRID_COVER, side) ||
+                card_hides(x, y, GRID_COVER, side))
                 continue;
-            if (index >= albums) {
+            if (index >= albums || (card && index == card_album())) {
                 fill(x, y, GRID_COVER, side, background);
                 continue;
             }
@@ -723,22 +635,48 @@ static void draw(const struct rv_context *ctx, int width, int height)
             if (!slot)
                 slot = placeholder();
             if (slot)
-                rv_gfx_bmap(x, y, slot->bmap);
+                draw_around(clip, x, y, slot->bmap, side, keep);
             else
                 fill(x, y, GRID_COVER, side, tile);
         }
     }
     if (lifted_x >= 0)
         draw_lifted(clip, lifted_x, lifted_y, tile);
-    draw_scrollbar(clip, albums);
-    draw_caption(clip, background);
     grid.late |= late;
+}
+
+static void draw(const struct rv_context *ctx, int width, int height)
+{
+    const struct rv_rect *clip = rv_gfx_clip();
+    rv_color background = rv_gfx_color(RV_COLOR_BACKGROUND),
+             text = rv_gfx_color(RV_COLOR_TEXT);
+    rv_color tile = rv_gfx_color(RV_COLOR_FILL); /* an empty tile */
+    grid.width = width;
+    grid.height = height - GRID_CAPTION;
+    grid.shown_height = grid.height + card_slid(GRID_CAPTION);
+    /* A theme that changed the text colour changes the baked hairlines. */
+    if (grid.cache && grid.hairline != text)
+        empty_cache();
+    grid.hairline = text;
+    if (!grid.cache && !grid.covered &&
+        (grid.cache = rv_alloc(self, (CACHE_SLOTS + 1) * sizeof *grid.cache)))
+        empty_cache();
+
+    card_prepare(clip);
+    background = card_dimmed(background);
+    if (!card_hides(clip->x, clip->y, clip->width, clip->height))
+        draw_covers(clip, background, card_dimmed(tile));
+    if (!card_shown())
+        draw_scrollbar(clip, count());
+    card_draw(clip);
+    draw_caption(clip, rv_gfx_color(RV_COLOR_BACKGROUND));
     if (grid.late && !grid.late_timer)
         grid.late_timer = rv_timer_start(self, 1, 0, late_fired, NULL);
 
     /* Paint placeholders before starting the artwork worker. A departing
      * canvas can draw once more with its controller already cleared. */
-    if (albums && ctx->controller && !grid.session && !grid.start_timer) {
+    if (count() && ctx->controller && !grid.covered && !grid.session &&
+        !grid.start_timer) {
         grid.start_timer = rv_timer_start(self, 1, 0, start_session, NULL);
         if (!grid.start_timer)
             start_session(NULL);
@@ -747,54 +685,66 @@ static void draw(const struct rv_context *ctx, int width, int height)
 
 /* Input */
 
-/* Like the stock Albums list: select the album on the shared browser, title
- * the song list with its name, then push it in its plain layout on the grid's
- * model. The list's saved row is cleared first so it opens at the top. */
-static void open_album(const struct rv_context *ctx)
+/* Selects the album on the shared browser, as the stock Albums list does, and
+ * opens its card from the lifted cover. */
+static void open_album(void)
 {
     struct grid_link *link = grid.link;
     void *browser = grid_browser(model());
-    if (!browser || link->selected >= count())
+    int x, y;
+    if (!browser || !grid.width || link->selected >= count() ||
+        !grid_cell(link->selected, link->top, &x, &y) ||
+        MediaBrowser_SelectAlbumIndex(browser, link->selected))
         return;
-    if (MediaBrowser_SelectAlbumIndex(browser, link->selected))
+    grid_lift_origin(x, y, grid.width, grid.height, &x, &y);
+    card_open(self, model(), link->selected, x, y, grid.width,
+              grid.height + GRID_CAPTION);
+    if (!card_shown())
         return;
-    _Alignas(uint32_t) uint8_t storage[NativeString_bytes];
-    struct NativeString *title = (struct NativeString *)storage;
-    NativeString_InitEmpty(title);
-    album_name(browser, link->selected, title);
-    MediaListSelection_SetTitle(MediaListSelection_GetInstance(), title);
-    NativeString_Destroy(title);
-    UI_SetScreenState(UI_GetLayoutManager(), RES_MediaLists_Songs_Screen, 0, 0, 0, 0);
-    void *screen = UI_CreateScreenController(
-        UI_GetControllerRegistry(), RES_MediaLists_Songs_Screen,
-        RES_MediaLists_Songs_Plain_Layout, Transition_ForegroundPush);
-    if (!screen)
-        return;
-    LibraryModelRef_Assign((uint8_t *)screen + MediaListController_model,
-                           &grid.reference);
-    stop_timer(&grid.scrollbar_timer);
-    stop_timer(&grid.marquee_timer);
-    grid.drawn = 0;
-    grid.covered = 1;
-    grid.idle_ticks = 0;
-    if (!grid.idle_timer)
-        grid.idle_timer = rv_timer_start(self, IDLE_MS, 1, idle_tick, NULL);
-    rv_controller_push(ctx->controller, screen);
+    rv_timer_cancel(self, &grid.scrollbar_timer);
+    rv_timer_cancel(self, &grid.marquee_timer);
+}
+
+/* The song menu of the card's track, titled as the album's own list is. */
+static void open_menu(void)
+{
+    uint32_t text[NativeString_bytes / 4];
+    struct NativeString *name = (struct NativeString *)text;
+    NativeString_InitEmpty(name);
+    grid_album_name(grid_browser(model()), card_album(), name);
+    rv_media_list_menu(self, RV_MEDIA_LIST_SONGS, &grid.reference, card_track(),
+                       NativeString_GetUtf8(name));
+    NativeString_Destroy(name);
+}
+
+static int card_event(const struct rv_input *in)
+{
+    switch (card_input(in)) {
+    case CARD_IGNORED:
+        return 0;
+    case CARD_PLAY:
+        rv_media_list_select(self, RV_MEDIA_LIST_SONGS, &grid.reference, card_track());
+        break;
+    case CARD_MENU:
+        open_menu();
+        break;
+    case CARD_CONSUMED:
+        break;
+    }
+    return 1;
 }
 
 static int input(const struct rv_context *ctx, const struct rv_input *in)
 {
+    (void)ctx;
     struct grid_link *link = grid.link;
-    /* Only the top screen is given input, so the grid is not covered. */
-    if (grid.covered) {
-        grid.covered = 0;
-        stop_timer(&grid.idle_timer);
-    }
+    if (card_shown())
+        return card_event(in);
     if (in->kind == RV_INPUT_WHEEL) {
         int albums = count();
         if (!albums)
             return 1;
-        int next = grid_clamp(link->selected + in->delta, 0, albums - 1);
+        int next = rv_canvas_step(link->selected, in->delta, albums - 1);
         if (next == link->selected)
             return 1;
         int previous = link->selected;
@@ -817,10 +767,14 @@ static int input(const struct rv_context *ctx, const struct rv_input *in)
         update_caption();
         return 1;
     }
-    if (in->kind == RV_INPUT_PRESS)
-        return in->button == RV_BUTTON_CENTER;
+    if (in->kind == RV_INPUT_PRESS) {
+        grid.pressed = in->button == RV_BUTTON_CENTER;
+        return grid.pressed;
+    }
     if (in->kind == RV_INPUT_RELEASE && in->button == RV_BUTTON_CENTER) {
-        open_album(ctx);
+        if (grid.pressed)
+            open_album();
+        grid.pressed = 0;
         return 1;
     }
     return in->kind == RV_INPUT_HOLD;
@@ -840,7 +794,7 @@ static void rise_tick(void *arg)
 {
     (void)arg;
     if (!--grid.rise)
-        stop_timer(&grid.rise_timer);
+        rv_timer_cancel(self, &grid.rise_timer);
     invalidate(0, grid.height, grid.width, GRID_CAPTION);
 }
 
@@ -852,14 +806,44 @@ static void settled(const struct rv_context *ctx)
         grid.rise_timer = rv_timer_start(self, RISE_TICK_MS, 1, rise_tick, NULL);
 }
 
+/* The animations and a pending session start stop, with the caption risen. A
+ * draw starts none of them until the grid shows again. */
+static void covered(const struct rv_context *ctx)
+{
+    (void)ctx;
+    card_covered();
+    grid.covered = 1;
+    grid.rise = 0;
+    rv_timer_cancel(self, &grid.start_timer);
+    rv_timer_cancel(self, &grid.scrollbar_timer);
+    rv_timer_cancel(self, &grid.marquee_timer);
+    rv_timer_cancel(self, &grid.rise_timer);
+    rv_timer_cancel(self, &grid.poll_timer);
+    if (!grid.idle_timer)
+        grid.idle_timer = rv_timer_start(self, IDLE_MS, 0, idle_fired, NULL);
+}
+
+/* The draw that follows starts the session again when it was released. */
+static void uncovered(const struct rv_context *ctx)
+{
+    (void)ctx;
+    grid.covered = 0;
+    card_uncovered();
+    rv_timer_cancel(self, &grid.idle_timer);
+    if (grid.session)
+        poll_start();
+    rv_ui_invalidate(self, NULL);
+}
+
 static void release_grid(void)
 {
-    stop_timer(&grid.late_timer);
-    stop_timer(&grid.scrollbar_timer);
-    stop_timer(&grid.marquee_timer);
-    stop_timer(&grid.idle_timer);
-    stop_timer(&grid.poll_timer);
-    stop_timer(&grid.rise_timer);
+    card_release();
+    rv_timer_cancel(self, &grid.late_timer);
+    rv_timer_cancel(self, &grid.scrollbar_timer);
+    rv_timer_cancel(self, &grid.marquee_timer);
+    rv_timer_cancel(self, &grid.idle_timer);
+    rv_timer_cancel(self, &grid.poll_timer);
+    rv_timer_cancel(self, &grid.rise_timer);
     release_session();
     release_cache();
     if (grid.reference)
@@ -874,10 +858,19 @@ static void closed(const struct rv_context *ctx)
     release_grid();
 }
 
+static void tick(const struct rv_context *ctx, uint32_t elapsed_ms)
+{
+    (void)ctx;
+    (void)elapsed_ms;
+    card_tick();
+}
+
 static const struct rv_screen screens[] = {
     RV_SCREEN_CANVAS("grid", RV_TEXT(cover_grid), draw, input,
                      .transition = RV_TRANSITION_REVEAL, .opened = opened,
-                     .settled = settled, .closed = closed),
+                     .settled = settled, .closed = closed, .canvas.covered = covered,
+                     .canvas.uncovered = uncovered, .canvas.tick = tick,
+                     .canvas.tick_ms = 1000),
 };
 
 /* An unload while the grid is open, as after disk mode, gets no closed: the

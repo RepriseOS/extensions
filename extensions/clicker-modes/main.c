@@ -14,54 +14,20 @@
 #include "rv_sites.h"
 #include "rv_ui.h"
 
-static uint32_t clicker_get(void *preferences)
-{
-    typedef uint32_t (*get_fn)(void *, uint32_t, uint32_t);
-    return RV_METHOD(preferences, Preferences_get_method,
-                     get_fn)(preferences, Preference_Clicker, Service_Preferences);
-}
-
-static void clicker_set(void *preferences, uint32_t value)
-{
-    typedef void (*set_fn)(void *, uint32_t, uint32_t, uint32_t);
-    RV_METHOD(preferences, Preferences_set_method,
-              set_fn)(preferences, Preference_Clicker, Service_Preferences, value);
-}
-
-static void notify(void *model, uint32_t property)
-{
-    typedef void (*notify_fn)(void *, uint32_t, uint32_t);
-    RV_METHOD(model, Model_notify_method, notify_fn)(model, Notify_All, property);
-}
+/* The values of RV_STOCK_SETTING_CLICKER. */
+enum { OFF, SPEAKER, HEADPHONES, BOTH };
 
 static uint32_t on_action(uint32_t controller, uint32_t name, uint32_t argument,
                           const void *next)
 {
-    void *preferences = PreferencesService_Get();
-    if (!preferences || !name || strcmp((const char *)name, "ToggleSetting_Clicker"))
+    int32_t value;
+    if (!name || strcmp((const char *)name, "ToggleSetting_Clicker") ||
+        rv_stock_setting_get(RV_STOCK_SETTING_CLICKER, &value) != RV_OK)
         return rv_hook_next(next, controller, name, argument, 0, 0, 0);
     if (argument == ActionSupportQuery)
         return 1;
-    uint32_t value;
-    switch (clicker_get(preferences)) {
-    case Clicker_Off:
-        value = Clicker_Speaker;
-        break;
-    case Clicker_Speaker:
-        value = Clicker_Headphones;
-        break;
-    case Clicker_Headphones:
-        value = Clicker_Both;
-        break;
-    default:
-        value = Clicker_Off;
-        break;
-    }
-    clicker_set(preferences, value);
-    void *model = *(void **)(controller + ScreenController_settings_model);
-    notify(model, SettingsProperty_ClickerValue);
-    notify(model, SettingsProperty_ClickerDescription);
-    notify(model, SettingsProperty_ClickerImage);
+    /* The set notifies the row, the description and the picture. */
+    rv_stock_setting_set(RV_STOCK_SETTING_CLICKER, value == BOTH ? OFF : value + 1);
     return 1;
 }
 
@@ -70,30 +36,29 @@ static uint32_t on_property(uint32_t model, uint32_t type, uint32_t property,
 {
     int image = property == SettingsProperty_ClickerImage && type == Resource_BMap;
     int row = property == SettingsProperty_ClickerValue;
-    void *preferences = PreferencesService_Get();
-    if (!preferences ||
-        (!image && !((row || property == SettingsProperty_ClickerDescription) &&
-                     type == Property_String)))
+    int32_t value;
+    if ((!image && !((row || property == SettingsProperty_ClickerDescription) &&
+                     type == Property_String)) ||
+        rv_stock_setting_get(RV_STOCK_SETTING_CLICKER, &value) != RV_OK)
         return rv_hook_next(next, model, type, property, out, 0, 0);
-    uint32_t value = clicker_get(preferences);
     void *service = UI_GetResourceService();
     if (image) {
         /* Apple's picks the picture by the speaker bit alone. */
         *(uintptr_t *)out = (uintptr_t)ResourceService_GetBitmap(
-            service, value == Clicker_Off ? RES_Settings_ClickerOff_Image
-                                          : RES_Settings_ClickerOn_Image);
+            service, value == OFF ? RES_Settings_ClickerOff_Image
+                                  : RES_Settings_ClickerOn_Image);
         return 1;
     }
     uint32_t id;
     switch (value) {
-    case Clicker_Off:
+    case OFF:
         id = row ? RES_Settings_Off_String : RES_Settings_ClickerOff_Description;
         break;
-    case Clicker_Speaker:
+    case SPEAKER:
         id =
             row ? RES_Settings_Speaker_String : RES_Settings_ClickerSpeaker_Description;
         break;
-    case Clicker_Headphones:
+    case HEADPHONES:
         id = row ? RES_Settings_Headphones_String
                  : RES_Settings_ClickerHeadphones_Description;
         break;

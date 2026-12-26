@@ -23,7 +23,7 @@ from tools import extension_bitmaps_doc, extensions_catalog
 ROOT = Path(__file__).resolve().parents[1]
 THEME = (
     'schema = 1\nid = "test"\nname = "Test"\nversion = "1.0"\nauthor = "Tester"\n'
-    'license = "CC0-1.0"\nrepository = "https://example.com/test"\n'
+    'repository = "https://example.com/test"\n'
 )
 FLAT = (
     THEME
@@ -110,6 +110,25 @@ class EncodingTests(unittest.TestCase):
         self.assertEqual(
             (ROOT / "rvt" / "data" / "bitmap.py").read_bytes(), sdk.read_bytes()
         )
+
+    def test_credits_are_the_sdk_copy(self):
+        sdk = Path(os.environ.get("SDK", ROOT.parents[1] / "osos-lab" / "rvx-sdk"))
+        if not (sdk / "credits.py").is_file():
+            self.skipTest("set SDK to the RVX SDK checkout")
+        ours = ROOT / "rvt"
+        self.assertEqual(
+            (ours / "credits.py").read_bytes(), (sdk / "credits.py").read_bytes()
+        )
+        names = sorted(p.name for p in (sdk / "licences").glob("*.txt"))
+        self.assertEqual(
+            sorted(p.name for p in (ours / "licences").glob("*.txt")), names
+        )
+        for name in names:
+            with self.subTest(name):
+                self.assertEqual(
+                    (ours / "licences" / name).read_bytes(),
+                    (sdk / "licences" / name).read_bytes(),
+                )
 
     def test_committed_catalog_matches_the_build(self):
         built = ROOT.parent / "build" / "assets.json"
@@ -234,7 +253,7 @@ class EncodingTests(unittest.TestCase):
         # Rows that compress badly stay raw.
         noisy = assets.MENU_HEADER + random.Random(1).randbytes(assets.MENU_STRIDE * H)
         data, count, counts = assets.encode_table(
-            {("reprise", "settings-info"): flat, MOON: noisy}
+            {("reprise", "repriseos"): flat, MOON: noisy}
         )
         self.assertEqual(count, 2)
         self.assertEqual(counts, {"bitmap": 1, "bitmap_lz": 1})
@@ -244,30 +263,27 @@ class EncodingTests(unittest.TestCase):
             [(a["owner"], a["asset"]) for a in found],
             sorted(
                 [
-                    (assets.owner_hash("reprise"), assets.asset_hash("settings-info")),
+                    (assets.owner_hash("reprise"), assets.asset_hash("repriseos")),
                     (assets.owner_hash(*MOON[:1]), assets.asset_hash(MOON[1])),
                 ]
             ),
         )
         names = assets.known_names(assets.load_catalog())
         by_name = {assets.label(a, names): a for a in found}
-        self.assertEqual(by_name["reprise/settings-info"]["kind"], "bitmap_lz")
-        self.assertEqual(by_name["reprise/settings-info"]["bmap"], flat)
+        self.assertEqual(by_name["reprise/repriseos"]["kind"], "bitmap_lz")
+        self.assertEqual(by_name["reprise/repriseos"]["bmap"], flat)
         self.assertEqual(by_name["appearance/settings-moon"]["kind"], "bitmap")
         self.assertEqual(by_name["appearance/settings-moon"]["bmap"], noisy)
         self.assertEqual(by_name["appearance/settings-moon"]["bytes"], MENU_BYTES)
         self.assertEqual(
-            {
-                k: by_name["reprise/settings-info"][k]
-                for k in ("width", "height", "format")
-            },
+            {k: by_name["reprise/repriseos"][k] for k in ("width", "height", "format")},
             {"width": 78, "height": 121, "format": "mask8"},
         )
         self.assertEqual(
             assets.label({"owner": 1, "asset": 2}, {}), "0x00000001/0x00000002"
         )
-        self.assertEqual(by_name["reprise/settings-info"]["decoded"], MENU_BYTES)
-        self.assertLess(by_name["reprise/settings-info"]["bytes"], MENU_BYTES)
+        self.assertEqual(by_name["reprise/repriseos"]["decoded"], MENU_BYTES)
+        self.assertLess(by_name["reprise/repriseos"]["bytes"], MENU_BYTES)
         too_many = {("a", f"x{i}"): flat for i in range(65)}
         with self.assertRaisesRegex(ValueError, "65 extension bitmaps exceed 64"):
             assets.encode_table(too_many)
@@ -384,8 +400,8 @@ class CatalogTests(unittest.TestCase):
 
     def test_vendored_catalog(self):
         records = assets.load_catalog()
-        self.assertIn(("reprise", "settings-info"), records)
-        self.assertEqual(records["reprise", "settings-info"]["bytes"], MENU_BYTES)
+        self.assertIn(("reprise", "repriseos"), records)
+        self.assertEqual(records["reprise", "repriseos"]["bytes"], MENU_BYTES)
         text = Path(str(assets.CATALOG)).read_text()
         lines = text.splitlines()
         self.assertEqual(len(lines), len(records))
@@ -405,7 +421,7 @@ class CatalogTests(unittest.TestCase):
         path.write_text(
             json.dumps(record("third", "logo", 4, 1))
             + "\n\n"
-            + json.dumps(record("reprise", "settings-info", 78, 121, menu=True))
+            + json.dumps(record("reprise", "repriseos", 78, 121, menu=True))
             + "\n"
         )
         records = assets.load_catalog([path])
@@ -454,6 +470,7 @@ class CompileTests(unittest.TestCase):
 
     def theme(self, toml=THEME + "[light]\n", extensions=None, **files):
         (self.root / "theme.toml").write_text(toml)
+        (self.root / "credits.toml").write_text(fixtures.CREDITS)
         for appearance in ("light", "dark"):
             if (self.root / appearance).is_dir():
                 shutil.rmtree(self.root / appearance)
@@ -472,7 +489,7 @@ class CompileTests(unittest.TestCase):
             FLAT,
             **{
                 MOON_PNG: icon_png(),
-                "light/reprise/settings-info.png": icon_png(alpha=False),
+                "light/reprise/repriseos.png": icon_png(alpha=False),
                 "dark/extensions/appearance/settings-moon.png": icon_png(),
             },
         )
@@ -481,7 +498,7 @@ class CompileTests(unittest.TestCase):
         found = light["extension_bitmaps"]
         self.assertEqual(
             [a["name"] for a in found],
-            ["reprise/settings-info", "appearance/settings-moon"],
+            ["reprise/repriseos", "appearance/settings-moon"],
         )
         self.assertTrue(all(a["kind"] == "bitmap_lz" for a in found))
         self.assertEqual(found[0]["bmap"][:28], assets.MENU_HEADER)
@@ -501,9 +518,9 @@ class CompileTests(unittest.TestCase):
         plain = inspector.inspect(build.data)["appearances"]["light"][
             "extension_bitmaps"
         ]
-        self.assertEqual(plain[0]["name"], "0xb3f4a34d/0x24c0da6b")
+        self.assertEqual(plain[0]["name"], "0xb3f4a34d/0x2659cbaf")
         self.assertIn(
-            "2 extension bitmaps: reprise/settings-info 78x121 mask8, "
+            "2 extension bitmaps: reprise/repriseos 78x121 mask8, "
             "appearance/settings-moon 78x121 mask8",
             inspector.describe(build.inspection),
         )
@@ -689,7 +706,7 @@ class CompileTests(unittest.TestCase):
         self.rejects(
             r"light/extensions/reprise: reprise is the core's id; its bitmaps go in "
             r"light/reprise/",
-            **{"light/extensions/reprise/settings-info.png": icon_png()},
+            **{"light/extensions/reprise/repriseos.png": icon_png()},
         )
         self.rejects(
             r"light/stray.png: catalog art goes in light/apple/, extension bitmaps "
@@ -698,7 +715,7 @@ class CompileTests(unittest.TestCase):
         )
         self.rejects(
             r"dark: has art but theme.toml declares no \[dark\]",
-            **{"dark/reprise/settings-info.png": icon_png()},
+            **{"dark/reprise/repriseos.png": icon_png()},
         )
         self.rejects(
             "light/reprise/Extensions.png: expected <asset>.png",
@@ -825,7 +842,11 @@ class CliTests(unittest.TestCase):
         )
         self.assertEqual(
             out,
-            "reprise settings-info 78x121 mask8 0 menu\n",
+            "reprise apps 78x121 mask8 0 menu\n"
+            "reprise extensions 78x121 mask8 0 menu\n"
+            "reprise games 78x121 mask8 0 menu\n"
+            "reprise repriseos 78x121 mask8 0 menu\n"
+            "reprise themes 78x121 mask8 0 menu\n",
         )
         _, out, _ = self.run_cli(
             "catalog", "list", "--extensions", "--format", "indexed8"
@@ -836,10 +857,10 @@ class CliTests(unittest.TestCase):
         )
         self.assertEqual(status, 1)
         self.assertIn("--format: expected one of mask8, indexed8, bgra8888", err)
-        _, out, _ = self.run_cli("catalog", "show", "reprise/settings-info")
-        self.assertIn("id reprise\nasset settings-info\nmenu true\nformat 0x8\n", out)
+        _, out, _ = self.run_cli("catalog", "show", "reprise/repriseos")
+        self.assertIn("id reprise\nasset repriseos\nmenu true\nformat 0x8\n", out)
         self.assertIn(
-            "format_name mask8\nowner_hash 0xb3f4a34d\nasset_hash 0x24c0da6b", out
+            "format_name mask8\nowner_hash 0xb3f4a34d\nasset_hash 0x2659cbaf", out
         )
         status, _, err = self.run_cli("catalog", "show", "nope/x")
         self.assertEqual(status, 1)
@@ -867,6 +888,7 @@ class CliTests(unittest.TestCase):
         png.parent.mkdir(parents=True)
         png.write_bytes(rgba_png(4, 1, bytes(range(16))))
         (folder / "theme.toml").write_text(THEME + "[light]\n")
+        (folder / "credits.toml").write_text(fixtures.CREDITS)
         status, _, err = self.run_cli("check", folder, "--catalog", self.catalog)
         self.assertEqual(status, 1)
         self.assertIn("pass --extension", err)
@@ -926,14 +948,10 @@ class PageTests(unittest.TestCase):
         text = extension_bitmaps_doc.page(
             {
                 ("third", "logo"): record("third", "logo", 4, 1, colors=3),
-                ("reprise", "settings-info"): record(
-                    "reprise", "settings-info", 78, 121, True
-                ),
+                ("reprise", "repriseos"): record("reprise", "repriseos", 78, 121, True),
             }
         )
-        self.assertIn(
-            "| `reprise` | `settings-info` | 78x121 | mask8 | - | yes |", text
-        )
+        self.assertIn("| `reprise` | `repriseos` | 78x121 | mask8 | - | yes |", text)
         self.assertIn("| `third` | `logo` | 4x1 | indexed8 | 3 | no |", text)
         self.assertLess(text.index("`reprise`"), text.index("`third`"))
         with tempfile.TemporaryDirectory() as name:

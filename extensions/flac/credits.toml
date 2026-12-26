@@ -1,0 +1,40 @@
+[package]
+copyright = ["RepriseOS contributors"]
+contributors = ["paviro (Maintainer)", "lgreitis (Maintainer)"]
+notice = """
+Playback through Apple's player is based on native codec playback by morgenman (RepriseOS pull request #110).
+"""
+
+[[part]]
+name = "FFmpeg FLAC decoder"
+by = "Alex Beregszaszi and Michael Niedermayer, ported to Rockbox by Dave Chapman"
+source = "github.com/Rockbox/rockbox, lib/rbcodec/codecs/libffmpegFLAC"
+used_for = "decoding FLAC"
+license = "LGPL-2.0-or-later"
+copyright = ["2003-2004 Alex Beregszaszi", "2003-2004 Michael Niedermayer"]
+license_file = "libffmpegFLAC/COPYING"
+
+[[part]]
+name = "FFmpeg bit reader"
+by = "Michael Niedermayer"
+source = "github.com/Rockbox/rockbox, lib/rbcodec/codecs/lib/ffmpeg_get_bits.h and ffmpeg_intreadwrite.h"
+used_for = "reading FLAC frames"
+license = "LGPL-2.1-or-later"
+copyright = ["2004 Michael Niedermayer"]
+license_file = "libffmpegFLAC/COPYING"
+
+[[part]]
+name = "Rockbox FLAC ARM routines"
+by = "Thom Johansen, Michael Giacomelli and Ciro Iriarte"
+source = "github.com/Rockbox/rockbox, lib/rbcodec/codecs/libffmpegFLAC/arm.S"
+used_for = "the LPC filters"
+license = "GPL-2.0-or-later"
+
+[[part]]
+name = "FLAC logo"
+by = "Xiph.Org Foundation"
+source = "wiki.xiph.org/Logos"
+used_for = "the catalog icon"
+license = "CC-BY-3.0"
+copyright = ["Xiph.Org Foundation"]
+notice = "Adapted by RepriseOS contributors, 2026."

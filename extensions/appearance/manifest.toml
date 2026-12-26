@@ -1,14 +1,14 @@
 id = "appearance"
 name = "Appearance"
-description = "Dark Mode, Accent and themes that recolour the screens and replace the artwork."
-version = "0.2.0"
+description = "Dark Mode, Accent, fonts and themes that recolour the screens and replace the artwork."
+version = "0.9.1"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.12"
+api = "2.50"
 stability = "beta"
 category = "system"
-content = "Themes"
+content = ["Themes", "Fonts"]
 
 [libraries]
 optional = ["reprise"]
@@ -20,6 +20,13 @@ trigger = "always"
 [[module]]
 name = "switch"
 trigger = "manual"
+
+[[site]]
+name = "font_open"
+address = "SITE_FontFile_Construct_FT_New_Face_call"
+expected = 0xebfabc34
+kind = "call"
+argc = 4
 
 [[asset]]
 name = "settings-appearance"
@@ -42,6 +49,21 @@ file = "assets/settings-accent.png"
 kind = "icon"
 
 [[asset]]
+name = "settings-selection"
+file = "assets/settings-selection.png"
+kind = "icon"
+
+[[asset]]
+name = "settings-corners"
+file = "assets/settings-corners.png"
+kind = "icon"
+
+[[asset]]
+name = "settings-layout"
+file = "assets/settings-layout.png"
+kind = "icon"
+
+[[asset]]
 name = "settings-covers"
 file = "assets/settings-covers.png"
 kind = "icon"
@@ -52,6 +74,146 @@ file = "assets/settings-cover.png"
 kind = "icon"
 
 [[asset]]
+name = "settings-font"
+file = "assets/settings-font.png"
+kind = "icon"
+
+[[asset]]
 name = "classic"
 file = "build/classic.rvt"
+compress = false
+
+[[asset]]
+name = "font-inter"
+file = "assets/fonts/inter.ttf"
+compress = false
+
+[[asset]]
+name = "font-inter-bold"
+file = "assets/fonts/inter-bold.ttf"
+compress = false
+
+[[asset]]
+name = "font-roboto"
+file = "assets/fonts/roboto.ttf"
+compress = false
+
+[[asset]]
+name = "font-roboto-bold"
+file = "assets/fonts/roboto-bold.ttf"
+compress = false
+
+[[asset]]
+name = "font-opensans"
+file = "assets/fonts/opensans.ttf"
+compress = false
+
+[[asset]]
+name = "font-opensans-bold"
+file = "assets/fonts/opensans-bold.ttf"
+compress = false
+
+[[asset]]
+name = "font-figtree"
+file = "assets/fonts/figtree.ttf"
+compress = false
+
+[[asset]]
+name = "font-figtree-bold"
+file = "assets/fonts/figtree-bold.ttf"
+compress = false
+
+[[asset]]
+name = "font-lexend"
+file = "assets/fonts/lexend.ttf"
+compress = false
+
+[[asset]]
+name = "font-lexend-bold"
+file = "assets/fonts/lexend-bold.ttf"
+compress = false
+
+[[asset]]
+name = "font-atkinson"
+file = "assets/fonts/atkinson.ttf"
+compress = false
+
+[[asset]]
+name = "font-atkinson-bold"
+file = "assets/fonts/atkinson-bold.ttf"
+compress = false
+
+[[asset]]
+name = "font-nunito"
+file = "assets/fonts/nunito.ttf"
+compress = false
+
+[[asset]]
+name = "font-nunito-bold"
+file = "assets/fonts/nunito-bold.ttf"
+compress = false
+
+[[asset]]
+name = "font-varelaround"
+file = "assets/fonts/varelaround.ttf"
+compress = false
+
+[[asset]]
+name = "font-comfortaa"
+file = "assets/fonts/comfortaa.ttf"
+compress = false
+
+[[asset]]
+name = "font-comfortaa-bold"
+file = "assets/fonts/comfortaa-bold.ttf"
+compress = false
+
+[[asset]]
+name = "font-baloo2"
+file = "assets/fonts/baloo2.ttf"
+compress = false
+
+[[asset]]
+name = "font-baloo2-bold"
+file = "assets/fonts/baloo2-bold.ttf"
+compress = false
+
+[[asset]]
+name = "font-orbitron"
+file = "assets/fonts/orbitron.ttf"
+compress = false
+
+[[asset]]
+name = "font-orbitron-bold"
+file = "assets/fonts/orbitron-bold.ttf"
+compress = false
+
+[[asset]]
+name = "font-literata"
+file = "assets/fonts/literata.ttf"
+compress = false
+
+[[asset]]
+name = "font-literata-bold"
+file = "assets/fonts/literata-bold.ttf"
+compress = false
+
+[[asset]]
+name = "font-gelasio"
+file = "assets/fonts/gelasio.ttf"
+compress = false
+
+[[asset]]
+name = "font-gelasio-bold"
+file = "assets/fonts/gelasio-bold.ttf"
+compress = false
+
+[[asset]]
+name = "font-comicneue"
+file = "assets/fonts/comicneue.ttf"
+compress = false
+
+[[asset]]
+name = "font-comicneue-bold"
+file = "assets/fonts/comicneue-bold.ttf"
 compress = false

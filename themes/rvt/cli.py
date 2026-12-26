@@ -62,6 +62,9 @@ def main(argv=None) -> int | None:
     catalog_option(show)
     extension_option(show)
     show.add_argument("--json", action="store_true", help="print the full description")
+    show.add_argument(
+        "--pages", action="store_true", help="print the Notice and Licence pages too"
+    )
 
     new = commands.add_parser("new", help="start a theme folder")
     new.add_argument("id", help="the theme's id, also the folder's name")
@@ -136,9 +139,13 @@ def main(argv=None) -> int | None:
                 args.file.read_bytes(), catalog, assets.known_names(extensions)
             )
             if args.json:
+                if args.pages:
+                    result["pages"] = inspector.pages(args.file.read_bytes())
                 print(json.dumps(result, indent=2, default=lambda b: b.hex()))
             else:
                 print(inspector.describe(result))
+                if args.pages:
+                    print(inspector.pages(args.file.read_bytes()), end="")
         elif args.command == "catalog":
             if args.catalog_command == "list" and args.extensions:
                 for line in extension_list(extensions, args.group, args.fmt):
@@ -170,8 +177,8 @@ def report(build: compiler.Build) -> None:
 
 
 def new_theme(identifier: str, name: str | None) -> str:
-    """Write <id>/theme.toml with every option as a comment, and the apple/,
-    reprise/ and extensions/ folders of light/ and dark/."""
+    """Write <id>/theme.toml with every option as a comment, <id>/credits.toml,
+    and the apple/, reprise/ and extensions/ folders of light/ and dark/."""
     rvtfile.check_id(identifier)
     if identifier in theme.RESERVED_IDS:
         raise ValueError(f"id: {identifier!r} is reserved for the built-in theme")
@@ -183,7 +190,11 @@ def new_theme(identifier: str, name: str | None) -> str:
         for sub in compiler.FOLDERS:
             (folder / appearance / sub).mkdir(parents=True)
     (folder / "theme.toml").write_text(theme.template(identifier, name))
-    return f"Wrote {folder}/theme.toml and {{light,dark}}/{{{','.join(compiler.FOLDERS)}}}/"
+    (folder / compiler.CREDITS).write_text(theme.credits_template())
+    return (
+        f"Wrote {folder}/theme.toml, {folder}/{compiler.CREDITS} and "
+        f"{{light,dark}}/{{{','.join(compiler.FOLDERS)}}}/"
+    )
 
 
 def catalog_list(catalog, group: str | None, fmt: str | None) -> list[str]:

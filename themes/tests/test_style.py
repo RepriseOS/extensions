@@ -104,7 +104,7 @@ class StyleTests(unittest.TestCase):
 
     def test_derived_roles_match_the_core(self):
         # Classic light's greys are the core's table in RepriseOS
-        # payload/rvx/graphics.c: Apple's row detail and paragraph, then fill
+        # core/runtime/ui/graphics.c: Apple's row detail and paragraph, then fill
         # and separator.
         light, dark = style.COLOR_DEFAULTS["light"], style.COLOR_DEFAULTS["dark"]
         self.assertEqual(
@@ -144,6 +144,14 @@ class StyleTests(unittest.TestCase):
             style.encode(colors, 0, palettes, {640: "text"})
         with self.assertRaisesRegex(ValueError, "rendering flags"):
             style.encode(colors, 16, palettes, {})
+        for radii in (
+            style.radii(12, None, 0),
+            style.radii(6, 23, 0),
+            style.radii(0, 4, 0),
+            style.radii(0, None, 65),
+        ):
+            with self.subTest(radii), self.assertRaisesRegex(ValueError, "radii"):
+                style.encode(colors, radii, palettes, {})
         data = bytearray(style.encode(colors, 0, palettes, {}))
         data[3] = 0
         with self.assertRaisesRegex(ValueError, "opaque"):

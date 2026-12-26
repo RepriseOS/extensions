@@ -14,7 +14,7 @@ from rvt.compiler import compile_theme
 
 THEME = (
     'schema = 1\nid = "test"\nname = "Test"\nversion = "1.0"\nauthor = "Tester"\n'
-    'license = "CC0-1.0"\nrepository = "https://example.com/test"\n'
+    'repository = "https://example.com/test"\n'
 )
 
 ART = rgba_png(4, 2, bytes((10, 10, 10, 255)) * 8)
@@ -32,6 +32,7 @@ class ThemeTests(unittest.TestCase):
 
     def compile(self, toml, **files):
         (self.root / "theme.toml").write_text(THEME + toml)
+        (self.root / "credits.toml").write_text(fixtures.CREDITS)
         for appearance in ("light", "dark"):
             if (self.root / appearance).is_dir():
                 shutil.rmtree(self.root / appearance)
@@ -211,12 +212,30 @@ class ThemeTests(unittest.TestCase):
         cases = {
             "light.menu_covers_default: expected true or false": 'menu_covers_default = "off"\n',
             "light.rendering.flat_selection: expected true or false": "[light.rendering]\nflat_selection = 1\n",
-            "light.rendering.covers: unknown key": "[light.rendering]\ncovers = true\n",
+            "light.rendering.covers: unknown key; known: cover_radius, flat_icons": "[light.rendering]\ncovers = true\n",
+            "light.rendering.selection_bar_radius: expected a whole number from 0 to 11": "[light.rendering]\nselection_bar_radius = 12\n",
+            "light.rendering.list_artwork_radius: expected a whole number from 0 to 22": "[light.rendering]\nlist_artwork_radius = true\n",
+            "light.rendering.list_artwork_radius: needs selection_bar_radius above 0": "[light.rendering]\nlist_artwork_radius = 4\n",
+            "light.rendering.cover_radius: expected a whole number from 0 to 64": "[light.rendering]\ncover_radius = 65\n",
             "light.rendering.menu_covers: unknown key": "[light.rendering]\nmenu_covers = true\n",
         }
         for pattern, line in cases.items():
             with self.subTest(pattern):
                 self.rejects(pattern, "[light]\n" + line)
+
+    def test_corner_radii(self):
+        build = self.compile(
+            "[light.rendering]\nselection_bar_radius = 11\nlist_artwork_radius = 0\n"
+            "cover_radius = 64\n"
+            "[dark.rendering]\nselection_bar_radius = 6\n"
+        )
+        self.assertEqual(
+            self.pack(build)["radii"], {"selection": 11, "artwork": 0, "cover": 64}
+        )
+        self.assertEqual(
+            self.pack(build, "dark")["radii"],
+            {"selection": 6, "artwork": None, "cover": 0},
+        )
 
     # Tints
 
@@ -371,6 +390,7 @@ class ThemeTests(unittest.TestCase):
     def test_template_compiles(self):
         text = theme.template("mine", "Mine")
         (self.root / "theme.toml").write_text(text)
+        (self.root / "credits.toml").write_text(theme.credits_template())
         build = compile_theme(self.catalog, self.root)
         self.assertEqual(sorted(self.pack(build)), sorted(self.pack(build, "dark")))
         self.assertEqual(build.warnings, [])

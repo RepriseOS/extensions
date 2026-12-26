@@ -11,8 +11,11 @@
 #include "../languages/service.h"
 #include "../shared/glyphs.h"
 #include "bidi.h"
+#include "emoji.h"
+#include "rv_menus.h"
 #include "font_glyphs.h"
 #include "labels.h"
+#include "list_preload.h"
 #include "marquee.h"
 #include "osos-2.0.5.h"
 #include "outlines.h"
@@ -24,7 +27,7 @@
 #include "scripts.h"
 
 enum {
-    FIELD_BYTES = 768,
+    KEY_EMOJI = 1,
     MAX_FONT_SIZE = 80,
     READY_POLLS = 20,
     READY_POLL_MS = 250,
@@ -115,7 +118,7 @@ static void want_ui_script(void)
 
 static uintptr_t method(void *object, uint32_t offset)
 {
-    return RV_FIELD(RV_FIELD(object, 0, void *), offset, uintptr_t);
+    return RV_METHOD(object, offset, uintptr_t);
 }
 
 /* As the core builds its text pools: every open font up to MAX_FONT_SIZE
@@ -155,6 +158,11 @@ static void load_wanted(void *arg)
 {
     (void)arg;
     timer_armed = 0;
+    static int initialised;
+    if (!initialised) {
+        initialised = 1;
+        emoji_mode(self, rv_setting_get_int(self, KEY_EMOJI));
+    }
     want_ui_script();
     int rebuild = 0;
     for (int s = 0; s < SCRIPT_COUNT; s++) {
@@ -211,13 +219,20 @@ static void see(uint32_t cp)
     }
 }
 
-static void observe(const char *text)
+/* The existing script scan also screens out ordinary labels before
+ * entering the emoji parser. CESU-8 surrogates start with ED. */
+static int observe(const char *text)
 {
+    int candidate = 0;
     if (!text)
-        return;
+        return 0;
     for (size_t i = 0; i < FIELD_BYTES && text[i]; i++) {
         unsigned lead = (unsigned char)text[i];
-        if (lead < 0xc0 || lead >= 0xf0)
+        if (lead < 0xc0)
+            continue;
+        if (lead == 0xe2 || lead == 0xed || lead >= 0xef)
+            candidate = 1;
+        if (lead >= 0xf0)
             continue;
         unsigned width = lead < 0xe0 ? 2 : 3;
         uint32_t cp = lead & (0x7f >> width);
@@ -231,14 +246,73 @@ static void observe(const char *text)
         if (n == width)
             see(cp);
     }
+    return candidate;
 }
 
 struct marquee_draw {
     uint32_t graphics;
     int32_t bounds[4];
+    struct emoji_line line;
 };
 
 static struct marquee_draw *rtl_marquee;
+static struct marquee_draw *scrolling;
+
+/* Firmware 2.0.5 TextView layout, from TextView_DrawTextLayout. */
+enum {
+    TextView_baseline_shift = 0xeb,
+    LAYOUT_CENTER = 1 << 24,
+    LAYOUT_CENTER_ASCENT = 1 << 25,
+    LAYOUT_BOTTOM = 1 << 26,
+    LAYOUT_WRAP = 1 << 27
+};
+
+/* The baseline Apple gives one line of text in `rect`, or EMOJI_CENTRE
+ * for wrapped text. */
+static int text_baseline(const uint8_t *view, void *graphics, const int32_t *rect)
+{
+    uint32_t flags = RV_FIELD(view, View_flags, uint32_t);
+    if (flags & LAYOUT_WRAP)
+        return EMOJI_CENTRE;
+    int ascent = GraphicsContext_GetFontAscent(graphics);
+    int descent = GraphicsContext_GetFontDescent(graphics);
+    int height = rect[2] - rect[0], baseline;
+    if (flags & LAYOUT_CENTER)
+        baseline = rect[0] + (height - ascent - descent) / 2 + ascent;
+    else if (flags & LAYOUT_CENTER_ASCENT)
+        baseline = rect[0] + (height - ascent) / 2 + ascent;
+    else if (flags & LAYOUT_BOTTOM)
+        baseline = rect[2] - descent;
+    else
+        baseline = rect[0] + ascent;
+    return baseline - (int8_t)view[TextView_baseline_shift];
+}
+
+/* The marquee draws each line into its cache with the TextView layout rules,
+ * in the cache bounds. Each copy moves its rows to the destination. */
+static uint32_t copy_line(uint32_t graphics, uint32_t cache, uint32_t source,
+                          uint32_t destination, const void *next, uint32_t alpha,
+                          uint32_t mode)
+{
+    uint32_t result =
+        rv_hook_next(next, graphics, cache, source, destination, alpha, mode);
+    if (scrolling && scrolling->graphics == graphics) {
+        const int32_t *bounds =
+            (const void *)(uintptr_t)(cache + MarqueeLine_cache_bounds -
+                                      MarqueeLine_cache);
+        const int32_t *from = (const void *)(uintptr_t)source;
+        const int32_t *to = (const void *)(uintptr_t)destination;
+        const uint8_t *view = (const void *)(uintptr_t)(graphics - TextView_context);
+        int baseline = text_baseline(view, (void *)(uintptr_t)graphics, bounds);
+        if (baseline != EMOJI_CENTRE)
+            baseline += to[0] - from[0];
+        struct emoji_marquee marquee = {from, bounds[3] - bounds[1],
+                                        rtl_marquee != NULL};
+        emoji_paint(&scrolling->line, (void *)(uintptr_t)graphics, to,
+                    TextAlign_Left, baseline, &marquee);
+    }
+    return result;
+}
 
 /* Apple lays out the reordered string. Its renderer draws the shortened
  * string with the view's styling. */
@@ -267,13 +341,17 @@ static uint32_t draw_text(uint32_t view, uint32_t text, uint32_t style,
                           const void *next)
 {
     const char *logical = (const char *)(uintptr_t)text;
-    observe(logical);
+    int candidate = observe(logical);
     char visual[FIELD_BYTES + 3];
-    const char *display = label_visual(labels, logical, visual + 3, FIELD_BYTES);
+    struct emoji_line line;
+    int emoji = candidate && emoji_prepare(&line, logical, visual + 3, labels);
+    const char *display =
+        emoji ? line.text : label_visual(labels, logical, visual + 3, FIELD_BYTES);
     if (display == logical)
         return rv_hook_next(next, view, text, style, 0, 0, 0);
 
-    if (!bidi_starts_rtl(logical, FIELD_BYTES))
+    int rtl = bidi_starts_rtl(logical, FIELD_BYTES);
+    if (!emoji && !rtl)
         return rv_hook_next(next, view, (uintptr_t)display, style, 0, 0, 0);
 
     uint8_t *native = (void *)(uintptr_t)view;
@@ -281,17 +359,32 @@ static uint32_t draw_text(uint32_t view, uint32_t text, uint32_t style,
     int32_t rect[4];
     View_GetLocalContentRect(native, rect);
     int width = rect[3] - rect[1];
-    View_BindGraphicsContext(native, graphics);
-    if (width <= 0 || GraphicsContext_MeasureUtf8(graphics, display) <= width)
-        return rv_hook_next(next, view, (uintptr_t)display, style, 0, 0, 0);
-
     uint8_t alignment = native[TextView_align];
-    int ellipsis = alignment != TextAlign_Center && !rtl_marquee;
-    display = fit_right(graphics, visual + 3, width, ellipsis);
-    if (alignment == TextAlign_Center)
-        return rv_hook_next(next, view, (uintptr_t)display, style, 0, 0, 0);
-    native[TextView_align] = TextAlign_Right;
+    if (rtl && width > 0) {
+        View_BindGraphicsContext(native, graphics);
+        if (GraphicsContext_MeasureUtf8(graphics, display) > width) {
+            int ellipsis = alignment != TextAlign_Center && !rtl_marquee;
+            display = fit_right(graphics, visual + 3, width, ellipsis);
+            if (alignment != TextAlign_Center)
+                native[TextView_align] = TextAlign_Right;
+            if (emoji && *display) {
+                unsigned kept = 0;
+                for (unsigned i = 0; i < line.count; i++) {
+                    char *mark = line.text + line.marks[i].offset;
+                    if (mark < display + (ellipsis ? 3 : 0))
+                        continue;
+                    line.marks[kept] = line.marks[i];
+                    line.marks[kept++].offset = mark - display;
+                }
+                line.count = kept;
+                line.text = (char *)display;
+            }
+        }
+    }
     uint32_t result = rv_hook_next(next, view, (uintptr_t)display, style, 0, 0, 0);
+    if (emoji && *display)
+        emoji_paint(&line, graphics, rect, native[TextView_align],
+                    text_baseline(native, graphics, rect), NULL);
     native[TextView_align] = alignment;
     return result;
 }
@@ -301,12 +394,16 @@ static uint32_t draw_text(uint32_t view, uint32_t text, uint32_t style,
 static RV_ARM uint32_t set_marquee_text(uint32_t string, const void *next)
 {
     uint32_t original = rv_hook_next(next, string, 0, 0, 0, 0, 0);
-    observe((const char *)(uintptr_t)original);
+    int candidate = observe((const char *)(uintptr_t)original);
     char visual[FIELD_BYTES];
-    if (bidi_visual((const char *)(uintptr_t)original, visual, sizeof(visual)) !=
-        visual)
+    const char *logical = (const char *)(uintptr_t)original;
+    struct emoji_line line;
+    const char *display = candidate && emoji_prepare(&line, logical, visual, labels)
+                              ? line.text
+                              : bidi_visual(logical, visual, sizeof visual);
+    if (display == (const char *)(uintptr_t)original)
         return original;
-    NativeString_AssignUtf8((void *)(uintptr_t)string, visual);
+    NativeString_AssignUtf8((void *)(uintptr_t)string, display);
     return rv_hook_next(next, string, 0, 0, 0, 0, 0);
 }
 
@@ -324,8 +421,8 @@ static uint32_t copy_faded(uint32_t graphics, const void *next, uint32_t cache,
     struct saved_mask saved;
     uint8_t *pixels = NULL;
     int32_t stride = 0;
-    if (first < end && rows > 0 && rows <= MAX_MASK_ROWS &&
-        x >= 0 && x + (end - first) <= from[3] && from[0] >= 0) {
+    if (first < end && rows > 0 && rows <= MAX_MASK_ROWS && x >= 0 &&
+        x + (end - first) <= from[3] && from[0] >= 0) {
         const uint8_t *ctx = (const void *)(uintptr_t)cache;
         const uint8_t *bitmap;
         memcpy(&bitmap, ctx + GraphicsContext_bitmap, sizeof bitmap);
@@ -336,9 +433,9 @@ static uint32_t copy_faded(uint32_t graphics, const void *next, uint32_t cache,
             memcpy(&bits, bitmap + Bitmap_bits_per_pixel, sizeof bits);
             memcpy(&format, bitmap + Bitmap_format, sizeof format);
             memcpy(&stride, bitmap + Bitmap_stride, sizeof stride);
-            if (bits == 8 && format == 8 && bounds[0] == 0 && bounds[1] == 0 &&
-                from[2] <= bounds[2] && x + (end - first) <= bounds[3] &&
-                stride >= bounds[3])
+            if (bits == 8 && format == BMapFormat_Mask8 && bounds[0] == 0 &&
+                bounds[1] == 0 && from[2] <= bounds[2] &&
+                x + (end - first) <= bounds[3] && stride >= bounds[3])
                 memcpy(&pixels, bitmap + Bitmap_pixels, sizeof pixels);
         }
     }
@@ -350,8 +447,8 @@ static uint32_t copy_faded(uint32_t graphics, const void *next, uint32_t cache,
     uint8_t saved_mode = ctx[GraphicsContext_mode];
     if (saved_mode == 0x23)
         GraphicsContext_SetDrawMode(ctx, GraphicsDrawMode_Text);
-    uint32_t result = rv_hook_next(next, graphics, cache, (uintptr_t)from,
-                                   (uintptr_t)to, alpha, mode);
+    uint32_t result =
+        copy_line(graphics, cache, (uintptr_t)from, (uintptr_t)to, next, alpha, mode);
     if (saved_mode == 0x23)
         GraphicsContext_SetDrawMode(ctx, saved_mode);
     if (pixels)
@@ -364,8 +461,12 @@ static uint32_t draw_marquee(uint32_t view, uint32_t text, uint32_t style,
 {
     uint8_t *native = (void *)(uintptr_t)view;
     const char *logical = (const void *)(uintptr_t)text;
-    observe(logical);
-    struct marquee_draw draw = {.graphics = view + TextView_context};
+    int candidate = observe(logical);
+    struct marquee_draw draw, *old = scrolling;
+    draw.graphics = view + TextView_context;
+    char visual[FIELD_BYTES];
+    scrolling =
+        candidate && emoji_prepare(&draw.line, logical, visual, labels) ? &draw : NULL;
     struct marquee_draw *previous = rtl_marquee;
     rtl_marquee = NULL;
 
@@ -375,6 +476,7 @@ static uint32_t draw_marquee(uint32_t view, uint32_t text, uint32_t style,
         rtl_marquee = &draw;
     }
     uint32_t result = rv_hook_next(next, view, text, style, 0, 0, 0);
+    scrolling = old;
     rtl_marquee = previous;
     return result;
 }
@@ -387,7 +489,7 @@ static uint32_t blit_marquee(uint32_t graphics, uint32_t cache, uint32_t source,
                              uint32_t mode)
 {
     if (!rtl_marquee || rtl_marquee->graphics != graphics)
-        return rv_hook_next(next, graphics, cache, source, destination, alpha, mode);
+        return copy_line(graphics, cache, source, destination, next, alpha, mode);
 
     const int32_t *bounds =
         (const void *)(uintptr_t)(cache + MarqueeLine_cache_bounds - MarqueeLine_cache);
@@ -403,8 +505,7 @@ static uint32_t blit_marquee(uint32_t graphics, uint32_t cache, uint32_t source,
             int32_t slice[4] = {src[0], start, src[2], start + view_width};
             return copy_faded(graphics, next, cache, slice, dst, dst[1], alpha, mode);
         }
-        return rv_hook_next(next, graphics, cache, source, destination, alpha,
-                            mode);
+        return copy_line(graphics, cache, source, destination, next, alpha, mode);
     }
     int32_t cache_axis = bounds[1] + bounds[3];
     int32_t view_axis = rtl_marquee->bounds[1] + rtl_marquee->bounds[3];
@@ -427,8 +528,8 @@ static uint32_t blit_marquee(uint32_t graphics, uint32_t cache, uint32_t source,
     }
     if (from[1] >= from[3])
         return 0;
-    return copy_faded(graphics, next, cache, from, to, rtl_marquee->bounds[1],
-                      alpha, mode);
+    return copy_faded(graphics, next, cache, from, to, rtl_marquee->bounds[1], alpha,
+                      mode);
 }
 
 static int supports(const char *script)
@@ -438,7 +539,25 @@ static int supports(const char *script)
 
 static const struct scripts_service service = {supports};
 
+static uint32_t list_property(uintptr_t model, uint32_t type, uint32_t property,
+                              uint32_t row, const void *next, uintptr_t *out)
+{
+    uint32_t result = rv_hook_next(next, model, type, property, row, (uintptr_t)out, 0);
+    if (result && type == Property_String && (int32_t)row >= 0)
+        list_observe(self, (void *)model, property, row);
+    return result;
+}
+
+static uint32_t list_destroy(uintptr_t model, const void *next)
+{
+    list_forget(self, (void *)model);
+    return rv_hook_next(next, model, 0, 0, 0, 0, 0);
+}
+
 static const struct rv_hook hooks[] = {
+    RV_HOOK_FILTER(RV_SITE_MediaListSelection_IndexedProperty_slot, list_property),
+    RV_HOOK_FILTER(RV_SITE_MediaListSelection_Destroy_slot, list_destroy),
+    RV_HOOK_FILTER(RV_SITE_MediaListSelection_Destroy_call, list_destroy),
     RV_HOOK_FILTER(RV_SITE_TextView_DrawString_entry, draw_text),
     RV_HOOK_FILTER(RV_SITE_MarqueeTextView_SetText_GetUtf8_call, set_marquee_text),
     RV_HOOK_FILTER(RV_SITE_MarqueeTextView_Draw_slot, draw_marquee),
@@ -450,15 +569,52 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_ScalableFont_RenderGlyph_slot, font_glyphs_render),
 };
 
+static const rv_text_id styles[] = {
+    [EMOJI_COLOUR] = RV_TEXT(colour),
+    [EMOJI_FLAT] = RV_TEXT(flat),
+    [EMOJI_MONO] = RV_TEXT(monochrome),
+    [EMOJI_OFF] = RV_TEXT_STOCK(off),
+};
+static const rv_text_id captions[] = {
+    [EMOJI_COLOUR] = RV_TEXT(full_colour),
+    [EMOJI_FLAT] = RV_TEXT(flat_colour),
+    [EMOJI_MONO] = RV_TEXT(text_colour),
+    [EMOJI_OFF] = RV_TEXT(original),
+};
+static const struct rv_setting settings[] = {
+    RV_SETTING_CHOICE(KEY_EMOJI, RV_TEXT(emoji), EMOJI_COLOUR, styles,
+                      .captions = captions),
+};
+static const struct rv_menu_entry entries[] = {
+    RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_LANGUAGE,
+                  RV_ROW_SETTING(RV_TEXT(emoji), KEY_EMOJI),
+                  .pane = RV_PANE(.caption_setting = KEY_EMOJI,
+                                  .bitmap = RV_BITMAP("settings-emoji")),
+                  .host = "appearance", .host_screen = "appearance",
+                  .host_after = "font"),
+};
+
+static void change_style(uint16_t key)
+{
+    (void)key;
+    list_forget(self, NULL);
+    emoji_mode(self, rv_setting_get_int(self, KEY_EMOJI));
+    rv_ui_redraw(self);
+}
+
 static const struct rv_descriptor descriptor = {
     .size = sizeof descriptor,
     RV_HOOKS(hooks),
+    RV_SETTINGS(settings),
+    RV_ENTRIES(entries),
+    .setting_changed = change_style,
     .service = &service,
 };
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     self = handle;
+    emoji_mode(self, EMOJI_OFF);
     /* The timer runs after boot. Seeing a supported script before the
      * chosen language is known arms it again. */
     arm(1);

@@ -23,7 +23,7 @@ Vendor control requests to the device (IN bmRequestType 0xC0, OUT 0x40), all lit
 | 0xDE FAULT | OUT | kind / 0 | at the next UI timer tick: 1 undefined instruction, 2 Runtime_Abort, 3 data abort (a read of MMU_UNMAPPED_ADDRESS) |
 | 0xDF RESET | OUT | 0 / 0 | warm reset (WarmBootMode_None) about 50 ms after the reply |
 | 0xE0 FLUSH | OUT | mode / delay | at the next UI timer tick, stores the next sequence number and flushes the settings. Mode 1 then resets: `delay` × 100 µs after the flush began (from an IRQ, so possibly during the write), or as soon as it returns when `delay` is 0 |
-| 0xE1 TIME_SITE | OUT | site id low / high | at the next UI timer tick, puts a timing filter in front of every handler on the core site (RV_SITE_* id), up to 8 sites; 0 removes them all. A site that takes no filter, or whose exclusive handler is bound, is not timed |
+| 0xE1 TIME_SITE | OUT | site id low / high | at the next UI timer tick, puts a timing filter in front of every handler on the core site (RV_SITE_* id), up to 8 sites; 0 removes them all. A site that takes no filter, or whose exclusive handler is bound, is not timed. `IRQ_Dispatch_entry` is not timed |
 | 0xE2 TIMINGS | IN | 0 / 0 | {count}, then count × {site id, calls, total, minimum, maximum µs} |
 | 0xE3 EVENTS | OUT | ring entries / 0 | at the next UI timer tick, starts the event log; 0 stops and frees it |
 | 0xE4 EVENT_LOG | IN | 0 / 0 | {count, dropped since the last drain}, then count × {µs, kind, argument}: the core's rv_trace_kind events, 0x100 disk controller powered (argument 1) or off (0), 0x101 the audio output queue's underrun count changed (argument the count; one per output buffer filled with silence). The disk and underrun state is polled every 50 ms; a powered controller does not mean a spinning disk |
@@ -32,7 +32,7 @@ Vendor control requests to the device (IN bmRequestType 0xC0, OUT 0x40), all lit
 | 0xE7 EXTENSION_RESULT | IN | 0 / 0 | {state (0 none, 1 pending, 2 done), rv_result} |
 | 0xE8 DISK_MODE | OUT | 1 on, 0 off / 0 | at the next UI timer tick, sets Disk Mode as Settings > USB Debug does. While on, a connected computer can mount the iPod |
 
-INFO: "RVUD", protocol version u16 (2), pad, firmware id, core build, maximum transfer, display pipe base, Apple heap total and free bytes, address of the core's extension list head, u16 offsets of next, owner, file (the extension id), live, peak and failure in a core extension record, the clock rate in Hz, the address of EXTENSION's name buffer, then flags. Bit 0 is set while a connected computer can mount the iPod: Disk Mode is on, or another extension holds the disk client's yield.
+INFO: "RVUD", protocol version u16 (2), pad, firmware id, core build, maximum transfer, display pipe base, Apple heap total and free bytes, address of the core's extension list head, u16 offsets of next, owner, file (the extension id), live, peak and failure in a core extension record, the clock rate in Hz, the address of EXTENSION's name buffer, then flags. Bit 0 is set while USB Debug does not keep the disk on the iPod: Disk Mode is on, a computer had the disk when Disk Mode was turned off, or another extension holds the disk.
 
 ## Host sequencing
 
