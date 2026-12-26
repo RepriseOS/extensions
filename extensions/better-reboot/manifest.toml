@@ -1,13 +1,13 @@
-id = "resume-on-restart"
-name = "Resume on Restart"
-description = "Brings the song and its queue back, paused, after a restart or an empty battery."
-version = "0.7.2"
+id = "better-reboot"
+name = "Better Reboot"
+description = "Restarts the iPod without a noise: the music fades out, and the song and its queue come back, paused. Also after an empty battery."
+version = "0.10.1"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
 api = "2.12"
 stability = "alpha"
-category = "media"
+category = "system"
 
 [[module]]
 name = "main"
@@ -32,6 +32,11 @@ kind = "call"
 argc = 2
 
 [[asset]]
-name = "settings-resume-on-restart"
-file = "assets/settings-resume-on-restart.png"
+name = "settings-better-reboot"
+file = "assets/settings-better-reboot.png"
 kind = "icon"
+
+[[asset]]
+name = "home"
+file = "assets/home.png"
+kind = "picture"

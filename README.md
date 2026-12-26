@@ -33,7 +33,6 @@ Every effect except Balance and Channels uses the included [DSP library](extensi
 | [Playback Log](extensions/playback-log/) | Records listening history for scrobbling and optional detailed reports. |
 | [Playback Queue](extensions/playback-queue/) | Adds Play Next, Play Last and an Up Next screen to edit the queue. |
 | [Progress Indicator](extensions/progress-indicator/) | Shows a half-filled status circle for partially played podcasts and iTunes U items. |
-| [Resume on Restart](extensions/resume-on-restart/) | Brings the song and its queue back, paused, after a restart or an empty battery. |
 | [Sleep Timer](extensions/sleep-timer/) | Sets Apple's sleep timer from the Now Playing context menu and shows the minutes left in Now Playing. |
 
 ## Codecs
@@ -54,6 +53,7 @@ Every codec uses the included [Codec library](extensions/codec/).
 | --- | --- |
 | [Appearance](extensions/appearance/) | Adds Dark Mode with Auto, accent colours and themes from `/Reprise/Themes` that recolour the screens and replace the artwork. |
 | [Battery Percentage](extensions/battery-percentage/) | Shows the battery charge percentage beside the status bar battery icon. |
+| [Better Reboot](extensions/better-reboot/) | Restarts the iPod without a noise, from the menu or with Menu and Center, and brings the song and its queue back, paused. Also after an empty battery. |
 | [Clicker Modes](extensions/clicker-modes/) | Lets Settings > Clicker choose the speaker, the headphones, both or off. |
 | [Extensions](extensions/extension-management/) | Lists the installed extensions in Settings > Extensions with their state and memory. Turns them on or off for the next boot. It also shows how the iPod's memory is used. |
 | [Firmware Fixes](extensions/firmware-fixes/) | Fixes bugs and slowdowns in Apple's firmware. Long AAC and Apple Lossless files play to the end. Seeks in them are fast. Waking from the idle clock lights the screen once Now Playing is back. |

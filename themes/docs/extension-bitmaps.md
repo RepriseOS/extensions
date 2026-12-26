@@ -24,6 +24,8 @@ Regenerate this page with `python3 tools/extension_bitmaps_doc.py`.
 | `balance` | `settings-balance` | 78x121 | mask8 | - | yes |
 | `bass-enhancement` | `settings-bass-enhancement` | 78x121 | mask8 | - | yes |
 | `battery-percentage` | `settings-battery-percentage` | 78x121 | mask8 | - | yes |
+| `better-reboot` | `home` | 119x119 | bgra8888 | - | no |
+| `better-reboot` | `settings-better-reboot` | 78x121 | mask8 | - | yes |
 | `channels` | `settings-channels` | 78x121 | mask8 | - | yes |
 | `compressor` | `settings-compressor` | 78x121 | mask8 | - | yes |
 | `crossfeed` | `settings-crossfeed` | 78x121 | mask8 | - | yes |
@@ -47,7 +49,6 @@ Regenerate this page with `python3 tools/extension_bitmaps_doc.py`.
 | `reprise` | `games` | 78x121 | mask8 | - | yes |
 | `reprise` | `repriseos` | 78x121 | mask8 | - | yes |
 | `reprise` | `themes` | 78x121 | mask8 | - | yes |
-| `resume-on-restart` | `settings-resume-on-restart` | 78x121 | mask8 | - | yes |
 | `scripts` | `settings-emoji` | 78x121 | mask8 | - | yes |
 | `sleep-timer` | `moon` | 11x11 | mask8 | - | no |
 | `sound-menu` | `settings-sound` | 78x121 | mask8 | - | yes |

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #pragma once
 
-/* A small iPod for the tests of Resume on Restart: its library, player, mixer and
+/* A small iPod for the tests of Better Reboot: its library, player, mixer and
  * timers, as far as the extension can tell them from Apple's. */
 
 #include <assert.h>
@@ -492,11 +492,14 @@ static void run(uint32_t ms)
 /* The hooks. */
 static const struct rv_descriptor *extension;
 static const char apple[] = "what the OS does itself";
+__attribute__((unused)) static const char property[] = "and for a property";
 static uint32_t passed_on, passed[2];
 
 uint32_t(rv_hook_next)(const void *next, uint32_t a, uint32_t b, uint32_t c, uint32_t d,
                        uint32_t e, uint32_t f)
 {
+    if (next == property) /* Settings answers for the menus, with four words */
+        return 0x4321;
     assert(next == apple && !c && !d && !e && !f);
     passed[0] = a;
     passed[1] = b;

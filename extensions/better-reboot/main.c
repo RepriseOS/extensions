@@ -1,21 +1,28 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* Resume on Restart. The OS starts without a song. This extension keeps the queue,
- * the song and the position in two files and brings them back, paused, once the
- * iPod has started.
+/* Better Reboot. A restart, with Menu and Center or from the menu, goes easy on the
+ * ears: the music fades out under a spinner on the darkened screen, and what makes a noise
+ * when a reset cuts it off is turned off before.
+ *
+ * The OS starts without a song. This extension keeps the queue, the song and the position
+ * in two files and brings them back, paused, once the iPod has started.
  *
  * A song is only saved while a restart is near, and forgotten once it is not:
  *
  * - Menu and Center are held. The hardware restarts the iPod after some seconds,
  *   without a warning. The menus do not get to know of the two buttons. The song is
- *   saved soon after they are down. Only then does the music fade out, under a spinner
- *   on the darkened screen that would stand still during the save.
+ *   saved soon after they are down. Only then do the fade and the spinner begin, which
+ *   would stand still during the save.
+ * - Restart iPod was chosen.
  * - The iPod falls asleep. Its battery may be empty before somebody wakes it.
  * - The battery is almost empty while the music plays. */
 
+#include "quiet.h"
 #include "state.h"
 #include "veil.h"
 #include "../shared/fade.h"
+#include "../shared/home_caption.h"
+#include "../shared/home_icon.h"
 #include "rv_media.h"
 #include "rv_menus.h"
 #include "rv_sites.h"
@@ -34,18 +41,20 @@ enum {
     DISK_LINGERS = 1000, /* ms after a save, as there */
 };
 
-enum { RESUME = 1 }; /* the setting */
+enum { ON_MAIN_MENU = 2 }; /* the setting */
 
 rv_extension_handle self;
 
-/* UI task. Runs while the setting is on. */
+/* UI task. */
 static struct rv_timer *timer;
 
 static uint8_t starting; /* the saved song has not come back yet */
 static uint8_t settled;  /* polls since the menus are there */
 
+static uint8_t chosen; /* Restart iPod was */
+
 /* Why a song is saved. */
-static uint8_t pressed; /* the buttons are down */
+static uint8_t pressed; /* the buttons are down, or as good as */
 static uint8_t asleep;  /* the iPod is, or about to be */
 static uint8_t low;     /* the battery is */
 
@@ -108,6 +117,18 @@ static void end_sound(void)
     rv_timer_cancel(self, &sound);
     fall = NO_FALL;
     fade_end();
+}
+
+/* What was written a moment ago reaches the storage. */
+static void flush_storage(void)
+{
+    uint32_t access[VolumeAccess_bytes / 4];
+    VolumeAccess_Init(access, 0);
+    void *volume = FileVolumeRef_GetFileSystem(access, 1);
+    typedef int (*flush)(void *volume);
+    if (volume)
+        RV_FIELD(*(void **)volume, FatVolume_flush_method, flush)(volume);
+    VolumeAccess_Destroy(access);
 }
 
 /* The position can be an old one until the song runs, so it has to move twice. */
@@ -200,8 +221,9 @@ static void on_poll(void *arg)
     if (!ready()) {
         end_sound();
         veil_hide();
+        quiet_end();
         release_disk();
-        settled = 0;
+        settled = chosen = 0;
         return;
     }
     if (starting || sound) {
@@ -220,49 +242,65 @@ static void on_poll(void *arg)
         fall = FALLEN;
         return;
     }
-    if (fall == FALLEN) /* and the audio task has ended the output */
-        end_sound();
     uint32_t down = RV_FIELD(WheelState, WheelState_buttons, volatile uint32_t);
-    int restart = (down & RESTART_BUTTONS) == RESTART_BUTTONS;
+    int restart = chosen || (down & RESTART_BUTTONS) == RESTART_BUTTONS;
+    if (fall == FALLEN) { /* and the audio task has ended the output */
+        end_sound();
+        if (restart)
+            quiet_start();
+    }
+    if (chosen && quiet_is_done()) {
+        flush_storage();
+        TaskMessage_PostKind4(); /* as RepriseOS does before a reset */
+        ResetSocAndWait();
+        return;
+    }
     if (!restart && pressed) {
         pressed = 0;
         veil_hide();
+        quiet_end();
     }
     if (RV_FIELD(PowerController_Instance, PowerController_clicks_enabled, uint8_t))
         asleep = 0; /* somebody uses the iPod */
     look_at_battery();
-    int wanted = (restart && !pressed) || due;
-    if (!wanted && (pressed || asleep || low || !state_is_there())) {
-        release_disk();
-        return;
+    int begins = restart && !pressed, saves = begins || due;
+    int forgets = !saves && state_is_there() && !pressed && !asleep && !low;
+    if (saves || forgets) {
+        if (!disk_held) {
+            hold_disk();
+            return;
+        }
+        if (saves)
+            save();
+        else
+            state_forget();
+        void *browser = RV_FIELD(App, App_browser, void *);
+        if (begins && chosen && browser) /* play counts, settings, all the rest */
+            System_SaveAll(browser);
     }
-    if (!disk_held) {
-        hold_disk();
-        return;
-    }
-    if (wanted)
-        save();
-    else
-        state_forget();
-    release_disk();
     due = 0;
-    if (restart && !pressed) {
-        /* From here on the music pauses, whatever the buttons do. */
-        pressed = 1;
-        fall = FALLING;
-        veil_show(rv_text(self, RV_TEXT(keep_holding)));
-        fade_fall(FALL_MS);
-        /* The next poll was due since this one began, and the save may have taken as
-         * long. It would pause the music at once. */
-        start_timer();
+    if (!begins) {
+        if (!chosen)
+            release_disk();
+        return;
     }
+    /* From here on the music pauses, whatever the buttons do. */
+    pressed = 1;
+    fall = FALLING;
+    veil_show(chosen ? NULL : rv_text(self, RV_TEXT(keep_holding)));
+    fade_fall(FALL_MS);
+    if (!chosen)
+        release_disk();
+    /* The next poll was due since this one began, and the save may have taken as
+     * long. It would pause the music at once. */
+    start_timer();
 }
 
 /* The OS pauses the music right after this and sleeps, or comes back after a second as
  * long as somebody holds the disk. */
 static uint32_t on_falling_asleep(const void *next)
 {
-    if (timer && !starting && !sound && !asleep && ready()) {
+    if (!starting && !sound && !asleep && ready()) {
         hold_disk();
         save();
         release_disk();
@@ -289,7 +327,7 @@ static void let_go_of_all_buttons(void)
 static uint32_t on_button(uint32_t key, uint32_t down, const void *next)
 {
     uint32_t all = RV_FIELD(WheelState, WheelState_buttons, volatile uint32_t);
-    if (timer && down && all == RESTART_BUTTONS) {
+    if (down && all == RESTART_BUTTONS) {
         let_go_of_all_buttons();
         unheard = RESTART_BUTTONS;
         return 0;
@@ -309,33 +347,60 @@ static uint32_t on_button(uint32_t key, uint32_t down, const void *next)
 static uint32_t on_deep_sleep(uint32_t mode, const void *next)
 {
     uint32_t woken_by = rv_hook_next(next, mode, 0, 0, 0, 0, 0);
-    if (timer)
-        start_timer();
+    start_timer();
     return woken_by;
 }
 
+/* The core calls this once everything has loaded. */
 static void setting_changed(uint16_t key)
 {
     (void)key;
-    int on = rv_setting_get_int(self, RESUME);
-    if (on) {
+    if (!timer)
         start_timer();
-    } else {
-        rv_timer_cancel(self, &timer);
-        end_sound();
-        veil_hide();
-        if (ready()) {
-            hold_disk();
-            state_forget();
-        }
-        release_disk();
-    }
+}
+
+/* Restart iPod. The storage gets a whole period to start up. */
+static void on_restart(const struct rv_context *ctx)
+{
+    (void)ctx;
+    if (chosen || !ready())
+        return;
+    chosen = 1;
+    hold_disk();
+    start_timer();
+}
+
+/* The arrows of Apple's sync screen, where that has them. */
+static const struct home_icon arrows = {
+    .symbol = RES_DiskModeImage_SyncArrow1,
+    .side = 76,
+    .left = 21,
+    .top = 19,
+    .mark = 5,
+};
+
+static uint32_t on_property(void *model, uint32_t type, uint32_t property,
+                            uintptr_t *out, const void *next)
+{
+    uint32_t found =
+        rv_hook_next(next, (uint32_t)model, type, property, (uint32_t)out, 0, 0);
+    if (found)
+        home_icon_draw(&arrows, type, out);
+    return found;
+}
+
+static uint32_t on_draw_text(void *view, const char *text, void *argument,
+                             const void *next)
+{
+    static const rv_text_id caption = RV_TEXT(caption, home);
+    return home_caption_draw(&caption, 1, view, text, argument, next);
 }
 
 static void unload(void)
 {
     end_sound();
     veil_hide();
+    quiet_end();
     release_disk();
 }
 
@@ -343,17 +408,23 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_RAW_SITE(0), on_falling_asleep), /* falling_asleep */
     RV_HOOK_FILTER(RV_RAW_SITE(1), on_button),         /* button */
     RV_HOOK_FILTER(RV_SITE_Sleep_Request_call, on_deep_sleep),
+    RV_HOOK_FILTER(RV_SITE_Settings_Property_slot, on_property),
+    RV_HOOK_FILTER(RV_SITE_MarqueeTextView_Draw_slot, on_draw_text),
 };
 
 static const struct rv_setting settings[] = {
-    RV_SETTING_BOOL(RESUME, RV_TEXT(resume_song), 1),
+    RV_SETTING_BOOL(ON_MAIN_MENU, 0, 0),
 };
 
 static const struct rv_menu_entry entries[] = {
-    RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_REPEAT,
-                  RV_ROW_SETTING(RV_TEXT(resume_song), RESUME),
+    RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_LEGAL,
+                  RV_ROW_ACTION(RV_TEXT(restart), on_restart),
                   .pane = RV_PANE(.caption = RV_TEXT(caption, settings),
-                                  .bitmap = RV_BITMAP("settings-resume-on-restart"))),
+                                  .bitmap = RV_BITMAP("settings-better-reboot"))),
+    RV_MENU_ENTRY(RV_MENU_MAIN, 0, RV_ROW_ACTION(RV_TEXT(restart), on_restart),
+                  .shown_by = ON_MAIN_MENU,
+                  .pane = RV_PANE(.caption = RV_TEXT(caption, home),
+                                  .bitmap = RV_BITMAP("home"))),
 };
 
 static const struct rv_descriptor descriptor = {

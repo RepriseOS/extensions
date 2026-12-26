@@ -188,7 +188,10 @@ void veil_show(const char *text)
     if (!sheet)
         return;
     text_cover = (uint8_t *)(sheet + WIDTH * HEIGHT);
-    write_text(text);
+    if (text)
+        write_text(text);
+    else
+        memset(text_cover, 0, WIDTH * TEXT_HEIGHT);
     age = 0;
     order = ORDER;
     timer = rv_timer_start(self, TICK_MS, 1, on_tick, NULL);

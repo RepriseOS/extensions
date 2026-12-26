@@ -8,7 +8,7 @@ extern rv_extension_handle self;
  * that the menus only use while they slide. What is below goes on undisturbed.
  * UI task. */
 
-/* `text` goes below the spinner, in the font of the title bar. Does nothing when it
- * is there already, or when memory is short. */
+/* `text` goes below the spinner, in the font of the title bar; NULL for none. Does
+ * nothing when it is there already, or when memory is short. */
 void veil_show(const char *text);
 void veil_hide(void);

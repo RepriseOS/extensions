@@ -230,7 +230,7 @@ repo = "DrRetroMod/lock-screen"
 [skip]
 repo = "matteosandrin/ipod-skip"
 
-[resume-on-restart]
+[better-reboot]
 repo = "RepriseOS/repriseos-extensions"
-path = "extensions/resume-on-restart"
-tag_prefix = "resume-on-restart/v"
+path = "extensions/better-reboot"
+tag_prefix = "better-reboot/v"

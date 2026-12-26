@@ -2,12 +2,12 @@
 SDK ?= ../osos-lab/rvx-sdk
 OUT ?= build
 extensions := album-artists appearance balance bass-enhancement battery-percentage \
-              channels chapter-marks chapter-menu clicker-modes codec compressor \
+              better-reboot channels chapter-marks chapter-menu clicker-modes codec compressor \
               cover-grid crossfeed dsp equalizer eu-volume-limit extension-management \
               fatigue-reduction file-info firmware-fixes flac folder-sync hires-wav homebrew \
               iap-auth-bypass iap2 languages library-sorting \
               music-recap night-shift opus playback-log playback-queue progress-indicator \
-              resume-on-restart scripts sleep-timer sound-menu surround usb-audio-in usb-debug vorbis \
+              scripts sleep-timer sound-menu surround usb-audio-in usb-debug vorbis \
               wavpack
 
 .PHONY: all $(extensions)
@@ -36,6 +36,7 @@ check: check-credits
 	$(PYTHON) extensions/balance/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/bass-enhancement/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/battery-percentage/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/better-reboot/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/channels/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/codec/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/compressor/tests/run.py "$(abspath $(SDK))"
@@ -55,7 +56,6 @@ check: check-credits
 	$(PYTHON) extensions/scripts/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/surround/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/progress-indicator/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/resume-on-restart/tests/run.py "$(abspath $(SDK))"
 	@mkdir -p "$(OUT)"
 	$(CC) $(TEST_FLAGS) $(call text_flags,night-shift) -Iextensions/shared \
 	    extensions/night-shift/test.c -o "$(OUT)/test-night-shift"

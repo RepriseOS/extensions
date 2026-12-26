@@ -3,6 +3,7 @@
 #include <sys/mman.h>
 #include "../../shared/test_ipod.h"
 #include "rv_menus.h"
+#include "../chip.h"
 
 enum { SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE };
 
@@ -68,7 +69,7 @@ enum {
     PIPE(DisplayPipe_slot0 + LAYER * DisplayPipe_slot_step + DisplaySlot_##field)
 #define SHOWN (PIPE(DisplayPipe_control) & DisplayLayerEnable_Layer3)
 
-static int frames, no_font;
+static int frames, no_font, icons_asked, fonts_set;
 static uint8_t petals[6][BMap_payload + 13 * 8];
 
 void *DisplayPipe_Get(void)
@@ -87,9 +88,13 @@ void *UI_GetResourceService(void)
     return petals;
 }
 
-/* Every spoke is a full rectangle here. */
+/* Every spoke is a full rectangle here, and the icons of the home screen are missing. */
 void *ResourceService_GetBitmap(void *service, uint32_t id)
 {
+    if (id == RES_DiskModeImage_SyncIcon || id == RES_DiskModeImage_SyncArrow1) {
+        icons_asked++;
+        return NULL;
+    }
     static const uint8_t sizes[][2] = {{3, 12}, {9, 13}, {12, 9},
                                        {12, 3}, {12, 9}, {9, 13}};
     assert(service == petals && id >= RES_BigDaisyPetal0 && id <= RES_BigDaisyPetal5);
@@ -145,6 +150,12 @@ void GraphicsContext_Destroy(void *context)
 void GraphicsContext_SetFont(void *context, const uint32_t *font)
 {
     assert(context && font[0] == 7);
+    fonts_set++;
+}
+
+uint32_t(rv_ui_stock_view)(uint32_t id)
+{
+    return id;
 }
 
 void GraphicsContext_SetColor(void *context, const uint8_t *rgba)
@@ -303,6 +314,99 @@ static uint32_t large_writes(void)
     return file ? writes[file - files] : 0;
 }
 
+/* The audio chip. A reset, or a cut of its power, while it is on makes a noise. */
+static int chip_is_off, chip_calls;
+static uint32_t chip_since;
+
+int AudioCodec_SetPowerMode(uint32_t mode)
+{
+    assert(mode == ChipPower_Down || mode == ChipPower_Up);
+    assert(chip_is_off == (mode == ChipPower_Up)); /* as the OS does it, in turns */
+    if (mode == ChipPower_Down) {
+        assert(STATE != PLAYING && now >= silent_from); /* nothing to cut off */
+        for (uint32_t ms = 0; ms < 150; ms += STEP)
+            step();
+    }
+    chip_is_off = mode == ChipPower_Down;
+    chip_since = now;
+    chip_calls++;
+    return 0;
+}
+
+/* The supply of the dock, which makes a noise when it is cut off or goes down too fast. */
+static uint32_t dock, dock_since;
+
+void PMU_SetHcldo(uint32_t millivolts)
+{
+    assert(chip_is_off && millivolts >= 900 && millivolts < dock);
+    assert(dock - millivolts <= 300 && now - dock_since >= 95);
+    dock = millivolts;
+    dock_since = now;
+}
+
+int Accessory_SetPowerMode(int state)
+{
+    assert(state == 1 || state == 2);
+    assert(state == 2 || (dock == 900 && now - dock_since >= 1900));
+    dock = state == 2 ? 3300 : 0;
+    dock_since = now;
+    return 0;
+}
+
+/* A restart from the menu: Apple's save of everything, and the reset. */
+static int saves, flushes, resets, posts;
+
+void System_SaveAll(void *of)
+{
+    assert(of == browser && held && now - held_since >= 400 && !locked);
+    assert(STATE == PLAYING ? !SHOWN : 1); /* the spinner would stand still */
+    for (uint32_t ms = 0; ms < 300; ms += STEP)
+        step();
+    saves++;
+}
+
+void *VolumeAccess_Init(void *access, uint32_t index)
+{
+    assert(access && !index);
+    return access;
+}
+
+void *VolumeAccess_Destroy(void *access)
+{
+    return access;
+}
+
+static int flush(void *volume)
+{
+    assert(volume && held);
+    flushes++;
+    return 0;
+}
+
+void *FileVolumeRef_GetFileSystem(void *ref, int one)
+{
+    static void *methods[FatVolume_flush_method / sizeof(void *) + 1];
+    static void *volume = methods;
+    assert(ref && one == 1);
+    *(int (**)(void *))((uint8_t *)methods + FatVolume_flush_method) = flush;
+    return &volume;
+}
+
+void TaskMessage_PostKind4(void)
+{
+    posts++;
+}
+
+/* On the iPod it does not come back from here. */
+void ResetSocAndWait(void)
+{
+    if (resets)
+        return;
+    assert(saves == 1 && flushes == 1 && posts == 1 && chip_is_off && SHOWN);
+    assert(!dock || timers_fail_from >= 0);
+    resets++;
+}
+
 /* The buttons on their way to the menus. A button that goes down is ignored, and so is
  * letting it go, within a tenth of a second after another one. For the others there is one
  * timer, and the last one down has it. The menus act on a button that is held and on one
@@ -367,14 +471,7 @@ static const char *acted(void)
 /* The extension. */
 static const char *path;
 static void *module;
-static int32_t switched_on;
 static const char *on_ipod; /* the songs */
-
-int32_t(rv_setting_get_int)(rv_extension_handle handle, uint16_t key)
-{
-    assert(handle && key == 1);
-    return switched_on;
-}
 
 /* The iPod starts. Only the files are left of what was, and the power may have
  * gone at any time before. */
@@ -402,7 +499,10 @@ static void start_ipod(void)
     memset((void *)DISPLAY_PIPE_BASE, 0, 4096);
     PIPE(DisplayPipe_control) = APPLES_LAYERS;
     PIPE(DisplayPipe_order) = SCREEN_FIRST;
-    frames = no_font = 0;
+    dock = 3300;
+    dock_since = 0;
+    frames = no_font = icons_asked = 0;
+    chip_is_off = chip_calls = saves = flushes = resets = posts = 0;
     written = NULL;
     now = began = started_at = old_position = paused_at = silent_from = 0;
     sound_after = 300;
@@ -438,7 +538,8 @@ static void restart(void)
 {
     start_ipod();
     run(5 * SECOND);
-    assert(!loudest && mixer.level == FULL && !held && !blocks);
+    assert(!loudest && mixer.level == FULL && !held && !blocks && !chip_calls);
+    assert(dock == 3300);
 }
 
 static void fresh(const char *letters)
@@ -446,7 +547,6 @@ static void fresh(const char *letters)
     memset(files, 0, sizeof files);
     memset(writes, 0, sizeof writes);
     on_ipod = letters;
-    switched_on = 1;
     start_ipod();
     run(5 * SECOND);
     assert(!starts && !held && !small_writes());
@@ -669,7 +769,7 @@ static void test_the_fade_before_a_restart(void)
         run(400);
         assert(!loudest);
         run(SECOND);
-        assert(mixer.level == FULL && timers_running() == 2); /* and the spinner's */
+        assert(mixer.level == FULL && timers_running() == 3); /* spinner and dock */
     }
 
     /* Let go in the middle of it, the music pauses all the same. */
@@ -683,26 +783,18 @@ static void test_the_fade_before_a_restart(void)
     restart();
     assert(!starts);
 
-    /* A computer comes in the middle of it, or the switch is turned off. */
-    for (int off = 0; off < 2; off++) {
-        fresh("abcdef");
-        play("abcdef", 0, 2, 83 * SECOND);
-        BUTTONS = WheelButton_Menu | WheelButton_Center;
-        while (mixer.level == FULL)
-            run(STEP);
-        BUTTONS = 0;
-        if (off) {
-            switched_on = 0;
-            extension->setting_changed(1);
-        } else {
-            give_disk();
-        }
-        assert(mixer.level == FULL && !held);
-        if (!off)
-            take_disk_back();
-        play("abcdef", 0, 2, 10 * SECOND);
-        assert(STATE == PLAYING && mixer.level == FULL && !held);
-    }
+    /* A computer comes in the middle of it. */
+    fresh("abcdef");
+    play("abcdef", 0, 2, 83 * SECOND);
+    BUTTONS = WheelButton_Menu | WheelButton_Center;
+    while (mixer.level == FULL)
+        run(STEP);
+    BUTTONS = 0;
+    give_disk();
+    assert(mixer.level == FULL && !held);
+    take_disk_back();
+    play("abcdef", 0, 2, 10 * SECOND);
+    assert(STATE == PLAYING && mixer.level == FULL && !held);
 
     /* A computer comes in the middle of it, and there was no music at all. */
     fresh("abcdef");
@@ -866,7 +958,7 @@ static void test_the_text(void)
 
 static void test_the_screen_is_given_back(void)
 {
-    enum { COMPUTER, SWITCH, UNLOAD, WAYS };
+    enum { COMPUTER, UNLOAD, WAYS };
 
     for (int way = 0; way < WAYS; way++) {
         fresh("abcdef");
@@ -875,10 +967,6 @@ static void test_the_screen_is_given_back(void)
         sheet();
         if (way == COMPUTER) {
             give_disk();
-        } else if (way == SWITCH) {
-            switched_on = 0;
-            extension->setting_changed(1);
-            run(200);
         } else {
             extension->unload();
         }
@@ -1013,13 +1101,6 @@ static void test_the_buttons_alone(void)
     assert(strchr(acted(), 'n'));
     hold_down(0, 700);
     acted();
-    /* Turned off, everything is as without the extension. */
-    switched_on = 0;
-    extension->setting_changed(1);
-    hold_down(M, 100);
-    hold_down(M | C, 700);
-    hold_down(0, 700);
-    assert(!strcmp(acted(), "Cm"));
 }
 
 /* A game knows of the first button already. It does not get to know that either is let go,
@@ -1123,16 +1204,6 @@ static void test_sleep(void)
     restart();
     assert_back(2, "abcdef");
     assert(started_at == position);
-
-    /* Turned off, it does not hold the iPod up. */
-    fresh("abcdef");
-    play("abcdef", 0, 2, 83 * SECOND);
-    switched_on = 0;
-    extension->setting_changed(1);
-    run(3 * SECOND);
-    int holds_before = holds;
-    fall_asleep();
-    assert(!small_writes() && holds == holds_before);
 
     /* Without a song there is nothing to save, nor anything older. */
     fresh("abcdef");
@@ -1359,38 +1430,10 @@ static void test_a_video(void)
     assert(!starts && !CURRENT && !small_writes());
 }
 
-static void test_the_switch(void)
+static void test_the_settings_change(void)
 {
     fresh("abcdef");
     play("abcdef", 0, 3, 95 * SECOND);
-    switched_on = 0;
-    extension->setting_changed(1);
-    run(5 * SECOND);
-    press(WheelButton_Menu | WheelButton_Center, 3 * SECOND);
-    press(0, SECOND);
-    assert(!timers_running() && !held && !blocks && !small_writes());
-    assert(STATE == PLAYING && !SHOWN);
-
-    /* Turned off with a song saved, it is gone. */
-    switched_on = 1;
-    extension->setting_changed(1);
-    press(WheelButton_Menu | WheelButton_Center, 3 * SECOND);
-    switched_on = 0;
-    extension->setting_changed(1);
-    run(SECOND);
-    assert(!held && !blocks && mixer.level == FULL);
-    switched_on = 1;
-    restart();
-    assert(!starts);
-
-    /* Off at the start, it does not bring anything back when it is turned on. */
-    switched_on = 0;
-    restart();
-    play("abcdef", 0, 3, 5 * SECOND);
-    switched_on = 1;
-    extension->setting_changed(1);
-    run(20 * SECOND);
-    assert(STATE == PLAYING && !starts);
     restart_by_buttons();
     assert_back(3, "abcdef");
 
@@ -1549,10 +1592,10 @@ static void test_deep_sleep(void)
     assert(STATE == PAUSED);
     press(0, SECOND);
 
-    switched_on = 0;
-    extension->setting_changed(1);
-    sleep_at(RV_SITE_Sleep_Request_call, 1);
-    assert(!timers_running());
+    /* The other setting is not the extension's business. */
+    before = timers_started;
+    extension->setting_changed(2);
+    assert(timers_started == before && timers_running() == 1);
 }
 
 static void test_unload(void)
@@ -1575,19 +1618,224 @@ static void test_unload(void)
     assert(!held);
 }
 
-static void test_the_row_in_settings(void)
+/* While both buttons are down, and only then, the audio chip is off by the time the
+ * hardware restarts the iPod. */
+static void test_the_audio_chip(void)
+{
+    for (int song = 0; song < 3; song++) {
+        fresh("abcdef");
+        if (song)
+            play("abcdef", 0, 2, 83 * SECOND);
+        if (song == 2)
+            pause_music();
+        run(SECOND);
+        press(WheelButton_Menu | WheelButton_Center, 3 * SECOND);
+        assert(chip_is_off && chip_calls == 1 && dock < 3300);
+        run(1500);
+        assert(dock <= 900); /* the hardware does not wait much longer */
+        run(1500);
+        assert(chip_calls == 1 && !dock && timers_running() == 2);
+        /* Let go after all: it is on again before anybody can press Play. */
+        press(0, 600);
+        assert(!chip_is_off && chip_calls == 2 && !SHOWN && dock == 3300);
+        run(MINUTE);
+        assert(chip_calls == 2);
+    }
+    /* At any time before, during and after the fade. */
+    for (uint32_t ms = 50; ms < 7 * SECOND; ms += 50) {
+        fresh("abcdef");
+        play("abcdef", 0, 2, 83 * SECOND);
+        BUTTONS = WheelButton_Menu | WheelButton_Center;
+        for (uint32_t end = now + ms; now < end;) {
+            run(STEP);
+            assert(!held || !SHOWN); /* the storage is only needed before */
+        }
+        int calls = chip_calls;
+        press(0, 1200);
+        assert(!chip_is_off && !SHOWN && mixer.level == FULL && dock == 3300);
+        run(5 * SECOND);
+        assert(dock == 3300 && timers_running() == 1);
+        assert(chip_calls == 2 * calls); /* and not at all for a short hold */
+    }
+    /* A computer, or the end of the extension. */
+    for (int way = 0; way < 2; way++) {
+        fresh("abcdef");
+        press(WheelButton_Menu | WheelButton_Center, 3 * SECOND);
+        assert(chip_is_off);
+        if (way)
+            extension->unload();
+        else
+            give_disk();
+        assert(!chip_is_off && dock == 3300);
+    }
+}
+
+static const struct rv_menu_entry *entry_in(int menu)
+{
+    for (uint32_t i = 0; i < extension->entry_count; i++)
+        if (extension->entries[i].menus == RV_MENU_BIT(menu))
+            return &extension->entries[i];
+    assert(!"no such row");
+}
+
+static void choose_restart(void)
+{
+    struct rv_context ctx = {0};
+    entry_in(RV_MENU_MAIN)->row.action(&ctx);
+}
+
+/* Restart iPod does what the buttons do, without the text, and then restarts. */
+static void test_a_restart_from_the_menu(void)
+{
+    for (int song = 0; song < 3; song++)
+        for (uint32_t apart = 0; apart < 500; apart += 50) {
+            fresh("abcdef");
+            if (song)
+                play("abcdef", 0, 2, 83 * SECOND);
+            if (song == 2)
+                pause_music();
+            run(300 + apart);
+            choose_restart();
+            assert(held);
+            uint32_t since = now;
+            listen();
+            while (!resets) {
+                run(STEP);
+                assert(now - since < 6 * SECOND);
+                assert(mixer.level > FULL / 2 || SHOWN); /* it starts a tick later */
+            }
+            assert(STATE != PLAYING && !written && !slow_writes);
+            if (song == 1)
+                assert(loudest == FULL && largest_jump <= FULL / 10);
+            assert(small_writes() == (uint32_t) !!song);
+            run(5 * SECOND); /* it is the only one */
+            assert(resets == 1 && saves == 1);
+            restart();
+            if (song)
+                assert_back(2, "abcdef");
+            else
+                assert(!starts);
+        }
+}
+
+static void test_a_restart_that_does_not_come(void)
+{
+    /* A computer gets the disk first. */
+    for (uint32_t ms = 0; ms < 6 * SECOND; ms += 50) {
+        fresh("abcdef");
+        play("abcdef", 0, 2, 83 * SECOND);
+        choose_restart();
+        run(ms);
+        if (resets)
+            break;
+        give_disk();
+        assert(!SHOWN && !chip_is_off && !held && mixer.level == FULL && dock == 3300);
+        take_disk_back();
+        run(10 * SECOND);
+        assert(!resets && !held);
+    }
+    /* Or has it already. */
+    fresh("abcdef");
+    give_disk();
+    choose_restart();
+    assert(!held);
+    take_disk_back();
+    run(5 * SECOND);
+    assert(!resets && !held);
+    /* After the buttons were held until all was quiet, and let go. */
+    fresh("abcdef");
+    play("abcdef", 0, 2, 83 * SECOND);
+    press(WheelButton_Menu | WheelButton_Center, 7 * SECOND);
+    press(0, 2 * SECOND);
+    assert(dock == 3300 && !resets);
+    choose_restart();
+    run(7 * SECOND);
+    assert(resets == 1 && !dock);
+    /* Without a timer for the dock it restarts all the same. */
+    fresh("abcdef");
+    play("abcdef", 0, 2, 83 * SECOND);
+    timers_fail_from = timers_started + 3;
+    choose_restart();
+    run(7 * SECOND);
+    assert(resets == 1 && dock == 3300);
+    /* Chosen while the song is on its way back: that comes first. */
+    fresh("abcdef");
+    play("abcdef", 0, 3, 95 * SECOND);
+    press(WheelButton_Menu | WheelButton_Center, 6 * SECOND);
+    start_ipod();
+    while (!starts)
+        run(STEP);
+    choose_restart();
+    run(7 * SECOND);
+    assert(resets == 1);
+    restart();
+    assert_back(3, "abcdef");
+}
+
+static void test_the_menus(void)
 {
     fresh("abcdef");
-    assert(extension->setting_count == 1 && extension->settings[0].key == 1);
-    assert(extension->settings[0].type == RV_SETTING_TYPE_BOOL);
-    assert(extension->settings[0].fallback == 1);
-    assert(extension->entry_count == 1);
-    const struct rv_menu_entry *entry = extension->entries;
-    assert(entry->menus == RV_MENU_BIT(RV_MENU_SETTINGS));
-    assert(entry->row.kind == RV_ROW_KIND_SETTING && entry->row.key == 1);
-    assert(!strcmp(rv_text(self, entry->row.label), "Resume Song"));
-    assert(!entry->host);
-    assert(!strcmp(entry->pane->bitmap->asset, "settings-resume-on-restart"));
+    const struct rv_menu_entry *entry = entry_in(RV_MENU_SETTINGS);
+    const struct rv_menu_entry *home = entry_in(RV_MENU_MAIN);
+    assert(extension->entry_count == 2 && !extension->screen_count);
+    assert(entry->row.kind == RV_ROW_KIND_ACTION &&
+           home->row.kind == RV_ROW_KIND_ACTION);
+    assert(!strcmp(rv_text(self, entry->row.label), "Restart iPod"));
+    assert(!strcmp(rv_text(self, home->row.label), "Restart iPod"));
+    assert(entry->row.action && entry->row.action == home->row.action);
+    assert(!strcmp(entry->pane->bitmap->asset, "settings-better-reboot"));
+    assert(
+        !strcmp(rv_text(self, entry->pane->caption), "Fades Out and Keeps Your Song"));
+    assert(!strcmp(home->pane->bitmap->asset, "home"));
+    assert(!strcmp(rv_text(self, home->pane->caption), "Restart Immediately"));
+
+    /* The one in Settings is always there, the other one is off at first. */
+    assert(!entry->shown_by && home->shown_by && extension->setting_count == 1);
+    assert(extension->settings->key == home->shown_by);
+    assert(extension->settings->type == RV_SETTING_TYPE_BOOL);
+    assert(!extension->settings->fallback);
+}
+
+/* The picture of the home row: only the one with the mark is filled. */
+static void test_the_picture(void)
+{
+    static uint8_t picture[BMap_payload + 119 * 119 * 4], copy[sizeof picture];
+    fresh("abcdef");
+    uint32_t (*handler)(void *, uint32_t, uint32_t, uintptr_t *, const void *) =
+        (uint32_t(*)(void *, uint32_t, uint32_t, uintptr_t *, const void *))handler_at(
+            RV_SITE_Settings_Property_slot);
+    for (int marked = 0; marked <= 1; marked++) {
+        uintptr_t out = (uintptr_t)picture;
+        RV_FIELD(picture, BMap_format, uint16_t) = BMapFormat_BGRA8888;
+        RV_FIELD(picture, BMap_stride, uint16_t) = 119 * 4;
+        RV_FIELD(picture, BMap_bounds + 8, int32_t) = 119;
+        RV_FIELD(picture, BMap_bounds + 12, int32_t) = 119;
+        for (int i = 0; i < 4; i++)
+            picture[BMap_payload + 4 * i + 3] = (uint8_t)(i + (marked ? 5 : 1));
+        memcpy(copy, picture, sizeof copy);
+        icons_asked = 0;
+        assert(handler(power, Property_Bitmap, 9, &out, property) == 0x4321);
+        assert(!icons_asked == !marked && !memcmp(copy, picture, sizeof copy));
+        icons_asked = 0;
+        assert(handler(power, Property_String, 9, &out, property) == 0x4321);
+        assert(!icons_asked);
+    }
+}
+
+/* The line under it: only that one has a smaller font, until it is drawn. */
+static void test_the_line_under_the_picture(void)
+{
+    static uint8_t view[MarqueeTextView_lines];
+    fresh("abcdef");
+    uint32_t (*handler)(void *, const char *, void *, const void *) =
+        (uint32_t(*)(void *, const char *, void *, const void *))handler_at(
+            RV_SITE_MarqueeTextView_Draw_slot);
+    RV_FIELD(view, View_id, uint32_t) = RES_MediaMenuPreview_Caption_Text;
+    RV_FIELD(view, TextView_context + GraphicsContext_font, uint32_t) = 7;
+    fonts_set = 0;
+    assert(handler(view, "Restart iPod", power, property) == 0x4321 && !fonts_set);
+    assert(handler(view, "Restart Immediately", power, property) == 0x4321);
+    assert(fonts_set == 2);
 }
 
 int main(int count, char **arguments)
@@ -1619,7 +1867,7 @@ int main(int count, char **arguments)
     test_a_song_chosen_first();
     test_a_slow_start();
     test_a_video();
-    test_the_switch();
+    test_the_settings_change();
     test_damaged_files();
     test_the_power_fails();
     test_a_restart_while_it_comes_back();
@@ -1628,6 +1876,11 @@ int main(int count, char **arguments)
     test_a_computer_at_the_start();
     test_deep_sleep();
     test_unload();
-    test_the_row_in_settings();
+    test_the_audio_chip();
+    test_a_restart_from_the_menu();
+    test_a_restart_that_does_not_come();
+    test_the_menus();
+    test_the_picture();
+    test_the_line_under_the_picture();
     return 0;
 }
