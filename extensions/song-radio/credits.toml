@@ -1,3 +1,10 @@
 [package]
 copyright = ["RepriseOS contributors"]
-contributors = ["metacurb", "lgreitis", "brilliant-alien"]
+contributors = ["metacurb"]
+
+[[part]]
+name = "RepriseOS playback list insertion"
+by = "lgreitis and brilliant-alien"
+source = "github.com/RepriseOS/repriseos, payload/play_next.c and payload/queue_selection.c"
+used_for = "adding tracks to the native playback list"
+license = "GPL-3.0-only"
