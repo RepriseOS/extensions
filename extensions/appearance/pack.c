@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 #include "pack.h"
+#include "crc.h"
 #include "derive.h"
 #include "ext.h"
+#include "lz.h"
 #include "pixel.h"
 #include "rv_libc.h"
 #include "stock.h"
@@ -10,7 +12,7 @@
 
 static uint32_t checksum(uint32_t sum, const void *data, uint32_t size)
 {
-    return main_module->crc32_update(sum, data, size);
+    return crc32_update(sum, data, size);
 }
 
 static const uint8_t *tint_bytes(const struct pack *pack)
@@ -18,17 +20,23 @@ static const uint8_t *tint_bytes(const struct pack *pack)
     return (const uint8_t *)pack->style + RVT_STYLE_TINTS;
 }
 
-/* Opaque colours, known flags, and tint bytes that name a role on a bitmap
- * the catalog has; checked before anything is written. */
+/* Opaque colours, known flags, radii in range and with what they round, and tint
+ * bytes that name a role on a bitmap the catalog has; checked before anything is
+ * written. */
 static int style_valid(const uint8_t *style, uint32_t catalog_count)
 {
     const uint8_t *p = style + RVT_STYLE_COLORS;
+    unsigned selection = style[RVT_STYLE_BAR_RADII] & RVT_SELECTION_RADIUS_MASK;
     for (unsigned i = 0; i < RVT_ROLES; i++)
         if (p[i * 4 + 3] != 255)
             return 0;
-    if (le32(style + RVT_STYLE_FLAGS) &
-        ~(uint32_t)(RVT_FLAG_MENU_COVERS_OFF | RVT_FLAG_FLAT_NOW_PLAYING |
-                    RVT_FLAG_FLAT_ICONS | RVT_FLAG_FULL_WIDTH_MENUS))
+    if (style[RVT_STYLE_FLAGS] & ~RVT_FLAGS_ALL ||
+        selection > RVT_SELECTION_RADIUS_MAX ||
+        style[RVT_STYLE_BAR_RADII] >> RVT_PLAYBACK_RADIUS_SHIFT >
+            RVT_PLAYBACK_RADIUS_MAX ||
+        style[RVT_STYLE_ARTWORK_RADIUS] > RVT_ARTWORK_RADIUS_MAX + 1 ||
+        style[RVT_STYLE_COVER_RADIUS] > RVT_COVER_RADIUS_MAX ||
+        (style[RVT_STYLE_ARTWORK_RADIUS] && !selection))
         return 0;
     p = style + RVT_STYLE_PALETTES;
     for (unsigned i = 0; i < RVT_ACCENTS * RVT_ACCENT_SLOTS; i++)
@@ -38,8 +46,7 @@ static int style_valid(const uint8_t *style, uint32_t catalog_count)
     for (unsigned i = 0; i < RVT_CATALOG_MAX; i++) {
         unsigned coverage = p[i] & (RVT_TINT_DARKNESS | RVT_TINT_SOLID);
         unsigned tint = p[i] & ~coverage;
-        if (coverage == (RVT_TINT_DARKNESS | RVT_TINT_SOLID) ||
-            tint >= RVT_TINT_ROLE + RVT_TINT_ROLES ||
+        if (tint >= RVT_TINT_ROLE + RVT_TINT_ROLES ||
             (coverage && tint == RVT_TINT_NONE) || (p[i] && i >= catalog_count))
             return 0;
     }
@@ -216,10 +223,54 @@ static int bitmaps_index(struct pack *pack, uint32_t *consumed, uint32_t *sum)
     return 1;
 }
 
+/* The first clear palette entry, or `colors` when all are visible. */
+static uint32_t clear_entry(const uint8_t *palette, uint32_t colors)
+{
+    uint32_t i = 0;
+    while (i < colors && palette[i * 4 + 3])
+        i++;
+    return i;
+}
+
+/* The wide tile is behind the equalizer curves. The reflection of both tiles starts
+ * one row above that of the icons, which are empty in that row. */
+enum { WIDE_TILE_WIDTH = 130, WIDE_TILE_HEIGHT = 105, TILE_ART_ROWS = 78 };
+
+static int settings_art(const struct layout *b)
+{
+    return (b->width == ICON_WIDTH && b->height == ICON_HEIGHT) ||
+           (b->width == WIDE_TILE_WIDTH && b->height == WIDE_TILE_HEIGHT);
+}
+
+/* Clears the reflection of the Settings icons and of the tiles behind them. Bitmaps
+ * in `drawn` keep it: the theme has art for them. So does an icon whose stock bytes
+ * fail to load. */
+static void flat_icons(const uint32_t *drawn, uint32_t *written,
+                       const uint32_t *current)
+{
+    for (uint32_t i = 0; i < main_module->catalog_count(); i++) {
+        struct layout b;
+        if (bit_test(drawn, i) || !main_module->catalog_layout(i, &b) ||
+            !settings_art(&b) || (!b.mask && !b.colors))
+            continue;
+        uint8_t *data = main_module->catalog_data(i);
+        if (!bit_test(written, i) && !stock_ready(i, &b, current))
+            continue;
+        uint32_t clear = b.colors ? clear_entry(data + b.start, b.colors) : 0;
+        if (b.colors && clear == b.colors)
+            continue;
+        bit_set(written, i);
+        uint8_t *rows = data + b.pixels + TILE_ART_ROWS * b.stride;
+        uint32_t bytes = (b.height - TILE_ART_ROWS) * b.stride;
+        for (uint32_t at = 0; at < bytes; at++)
+            rows[at] = (uint8_t)(b.depth == 16 && at & 1 ? clear >> 8 : clear);
+    }
+}
+
 int pack_apply(struct pack *pack, uint32_t *written, const uint32_t *current)
 {
     struct rv_file *file = pack->file;
-    uint32_t pending[BITMAP_WORDS], previous = 0;
+    uint32_t pending[BITMAP_WORDS], drawn[BITMAP_WORDS] = {0}, previous = 0;
     const uint32_t pack_header[2] = {pack->count, pack->extension_bitmaps};
     _Static_assert(sizeof pack_header == RVT_PACK_HEADER_BYTES, "pack header size");
     uint32_t sum = checksum(0xffffffffu, pack_header, sizeof pack_header);
@@ -255,13 +306,14 @@ int pack_apply(struct pack *pack, uint32_t *written, const uint32_t *current)
                 whole = read_exact(file, data, size);
                 sum = checksum(sum, data, size);
             } else {
-                whole = main_module->lz_decode(file, size, data, bytes, &sum);
+                whole = lz_decode(file, size, data, bytes, &sum);
             }
             if (!whole || !indices_valid(&b, data)) {
                 memset(data, 0, bytes);
                 goto done;
             }
             pending[asset / 32] &= ~(1u << (asset % 32));
+            bit_set(drawn, asset);
         } else {
             if (bit_test(pending, asset) ||
                 (!scratch && !(scratch = rv_alloc(self, RVT_SCRATCH_BYTES))))
@@ -340,7 +392,7 @@ int pack_apply(struct pack *pack, uint32_t *written, const uint32_t *current)
         uint8_t tint = tint_bytes(pack)[i];
         if (!bit_test(pending, i))
             continue;
-        if (!main_module->catalog_layout(i, &b))
+        if (!main_module->catalog_layout(i, &b) || tint >= RVT_TINT_SHADED)
             goto done;
         if (b.mask && !(tint & RVT_TINT_SOLID))
             continue;
@@ -350,6 +402,8 @@ int pack_apply(struct pack *pack, uint32_t *written, const uint32_t *current)
                              (tint & RVT_TINT_SOLID) != 0))
             goto done;
     }
+    if (((const uint8_t *)pack->style)[RVT_STYLE_FLAGS] & RVT_FLAG_FLAT_ICONS)
+        flat_icons(drawn, written, current);
     ok = 1;
 done:
     if (scratch)

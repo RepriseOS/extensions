@@ -1,14 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 /* Appearance: a Settings row after Brightness opening a menu of Theme,
- * Font, Accent, Dark Mode, Menu Layout, Menu Covers and Now Playing Cover, whose
- * rows other extensions anchor theirs on. A look is a pack, a theme file's or Classic's
- * from the `classic` asset: its art streamed into the resident bitmaps, plus
- * the colour roles the draw hooks map the stock screens to; the core's
- * canvases follow through ui_set_colors. The settings hold the theme id, Dark
- * Mode and the accent; whatever cannot be put on the screen is written back
- * as what is. While Dark Mode is on Auto, a minute timer reads the schedule
- * and it follows.
+ * Font, Accent, Bar Corners, Glass, Dark Mode, Menu Layout, Menu Covers and Now
+ * Playing Cover, whose rows other extensions anchor theirs on. A look is a pack,
+ * a theme file's or Classic's from the `classic` asset: its art streamed into
+ * the resident bitmaps, plus the colour roles the draw hooks map the stock
+ * screens to; the core's canvases follow through ui_set_colors. The settings
+ * hold the theme id, Dark Mode and the accent; whatever cannot be put on the
+ * screen is written back as what is. While Dark Mode is on Auto, a minute timer
+ * reads the schedule and it follows.
  *
  * This module is always loaded: the bitmap catalog, colour roles, draw hooks
  * (bound only while the look is not stock light; the cover and menu cover
@@ -19,17 +19,20 @@
 
 #include "../shared/legacy.h"
 #include "catalog.h"
+#include "cover_corners.h"
 #include "crc.h"
 #include "dark_mode.h"
 #include "ext.h"
 #include "assets.h"
 #include "flat_cover.h"
 #include "fonts.h"
+#include "glass_views.h"
 #include "latch.h"
+#include "list_rows.h"
 #include "look.h"
-#include "lz.h"
 #include "menu_covers.h"
 #include "menu_layout.h"
+#include "playback_bar.h"
 #include "rv_api.h"
 #include "rv_libc.h"
 #include "rv_menus.h"
@@ -57,12 +60,18 @@ static const struct rv_setting settings[] = {
                       .captions = dark_mode_captions, .caption_text = auto_caption),
     RV_SETTING_CHOICE(KEY_ACCENT, RV_TEXT(accent, label), ACCENT_DEFAULT,
                       accent_labels),
+    RV_SETTING_CHOICE(KEY_SELECTION_BAR, RV_TEXT(selection_bar, label), BAR_THEME,
+                      selection_bar_labels, .captions = selection_bar_captions),
     RV_SETTING_CHOICE(KEY_MENU_LAYOUT, RV_TEXT(menu_layout, label), LAYOUT_THEME,
                       menu_layout_labels, .captions = menu_layout_captions),
     RV_SETTING_CHOICE(KEY_MENU_COVERS, RV_TEXT(menu_covers), COVERS_THEME,
                       menu_covers_labels, .captions = menu_covers_captions),
     RV_SETTING_CHOICE(KEY_NOW_PLAYING_COVER, RV_TEXT(now_playing_cover), NP_COVER_THEME,
                       now_playing_cover_labels, .captions = now_playing_cover_captions),
+    RV_SETTING_CHOICE(KEY_COVER_CORNERS, RV_TEXT(cover_corners, label), CORNERS_THEME,
+                      cover_corners_labels, .captions = cover_corners_captions),
+    RV_SETTING_CHOICE(KEY_GLASS, RV_TEXT(glass, label), GLASS_THEME, glass_labels,
+                      .captions = glass_captions),
     RV_SETTING_CHOICE(KEY_FONT, RV_TEXT(font, label), FONT_THEME, font_labels,
                       .available = fonts_available, .label_text = fonts_label,
                       .caption_text = fonts_caption),
@@ -162,9 +171,13 @@ static void setting_changed(uint16_t key)
         /* At load, and after Reset All Settings emptied the store. */
         if (!rv_setting_get_int(self, KEY_AVAILABLE) && !look_theming_off())
             rv_setting_set_int(self, KEY_AVAILABLE, 1);
+        list_rows_set(rv_setting_get_int(self, KEY_SELECTION_BAR));
+        playback_bar_set(rv_setting_get_int(self, KEY_SELECTION_BAR));
         menu_layout_set(rv_setting_get_int(self, KEY_MENU_LAYOUT));
         menu_covers_set(rv_setting_get_int(self, KEY_MENU_COVERS));
+        cover_corners_set(rv_setting_get_int(self, KEY_COVER_CORNERS));
         flat_cover_set(rv_setting_get_int(self, KEY_NOW_PLAYING_COVER));
+        glass_choose(rv_setting_get_int(self, KEY_GLASS));
         memset(id, 0, sizeof id);
         rv_setting_read(self, KEY_THEME, id, sizeof id - 1);
         if (!on_screen(id, dark, accent))
@@ -183,6 +196,10 @@ static void setting_changed(uint16_t key)
     case KEY_ACCENT:
         look_accent(accent);
         break;
+    case KEY_SELECTION_BAR:
+        list_rows_set(rv_setting_get_int(self, KEY_SELECTION_BAR));
+        playback_bar_set(rv_setting_get_int(self, KEY_SELECTION_BAR));
+        break;
     case KEY_MENU_LAYOUT:
         menu_layout_set(rv_setting_get_int(self, KEY_MENU_LAYOUT));
         break;
@@ -191,6 +208,12 @@ static void setting_changed(uint16_t key)
         break;
     case KEY_NOW_PLAYING_COVER:
         flat_cover_set(rv_setting_get_int(self, KEY_NOW_PLAYING_COVER));
+        break;
+    case KEY_COVER_CORNERS:
+        cover_corners_set(rv_setting_get_int(self, KEY_COVER_CORNERS));
+        break;
+    case KEY_GLASS:
+        glass_choose(rv_setting_get_int(self, KEY_GLASS));
         break;
     case KEY_FONT:
         look_font();
@@ -237,11 +260,16 @@ static const struct rv_row rows[] = {
     RV_ROW_PUSH(RV_TEXT(theme), "theme", .id = "theme"),
     RV_ROW_SETTING(RV_TEXT(font, label), KEY_FONT, .id = "font"),
     RV_ROW_SETTING(RV_TEXT(accent, label), KEY_ACCENT, .id = "accent"),
+    RV_ROW_SETTING(RV_TEXT(selection_bar, label), KEY_SELECTION_BAR,
+                   .id = "selection-bar"),
+    RV_ROW_SETTING(RV_TEXT(glass, label), KEY_GLASS, .id = "glass"),
     RV_ROW_SETTING(RV_TEXT(dark_mode, label), KEY_DARK, .id = "dark-mode"),
     RV_ROW_SETTING(RV_TEXT(menu_layout, label), KEY_MENU_LAYOUT, .id = "menu-layout"),
     RV_ROW_SETTING(RV_TEXT(menu_covers), KEY_MENU_COVERS, .id = "menu-covers"),
     RV_ROW_SETTING(RV_TEXT(now_playing_cover), KEY_NOW_PLAYING_COVER,
                    .id = "now-playing-cover"),
+    RV_ROW_SETTING(RV_TEXT(cover_corners, label), KEY_COVER_CORNERS,
+                   .id = "cover-corners"),
 };
 
 /* Full-width menus have no room for covers. */
@@ -254,10 +282,13 @@ static const struct rv_pane panes[] = {
     {.caption_text = theme_caption, .bitmap = RV_BITMAP("settings-theme")},
     {.caption_setting = KEY_FONT, .bitmap = RV_BITMAP("settings-font")},
     {.caption_text = accent_caption, .bitmap = RV_BITMAP("settings-accent")},
+    {.caption_setting = KEY_SELECTION_BAR, .bitmap = RV_BITMAP("settings-selection")},
+    {.caption_setting = KEY_GLASS, .bitmap = RV_BITMAP("settings-glass")},
     {.caption_text = dark_pane, .bitmap = RV_BITMAP("settings-moon")},
     {.caption_setting = KEY_MENU_LAYOUT, .bitmap = RV_BITMAP("settings-layout")},
     {.caption_setting = KEY_MENU_COVERS, .bitmap = RV_BITMAP("settings-covers")},
     {.caption_setting = KEY_NOW_PLAYING_COVER, .bitmap = RV_BITMAP("settings-cover")},
+    {.caption_setting = KEY_COVER_CORNERS, .bitmap = RV_BITMAP("settings-corners")},
 };
 static const struct rv_screen screens[] = {
     RV_SCREEN_LIST_PANES("appearance", RV_TEXT(appearance), rows, panes,
@@ -306,25 +337,32 @@ static void unload(void)
 }
 
 static const struct main_service service = {
+    .cover_curve = {COVER_CURVE_ID, cover_corners_drops, cover_corners_blend},
     .state = &look_state,
-    .crc32_update = crc32_update,
     .catalog_count = catalog_count,
     .catalog_fingerprint = catalog_fingerprint,
     .catalog_data = catalog_data,
     .catalog_size = catalog_size,
-    .catalog_crc = catalog_crc,
-    .catalog_file_offset = catalog_file_offset,
     .catalog_layout = catalog_layout,
+    .catalog_argb = catalog_argb,
+    .catalog_calendar_cell = catalog_calendar_cell,
     .style_set = style_set,
     .style_reset = style_reset,
     .style_set_dark = style_set_dark,
     .style_set_accent = style_set_accent,
     .tint_refresh = tint_refresh,
-    .tint_accent_art = tint_accent_art,
-    .lz_decode = lz_decode,
+    .tint_note_shades = tint_note_shades,
+    .style_color = style_color,
+    .style_dark = style_dark,
+    .style_from_theme = style_from_theme,
+    .style_mono = style_mono,
+    .style_accent_art_active = style_accent_art_active,
+    .color_mix = color_mix,
+    .tint_each_pixel = tint_each_pixel,
     .assets_reserve = assets_reserve,
     .assets_commit = assets_commit,
     .assets_drop = assets_drop,
+    .glass_set = glass_set,
     .fonts_use = fonts_use,
     .fonts_file = fonts_file,
 };

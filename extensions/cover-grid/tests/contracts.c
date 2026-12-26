@@ -171,6 +171,153 @@ static void test_scrollbar(void)
     }
 }
 
+static uint16_t narrow(uint32_t pixel)
+{
+    CHECK(pixel >> 24 == 0xff);
+    return (uint16_t)((pixel >> 8 & 0xf800) | (pixel >> 5 & 0x07e0) | (pixel >> 3 & 0x1f));
+}
+
+static int near(uint16_t a, uint16_t b, int by)
+{
+    return abs((a >> 11) - (b >> 11)) <= by && abs((a >> 5 & 63) - (b >> 5 & 63)) <= by &&
+           abs((a & 31) - (b & 31)) <= by;
+}
+
+/* A smooth cover, so a sample's value tells where it was taken. */
+static void test_zoom(void)
+{
+    /* On the heap, so that a read past the cover trips the sanitizer. */
+    uint16_t *source = malloc(SCALE_SOURCE * SCALE_SOURCE * 2);
+    static uint32_t row[CARD_WIDTH];
+    static uint16_t over[CARD_WIDTH];
+    for (int x = 0; x < CARD_WIDTH; x++)
+        over[x] = (uint16_t)(x * 257);
+    for (int y = 0; y < SCALE_SOURCE; y++)
+        for (int x = 0; x < SCALE_SOURCE; x++)
+            source[y * SCALE_SOURCE + x] = (uint16_t)(x / 4 << 11 | y / 2 << 5 | x / 4);
+    for (int progress = 0; progress <= CARD_DONE; progress++) {
+        struct card_box box = card_box(progress, 2, 109, 320, 220);
+        struct zoom zoom;
+        zoom_init(&zoom, box.width, box.height);
+        int longest = box.width > box.height ? box.width : box.height;
+        double step = (double)SCALE_SOURCE / longest;
+        for (int y = 0; y < box.height; y++) {
+            zoom_row(row, &zoom, (const uint8_t *)source, SCALE_SOURCE * 2, y, box.width,
+                     NULL, 0);
+            for (int x = 0; x < box.width; x += 5) {
+                int sx = (int)((x + 0.5) * step +
+                               (SCALE_SOURCE - box.width * step) / 2);
+                int sy = (int)((y + 0.5) * step +
+                               (SCALE_SOURCE - box.height * step) / 2);
+                CHECK(near(narrow(row[x]), source[sy * SCALE_SOURCE + sx], 1));
+            }
+        }
+        zoom_row(row, &zoom, (const uint8_t *)source, SCALE_SOURCE * 2, 3, box.width,
+                 over, CARD_WEIGHT);
+        for (int x = 0; x < box.width; x++)
+            CHECK(narrow(row[x]) == over[x]);
+    }
+    for (int i = 0; i < SCALE_SOURCE * SCALE_SOURCE; i++)
+        source[i] = 0xffff; /* the fullest channels carry nothing over */
+    struct zoom zoom;
+    zoom_init(&zoom, CARD_WIDTH, CARD_HEIGHT);
+    for (uint32_t weight = 0; weight <= CARD_WEIGHT; weight++) {
+        zoom_row(row, &zoom, (const uint8_t *)source, SCALE_SOURCE * 2, 90, CARD_WIDTH,
+                 source, weight);
+        for (int x = 0; x < CARD_WIDTH; x++)
+            CHECK(row[x] == 0xffffffffu);
+    }
+    free(source);
+}
+
+static void test_widen(void)
+{
+    static uint16_t in[65536];
+    static uint32_t out[65536];
+    for (int i = 0; i < 65536; i++)
+        in[i] = (uint16_t)i;
+    for (uint32_t keep = 0; keep <= 256; keep += 32) {
+        struct tones tones;
+        tones_init(&tones, keep);
+        widen(out, in, 65536, &tones);
+        for (int i = 0; i < 65536; i++) {
+            uint32_t r = i >> 11, g = i >> 5 & 63, b = i & 31;
+            r = (r << 3 | r >> 2) * keep >> 8;
+            g = (g << 2 | g >> 4) * keep >> 8;
+            b = (b << 3 | b >> 2) * keep >> 8;
+            /* Green comes from both bytes, each rounded down. */
+            uint32_t low = out[i] >> 8 & 0xff;
+            CHECK((out[i] & 0xffff00ff) == (0xff000000u | r << 16 | b));
+            CHECK(low == g || (keep < 256 && low + 1 == g));
+        }
+    }
+}
+
+static void test_card(void)
+{
+    enum { WIDTH = 320, HEIGHT = 220 };
+
+    for (int index = 0; index < GRID_FULL_ROWS * GRID_COLUMNS; index++) {
+        int x, y;
+        CHECK(grid_cell(index, 0, &x, &y));
+        grid_lift_origin(x, y, WIDTH, HEIGHT - GRID_CAPTION, &x, &y);
+        struct card_box box = card_box(0, x, y, WIDTH, HEIGHT), last = box;
+        int in = x < (WIDTH - CARD_WIDTH) / 2, down = y < HEIGHT - CARD_HEIGHT;
+        int back = x + GRID_LIFT_SIZE > (WIDTH + CARD_WIDTH) / 2;
+        CHECK(box.x == x && box.y == y && box.width == GRID_LIFT_SIZE &&
+              box.height == GRID_LIFT_SIZE);
+        for (int progress = 1; progress <= CARD_DONE; progress++) {
+            box = card_box(progress, x, y, WIDTH, HEIGHT);
+            /* On screen, with its edge but at the bottom, where the caption
+             * slides out just ahead of it. Every edge moves one way only. */
+            int caption =
+                HEIGHT - GRID_CAPTION + (GRID_CAPTION * card_grown(progress) >> 8);
+            CHECK(box.x >= GRID_EDGE && box.y >= GRID_EDGE);
+            CHECK(box.x + box.width + GRID_EDGE <= WIDTH);
+            CHECK(box.y + box.height <= caption && box.y + box.height <= HEIGHT);
+            struct card_box both = card_union(last, box);
+            CHECK(in ? box.x >= last.x : box.x <= last.x);
+            CHECK(down ? box.y >= last.y : box.y <= last.y);
+            CHECK(back ? both.x + both.width == last.x + last.width
+                       : both.x + both.width == box.x + box.width);
+            CHECK(both.y + both.height == box.y + box.height);
+            last = box;
+        }
+        CHECK(box.x == (WIDTH - CARD_WIDTH) / 2 && box.y == HEIGHT - CARD_HEIGHT);
+        CHECK(box.width == CARD_WIDTH && box.height == CARD_HEIGHT);
+    }
+    CHECK(card_fade(0) == 0 && card_fade(CARD_DONE) == CARD_WEIGHT);
+}
+
+static void test_card_rows(void)
+{
+    static const int counts[] = {0, 1, 7, 8, 200};
+
+    for (unsigned int c = 0; c < sizeof counts / sizeof counts[0]; c++) {
+        int count = counts[c], first = 0, y0, y1, last = 0;
+        if (count <= CARD_ROWS)
+            CHECK(!card_scrollbar_span(count, 0, 16, &y0, &y1));
+        for (int index = 0; index < count; index++) {
+            first = card_first_row(first, index);
+            CHECK(first >= 0 && index >= first && index < first + CARD_ROWS);
+            CHECK(first == 0 || first <= count - CARD_ROWS);
+            if (count > CARD_ROWS) {
+                CHECK(card_scrollbar_span(count, first, 16, &y0, &y1));
+                CHECK(y0 >= 1 && y0 >= last && y1 - y0 >= 16);
+                CHECK(y1 <= CARD_ROWS * CARD_ROW - 1);
+                last = y0;
+            }
+        }
+        if (count > CARD_ROWS)
+            CHECK(y1 == CARD_ROWS * CARD_ROW - 1);
+        for (int index = count - 1; index >= 0; index--) {
+            first = card_first_row(first, index);
+            CHECK(index >= first && index < first + CARD_ROWS);
+        }
+        CHECK(first == 0);
+    }
+}
+
 int main(void)
 {
     test_scale();
@@ -178,6 +325,10 @@ int main(void)
     test_cell();
     test_lift_origin();
     test_scrollbar();
+    test_zoom();
+    test_widen();
+    test_card();
+    test_card_rows();
     if (failures) {
         printf("%d failures\n", failures);
         return 1;

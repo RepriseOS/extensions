@@ -202,11 +202,11 @@ static void wheel(int delta)
     if (editor.input.depth == DEPTH_PARAMETER) {
         /* While off the wheel stays on State. */
         int last = editor.on ? PARAM_COUNT - 1 : PARAM_ON;
-        editor.parameter = rv_clamp(editor.parameter + delta, 0, last);
+        editor.parameter = rv_canvas_step(editor.parameter, delta, last);
         return;
     }
     int previous = value(editor.parameter);
-    int next = rv_clamp(previous + delta, 0, counts[editor.parameter] - 1);
+    int next = rv_canvas_step(previous, delta, counts[editor.parameter] - 1);
     if (next == previous)
         return;
     /* Main republishes from setting_changed, so the change plays at once. */

@@ -14,7 +14,7 @@ copyright holders and licence, and each outside work the package contains:
     notice_file = "NOTES"      # or the same from a file; not both
 
     [[part]]                   # in the order the Notice lists them
-    name = "Example Filter"    # required: the label on both pages
+    name = "Example Filter"    # required: the part's label
     by = "Upstream Author"     # optional: who made it
     source = "github.com/example/filters, src/filter.c"
     used_for = "the filter"
@@ -38,10 +38,11 @@ the notice's further paragraphs follow it.
 
 The Licence page starts with the package licence, followed by the other
 licence texts from smallest to largest. Each section shows the text's title,
-the names and copyright lines it covers, then the rest of the text. A rule
-comes between sections in one part. A text without a title gets the short
-names of its parts' licences. A part may share the package's text or another
-part's, by SHARES.
+the names and copyright lines it covers, then the rest of the text. A part
+without a copyright value on the package's text is credited on the Notice page
+only. A rule comes between sections in one part. A text without a title gets
+the short names of its parts' licences. A part may share the package's text or
+another part's, by SHARES.
 The page has at most PARTS parts of at most PART_BYTES each, the last with
 its line end, separated by a form feed; the reader cuts the page there.
 
@@ -1096,9 +1097,15 @@ def _slug(name):
 
 
 def sections(credits, name):
-    """The Licence page's sections in page order."""
+    """The Licence page's sections in page order. A part without a copyright
+    value on the package's text has no entry: its name would stand alone above
+    the text's own copyright line."""
     found = {}
-    entries = [(name, credits.package)] + [(p.name, p) for p in credits.parts]
+    entries = [(name, credits.package)] + [
+        (p.name, p)
+        for p in credits.parts
+        if p.copyright or p.text != credits.package.text
+    ]
     for label, entry in entries:
         found.setdefault(entry.text, Section(entry)).add(label, entry)
     for text, brought in BROUGHT.items():

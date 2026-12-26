@@ -36,15 +36,25 @@ enum { FILE_TSV, FILE_CSV };
  * an even sequence that holds across the copy, so the row sees one whole
  * configuration. Rows are logged only from the AdvanceFinish, ReleaseFinish and
  * TrackSession_Complete hooks, which run with MediaPlayer_mutex held, so one reader
- * at a time uses `scratch`, `current` and `failed_outputs`. */
+ * at a time uses `current`, `buffers` and `failed_outputs`. */
 struct output {
     uint8_t outputs, podcasts, audiobooks, csv;
     struct playback_log_layout layout;
+};
+static struct output staging, current;
+
+/* The row being built, and the detailed report's header and file name for `current`.
+ * Allocated when logging is first on, before `enabled` is set, and kept until the
+ * extension unloads, as a hook may be in a row when logging goes off. */
+static struct buffers {
+    struct {
+        char data[2048];
+        unsigned size;
+    } line;
     uint32_t header_size;
     char header[PLAYBACK_LOG_HEADER_MAX];
     char name[PLAYBACK_LOG_NAME_MAX];
-};
-static struct output staging, scratch, current;
+} *buffers;
 static volatile uint32_t staging_sequence;
 static uint32_t current_sequence;
 static volatile uint8_t enabled;
@@ -82,17 +92,13 @@ static struct {
 static int advancing;
 static char session[16];
 
-static struct {
-    char data[2048];
-    unsigned size;
-} line;
 /* Ends each field of the row being built: a tab, or a comma in a CSV report. */
 static char separator;
 
 static void raw(char c)
 {
-    if (line.size + 1 < sizeof(line.data))
-        line.data[line.size++] = c;
+    if (buffers->line.size + 1 < sizeof(buffers->line.data))
+        buffers->line.data[buffers->line.size++] = c;
 }
 
 static void append(const char *text)
@@ -235,8 +241,7 @@ static void utc_offset(uint32_t local, uint32_t utc)
 
 /* A layout-specific filename keeps old reports; checking the header also
  * protects against collisions or a file replaced while connected over USB. */
-static int detailed_header_matches(const struct output *out,
-                                   const struct osos_path *path)
+static int detailed_header_matches(const struct osos_path *path)
 {
     void *handle;
     if (osos_file_open(path, 1, &handle) != 0)
@@ -247,27 +252,27 @@ static int detailed_header_matches(const struct output *out,
     }
     char data[PLAYBACK_LOG_HEADER_MAX];
     uint32_t bytes = 0;
-    int valid = osos_file_read(handle, data, out->header_size, &bytes) == 0 &&
-                bytes == out->header_size;
+    int valid = osos_file_read(handle, data, buffers->header_size, &bytes) == 0 &&
+                bytes == buffers->header_size;
     osos_file_close(handle);
     for (unsigned i = 0; valid && i < bytes; i++)
-        valid = data[i] == out->header[i];
+        valid = data[i] == buffers->header[i];
     return valid ? 1 : -1;
 }
 
-static void write_line(const struct output *out, unsigned output)
+static void write_line(unsigned output)
 {
     if (failed_outputs & output)
         return;
     const char *header =
-        output == PLAYBACK_LOG_SCROBBLER ? scrobbler_header : out->header;
+        output == PLAYBACK_LOG_SCROBBLER ? scrobbler_header : buffers->header;
     uint32_t bytes = output == PLAYBACK_LOG_SCROBBLER ? sizeof(scrobbler_header) - 1
-                                                      : out->header_size;
+                                                      : buffers->header_size;
     struct osos_path path;
     osos_path_init(&path,
-                   output == PLAYBACK_LOG_SCROBBLER ? scrobbler_path : out->name);
+                   output == PLAYBACK_LOG_SCROBBLER ? scrobbler_path : buffers->name);
     int header_matches =
-        output == PLAYBACK_LOG_DETAILED ? detailed_header_matches(out, &path) : 1;
+        output == PLAYBACK_LOG_DETAILED ? detailed_header_matches(&path) : 1;
     if (header_matches < 0) {
         failed_outputs |= output;
         return;
@@ -290,8 +295,9 @@ static void write_line(const struct output *out, unsigned output)
             return;
         }
         /* A partial row cannot be retried without duplicating its prefix. */
-        if (osos_file_write(handle, line.data, line.size, &written) != 0 ||
-            written != line.size)
+        if (osos_file_write(handle, buffers->line.data, buffers->line.size, &written) !=
+                0 ||
+            written != buffers->line.size)
             failed_outputs |= output;
     }
     osos_file_close(handle);
@@ -372,10 +378,9 @@ static uint32_t percent_listened(uint32_t listened, uint32_t length)
     return whole * 100 + frac;
 }
 
-static void scrobble(const struct output *out, struct osos_media_item *item,
-                     uint32_t length, uint32_t elapsed)
+static void scrobble(struct osos_media_item *item, uint32_t length, uint32_t elapsed)
 {
-    line.size = 0;
+    buffers->line.size = 0;
     separator = '\t';
     field_media_text(item, OSOS_MEDIA_ARTIST);
     field_media_text(item, OSOS_MEDIA_ALBUM);
@@ -385,7 +390,7 @@ static void scrobble(const struct output *out, struct osos_media_item *item,
     field_text(qualified(length, elapsed) ? "L" : "S");
     field_number(listening.start_utc);
     raw('\n');
-    write_line(out, PLAYBACK_LOG_SCROBBLER);
+    write_line(PLAYBACK_LOG_SCROBBLER);
 }
 
 struct log_record {
@@ -528,12 +533,16 @@ static const struct output *output_now(void)
     if (sequence == current_sequence || sequence & 1)
         return &current;
     BARRIER();
-    scratch = staging;
+    struct output copy = staging;
     BARRIER();
     if (staging_sequence == sequence) {
-        current = scratch;
+        current = copy;
         current_sequence = sequence;
         failed_outputs = 0;
+        buffers->header_size = playback_log_header(
+            &current.layout, current.csv ? ',' : '\t', buffers->header);
+        playback_log_file_name(&current.layout, buffers->header, buffers->header_size,
+                               current.csv, buffers->name);
     }
     return &current;
 }
@@ -553,7 +562,7 @@ static void log_session(struct osos_media_item *item, uint8_t state, uint32_t po
     if (!playback_log_includes(kind, out->podcasts, out->audiobooks))
         return;
     if (out->outputs & PLAYBACK_LOG_SCROBBLER)
-        scrobble(out, item, length, elapsed);
+        scrobble(item, length, elapsed);
     if (!(out->outputs & PLAYBACK_LOG_DETAILED))
         return;
     uint32_t plays = osos_media_item_play_count(item);
@@ -561,13 +570,13 @@ static void log_session(struct osos_media_item *item, uint8_t state, uint32_t po
 
     uint32_t local, utc;
     clock_now(&local, &utc);
-    line.size = 0;
+    buffers->line.size = 0;
     separator = out->csv ? ',' : '\t';
     if (!session[0]) {
         datetime(local, 0, '-');
-        for (unsigned i = 0; i < line.size && i + 1 < sizeof(session); i++)
-            session[i] = line.data[i];
-        line.size = 0;
+        for (unsigned i = 0; i < buffers->line.size && i + 1 < sizeof(session); i++)
+            session[i] = buffers->line.data[i];
+        buffers->line.size = 0;
     }
 
     const struct log_record record = {
@@ -586,8 +595,8 @@ static void log_session(struct osos_media_item *item, uint8_t state, uint32_t po
     };
     for (unsigned i = 0; i < out->layout.count; i++)
         detailed_column(out->layout.columns[i], &record);
-    line.data[line.size - 1] = '\n';
-    write_line(out, PLAYBACK_LOG_DETAILED);
+    buffers->line.data[buffers->line.size - 1] = '\n';
+    write_line(PLAYBACK_LOG_DETAILED);
 }
 
 static void finish(struct track_session *session_object, uint32_t position,
@@ -699,13 +708,13 @@ static void configure(void)
     staging.audiobooks = (uint8_t)rv_setting_get_int(self, KEY_AUDIOBOOKS);
     staging.csv = rv_setting_get_int(self, KEY_FILE_TYPE) == FILE_CSV;
     playback_log_layout_build(&staging.layout, chosen_mask(), order);
-    staging.header_size =
-        playback_log_header(&staging.layout, staging.csv ? ',' : '\t', staging.header);
-    playback_log_file_name(&staging.layout, staging.header, staging.header_size, staging.csv,
-                           staging.name);
     BARRIER();
     staging_sequence++;
-    enabled = (uint8_t)rv_setting_get_int(self, KEY_ENABLED);
+    int on = rv_setting_get_int(self, KEY_ENABLED);
+    if (on && !buffers)
+        buffers = rv_alloc(self, sizeof *buffers);
+    BARRIER();
+    enabled = on && buffers;
 }
 
 static void store_int(uint16_t key, uint8_t type, int32_t value)

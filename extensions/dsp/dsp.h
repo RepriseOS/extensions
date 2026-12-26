@@ -21,9 +21,9 @@
 enum {
     DSP_LIMITER_SHIFT = 5,
     DSP_LIMITER_FRAMES = 1 << DSP_LIMITER_SHIFT, /* about 0.7 ms at 44.1 kHz */
-    DSP_LIMITER_RELEASE_SHIFT = 12,             /* about 90 ms at 44.1 kHz */
-    DSP_LIMITER_INPUT = (1 << 19) - 1,          /* the widest sample taken: +24 dB */
-    DSP_LIMITER_CHUNK_FRAMES = 16,
+    DSP_LIMITER_RELEASE_SHIFT = 12,              /* about 90 ms at 44.1 kHz */
+    DSP_LIMITER_INPUT = (1 << 19) - 1,           /* the widest sample taken: +24 dB */
+    DSP_LIMITER_CHUNK_FRAMES = 32,
 };
 
 #define DSP_LIMITER_UNITY (1 << 30)

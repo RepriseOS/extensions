@@ -835,7 +835,7 @@ class CliTests(unittest.TestCase):
         status, out, _ = self.run_cli("catalog", "list", "--extensions")
         self.assertEqual(status, 0)
         lines = out.splitlines()
-        self.assertEqual(lines[0], "appearance settings-accent 78x121 mask8 0 menu")
+        self.assertEqual(lines[0], "album-glow settings-album-glow 78x121 mask8 0 menu")
         self.assertEqual(len(lines), len(assets.load_catalog()))
         _, out, _ = self.run_cli(
             "catalog", "list", "--extensions", "--group", "reprise"

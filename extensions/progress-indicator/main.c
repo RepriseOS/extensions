@@ -20,6 +20,11 @@ struct borrower {
 };
 static struct borrower *borrowers;
 
+void *progress_allocate(uint32_t bytes)
+{
+    return rv_alloc(self, bytes);
+}
+
 static void *icon_of(void *model, unsigned selected)
 {
     return (uint8_t *)model + (selected ? MediaListSelection_selected_status_icon

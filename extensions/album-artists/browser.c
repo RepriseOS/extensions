@@ -44,15 +44,25 @@ struct album {
 
 _Static_assert(sizeof(struct album) == AlbumGroup_bytes, "AlbumGroup layout");
 
-/* One eligible track while the rows are built: its artist token, then the
- * group it fell into, and its position in the list order. */
+/* The first track of an artist and album run while the rows are built: its artist
+ * token, then the place of the artist's name, then its group, and its position in
+ * the list order. */
 struct track {
     union {
         uint32_t token;
+        uint32_t place;
         uint32_t group_index;
     };
 
     uint32_t order;
+};
+
+/* What a sort reads of an artist: a text of a string cache, valid while the caches
+ * are held, and a number the sort's caller keeps with it. */
+struct view {
+    const uint16_t *text;
+    uint32_t units;
+    uint32_t number;
 };
 
 struct context {
@@ -176,34 +186,51 @@ static int compare_tracks(const struct track *a, const struct track *b,
     return result ? result : (a->order > b->order) - (a->order < b->order);
 }
 
-static void sift(struct track *tracks, uint32_t root, uint32_t count,
-                 track_compare compare, void *context)
+/* `scratch` holds half of `count`. Halves already in order take one comparison. */
+static void sort_tracks(struct track *tracks, uint32_t count, struct track *scratch,
+                        track_compare compare, void *context)
 {
-    while (root < count / 2) {
-        uint32_t child = root * 2 + 1;
-        if (child + 1 < count &&
-            compare_tracks(&tracks[child], &tracks[child + 1], compare, context) < 0)
-            child++;
-        if (compare_tracks(&tracks[root], &tracks[child], compare, context) >= 0)
-            break;
-        struct track swap = tracks[root];
-        tracks[root] = tracks[child];
-        tracks[child] = swap;
-        root = child;
-    }
+    if (count < 2)
+        return;
+    uint32_t middle = count / 2;
+    sort_tracks(tracks, middle, scratch, compare, context);
+    sort_tracks(tracks + middle, count - middle, scratch, compare, context);
+    if (compare_tracks(&tracks[middle - 1], &tracks[middle], compare, context) <= 0)
+        return;
+    for (uint32_t i = 0; i < middle; i++)
+        scratch[i] = tracks[i];
+    uint32_t left = 0, right = middle, dest = 0;
+    while (left < middle && right < count)
+        tracks[dest++] =
+            compare_tracks(&scratch[left], &tracks[right], compare, context) <= 0
+                ? scratch[left++]
+                : tracks[right++];
+    while (left < middle)
+        tracks[dest++] = scratch[left++];
 }
 
-static void sort_tracks(struct track *tracks, uint32_t count, track_compare compare,
-                        void *context)
+static int compare_numbers(void *context, const struct track *a, const struct track *b)
 {
-    for (uint32_t i = count / 2; i; i--)
-        sift(tracks, i - 1, count, compare, context);
-    for (uint32_t i = count; i > 1; i--) {
-        struct track swap = tracks[0];
-        tracks[0] = tracks[i - 1];
-        tracks[i - 1] = swap;
-        sift(tracks, 0, i - 1, compare, context);
-    }
+    (void)context;
+    return (a->token > b->token) - (a->token < b->token);
+}
+
+static int compare_view_numbers(void *context, const struct track *a,
+                                const struct track *b)
+{
+    const struct view *views = context;
+    return views[a->group_index].number < views[b->group_index].number ? -1 : 1;
+}
+
+/* Compares the texts of `context`, an array of views by group_index. */
+static int compare_views(void *context, const struct track *a, const struct track *b)
+{
+    const struct view *left = (const struct view *)context + a->group_index;
+    const struct view *right = (const struct view *)context + b->group_index;
+    if (left->text == right->text && left->units == right->units)
+        return 0;
+    return SongText_CompareUtf16(NULL, left->text, left->units, right->text,
+                                 right->units);
 }
 
 /* Puts rows into the order `order` lists them, in place. */
@@ -248,24 +275,19 @@ static uint16_t jump_letter(const uint32_t *jump, uint32_t index)
     return (uint16_t)jump[low * 2 + 1];
 }
 
-static int compare_track_artists(void *track_data, const struct track *a,
-                                 const struct track *b)
-{
-    return compare_artist_names(track_data, a->token, b->token);
-}
-
 /* Where the tracks come from: the list, through Apple's native Album Artist
  * order when the import built one, else the album order, which keeps an
  * album's tracks together so each album is one run. */
 struct source {
     struct MediaList *list;
-    uint8_t *order; /* a MediaOrder, or NULL */
+    struct MediaEntry **entries; /* the order's entries, NULL to ask the list */
+    int native;                  /* the native Album Artist order */
 };
 
 static struct MediaEntry *source_entry(const struct source *source, uint32_t index)
 {
-    if (source->order)
-        return ((struct MediaEntry **)(source->order + MediaOrder_entries))[index];
+    if (source->entries)
+        return source->entries[index];
     return MediaList_GetEntryByOrderIndex(source->list, MediaOrderMode_Album, 0, index);
 }
 
@@ -274,28 +296,15 @@ static const void *entry_record(const struct MediaEntry *entry)
     return RV_FIELD(entry, MediaEntry_song_record, const void *);
 }
 
-struct group_sort {
-    void *track_data;
-    struct group *rows;
-    struct source source;
-};
-
-static int compare_group_order(void *opaque, const struct track *a,
-                               const struct track *b)
+/* A MediaOrder of the list with all of its `count` entries, else NULL. */
+static uint8_t *complete_order(struct MediaList *list, unsigned mode, uint32_t count)
 {
-    struct group_sort *sort = opaque;
-    if (sort->source.order)
-        return (a->order > b->order) - (a->order < b->order);
-    const uint16_t *left, *right;
-    uint32_t left_units = artist_sort_view(
-        sort->track_data, entry_record(source_entry(&sort->source, a->order)), &left);
-    uint32_t right_units = artist_sort_view(
-        sort->track_data, entry_record(source_entry(&sort->source, b->order)), &right);
-    int result = SongText_CompareUtf16(NULL, left, left_units, right, right_units);
-    return result ? result
-                  : compare_artist_names(sort->track_data,
-                                         sort->rows[a->group_index].token,
-                                         sort->rows[b->group_index].token);
+    uint8_t *order =
+        RV_FIELD(list, MediaList_order_index + mode * sizeof(void *), uint8_t *);
+    return order && RV_FIELD(order, MediaOrder_count, uint32_t) == count &&
+                   RV_FIELD(order, MediaOrder_capacity, uint32_t) >= count
+               ? order
+               : NULL;
 }
 
 static uint16_t artist_letter(void *track_data, const void *record)
@@ -308,7 +317,10 @@ static uint16_t artist_letter(void *track_data, const void *record)
     }
     if (!units)
         return '#';
-    for (uint16_t letter = 'A'; letter <= 'Z'; letter++)
+    /* The letter itself first, then the others for an accented one. */
+    uint16_t own = *text & ~0x20;
+    for (uint16_t letter = own >= 'A' && own <= 'Z' ? own : 'A'; letter <= 'Z';
+         letter++)
         if (!SongText_CompareUtf16(NULL, text, 1, &letter, 1))
             return letter;
     return *text < 0x80 || (*text >= 0xd800 && *text <= 0xdfff) ? '#' : *text;
@@ -356,8 +368,16 @@ static void clear_groups(void *browser)
         RV_FIELD(browser, MediaBrowser_albums + i * sizeof(void *), void *) = NULL;
 }
 
+/* The last answer of outside_selected_group and the tokens it depends on. */
+static struct compared {
+    void *track_data; /* NULL for none */
+    uint32_t group, album_artist, artist;
+    int outside;
+} compared;
+
 void browser_invalidate(void *track_data)
 {
+    compared.track_data = NULL;
     for (unsigned i = 0; i < 4; i++) {
         struct context *context = &contexts[i];
         if (!context->browser || context->track_data != track_data)
@@ -371,25 +391,68 @@ void browser_invalidate(void *track_data)
 
 /* Building the rows */
 
-static void build_group_rows(void *browser, void *track_data, struct track *tracks,
-                             uint32_t used, struct group *rows,
-                             const struct source *source)
+/* Gives each track the place of its artist's name among the names, equal names one
+ * place, and sorts the tracks by place, then list order. Each distinct token's name is
+ * looked up once. Returns the number of places, 0 without memory. */
+static uint32_t sort_by_name(void *track_data, struct track *tracks, uint32_t used,
+                             struct track *scratch)
 {
-    uint32_t group = 0, last_album = 0, previous_token = 0;
+    sort_tracks(tracks, used, scratch, compare_numbers, NULL);
+    uint32_t count = 1;
+    for (uint32_t i = 1; i < used; i++)
+        count += tracks[i].token != tracks[i - 1].token;
+    struct view *views = zalloc(count * sizeof *views);
+    struct track *names = zalloc(count * sizeof *names);
+    uint32_t places = 0;
+    if (!views || !names)
+        goto done;
+    for (uint32_t i = 0, name = 0; i < used; i++) {
+        if (i && tracks[i].token == tracks[i - 1].token)
+            continue;
+        views[name].units =
+            artist_name_view(track_data, tracks[i].token, &views[name].text);
+        names[name] = (struct track){.group_index = name, .order = name};
+        name++;
+    }
+    sort_tracks(names, count, scratch, compare_views, views);
+    for (uint32_t i = 0; i < count; i++) {
+        if (!i || compare_views(views, &names[i - 1], &names[i]))
+            places++;
+        views[names[i].group_index].number = places - 1;
+    }
+    uint32_t token = tracks[0].token;
+    for (uint32_t i = 0, name = 0; i < used; i++) {
+        if (tracks[i].token != token) {
+            token = tracks[i].token;
+            name++;
+        }
+        tracks[i].place = views[name].number;
+    }
+    sort_tracks(tracks, used, scratch, compare_numbers, NULL);
+done:
+    release(views);
+    release(names);
+    return places;
+}
+
+/* The rows in name order, and in the first `groups` tracks one representative of each. */
+static void build_group_rows(void *browser, struct track *tracks, uint32_t used,
+                             struct group *rows, const struct source *source)
+{
+    uint32_t group = 0, last_album = 0, place = 0;
     struct group *row = NULL;
     void *owner = MediaBrowser_GetOwner(browser);
     for (uint32_t i = 0; i < used; i++) {
         struct track track = tracks[i];
-        if (!i || compare_artist_names(track_data, previous_token, track.token)) {
+        const void *record = entry_record(source_entry(source, track.order));
+        if (!i || track.place != place) {
             row = &rows[group];
-            *row = (struct group){track.token, 0, NULL, 0, 0};
-            /* One representative per group, in the consumed track slots. */
+            *row = (struct group){resolved_artist_token(record), 0, NULL, 0, 0};
             tracks[group] = (struct track){.group_index = group, .order = track.order};
             group++;
             last_album = 0;
         }
-        previous_token = track.token;
-        const void *record = entry_record(source_entry(source, track.order));
+        place = track.place;
         uint32_t album = RV_FIELD(record, MediaRecord_album, uint32_t);
         if (!album || album == last_album)
             continue;
@@ -403,6 +466,30 @@ static void build_group_rows(void *browser, void *track_data, struct track *trac
         if (artwork && row->artwork)
             row->artwork[row->artwork_count++] = artwork;
     }
+}
+
+/* Sorts the representatives, which stand in name order: in the native order as it
+ * lists them, else by their Sort As text, then name. 0 without memory. */
+static int sort_groups(void *track_data, struct track *tracks, uint32_t groups,
+                       struct track *scratch, const struct source *source)
+{
+    struct view *views = zalloc(groups * sizeof *views);
+    if (!views)
+        return 0;
+    for (uint32_t i = 0; i < groups; i++) {
+        views[i].number = tracks[i].order;
+        tracks[i].order = i;
+        if (!source->native)
+            views[i].units = artist_sort_view(
+                track_data, entry_record(source_entry(source, views[i].number)),
+                &views[i].text);
+    }
+    sort_tracks(tracks, groups, scratch,
+                source->native ? compare_view_numbers : compare_views, views);
+    for (uint32_t i = 0; i < groups; i++)
+        tracks[i].order = views[tracks[i].group_index].number;
+    release(views);
+    return 1;
 }
 
 static void build_group_jumps(void *track_data, const struct group *rows,
@@ -428,13 +515,13 @@ static void build_group_jumps(void *track_data, const struct group *rows,
     jump[jump[0] * 2 + 2] = UINT32_MAX;
 }
 
-/* One track per artist and album run; its first track gives the artwork and
- * the sort order. Counts when `tracks` is NULL. */
-static uint32_t collect_album_runs(void *browser, const struct source *source,
-                                   uint32_t count, struct track *tracks,
-                                   uint32_t capacity)
+/* One track per artist and album run in a block of its own; its first track gives the
+ * artwork and the sort order. NULL when no track passes the filters or without memory. */
+static struct track *collect_album_runs(void *browser, const struct source *source,
+                                        uint32_t count, uint32_t *runs)
 {
-    uint32_t used = 0, previous_artist = 0, previous_album = 0;
+    struct track *tracks = NULL;
+    uint32_t used = 0, capacity = 0, previous_artist = 0, previous_album = 0;
     for (uint32_t i = 0; i < count; i++) {
         struct MediaEntry *entry = source_entry(source, i);
         const void *record = entry ? entry_record(entry) : NULL;
@@ -444,16 +531,22 @@ static uint32_t collect_album_runs(void *browser, const struct source *source,
         uint32_t album = RV_FIELD(record, MediaRecord_album, uint32_t);
         if (used && artist == previous_artist && album == previous_album)
             continue;
-        if (tracks) {
-            if (used == capacity)
-                return 0;
-            tracks[used] = (struct track){.token = artist, .order = i};
+        if (used == capacity) {
+            capacity = capacity ? capacity * 2 : 512;
+            struct track *grown = zalloc(capacity * sizeof *grown);
+            for (uint32_t j = 0; grown && j < used; j++)
+                grown[j] = tracks[j];
+            release(tracks);
+            if (!grown)
+                return NULL;
+            tracks = grown;
         }
+        tracks[used++] = (struct track){.token = artist, .order = i};
         previous_artist = artist;
         previous_album = album;
-        used++;
     }
-    return used;
+    *runs = used;
+    return tracks;
 }
 
 static uint32_t build(void *browser)
@@ -474,12 +567,7 @@ static uint32_t build(void *browser)
         return 0;
     /* Apple's Album Artist order exists only when the import built it; there
      * is no comparator to rebuild it, so it is consumed when complete. */
-    uint8_t *order =
-        RV_FIELD(list, MediaList_order_index + AlbumArtist_order_mode * sizeof(void *),
-                 uint8_t *);
-    if (order && (RV_FIELD(order, MediaOrder_count, uint32_t) != count ||
-                  RV_FIELD(order, MediaOrder_capacity, uint32_t) < count))
-        order = NULL;
+    uint8_t *order = complete_order(list, AlbumArtist_order_mode, count);
     const uint32_t *native_jump =
         order ? RV_FIELD(list,
                          MediaList_jump_index + AlbumArtist_order_mode * sizeof(void *),
@@ -488,34 +576,40 @@ static uint32_t build(void *browser)
     if (!valid_jumps(native_jump, count))
         native_jump = NULL;
     TrackData_AcquireStringCaches(track_data);
-    struct source source = {list, order};
-    uint32_t runs = collect_album_runs(browser, &source, count, NULL, 0);
-    struct track *tracks = runs ? zalloc(runs * sizeof *tracks) : NULL;
-    uint32_t used =
-        tracks ? collect_album_runs(browser, &source, count, tracks, runs) : 0;
-    uint32_t groups = 0;
+    struct source source = {list, NULL, order != NULL};
+    if (!order) {
+        /* The native lookup builds the album order when the list has none. */
+        struct MediaEntry *first = source_entry(&source, 0);
+        order = complete_order(list, MediaOrderMode_Album, count);
+        if (order && RV_FIELD(order, MediaOrder_entries, struct MediaEntry *) != first)
+            order = NULL;
+    }
+    if (order)
+        source.entries = (struct MediaEntry **)(order + MediaOrder_entries);
+    uint32_t used = 0, groups = 0;
+    struct track *tracks = collect_album_runs(browser, &source, count, &used);
+    struct track *scratch = tracks ? zalloc((used + 1) / 2 * sizeof *scratch) : NULL;
     struct group *rows = NULL;
     uint32_t *tokens = NULL, *jump = NULL;
-    if (!used)
+    if (scratch)
+        groups = sort_by_name(track_data, tracks, used, scratch);
+    if (!groups)
         goto done;
-    sort_tracks(tracks, used, compare_track_artists, track_data);
-    for (uint32_t i = 0; i < used; i++)
-        if (!i ||
-            compare_artist_names(track_data, tracks[i - 1].token, tracks[i].token))
-            groups++;
     rows = zalloc(groups * sizeof *rows);
     tokens = zalloc(groups * sizeof *tokens);
     jump = zalloc((groups * 2 + 3) * sizeof *jump);
-    if (!rows || !tokens || !jump) {
+    if (rows)
+        build_group_rows(browser, tracks, used, rows, &source);
+    if (!rows || !tokens || !jump ||
+        !sort_groups(track_data, tracks, groups, scratch, &source)) {
+        for (uint32_t i = 0; rows && i < groups; i++)
+            release(rows[i].artwork);
         release(rows);
         release(tokens);
         release(jump);
         groups = 0;
         goto done;
     }
-    build_group_rows(browser, track_data, tracks, used, rows, &source);
-    struct group_sort sort = {track_data, rows, source};
-    sort_tracks(tracks, groups, compare_group_order, &sort);
     build_group_jumps(track_data, rows, tracks, groups, native_jump, tokens, jump,
                       &source);
     reorder(rows, tracks, groups);
@@ -528,6 +622,7 @@ static uint32_t build(void *browser)
     RV_FIELD(browser, MediaBrowser_artist_count, uint32_t) = groups;
 done:
     TrackData_ReleaseStringCaches(track_data);
+    release(scratch);
     release(tracks);
     return groups;
 }
@@ -595,7 +690,8 @@ static int group_letter(void *browser, int index, uint16_t *counted)
 }
 
 /* Whether the entry is outside the selected group, with the caches pinned by
- * Apple's filter evaluation. */
+ * Apple's filter evaluation. The songs of an album follow each other, so most take the
+ * answer of the song before. */
 static int outside_selected_group(void *browser, const struct MediaEntry *entry)
 {
     int index = RV_FIELD(browser, MediaBrowser_selected_artist, int);
@@ -604,8 +700,19 @@ static int outside_selected_group(void *browser, const struct MediaEntry *entry)
     const void *record = entry_record(entry);
     if ((uint32_t)index >= group_count(browser) || !record)
         return 1;
-    return compare_artist_names(track_data_of(browser), groups_of(browser)[index].token,
-                                resolved_artist_token(record)) != 0;
+    void *track_data = RV_FIELD(record, MediaRecord_track_data, void *);
+    uint32_t group = groups_of(browser)[index].token;
+    uint32_t album_artist = fields_token(record);
+    uint32_t artist = RV_FIELD(record, MediaRecord_artist, uint32_t);
+    struct compared last = compared;
+    if (last.track_data != track_data || last.group != group ||
+        last.album_artist != album_artist || last.artist != artist) {
+        int outside =
+            compare_artist_names(track_data, group, resolved_artist_token(record)) != 0;
+        last = (struct compared){track_data, group, album_artist, artist, outside};
+        compared = last;
+    }
+    return last.outside;
 }
 
 /* The subtitle of an album row: its artist's name. */

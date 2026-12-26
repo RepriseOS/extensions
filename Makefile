@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 SDK ?= ../osos-lab/rvx-sdk
 OUT ?= build
-extensions := album-artists appearance balance bass-enhancement battery-percentage \
+extensions := album-artists album-glow appearance balance bass-enhancement battery-percentage \
               better-reboot channels chapter-marks chapter-menu clicker-modes codec compressor \
               cover-grid crossfeed dsp equalizer eu-volume-limit extension-management \
               fatigue-reduction file-info firmware-fixes flac folder-sync hires-wav homebrew \
@@ -32,6 +32,7 @@ $(OUT)/assets.json: $(extensions)
 # file.
 check: check-credits
 	$(PYTHON) extensions/album-artists/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/album-glow/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/appearance/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/balance/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/bass-enhancement/tests/run.py "$(abspath $(SDK))"
@@ -63,6 +64,12 @@ check: check-credits
 	$(CC) $(TEST_FLAGS) $(call text_flags,playback-log) extensions/playback-log/test.c \
 	    -o "$(OUT)/test-playback-log"
 	"$(OUT)/test-playback-log"
+	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test.c -o "$(OUT)/test-firmware-fixes"
+	"$(OUT)/test-firmware-fixes"
+	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_cover_edges.c \
+	    extensions/firmware-fixes/fixes/cover_edges_smooth.c -lm \
+	    -o "$(OUT)/test-cover-edges"
+	"$(OUT)/test-cover-edges"
 	$(CC) $(TEST_FLAGS) extensions/usb-audio-in/test.c extensions/usb-audio-in/uac.c \
 	    -o "$(OUT)/test-usb-audio-in"
 	"$(OUT)/test-usb-audio-in"

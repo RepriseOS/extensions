@@ -152,6 +152,7 @@ class CompileTests(unittest.TestCase):
                 "contrast",
                 "extension_bitmaps",
                 "extension_tinted",
+                "glass",
                 "palette_reduced",
                 "records",
             ],
@@ -200,6 +201,32 @@ class CompileTests(unittest.TestCase):
         data, _ = self.compile(THEME + '[light.tint]\nicon_tint = ["Delta"]\n')
         pack = inspector.inspect(data, self.catalog)["appearances"]["light"]
         self.assertEqual((list(pack["tinted"]), pack["records"]), ([3], []))
+
+    def test_shading_is_kept_as_greys(self):
+        tint = '[light.tint]\nicon_tint = ["{0}"]\nkeep_shading = ["{0}"]\n'
+        self.art["shades"] = rgba_png(
+            4, 1, bytes((255, 255, 255, 90)) * 2 + bytes((64, 64, 64, 255)) * 2
+        )
+        data, _ = self.compile(
+            THEME + tint.format("Alpha"), **{"light/apple/Alpha": "shades"}
+        )
+        pack = inspector.inspect(data, self.catalog)["appearances"]["light"]
+        self.assertEqual(
+            pack["tinted"][0],
+            {"name": "Alpha", "role": "icon_tint", "coverage": "shading"},
+        )
+        self.assertEqual(
+            set(pack["records"][0]["payload"][i : i + 4] for i in range(0, 8, 4)),
+            {bytes((255, 255, 255, 90)), bytes((64, 64, 64, 255))},
+        )
+        for name, art, pattern in (
+            ("Alpha", None, "keep_shading needs light/apple/Alpha.png"),
+            ("Alpha", "alpha", "must be grey"),
+            ("Delta", "gray-ramp", "Delta is a mask"),
+        ):
+            with self.subTest(pattern):
+                files = {f"light/apple/{name}": art} if art else {}
+                self.rejects(pattern, THEME + tint.format(name), **files)
 
     def test_output_is_deterministic_and_accepted_without_catalog(self):
         first, _ = self.compile(THEME + "[light]\n", **{"light/apple/Alpha": "alpha"})

@@ -77,6 +77,24 @@ flat = "Flat"
 tilted_with_reflection = "Tilted With Reflection"
 flat_cover = "Flat Cover"
 
+[cover_corners]
+label = "Cover Corners"
+square = "Square"
+rounded = "Rounded"
+places = "Now Playing and Cover Flow"  # where the setting applies
+
+[glass]
+label = "Glass"
+every_theme = "Glass in Every Theme"
+no_panes = "No Glass Panes"
+
+[selection_bar]
+label = "Bar Corners"
+square = "Square"
+rounded = "Rounded"
+pill = "Pill"
+places = "Lists and Now Playing"  # where the setting applies
+
 # Problems a pane or the Theme list shows
 [problem]
 not_enough_memory = "Not enough memory"

@@ -51,6 +51,7 @@ Every codec uses the included [Codec library](extensions/codec/).
 
 | Extension | What it does |
 | --- | --- |
+| [Album Glow](extensions/album-glow/) | Lights the background behind the covers in Now Playing and Cover Flow in the album's color. |
 | [Appearance](extensions/appearance/) | Adds Dark Mode with Auto, accent colours and themes from `/Reprise/Themes` that recolour the screens and replace the artwork. |
 | [Battery Percentage](extensions/battery-percentage/) | Shows the battery charge percentage beside the status bar battery icon. |
 | [Better Reboot](extensions/better-reboot/) | Restarts the iPod without a pop, from the menu or with Menu and Center, and brings the song and its queue back, paused. Also after an empty battery. |

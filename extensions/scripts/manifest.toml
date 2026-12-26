@@ -1,7 +1,7 @@
 id = "scripts"
 name = "Scripts"
 description = "Shows Hebrew and emoji in menus, song lists, Cover Flow, Now Playing and File Info."
-version = "0.2.2"
+version = "0.2.3"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
@@ -12,6 +12,10 @@ category = "system"
 [[module]]
 name = "main"
 trigger = "always"
+
+[[module]]
+name = "bidi"
+trigger = "manual"
 
 # The outlines of each script of script_table.c, read when its text first
 # shows. Noto Sans Hebrew data, under the SIL Open Font License 1.1.

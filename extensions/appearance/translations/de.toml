@@ -77,6 +77,24 @@ flat = "Flach"
 tilted_with_reflection = "Geneigt mit Spiegelung"
 flat_cover = "Flaches Cover"
 
+[cover_corners]
+label = "Cover-Ecken"
+square = "Eckig"
+rounded = "Abgerundet"
+places = "„Sie hören“ und Cover Flow"
+
+[glass]
+label = "Glas"
+every_theme = "Glas in jedem Design"
+no_panes = "Keine Glasflächen"
+
+[selection_bar]
+label = "Balken-Ecken"
+square = "Eckig"
+rounded = "Abgerundet"
+pill = "Pille"
+places = "Listen und „Sie hören“"
+
 [problem]
 not_enough_memory = "Nicht genug Arbeitsspeicher"
 restore_artwork = "Grafik nicht wiederhergestellt"

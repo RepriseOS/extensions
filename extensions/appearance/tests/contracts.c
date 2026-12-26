@@ -19,9 +19,10 @@
 #define PALETTED_BYTES (HEADER + 4 + 2 * 4 + 4 * 2) /* 2 colours, 4 by 2 at 8 bits */
 #define RGB_BYTES (HEADER + 2 * 3)   /* 1 by 3 RGB565, stride 2: padded in the bank */
 #define ARGB_BYTES (HEADER + 16 * 2) /* 4 by 2 BGRA, stride 16 */
-#define WIDE_BYTES (HEADER + 4 + 4 * 4 + 4 * 2) /* 4 colours, 4 by 2 at 8 bits */
-#define CELL_BYTES (HEADER + 24 * 6)            /* 6 by 6 BGRA, stride 24 */
-#define HUE_BYTES (HEADER + 8)                  /* 2 by 1 BGRA, stride 8 */
+#define WIDE_BYTES (HEADER + 4 + 4 * 4 + 4 * 2)     /* 4 colours, 4 by 2 at 8 bits */
+#define CELL_BYTES (HEADER + 24 * 6)                /* 6 by 6 BGRA, stride 24 */
+#define HUE_BYTES (HEADER + 8)                      /* 2 by 1 BGRA, stride 8 */
+#define TILE_BYTES (HEADER + 4 + 2 * 4 + 156 * 121) /* 2 colours, 78 by 121 at 16 */
 #define ALIGNED(n) (((n) + 3) & ~3u)
 #define PAD(n) (ALIGNED(n) - (n))
 
@@ -35,7 +36,8 @@ enum {
     AT_CELL = AT_WIDE + ALIGNED(WIDE_BYTES),
     AT_HUE = AT_CELL + ALIGNED(CELL_BYTES),
     AT_MARK = AT_HUE + ALIGNED(HUE_BYTES),
-    BANK_END = AT_MARK + PALETTED_BYTES,
+    AT_TILE = AT_MARK + ALIGNED(PALETTED_BYTES),
+    BANK_END = AT_TILE + TILE_BYTES,
 };
 
 enum {
@@ -47,7 +49,8 @@ enum {
     WIDE = 5,
     CELL = 6,
     HUE = 7,
-    MARK = 8
+    MARK = 8,
+    ICON_TILE = 9
 };
 
 static uint8_t host_bank[BANK_END];
@@ -59,7 +62,28 @@ uint8_t Palette_White[4] = {255, 255, 255, 255};
  * `self` and `main_module`. */
 #include "../catalog.c"
 #include "../crc.c"
+
+/* Pointers of the tile and texture records at their firmware offsets overlap on a
+ * 64-bit host. */
+#include "osos-2.0.5.h"
+#undef GLTile_depth
+#undef GLTile_color_stride
+#undef GLTile_cover_tile_function
+#undef GLTile_cover_spans_function
+#undef GLTile_draw_function
+#define GLTile_depth 0x8
+#define GLTile_color_stride 0x10
+#define GLTile_cover_tile_function 0x50
+#define GLTile_cover_spans_function 0x58
+#define GLTile_draw_function 0x60
+#undef GLTexture_width_log2
+#undef GLTexture_height_log2
+#define GLTexture_width_log2 0x8
+#define GLTexture_height_log2 0xc
+#include "../cover_background.c"
+#include "../cover_corners.c"
 #include "../flat_cover.c"
+#include "../cover_lines.c"
 #include "../font_source.c"
 #include "../assets.c"
 #include "../latch.c"
@@ -71,6 +95,8 @@ uint8_t Palette_White[4] = {255, 255, 255, 255};
 #include "../theme.c"
 #include "../theme_picker.c"
 #include "../tint.c"
+#include "../accent_art.c"
+#include "../switch_catalog.c"
 #include "../derive.c"
 #include "../pack.c"
 #include "../stock.c"
@@ -259,9 +285,16 @@ int ScreenLockService_GetFocusedDigit(void *service)
 }
 
 static uint8_t picker[View_bytes], selection_view[View_bytes];
+/* The root view of a test that sets it, and whether it holds Cover Flow. */
+static uint8_t *flow_view;
+static int flow_open;
 
 void *View_FindViewById(void *view, uint32_t id)
 {
+    if (view == flow_view) {
+        assert(id == RES_CoverFlow_GLESView);
+        return flow_open ? view : NULL;
+    }
     assert(view == picker && id == RES_DateTimePicker_Focus);
     return selection_view;
 }
@@ -298,6 +331,99 @@ void View_OffsetBounds(void *view, int dx, int dy, int constraints)
     pane_offset += dx;
 }
 
+/* The lists' Apple side: a bar drawn in shades of grey over black. */
+enum { BAR_WIDTH_MAX = 320, BAR_HEIGHT_MAX = 56, BAR_MARGIN = 2 };
+
+static int bar_picture[BAR_HEIGHT_MAX];
+static int bar_drawn[BAR_HEIGHT_MAX + 2 * BAR_MARGIN][BAR_WIDTH_MAX + 2 * BAR_MARGIN];
+static int layouts_requested;
+void *const ListView_vtable[1], *const ListChildView_vtable[1];
+void *const SelectedRowTextView_vtable[1], *const MenuRowBitmapView_vtable[1];
+
+void *UI_GetRootView(void)
+{
+    return flow_view;
+}
+
+void View_RequestLayout(void *view)
+{
+    assert(view);
+    layouts_requested++;
+}
+
+void View_InvalidateRect(void *view, const int32_t *rect)
+{
+    (void)view, (void)rect;
+}
+
+void GraphicsContext_CopyRect(void *to, void *from, const int32_t *source,
+                              const int32_t *target, uint32_t alpha,
+                              const int32_t *mask)
+{
+    assert(to && from && !mask && alpha && alpha <= 255);
+    assert(source[2] - source[0] == target[2] - target[0] &&
+           source[3] - source[1] == target[3] - target[1]);
+    for (int y = 0; y < target[2] - target[0]; y++)
+        for (int x = target[1]; x < target[3]; x++) {
+            int *pixel = &bar_drawn[target[0] + y][x];
+            *pixel += (bar_picture[source[0] + y] - *pixel) * (int)alpha / 255;
+        }
+}
+
+#include "../picture_row.c"
+#include "../list_rows.c"
+
+/* Tested in tests/playback_bar.c. */
+void playback_bar_set(int value)
+{
+    (void)value;
+}
+
+void playback_bar_follow(void)
+{
+}
+
+/* The drawing is tested in tests/glass.c. */
+#include "../glass_views.h"
+static uint8_t glass_section[RVT_GLASS_BYTES];
+static int glass_given;
+
+void glass_set(const uint8_t *section)
+{
+    glass_given = section != NULL;
+    if (section)
+        memcpy(glass_section, section, sizeof glass_section);
+}
+
+void glass_choose(int choice)
+{
+    (void)choice;
+}
+
+void glass_follow(void)
+{
+}
+
+const uint8_t *glass_pane(unsigned element)
+{
+    (void)element;
+    return NULL;
+}
+
+int glass_holds(const void *view)
+{
+    (void)view;
+    return 0;
+}
+
+uint32_t glass_selection_color(const struct glass_selection *s, int x, int y)
+{
+    (void)s;
+    (void)x;
+    (void)y;
+    return 0;
+}
+
 #include "../menu_layout.c"
 #include "../menu_covers.c"
 
@@ -313,6 +439,25 @@ static uint8_t firmware_image[CATALOG_FILE_OFFSET + BANK_END];
 static struct rv_file firmware_file;
 static int firmware_open_now, firmware_missing, opens, closes;
 static int corrupt_asset = -1; /* this asset's last byte reads back wrong */
+
+static int shape_radius, shape_margin, shape_held;
+
+int rv_ui_set_selection_shape(rv_extension_handle s, uint8_t radius, uint8_t margin)
+{
+    (void)s;
+    if (shape_held)
+        return RV_ALREADY_BOUND;
+    shape_radius = radius;
+    shape_margin = margin;
+    return RV_OK;
+}
+
+void rv_ui_selection_shape(struct rv_selection_shape *out)
+{
+    memset(out, 0, sizeof *out);
+    out->radius = (uint8_t)shape_radius;
+    out->padding = (uint8_t)(shape_radius > 6 ? (3 * (shape_radius - 6) + 2) / 5 : 0);
+}
 
 int rv_firmware_open(rv_extension_handle s, struct rv_file **file)
 {
@@ -470,6 +615,8 @@ void rv_free(rv_extension_handle s, void *block)
     free(block);
 }
 
+static void (*during_next)(void); /* what the firmware does then */
+
 /* rv_hook_next records what a handler passed on and returns `next_result`. */
 static uint32_t passed[7], next_result = 0x600d;
 
@@ -479,6 +626,8 @@ uint32_t rv_hook_next(const void *next, uint32_t a, uint32_t b, uint32_t c, uint
     (void)next;
     passed[0] = a, passed[1] = b, passed[2] = c, passed[3] = d, passed[4] = e,
     passed[5] = f;
+    if (during_next)
+        during_next();
     return next_result;
 }
 
@@ -720,22 +869,29 @@ int rv_asset_set_provider(rv_extension_handle s, const struct rv_asset_provider 
 }
 
 static const struct main_service host_service = {
+    .cover_curve = {COVER_CURVE_ID, cover_corners_drops, cover_corners_blend},
     .state = &look_state,
-    .crc32_update = crc32_update,
     .catalog_count = catalog_count,
     .catalog_fingerprint = catalog_fingerprint,
     .catalog_data = catalog_data,
     .catalog_size = catalog_size,
-    .catalog_crc = catalog_crc,
-    .catalog_file_offset = catalog_file_offset,
     .catalog_layout = catalog_layout,
+    .catalog_argb = catalog_argb,
+    .catalog_calendar_cell = catalog_calendar_cell,
     .style_set = style_set,
+    .glass_set = glass_set,
     .style_reset = style_reset,
     .style_set_dark = style_set_dark,
     .style_set_accent = style_set_accent,
     .tint_refresh = tint_refresh,
-    .tint_accent_art = tint_accent_art,
-    .lz_decode = lz_decode,
+    .tint_note_shades = tint_note_shades,
+    .style_color = style_color,
+    .style_dark = style_dark,
+    .style_from_theme = style_from_theme,
+    .style_mono = style_mono,
+    .style_accent_art_active = style_accent_art_active,
+    .color_mix = color_mix,
+    .tint_each_pixel = tint_each_pixel,
     .assets_reserve = assets_reserve,
     .assets_commit = assets_commit,
     .assets_drop = assets_drop,
@@ -814,7 +970,8 @@ static void bmap(uint8_t *p, uint32_t format, uint32_t stride, uint32_t depth,
  * pixel, as a relight expects; bitmap 3 is black and white; bitmap 5 holds
  * the stock accent blue. Bitmap 6 is a selected calendar cell made up for the
  * tests: blue, with white corners and the pixels beside them halfway to white.
- * Bitmap 7 holds a bluish pixel and a grey one. Bitmap 8 is a black checkmark. */
+ * Bitmap 7 holds a bluish pixel and a grey one. Bitmap 8 is a black checkmark.
+ * Bitmap 9 is black in all rows; its second colour is clear. */
 static const uint8_t LIGHT[4] = {247, 244, 240, 255}, ICON[4] = {216, 208, 200, 255};
 static const uint8_t BLACK[4] = {0, 0, 0, 255}, WHITE[4] = {255, 255, 255, 255};
 static const uint8_t BLUE[4] = {197, 108, 35, 255}, GREY[4] = {128, 128, 128, 255};
@@ -881,6 +1038,10 @@ static void build_bank(void)
     memcpy(p + HEADER + 4, BLACK, 4);
     memcpy(p + HEADER + 8, (uint8_t[]){0, 0, 0, 128}, 4);
     memcpy(p + HEADER + 12, (uint8_t[]){0, 1, 0, 1, 1, 0, 1, 0}, 8);
+    p = host_bank + AT_TILE;
+    bmap(p, BMapFormat_Indexed16, 156, 16, 78, 121, TILE_BYTES);
+    put32(p + HEADER, 2);
+    memcpy(p + HEADER + 4, BLACK, 4);
     memcpy(stock_bank, host_bank, sizeof host_bank);
     for (uint32_t i = 0; i < CATALOG_COUNT; i++)
         catalog_crcs[i] =
@@ -1214,6 +1375,75 @@ static void expect_relight(uint32_t asset, const uint8_t *in, const int32_t *rul
         (uint16_t)~crc32_update(0xffffffffu, catalog_data(asset), catalog_size(asset));
 }
 
+/* A theme's glass reaches the main module with its look. A damaged section, or a value
+ * the drawing has no room for, fails the switch and keeps the glass on the screen. */
+static void glass_sections(const struct built *plain)
+{
+    static struct built b;
+
+    static const struct {
+        uint16_t at;
+        uint8_t value;
+    } refused[] = {
+        {RVT_GLASS_PANES + RVT_GLASS_RADIUS, RVT_GLASS_NOW_PLAYING_RADIUS_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_BEND, RVT_GLASS_BEND_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_CLEARNESS, RVT_GLASS_CLEARNESS_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_EXTRA, RVT_GLASS_BAR_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_EXTRA, RVT_GLASS_BAR_MIN - 1},
+        {RVT_GLASS_PANES + RVT_GLASS_PANE_BYTES + RVT_GLASS_RADIUS,
+         RVT_GLASS_COVER_FLOW_RADIUS_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_PANE_BYTES + RVT_GLASS_EXTRA,
+         RVT_GLASS_WIDTH_MIN / 2 - 1},
+        {RVT_GLASS_PANES + RVT_GLASS_PANE_BYTES + RVT_GLASS_EXTRA + 1,
+         RVT_GLASS_WIDTH_MAX / 2 + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_QUICK_SCROLL * RVT_GLASS_PANE_BYTES +
+             RVT_GLASS_RADIUS,
+         RVT_GLASS_QUICK_SCROLL_RADIUS_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_SEARCH * RVT_GLASS_PANE_BYTES + RVT_GLASS_RADIUS,
+         RVT_GLASS_SEARCH_RADIUS_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_EXTRA + 5, RVT_GLASS_BAR_RADIUS_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_EXTRA + 5, (RVT_GLASS_CONTROL_RADIUS_MAX + 1)
+                                                    << RVT_GLASS_CONTROL_RADIUS_SHIFT},
+        {RVT_GLASS_PANES + RVT_GLASS_SEARCH * RVT_GLASS_PANE_BYTES + RVT_GLASS_EXTRA +
+             4,
+         RVT_GLASS_FIELD_RADIUS_MAX + 1},
+    };
+    struct look look = TEST_LOOK;
+    uint8_t good[RVT_GLASS_BYTES + 40] = {
+        1 << RVT_GLASS_NOW_PLAYING | 1 << RVT_GLASS_COVER_FLOW |
+        1 << RVT_GLASS_QUICK_SCROLL | 1 << RVT_GLASS_SEARCH};
+    good[RVT_GLASS_PANES + RVT_GLASS_EXTRA] = 5;
+    uint8_t *flow = good + RVT_GLASS_PANES + RVT_GLASS_PANE_BYTES;
+    flow[RVT_GLASS_EXTRA] = RVT_GLASS_WIDTH_MIN / 2;
+    flow[RVT_GLASS_EXTRA + 1] = RVT_GLASS_WIDTH_MAX / 2;
+    /* The size of today, and of a later format. */
+    for (uint32_t size = RVT_GLASS_BYTES; size <= sizeof good; size += 40) {
+        b = *plain;
+        memcpy(b.bytes + b.size, good, size);
+        file_section(&b, RVT_HASH_DARK_GLASS, size);
+        glass_given = 0;
+        assert(switch_to(&b, &look) == SWITCH_OK && glass_given &&
+               !memcmp(glass_section, good, RVT_GLASS_BYTES));
+    }
+    for (unsigned i = 0; i < RV_COUNT(refused); i++) {
+        b = *plain;
+        memcpy(b.bytes + b.size, good, RVT_GLASS_BYTES);
+        b.bytes[b.size + refused[i].at] = refused[i].value;
+        file_section(&b, RVT_HASH_DARK_GLASS, RVT_GLASS_BYTES);
+        assert(switch_to(&b, &look) == SWITCH_LOAD_FAILED && glass_given);
+    }
+    b = *plain;
+    memcpy(b.bytes + b.size, good, RVT_GLASS_BYTES);
+    file_section(&b, RVT_HASH_DARK_GLASS, RVT_GLASS_BYTES);
+    b.bytes[b.size - 1] ^= 1;
+    assert(switch_to(&b, &look) == SWITCH_LOAD_FAILED && glass_given);
+    b = *plain;
+    file_section(&b, RVT_HASH_DARK_GLASS, RVT_GLASS_BYTES - 1);
+    assert(switch_to(&b, &look) == SWITCH_LOAD_FAILED && glass_given);
+    b = *plain;
+    assert(switch_to(&b, &look) == SWITCH_OK && !glass_given);
+}
+
 static void reader_contracts(void)
 {
     uint32_t assets[BITMAP_WORDS];
@@ -1333,6 +1563,7 @@ static void reader_contracts(void)
     file_section(&b, RVT_HASH_DARK, write_pack(b.bytes + b.size, two, 2, NULL, NULL));
     assert(apply(&b, assets) &&
            !memcmp(catalog_data(MASK) + HEADER, mask, sizeof mask));
+    glass_sections(&b);
     /* Fonts are found by name; one past RVT_FONT_MAX is none. */
     file_section(&b, RVT_HASH_FONT_REGULAR, 8);
     file_section(&b, RVT_HASH_FONT_BOLD, 12);
@@ -1437,7 +1668,7 @@ static void reader_contracts(void)
 
     /* Solid coverage rewrites a mask's stock levels: full from the floor up,
      * the rest kept; on a palette it rounds the alpha the same way. Both
-     * coverage bits together are invalid. */
+     * coverage bits together keep the shading of a record's art, and need one. */
     tint[MASK] = (RVT_TINT_ROLE + RVT_ROLE_TEXT) | RVT_TINT_SOLID;
     build(&b, NULL, 0, tint);
     assert(apply(&b, assets) && bit_test(assets, MASK));
@@ -1453,6 +1684,12 @@ static void reader_contracts(void)
     assert(apply(&b, assets) && bit_test(assets, PALETTED));
     assert(catalog_data(PALETTED)[at_data(PALETTED) + 3] == 255 &&
            catalog_data(PALETTED)[at_data(PALETTED) + 7] == 255);
+    reset_bank();
+    tint[PALETTED] = (RVT_TINT_ROLE + RVT_ROLE_TEXT) | RVT_TINT_SHADED;
+    build(&b, NULL, 0, tint);
+    assert(!apply(&b, assets));
+    build(&b, two, 2, tint);
+    assert(apply(&b, assets) && bit_test(assets, PALETTED));
     reset_bank();
     tint[PALETTED] = 0;
 
@@ -3016,6 +3253,64 @@ static void retint_contracts(void)
     assert(cell[0] == cell[1] && cell[1] == cell[2] && cell[3] == 255);
 }
 
+/* The tile loses its reflection, unless the theme has art for it. */
+static void flat_icon_contracts(void)
+{
+    static struct built b;
+    static uint8_t art[TILE_BYTES - HEADER - 4];
+    uint8_t prefix[RVT_STYLE_BYTES];
+    uint32_t assets[BITMAP_WORDS];
+    const uint8_t *row = catalog_data(ICON_TILE) + HEADER + 12;
+    prefix_plain(prefix);
+    build_file_at(&b, "test", "Test", NULL, 0, NULL, 0, NULL, prefix);
+    assert(apply(&b, assets) && !bit_test(assets, ICON_TILE) && bank_is_stock());
+    prefix[RVT_STYLE_FLAGS] = RVT_FLAG_FLAT_ICONS;
+    build_file_at(&b, "test", "Test", NULL, 0, NULL, 0, NULL, prefix);
+    assert(apply(&b, assets) && bit_test(assets, ICON_TILE) && !bit_test(assets, MASK));
+    for (unsigned y = 0; y < 121; y++, row += 156)
+        for (unsigned x = 0; x < 78; x++)
+            assert(le16(row + x * 2) == (y >= 78));
+    reset_bank();
+    memcpy(art, stock_bank + AT_TILE + HEADER + 4, sizeof art);
+    struct rec own = pixels(ICON_TILE, art);
+    build_file_at(&b, "test", "Test", NULL, 0, &own, 1, NULL, prefix);
+    assert(apply(&b, assets) && bit_test(assets, ICON_TILE) && bank_is_stock());
+}
+
+/* Greys stay as shades of the role, also after another accent and a highlight. */
+static void shade_contracts(void)
+{
+    uint8_t prefix[RVT_STYLE_BYTES], *tint = prefix + RVT_STYLE_TINTS;
+    static const uint8_t roles[RVT_ROLES][3] = {[RVT_ROLE_ON_ACCENT] = {200, 0, 100},
+                                                [RVT_ROLE_ICON_TINT] = {100, 20, 0}};
+    static const uint8_t icon[4] = {0, 20, 100, 77}, light[4] = {255, 255, 255, 255};
+    uint8_t *entry = catalog_data(SECOND) + at_data(SECOND);
+    uint8_t *pixel = catalog_data(ARGB) + HEADER;
+    prefix_custom(prefix, roles, 0, 0, NULL);
+    tint[SECOND] = (RVT_TINT_ROLE + RVT_ROLE_ICON_TINT) | RVT_TINT_SHADED;
+    tint[ARGB] = (RVT_TINT_ROLE + RVT_ROLE_ICON_TINT) | RVT_TINT_SHADED;
+    memcpy(entry, (uint8_t[]){128, 128, 128, 77, 255, 255, 255, 255}, 8);
+    memcpy(pixel, (uint8_t[]){0, 0, 0, 255, 64, 64, 64, 9}, 8);
+    style_set(prefix, 1);
+    tint_note_shades(tint);
+    for (int i = 0; i < 2; i++) {
+        tint_refresh();
+        assert(!memcmp(entry, icon, 4) && !memcmp(entry + 4, light, 4));
+        assert(!memcmp(pixel, (uint8_t[]){0, 0, 0, 255}, 4));
+        assert(abs(pixel[6] - 50) <= 1 && abs(pixel[5] - 10) <= 1 && !pixel[4] &&
+               pixel[7] == 9);
+    }
+    paint(SECOND, style_color(RVT_ROLE_ON_ACCENT));
+    assert(!memcmp(entry, (uint8_t[]){100, 0, 200, 77}, 4) &&
+           !memcmp(entry + 4, light, 4));
+    /* Without the greys the role covers all of it. */
+    tint_note_shades(NULL);
+    tint_refresh();
+    assert(!shades && !memcmp(entry, icon, 4) && !memcmp(entry + 4, icon, 3));
+    style_reset();
+    reset_bank();
+}
+
 /* Tinted art: a highlighted view draws a tinted paletted bitmap in on_accent
  * and puts the tint back; tinted ARGB art keeps its tint; masks are coloured
  * while drawing; an unknown bitmap takes the icon tint role under a theme. */
@@ -3041,7 +3336,7 @@ static void tint_contracts(void)
     assert(!memcmp(catalog_data(ARGB) + HEADER, (uint8_t[]){13, 12, 11, 255}, 4) &&
            catalog_data(ARGB)[HEADER + 31] == 0);
     /* Views and contexts as the hooks see them. */
-    static uint8_t view[0x200], context[0x40], bitmap[0x20], foreign[0x20],
+    static uint8_t view[0x200], context[0x40], bitmap[0x100], foreign[0x20],
         other_context[0x40];
     const uint8_t *pixels = catalog_data(SECOND) + HEADER;
     memcpy(bitmap + Bitmap_pixels, &pixels, sizeof pixels);
@@ -3086,6 +3381,17 @@ static void tint_contracts(void)
     assert(tint_mask_color(view)[0] == 88);
     *(uint32_t *)(view + View_flags) = 0;
     assert(tint_mask_color(view)[0] == 10);
+    /* On an accent-coloured tile the Settings icons take on_accent. */
+    int32_t *size = (int32_t *)(bitmap + Bitmap_bounds);
+    size[2] = ICON_HEIGHT, size[3] = ICON_WIDTH;
+    assert(tint_mask_color(view)[0] == 10);
+    prefix[RVT_STYLE_FLAGS] = RVT_FLAG_ICONS_ON_ACCENT;
+    style_set(prefix, 1);
+    assert(tint_mask_color(view)[0] == 88);
+    size[2] = size[3] = 12;
+    assert(tint_mask_color(view)[0] == 10);
+    prefix[RVT_STYLE_FLAGS] = 0;
+    style_set(prefix, 1);
     pixels = catalog_data(PALETTED) + HEADER;
     memcpy(bitmap + Bitmap_pixels, &pixels, sizeof pixels);
     assert(!tint_mask_color(view));
@@ -3165,6 +3471,793 @@ static void cover_contracts(void)
     assert(flat_cover_flat());
     style_reset();
     assert(!flat_cover_flat());
+}
+
+/* Three covers: a loaded cover, the placeholder, and one without a reflection. What
+ * GL and the maker of the reflections are called with. */
+static uint8_t gl_context[GLContext_textures + 8];
+static uint8_t textures[4][16];
+static uint8_t cover_texels[2][COVER_BYTES], reflection_texels[COVER_BYTES / 2];
+static uint8_t placeholder[BMap_payload + COVER_BYTES];
+static int placeholder_missing, refreshes;
+static int32_t gl_clear[4];
+static int clears_set, reflections_made;
+
+void glClearColorx(int32_t red, int32_t green, int32_t blue, int32_t alpha)
+{
+    gl_clear[0] = red, gl_clear[1] = green, gl_clear[2] = blue, gl_clear[3] = alpha;
+    clears_set++;
+}
+
+void *eglGetCurrentContext(void)
+{
+    return gl_context;
+}
+
+void *GLTextureMap_GetOrCreate(void *map, uint32_t name)
+{
+    assert(map == gl_context + GLContext_textures && name && name <= 4);
+    return textures[name - 1];
+}
+
+void ArtworkReflection_GenerateRGB565(const void *reflection, const void *cover)
+{
+    const struct picture *to = reflection, *from = cover;
+    assert(from->pixels == cover_texels[0] || from->pixels == cover_texels[1]);
+    assert(from->width == 128 && from->height == 128);
+    assert(to->pixels == reflection_texels && to->width == 128 && to->height == 64);
+    reflections_made++;
+}
+
+void GLAlbumArtView_Refresh(void *view)
+{
+    assert(view);
+    refreshes++;
+}
+
+void *UI_GetResourceService(void)
+{
+    return placeholder;
+}
+
+void *ResourceService_GetResource(void *service, uint32_t type, uint32_t id)
+{
+    assert(service == placeholder && type == Resource_BMap &&
+           id == RES_CoverFlow_Proxy_Image);
+    return placeholder_missing ? NULL : placeholder;
+}
+
+/* After a look change the open screen gets the new background once. Now Playing loads
+ * its cover again. In Cover Flow the reflections are made again from the covers, and
+ * only the covers with the placeholder get its new pixels. */
+static void cover_background_contracts(void)
+{
+    static uint8_t view[CoverFlowView_list + 16], covers[3][CoverFlowCover_bytes];
+    static uint8_t renderers[3][ArtworkRenderer_bytes + 8],
+        names[4][ArtworkTexture_bytes];
+    static uint8_t art_view[16];
+    static const uint8_t roles[RVT_ROLES][3] = {{0, 128, 255}};
+    void *const texels[4] = {cover_texels[0], cover_texels[1], reflection_texels, NULL};
+    uint8_t prefix[RVT_STYLE_BYTES];
+    for (uint32_t i = 0; i < 4; i++) {
+        RV_FIELD(names[i], ArtworkTexture_name, uint32_t) = i + 1;
+        RV_FIELD(textures[i], GLTexture_texels, void *) = texels[i];
+        RV_FIELD(textures[i], GLTexture_width_log2, uint32_t) = 7;
+        RV_FIELD(textures[i], GLTexture_height_log2, uint32_t) = i < 2 ? 7 : 6;
+    }
+    for (int i = 0; i < 3; i++) {
+        RV_FIELD(renderers[i], ArtworkRenderer_front_texture, void *) =
+            names[i < 2 ? !i : 0];
+        RV_FIELD(renderers[i], ArtworkRenderer_reflection_texture, void *) =
+            names[i < 2 ? 2 : 3];
+        RV_FIELD(covers[i], CoverFlowCover_renderer, void *) = renderers[i];
+        RV_FIELD(covers[i], CoverFlowCover_next, void *) = i < 2 ? covers[i + 1] : NULL;
+    }
+    uint8_t *pixels = placeholder + BMap_payload;
+    memset(pixels, 0x11, COVER_BYTES);
+    memset(cover_texels[0], 0x11, COVER_BYTES);
+    memset(cover_texels[1], 0x11, COVER_BYTES);
+    cover_texels[1][COVER_BYTES - 1] = 0x12;
+
+    cover_background_view(art_view);
+    assert(clears_set == 1 && refreshes == 1);
+    for (int i = 0; i < 4; i++)
+        assert(gl_clear[i] == 0x10000);
+    cover_background_view(art_view);
+    assert(clears_set == 1 && refreshes == 1);
+    prefix_custom(prefix, roles, 0, 0, NULL);
+    style_set(prefix, 1);
+    assert(render_bind(1));
+    cover_background_view(art_view);
+    assert(clears_set == 2 && refreshes == 2);
+    assert(gl_clear[0] == 0 && gl_clear[1] == 0x8080 && gl_clear[2] == 0x10000 &&
+           gl_clear[3] == 0x10000);
+
+    cover_background_before(); /* no root view yet */
+    cover_background_follow();
+    flow_view = view;
+    cover_background_before(); /* another screen */
+    cover_background_follow();
+    flow_open = 1;
+    cover_background_before(); /* no covers yet */
+    cover_background_follow();
+    assert(clears_set == 2 && !reflections_made &&
+           !RV_FIELD(view, CoverFlowView_redraw, uint8_t));
+    RV_FIELD(view, CoverFlowView_list + CoverFlowList_first, void *) = covers[0];
+    cover_background_before();
+    memset(pixels, 0x22, COVER_BYTES);
+    cover_background_follow();
+    assert(clears_set == 3 && reflections_made == 2 &&
+           RV_FIELD(view, CoverFlowView_redraw, uint8_t) == 1);
+    assert(!memcmp(cover_texels[0], pixels, COVER_BYTES));
+    for (int i = 0; i < COVER_BYTES; i++)
+        assert(cover_texels[1][i] == (i < COVER_BYTES - 1 ? 0x11 : 0x12));
+    /* The artwork can change under the same background colour. */
+    cover_background_view(art_view);
+    cover_background_view(art_view);
+    assert(clears_set == 4 && refreshes == 3);
+    /* A change without new artwork leaves the covers alone. */
+    memset(pixels, 0x33, COVER_BYTES);
+    cover_background_follow();
+    assert(reflections_made == 4 && cover_texels[0][0] == 0x22);
+    placeholder_missing = 1;
+    cover_background_before();
+    cover_background_follow();
+    assert(reflections_made == 6 && cover_texels[0][0] == 0x22);
+    placeholder_missing = 0;
+    flow_view = NULL;
+    flow_open = 0;
+    render_bind(0); /* as after a bind that failed: the stock white */
+    cover_background_view(art_view);
+    assert(clears_set == 7 && gl_clear[0] == 0x10000 && gl_clear[1] == 0x10000);
+    style_reset();
+}
+
+/* The firmware's tile functions. The test accepts every pixel but those at depth 0.
+ * The bits of a row stay set in the rows below it, as in GLTile_TestDepth of the
+ * firmware. Its test of spans clears them. */
+enum { NEW_DEPTH = 0x7777 };
+
+uint32_t GLTile_TestDepth(void *tile, void *varyings, uint8_t *mask)
+{
+    (void)varyings;
+    uint16_t *depth = RV_FIELD(tile, GLTile_depth, uint16_t *);
+    unsigned bits = 0;
+    for (int i = 0; i < TILE * TILE; i++) {
+        if (depth[i]) {
+            depth[i] = NEW_DEPTH;
+            bits |= 1u << i % TILE;
+        }
+        mask[i / TILE] = (uint8_t)bits;
+    }
+    return bits;
+}
+
+uint32_t GLTile_TestDepthSpans(void *tile, void *varyings, const uint16_t *spans,
+                               uint8_t *mask)
+{
+    (void)spans;
+    return GLTile_TestDepth(tile, varyings, mask);
+}
+
+static void draw_white(void *tile, int32_t *varyings, uint8_t *mask)
+{
+    uint16_t *row = RV_FIELD(tile, GLTile_color, uint16_t *);
+    for (int i = 0; i < TILE * TILE; i++)
+        if (mask[i / TILE] >> i % TILE & 1)
+            row[i / TILE * COVER_SIDE + i % TILE] = 0xffff;
+    memset(varyings, 0, 0x60); /* the firmware steps them in place */
+}
+
+/* s and t at the first pixel and their steps, in a picture of 128 by 128 pixels. */
+struct pose {
+    int32_t s, t, s_right, t_right, t_down;
+};
+
+/* The pixels of a white cover on black, and their depths. */
+static uint16_t cover_pixels[COVER_SIDE][COVER_SIDE],
+    cover_depths[COVER_SIDE][COVER_SIDE];
+
+static uint16_t old_depth(int x, int y)
+{
+    return (uint16_t)(1 + y / TILE * COVER_SIDE + x); /* another one in each tile */
+}
+
+static void draw_cover_tiles(const struct pose *pose, int spans)
+{
+    static uint8_t tile[0x100];
+    int32_t varyings[0x60 / 4];
+    RV_FIELD(tile, GLTile_cover_tile_function, cover_all_fn *) = GLTile_TestDepth;
+    RV_FIELD(tile, GLTile_cover_spans_function, cover_spans_fn *) =
+        GLTile_TestDepthSpans;
+    RV_FIELD(tile, GLTile_draw_function, draw_fn *) = draw_white;
+    RV_FIELD(tile, GLTile_color_stride, int32_t) = COVER_SIDE;
+    next_result = 0x600d;
+    assert(begin_draw(tile, NULL) == 0x600d);
+    memset(cover_pixels, 0, sizeof cover_pixels);
+    for (int top = 0; top < COVER_SIDE; top += TILE)
+        for (int left = 0; left < COVER_SIDE; left += TILE) {
+            uint16_t depth[TILE * TILE];
+            uint8_t mask[TILE];
+            for (int i = 0; i < TILE * TILE; i++)
+                depth[i] = old_depth(left + i % TILE, top + i / TILE);
+            RV_FIELD(tile, GLTile_color, uint16_t *) = &cover_pixels[top][left];
+            RV_FIELD(tile, GLTile_depth, uint16_t *) = depth;
+            int32_t s = pose->s + left * pose->s_right;
+            int32_t t = pose->t + left * pose->t_right + top * pose->t_down;
+            const int32_t across[] = {s, 0, s + TILE * pose->s_right, 0};
+            const int32_t down[] = {t, pose->t_down, t + TILE * pose->t_right,
+                                    pose->t_down};
+            memcpy((uint8_t *)varyings + GLTileVaryings_s, across, sizeof across);
+            memcpy((uint8_t *)varyings + GLTileVaryings_t, down, sizeof down);
+            cover_spans_fn *cover_part =
+                RV_FIELD(tile, GLTile_cover_spans_function, cover_spans_fn *);
+            cover_all_fn *cover_whole =
+                RV_FIELD(tile, GLTile_cover_tile_function, cover_all_fn *);
+            if (spans)
+                cover_part(tile, varyings, NULL, mask);
+            else
+                cover_whole(tile, varyings, mask);
+            draw_fn *draw = RV_FIELD(tile, GLTile_draw_function, draw_fn *);
+            draw(tile, varyings, mask);
+            for (int i = 0; i < TILE * TILE; i++)
+                cover_depths[top + i / TILE][left + i % TILE] = depth[i];
+        }
+}
+
+/* A pixel left out has its old depth, a whole one the new depth. */
+static void check_depth(int x, int y)
+{
+    uint16_t depth = cover_depths[y][x];
+    assert(depth == NEW_DEPTH || depth == old_depth(x, y));
+    assert(cover_pixels[y][x] || depth == old_depth(x, y));
+    int part = (cover_pixels[y][x] >> 11) * 255 / 31;
+    assert(part < MOSTLY + 9 || depth == NEW_DEPTH);
+    assert(part > MOSTLY - 9 || depth == old_depth(x, y));
+}
+
+static void set_theme_radius(int radius)
+{
+    static const uint8_t roles[RVT_ROLES][3] = {{0}};
+    uint8_t prefix[RVT_STYLE_BYTES];
+    prefix_custom(prefix, roles, 0, 0, NULL);
+    prefix[RVT_STYLE_COVER_RADIUS] = (uint8_t)radius;
+    style_set(prefix, 1);
+    cover_corners_set(CORNERS_THEME);
+}
+
+/* The part of a pixel of a turned cover inside the curve, of 31, from 16 by 16
+ * samples. The curve ends half a pixel outside. */
+static int turned_coverage(const struct pose *pose, int x, int y)
+{
+    int inside_count = 0;
+    double side = curve, turned = (double)circle / ROUND_STEPS;
+    for (int i = 0; i < 256; i++) {
+        double dx = x + (i % 16 - 7.5) / 16, dy = y + (i / 16 - 7.5) / 16;
+        double s = pose->s + dx * pose->s_right;
+        double t = pose->t + dx * pose->t_right + dy * pose->t_down;
+        s = curve - pose->s_right / 2.0 - (s < WHOLE / 2.0 ? s : WHOLE - s);
+        t = curve - pose->t_down / 2.0 - (t < WHOLE / 2.0 ? t : WHOLE - t);
+        double eased = side * side * side - s * s * s - t * t * t;
+        double round = side * (side * side - s * s - t * t);
+        inside_count += s <= 0 || t <= 0 || eased * (1 - turned) + round * turned >= 0;
+    }
+    return inside_count * 31 / 256;
+}
+
+static void turned_cover_contracts(void)
+{
+    rounding = ALL_FOUR;
+    turn = TURNED;
+    for (int radius = 4; radius <= RVT_COVER_RADIUS_MAX; radius += 4)
+        for (int width = 32; width <= 96; width += 32)
+            for (int slant = -200; slant <= 200; slant += 100) {
+                struct pose pose = {.s_right = WHOLE / width,
+                                    .t_right = slant,
+                                    .t_down = 640,
+                                    .t = slant < 0 ? -slant * width : 0};
+                if (!slant)
+                    continue;
+                pose.s = pose.s_right / 2;
+                set_theme_radius(radius);
+                curve = WHOLE / COVER_SIDE * cover_corners_reach();
+                circle = cover_corners_round();
+                draw_cover_tiles(&pose, 1);
+                for (int y = 0; y < COVER_SIDE; y++)
+                    for (int x = 0; x < width; x++) {
+                        int32_t t = pose.t + x * slant + y * pose.t_down;
+                        if (t < 0 || t > WHOLE)
+                            continue;
+                        check_depth(x, y);
+                        int wanted = turned_coverage(&pose, x, y);
+                        assert(abs((cover_pixels[y][x] >> 11) - wanted) <= 7);
+                    }
+            }
+    /* Seen almost from the side, the cover is whole between its corners. */
+    for (int width = 3; width < 16; width++) {
+        struct pose pose = {.s_right = WHOLE / width, .t_right = 900, .t_down = 512};
+        curve = WHOLE / COVER_SIDE * 23;
+        circle = 0;
+        pose.s = pose.s_right / 2;
+        draw_cover_tiles(&pose, 0);
+        for (int y = 0; y < COVER_SIDE; y++)
+            for (int x = 0; x < width; x++) {
+                int32_t t = x * pose.t_right + y * pose.t_down;
+                if (t > curve && t < WHOLE - curve)
+                    assert(cover_pixels[y][x] == 0xffff);
+                if (y == 0 && x == 0 && turned_coverage(&pose, x, y) < 16)
+                    assert(cover_pixels[y][x] != 0xffff);
+            }
+    }
+}
+
+/* A cover drawn behind the round corner of another shows only outside the corner. */
+static void hidden_cover_contracts(void)
+{
+    static uint8_t tile[0x100];
+    for (int slope = -2; slope <= 2; slope++) {
+        uint16_t depth[TILE * TILE];
+        uint8_t mask[TILE];
+        for (int i = 0; i < TILE * TILE; i++)
+            depth[i] = i % TILE > 3 + slope * (i / TILE - 3) ? 5 : 0;
+        RV_FIELD(tile, GLTile_depth, uint16_t *) = depth;
+        apple.all = GLTile_TestDepth;
+        assert(cover_all(tile, NULL, mask));
+        for (int i = 0; i < TILE * TILE; i++) {
+            int shows = i % TILE > 3 + slope * (i / TILE - 3);
+            assert((mask[i / TILE] >> i % TILE & 1) == shows);
+            assert(depth[i] == (shows ? NEW_DEPTH : 0));
+        }
+    }
+    /* Each half of a depth pair can change independently. A change must
+     * never add a pixel omitted from the original mask. */
+    static _Alignas(uint32_t) uint16_t depths[TILE * TILE];
+    RV_FIELD(tile, GLTile_depth, uint16_t *) = depths;
+    for (unsigned changed = 0; changed <= 255; changed++) {
+        uint8_t mask[TILE];
+        for (int i = 0; i < TILE * TILE; i++)
+            depths[i] = (uint16_t)(0x100 + i);
+        keep_depth(tile);
+        for (int i = 0; i < TILE * TILE; i++)
+            if (changed & (1u << (i % TILE)))
+                depths[i] ^= 0x8001;
+        for (int y = 0; y < TILE; y++)
+            mask[y] = (uint8_t)(255u >> y);
+        drop_hidden(tile, mask);
+        for (int y = 0; y < TILE; y++)
+            assert(mask[y] == (changed & (255u >> y)));
+    }
+    apple.all = NULL;
+}
+
+/* A cover drawn later fills the pixels on the curve of the one before it, and they mix
+ * both. A nearer cover drawn over them stays. */
+static void late_blend_contracts(void)
+{
+    enum { BEHIND = 0x7800, GREY = 0x8410, RED = 0xf800, NEARER = 5 };
+
+    static uint16_t pixels[COVER_SIDE][COVER_SIDE], depths[COVER_SIDE * COVER_SIDE];
+    static uint8_t surface[0x100], tile[0x100];
+    static struct late kept[LATE];
+    const int step = WHOLE / COVER_SIDE;
+    const struct pose pose = {step / 2, step * 9 / 10, step, 0, step};
+    turn = 0;
+    rounding = ALL_FOUR;
+    for (int radius = 4; radius <= RVT_COVER_RADIUS_MAX; radius += 4) {
+        set_theme_radius(radius);
+        curve = WHOLE / COVER_SIDE * cover_corners_reach();
+        circle = cover_corners_round();
+        draw_cover_tiles(&pose, 0); /* white on black: the part of each pixel */
+        RV_FIELD(surface, GameSurface_pixels, uint16_t *) = pixels[0];
+        RV_FIELD(surface, GameSurface_depth, uint16_t *) = depths;
+        RV_FIELD(surface, GameSurface_width, uint32_t) = COVER_SIDE;
+        memset(pixels, 0, sizeof pixels);
+        memset(depths, 0xff, sizeof depths);
+        RV_FIELD(tile, GLTile_cover_tile_function, cover_all_fn *) = GLTile_TestDepth;
+        RV_FIELD(tile, GLTile_cover_spans_function, cover_spans_fn *) =
+            GLTile_TestDepthSpans;
+        RV_FIELD(tile, GLTile_draw_function, draw_fn *) = draw_white;
+        RV_FIELD(tile, GLTile_color_stride, int32_t) = COVER_SIDE;
+        RV_FIELD(tile, GLTile_surface, uint8_t *) = surface;
+        begin_draw(tile, NULL);
+        late = kept;
+        collecting = 1;
+        for (int i = 0; i < COVER_SIDE * COVER_SIDE / (TILE * TILE); i++) {
+            int left = i * TILE % COVER_SIDE, top = i * TILE / COVER_SIDE * TILE;
+            int32_t varyings[0x60 / 4], s = pose.s + left * step,
+                                        t = pose.t + top * step;
+            const int32_t across[] = {s, 0, s + TILE * step, 0};
+            const int32_t down[] = {t, step, t, step};
+            uint8_t mask[TILE];
+            memcpy((uint8_t *)varyings + GLTileVaryings_s, across, sizeof across);
+            memcpy((uint8_t *)varyings + GLTileVaryings_t, down, sizeof down);
+            RV_FIELD(tile, GLTile_color, uint16_t *) = &pixels[top][left];
+            RV_FIELD(tile, GLTile_depth, uint16_t *) =
+                surface_depth(surface, left, top);
+            cover_all(tile, varyings, mask);
+            draw_tile(tile, varyings, mask);
+        }
+        collecting = 0;
+        assert(late_count > 0);
+        for (int y = 0; y < COVER_SIDE; y++)
+            for (int x = 0; x < COVER_SIDE; x++) {
+                uint16_t *depth = surface_depth(surface, x, y);
+                assert(*depth == NEW_DEPTH || *depth == 0xffff);
+                if (*depth == NEW_DEPTH)
+                    continue;
+                *depth = y < COVER_SIDE / 2 ? BEHIND : NEARER;
+                pixels[y][x] = y < COVER_SIDE / 2 ? GREY : RED;
+            }
+        cover_corners_blend();
+        assert(!late_count);
+        for (int y = 0; y < COVER_SIDE; y++)
+            for (int x = 0; x < COVER_SIDE; x++) {
+                int part = cover_pixels[y][x] >> 11, red = pixels[y][x] >> 11;
+                if (y < COVER_SIDE / 2)
+                    assert(abs(red - (part * 31 + (31 - part) * 16) / 31) <= 1);
+                else
+                    assert(part == 31 ? pixels[y][x] == 0xffff || pixels[y][x] == RED
+                                      : pixels[y][x] == RED);
+                if (part * 255 / 31 > MOSTLY + 9 && y < COVER_SIDE / 2)
+                    assert(*surface_depth(surface, x, y) == NEW_DEPTH);
+            }
+    }
+    late = NULL;
+    rounding = NONE;
+    apple.tile = NULL;
+}
+
+static uint8_t listed_surface[0x100];
+static uint16_t listed_pixels[TILE * TILE], listed_depths[TILE * TILE];
+
+static void draw_listed(void)
+{
+    assert(collecting && !late_count);
+    late_surface = listed_surface;
+    late[late_count++] = (struct late){
+        .x = 3, .y = 2, .part = MOSTLY, .color = 0xffff, .depth = NEW_DEPTH};
+}
+
+/* The list has memory only while the corners are round. The pixels kept while Cover
+ * Flow draws its covers are blended right after. A full list takes no more. */
+static void late_list_contracts(void)
+{
+    int before = allocations;
+    cover_corners_set(CORNERS_ROUNDED);
+    cover_corners_follow();
+    assert(corners_hooked && late && allocations == before + 1);
+    RV_FIELD(listed_surface, GameSurface_pixels, uint16_t *) = listed_pixels;
+    RV_FIELD(listed_surface, GameSurface_depth, uint16_t *) = listed_depths;
+    RV_FIELD(listed_surface, GameSurface_width, uint32_t) = TILE;
+    memset(listed_depths, 0xff, sizeof listed_depths);
+    during_next = draw_listed;
+    next_result = 0x600d;
+    assert(draw_list(1, NULL) == 0x600d && passed[0] == 1);
+    during_next = NULL;
+    assert(!collecting && !late_count);
+    assert(listed_pixels[2 * TILE + 3] == mix565(0xffff, 0, MOSTLY));
+    assert(*surface_depth(listed_surface, 3, 2) == NEW_DEPTH);
+
+    static uint8_t tile[0x100];
+    RV_FIELD(tile, GLTile_surface, uint8_t *) = listed_surface;
+    RV_FIELD(tile, GLTile_color, uint16_t *) = listed_pixels;
+    RV_FIELD(tile, GLTile_depth, uint16_t *) = listed_depths;
+    apple.all = GLTile_TestDepth;
+    for (int i = 0; i < 2; i++) {
+        edge[i].pixel = &listed_pixels[i];
+        edge[i].place = (uint8_t)i;
+    }
+    collecting = 1;
+    late_count = LATE - 1;
+    edges = 2;
+    assert(!keep_for_later(tile) && late_count == LATE - 1);
+    edges = 1;
+    assert(keep_for_later(tile) && late_count == LATE);
+    assert(!keep_for_later(tile) && late_count == LATE);
+    collecting = late_count = edges = 0;
+    apple.all = NULL;
+
+    cover_corners_set(CORNERS_SQUARE);
+    cover_corners_follow();
+    assert(!corners_hooked && !late && allocations == before);
+    alloc_fails = 1; /* the corners are round all the same */
+    cover_corners_set(CORNERS_ROUNDED);
+    cover_corners_follow();
+    assert(corners_hooked && !late);
+    draw_list(1, NULL);
+    assert(!collecting);
+    cover_corners_set(CORNERS_SQUARE);
+    cover_corners_follow();
+    cover_corners_set(CORNERS_ROUNDED);
+}
+
+/* The start of the curve moves evenly while a cover turns. */
+static void turning_cover_contracts(void)
+{
+    enum { S_STEP = 700, T_STEP = 512 };
+
+    curve = WHOLE / COVER_SIDE * 17;
+    for (int32_t t_end = 0; t_end <= WHOLE; t_end += WHOLE) {
+        int32_t s_last = curve,
+                t_last = t_end ? curve + T_STEP / 2 : curve - T_STEP / 2;
+        for (turn = 0; turn <= TURNED; turn++) {
+            int32_t s_start = start_across(S_STEP),
+                    t_start = start_along(T_STEP, t_end);
+            assert(s_start <= s_last);
+            assert(s_last - s_start <= S_STEP / 2 / TURNED + 1);
+            assert(t_start <= t_last);
+            assert(t_last - t_start <= (t_end ? T_STEP / TURNED + 1 : 0));
+            s_last = s_start;
+            t_last = t_start;
+            if (!turn)
+                assert(s_last == curve);
+        }
+        assert(s_last == curve - S_STEP / 2 && t_last == curve - T_STEP / 2);
+    }
+}
+
+static void front_cover_contracts(void)
+{
+    const int step = WHOLE / COVER_SIDE;
+    turn = 0;
+    /* In the firmware a cover that faces the viewer has the middle of a pixel in s
+     * and a point 0.4 pixels lower in t. The reflection has twice the step and
+     * starts on the cover's last row. */
+    const struct pose cover = {step / 2, step * 9 / 10, step, 0, step};
+    const struct pose reflection = {step / 2, 0, step, 0, 2 * step};
+    for (int radius = 1; radius <= RVT_COVER_RADIUS_MAX; radius++)
+        for (int spans = 0; spans < 2; spans++)
+            for (rounding = ALL_FOUR; rounding <= TOP_TWO; rounding++) {
+                set_theme_radius(radius);
+                int from_corner = cover_corners_reach();
+                circle = cover_corners_round();
+                int height = rounding == ALL_FOUR ? COVER_SIDE - 1 : COVER_SIDE;
+                curve = step * from_corner;
+                draw_cover_tiles(rounding == ALL_FOUR ? &cover : &reflection, spans);
+                for (int y = 0; y < COVER_SIDE; y++)
+                    for (int x = 0; x < COVER_SIDE; x++) {
+                        int covered = cover_pixels[y][x] >> 11, wanted = 31;
+                        if (rounding == ALL_FOUR || y < COVER_SIDE / 2)
+                            wanted = (int)eased_coverage(x, y, COVER_SIDE, height,
+                                                         from_corner, circle) >>
+                                     3;
+                        assert(abs(covered - wanted) <= 7);
+                        check_depth(x, y);
+                        assert(cover_pixels[y][x] ==
+                               cover_pixels[y][COVER_SIDE - 1 - x]);
+                    }
+                if (radius >= 4)
+                    assert(!cover_pixels[0][0]);
+            }
+}
+
+/* A quad's functions are the firmware's again after it, and the page on the back
+ * has half the curve. */
+static void cover_quad_contracts(void)
+{
+    static uint8_t tile[0x100], renderer[0x200];
+    int32_t points[12] = {0};
+    uint32_t texture = 5;
+    int32_t whole = WHOLE / COVER_SIDE * cover_corners_reach();
+    RV_FIELD(tile, GLTile_cover_tile_function, cover_all_fn *) = GLTile_TestDepth;
+    RV_FIELD(tile, GLTile_cover_spans_function, cover_spans_fn *) =
+        GLTile_TestDepthSpans;
+    RV_FIELD(tile, GLTile_draw_function, draw_fn *) = draw_white;
+    rounding = NONE;
+    begin_draw(tile, NULL); /* another quad */
+    assert((RV_FIELD(tile, GLTile_draw_function, draw_fn *) == draw_white));
+    rounding = ALL_FOUR;
+    begin_draw(tile, NULL);
+    assert((RV_FIELD(tile, GLTile_draw_function, draw_fn *) == draw_tile));
+    RV_FIELD(renderer + ArtworkRenderer_cover_points, GLVertexArray_data,
+             const int32_t *) = points;
+    memcpy(renderer + ArtworkRenderer_cover_mesh + GLQuadMesh_texture, &texture, 4);
+    next_result = 0x600d;
+    assert(draw_quad(1, renderer, NULL, ALL_FOUR) == 0x600d && curve == whole);
+    assert(turn == 0);
+    points[2] = 2 << 16; /* the two sides 2 units apart in depth */
+    draw_quad(1, renderer, NULL, ALL_FOUR);
+    assert(turn == TURNED / 2);
+    points[5] = 40 << 16;
+    draw_quad(1, renderer, NULL, ALL_FOUR);
+    assert(turn == TURNED);
+    assert((RV_FIELD(tile, GLTile_draw_function, draw_fn *) == draw_white));
+    assert((RV_FIELD(tile, GLTile_cover_tile_function, cover_all_fn *) ==
+            GLTile_TestDepth));
+    assert((RV_FIELD(tile, GLTile_cover_spans_function, cover_spans_fn *) ==
+            GLTile_TestDepthSpans));
+    assert(rounding == NONE && !apple.tile);
+    memcpy(renderer + ArtworkRenderer_back_texture, &texture, 4);
+    draw_quad(1, renderer, NULL, TOP_TWO);
+    assert(curve == whole / 2);
+    set_theme_radius(RVT_COVER_RADIUS_MAX); /* the page has a limit of its own */
+    draw_quad(1, renderer, NULL, TOP_TWO);
+    assert(curve == WHOLE / COVER_SIDE * PAGE_REACH / 2 && !circle);
+    style_reset();
+    cover_corners_set(CORNERS_ROUNDED);
+    texture = 6; /* the page exists, the front is showing */
+    memcpy(renderer + ArtworkRenderer_back_texture, &texture, 4);
+    draw_quad(1, renderer, NULL, TOP_TWO);
+    assert(curve == whole);
+}
+
+static void page_header_contracts(void)
+{
+    enum { WIDTH = 80, HEIGHT = 40, LEFT = 6, TOP = 5, OUTER = 64 };
+
+    static uint8_t page[HEIGHT][WIDTH][4], before[HEIGHT][WIDTH][4];
+    static const uint8_t background[] = {220, 240, 250, 255}; /* blue first */
+    static const uint8_t roles[RVT_ROLES][3] = {
+        [RVT_ROLE_BACKGROUND] = {250, 240, 220},
+    };
+    uint8_t prefix[RVT_STYLE_BYTES];
+    prefix_custom(prefix, roles, 0, 0, NULL);
+    style_set(prefix, 1);
+    assert(render_bind(1));
+    /* On the screen, a redraw of a part of it, and on the page's own picture. */
+    for (int part = 0; part < 3; part++) {
+        int top = part == 2 ? 0 : TOP;
+        for (int y = 0; y < HEIGHT; y++)
+            for (int x = 0; x < WIDTH; x++) {
+                int line = x == LEFT || x == LEFT + OUTER - 1 || y == top;
+                memset(page[y][x], line ? 0x80 : 0x20, 4);
+            }
+        memcpy(before, page, sizeof page);
+        struct header at = {
+            &page[0][0][0], WIDTH * 4,
+            LEFT,           top,
+            OUTER,          {top + 1, LEFT + 1, HEIGHT, LEFT + OUTER - 1}};
+        if (part == 1) { /* a redraw of rows 10 on and columns up to 40 */
+            at.clip[0] = 10;
+            at.clip[3] = 40;
+        }
+        round_header(&at, 0, OUTER);
+        for (int y = 0; y < HEIGHT; y++)
+            for (int x = 0; x < WIDTH; x++) {
+                int column = x - LEFT, row = y - top;
+                int corner = row >= 0 && row < 17 && column >= 0 && column < OUTER &&
+                             (column < 17 || column >= OUTER - 17);
+                if (part == 1)
+                    corner = corner && y >= 10 && x < 40;
+                if (!corner)
+                    assert(!memcmp(page[y][x], before[y][x], 4));
+                else if (!eased_coverage(column, row, OUTER, OUTER, 17, 0))
+                    assert(part == 2 ? !memcmp(page[y][x], background, 4)
+                                     : !page[y][x][3]);
+                else if (eased_coverage(column, row, OUTER, OUTER, 17, 0) < 255) {
+                    /* The line, as clear as the curve leaves it. */
+                    int covered = eased_coverage(column, row, OUTER, OUTER, 17, 0);
+                    assert(page[y][x][3] == (part == 2 ? 255 : covered));
+                    for (int i = 0; i < 3; i++) {
+                        int share = part == 2 ? covered : 255;
+                        int behind = background[i] * (255 - share);
+                        assert(page[y][x][i] >= (0x20 * share + behind) / 255);
+                        assert(page[y][x][i] <= (0x80 * share + behind) / 255);
+                    }
+                } else if (eased_coverage(column, row, OUTER, OUTER, 17, 0) == 255 &&
+                           (!column || !row || column == OUTER - 1 ||
+                            !eased_coverage(column - 1, row - 1, OUTER - 2, OUTER - 2,
+                                            16, 0)))
+                    assert(page[y][x][0] == 0x80); /* the line */
+                else if (column && row && column < OUTER - 1 &&
+                         eased_coverage(column - 1, row - 1, OUTER - 2, OUTER - 2, 16,
+                                        0) == 255)
+                    assert(page[y][x][0] == 0x20);
+            }
+    }
+    render_bind(0);
+    style_reset();
+}
+
+/* The curve given to other extensions is the one drawn, for every radius of a theme. */
+static void curve_service_contracts(void)
+{
+    static uint8_t renderer[0x200];
+    int32_t points[12] = {0};
+    uint32_t texture = 5;
+    const struct cover_curve_service *service = (const void *)&host_service;
+    assert(service->id == COVER_CURVE_ID);
+    RV_FIELD(renderer + ArtworkRenderer_cover_points, GLVertexArray_data,
+             const int32_t *) = points;
+    memcpy(renderer + ArtworkRenderer_cover_mesh + GLQuadMesh_texture, &texture, 4);
+    corners_hooked = 1;
+    for (int radius = 1; radius <= RVT_COVER_RADIUS_MAX; radius++)
+        for (int back = 0; back < 2; back++) {
+            set_theme_radius(radius);
+            uint32_t page = back ? texture : 0;
+            memcpy(renderer + ArtworkRenderer_back_texture, &page, 4);
+            draw_quad(1, renderer, NULL, ALL_FOUR);
+            const uint16_t *drops = service->drops();
+            assert(drops[0] == curve && !drops[COVER_CURVE_POINTS - 1]);
+            for (int i = 0; i < COVER_CURVE_POINTS; i++) {
+                double side = curve; /* all products are whole and below 2^53 */
+                double x = curve - i * (WHOLE / COVER_CURVE_SIDE), y = curve - drops[i];
+                assert(!i || drops[i] <= drops[i - 1]);
+                if (x <= 0) {
+                    assert(!drops[i]);
+                    continue;
+                }
+                for (int past = 0; past < 2; past++, y++) {
+                    double eased = side * side * side - x * x * x - y * y * y;
+                    double round = side * (side * side - x * x - y * y);
+                    int inside = eased * (ROUND_STEPS - circle) + round * circle >= 0;
+                    assert(past ? !inside || y > side : inside);
+                }
+            }
+        }
+    corners_hooked = 0;
+    assert(!service->drops());
+    style_reset();
+    cover_corners_set(CORNERS_ROUNDED);
+}
+
+static void corner_hook_contracts(void)
+{
+    int before = binds;
+    bind_failures_at = before + 3;
+    cover_corners_follow();
+    assert(binds == before && !corners_hooked);
+    bind_failures_at = 0;
+    cover_corners_follow();
+    cover_corners_follow();
+    assert(binds == before + (int)RV_COUNT(corner_hooks));
+    cover_corners_set(CORNERS_SQUARE);
+    cover_corners_follow();
+    assert(binds == before);
+    cover_corners_set(CORNERS_ROUNDED);
+}
+
+/* The row over the theme, and the blended corners of the flat cover. */
+static void cover_corners_contracts(void)
+{
+    uint8_t prefix[RVT_STYLE_BYTES];
+    static const uint8_t roles[RVT_ROLES][3] = {{0}};
+    prefix_custom(prefix, roles, 0, 0, NULL);
+    prefix[RVT_STYLE_COVER_RADIUS] = 10;
+    style_reset();
+    cover_corners_set(CORNERS_THEME);
+    assert(cover_corners_radius() == 0);
+    style_set(prefix, 1);
+    assert(cover_corners_radius() == 10); /* without the flat flag */
+    cover_corners_set(CORNERS_SQUARE);
+    assert(cover_corners_radius() == 0);
+    cover_corners_set(CORNERS_ROUNDED);
+    assert(cover_corners_radius() == 12 && cover_corners_reach() == 17);
+    style_reset();
+    assert(cover_corners_radius() == 12);
+    front_cover_contracts();
+    turned_cover_contracts();
+    hidden_cover_contracts();
+    late_blend_contracts();
+    turning_cover_contracts();
+    set_theme_radius(44);
+    assert(cover_corners_reach() == 62 && cover_corners_round() == 0);
+    set_theme_radius(RVT_COVER_RADIUS_MAX);
+    assert(cover_corners_reach() == 64 && cover_corners_round() == ROUND_STEPS);
+    style_reset();
+    cover_corners_set(CORNERS_ROUNDED);
+    cover_quad_contracts();
+    page_header_contracts();
+    curve_service_contracts();
+    corner_hook_contracts();
+    late_list_contracts();
+    cover_corners_set(CORNERS_THEME);
+
+    uint16_t from[COVER_SIDE], to[COVER_SIDE];
+    memset(from, 0xff, sizeof from);
+    for (int row = 0; row < COVER_SIDE; row++) {
+        memset(to, 0, sizeof to);
+        copy_row(to, from, row, 17);
+        for (int i = 0; i < COVER_SIDE; i++) {
+            unsigned covered = eased_coverage(i, row, COVER_SIDE, COVER_SIDE, 17, 0);
+            assert(to[i] == mix565(0xffff, 0, covered));
+        }
+        memset(to, 0, sizeof to);
+        copy_row(to, from, row, 0);
+        assert(!memcmp(to, from, sizeof to));
+    }
+    assert(mix565(0xffff, 0, 255) == 0xffff && mix565(0xffff, 0, 0) == 0 &&
+           mix565(0x1234, 0x1234, 77) == 0x1234);
 }
 
 /* The latch: the first action binds the watch and holds presses off until
@@ -4087,6 +5180,359 @@ static void layout_contracts(void)
     menu_covers_set(COVERS_THEME);
 }
 
+static void draw_bar(int width, int height)
+{
+    int32_t source[] = {0, 0, height, width};
+    int32_t target[] = {BAR_MARGIN, BAR_MARGIN, height + BAR_MARGIN,
+                        width + BAR_MARGIN};
+    static uint8_t bitmap[Bitmap_bytes], context[GraphicsContext_bytes + 4];
+    RV_FIELD(context, GraphicsContext_bitmap, void *) = bitmap;
+    memset(bar_drawn, 0, sizeof bar_drawn);
+    static struct rounded state;
+    rounded = &state;
+    in_rounded_list = 1;
+    assert(copy_bar(context, context, source, target, NULL, 255, 0) == 0);
+    in_rounded_list = 0;
+    rounded = NULL;
+}
+
+/* The bar covers what its curve says, is the same on both sides, stays inside
+ * its row and leaves the spare pixel of a higher row empty. */
+static void bar_shape_contracts(void)
+{
+    static const int heights[] = {23, 24, 42, 43, 53, 54}, widths[] = {152, 312};
+    for (int r = 1; r <= RVT_SELECTION_RADIUS_MAX; r++)
+        for (unsigned h = 0; h < RV_COUNT(heights); h++)
+            for (unsigned w = 0; w < RV_COUNT(widths); w++) {
+                int height = heights[h], width = widths[w];
+                int spare = height == 24 || height == 43 || height == 54;
+                int bar = height - spare, corner = bar > 23 && r > 10 ? 10 : r;
+                for (int i = 0; i < height; i++)
+                    bar_picture[i] = 255;
+                bar_radius = r;
+                draw_bar(width, height);
+                for (int y = 0; y < height + 2 * BAR_MARGIN; y++)
+                    for (int x = 0; x < width + 2 * BAR_MARGIN; x++) {
+                        int bx = x - BAR_MARGIN, by = y - BAR_MARGIN;
+                        int inside = bx >= 0 && bx < width && by >= 0 && by < bar;
+                        int want =
+                            inside ? (int)corners_coverage(bx, by, width, bar, corner)
+                                   : 0;
+                        assert(abs(bar_drawn[y][x] - want) <= 2);
+                    }
+                /* The light line follows the curve: each column starts with it. */
+                for (int i = 0; i < height; i++)
+                    bar_picture[i] = i ? 0 : 255;
+                draw_bar(width, height);
+                assert(bar_drawn[BAR_MARGIN][BAR_MARGIN + width / 2] == 255);
+                assert(bar_drawn[BAR_MARGIN + bar / 2][BAR_MARGIN + width / 2] == 0);
+                for (int x = 0; x < corner; x++) {
+                    int y = 0;
+                    while (!corner_coverage(x, y, corner))
+                        y++;
+                    assert(abs(bar_drawn[BAR_MARGIN + y][BAR_MARGIN + x] -
+                               (int)corner_coverage(x, y, corner)) <= 2);
+                }
+                for (int y = 0; y < height; y++)
+                    for (int x = 0; x < corner; x++)
+                        assert(bar_drawn[BAR_MARGIN + y][BAR_MARGIN + x] ==
+                               bar_drawn[BAR_MARGIN + y][BAR_MARGIN + width - 1 - x]);
+            }
+    bar_radius = 0;
+    int32_t rect[] = {0, 0, 23, 152};
+    assert(copy_bar(host_player, host_power, rect, rect, NULL, 255, 0) == 0x600d);
+}
+
+/* Pixel_Mix for one channel over an opaque pixel. */
+static uint32_t apple_mix(uint32_t under, uint32_t top, uint32_t alpha)
+{
+    int d = (int)(under + (under > 127)), s = (int)(top + (top > 127));
+    int out = d + ((s - d) * (int)(alpha + (alpha > 127)) >> 8);
+    return (uint32_t)(out - (out > 127));
+}
+
+/* A corner pixel mixed without Apple's copy is the one Apple's copy draws. It
+ * keeps to the clip, and a pixel that is not opaque goes to Apple's copy. */
+static void bar_pixel_contracts(void)
+{
+    uint32_t picture[2], screen[2];
+    const int32_t rect[4] = {0, 0, 1, 2};
+    struct bar b = {.to = host_player,
+                    .from = host_power,
+                    .source = rect,
+                    .target = rect,
+                    .picture = (const uint8_t *)picture,
+                    .screen = (uint8_t *)screen,
+                    .picture_stride = 8,
+                    .screen_stride = 8,
+                    .bottom = 1,
+                    .right = 2};
+    for (uint32_t alpha = 1; alpha < 256; alpha++)
+        for (uint32_t i = 0; i < 256; i++) {
+            uint32_t j = (i * 167 + alpha) & 255, k = (i * 59 + 3 * alpha) & 255;
+            picture[1] = 0xff000000 | i << 16 | j << 8 | k;
+            screen[1] = 0xff000000 | j << 16 | k << 8 | i;
+            uint32_t want = 0xff000000 | apple_mix(j, i, alpha) << 16 |
+                            apple_mix(k, j, alpha) << 8 | apple_mix(i, k, alpha);
+            bar_pixel(&b, 0, 0, 1, alpha);
+            assert(screen[1] == want);
+        }
+    screen[0] = screen[1] = 0xff123456;
+    bar_pixel(&b, 0, 0, 1, 0);
+    b.right = 1;
+    bar_pixel(&b, 0, 0, 1, 255);
+    b.right = 2;
+    b.top = 1;
+    bar_pixel(&b, 0, 0, 0, 255);
+    assert(screen[0] == 0xff123456 && screen[1] == 0xff123456);
+    b.top = 0;
+    memset(bar_drawn, 0, sizeof bar_drawn);
+    bar_picture[0] = 200;
+    screen[0] = 0;
+    bar_pixel(&b, 0, 0, 0, 255);
+    assert(!screen[0] && bar_drawn[0][0] == 200);
+}
+
+/* Every changed constraint goes back to Apple's value, whatever shape was on
+ * the screen before. */
+static void row_contracts(void)
+{
+    static uint8_t cell[View_bytes + 0x200], stock[sizeof cell];
+    static const int radii[] = {6, 11, 1, 0};
+    uint32_t *c = &RV_FIELD(cell, View_constraints, uint32_t);
+
+    /* Row heights. */
+    for (unsigned i = 0; i < RV_COUNT(row_heights); i++) {
+        c[ViewConstraints_bottom_mode / 4] = ViewEdgeMode_Height;
+        c[ViewConstraints_bottom_offset / 4] = row_heights[i][0];
+        for (unsigned k = 0; k < RV_COUNT(radii); k++) {
+            bar_radius = radii[k];
+            assert(row_height(cell) == row_heights[i][0]);
+            assert(c[ViewConstraints_bottom_offset / 4] == row_heights[i][!!radii[k]]);
+        }
+    }
+    c[ViewConstraints_bottom_offset / 4] = 80;
+    assert(!row_height(cell) && c[ViewConstraints_bottom_offset / 4] == 80);
+
+    /* A picture. */
+    memset(cell, 0, sizeof cell);
+    c[ViewConstraints_right_mode / 4] = ViewEdgeMode_ContentWidth;
+    c[ViewConstraints_bottom_mode / 4] = ViewEdgeMode_ContentHeight;
+    memcpy(stock, cell, sizeof cell);
+    for (unsigned k = 0; k < RV_COUNT(radii); k++) {
+        bar_radius = radii[k];
+        text_inset = radii[k] == 11 ? 3 : 0;
+        shape_picture(cell);
+        assert(!bar_radius ||
+               (WORD(cell, ViewConstraints_right_offset) == 44 &&
+                WORD(cell, ViewConstraints_left_offset) == 4 - text_inset));
+    }
+    assert(!memcmp(cell, stock, sizeof cell));
+
+    /* The highlighted title, and one with a padding of its own. */
+    memset(cell, 0, sizeof cell);
+    RV_FIELD(cell, MarqueeTextView_padding, int32_t) = TITLE_PADDING;
+    memcpy(stock, cell, sizeof cell);
+    for (unsigned k = 0; k < RV_COUNT(radii); k++) {
+        bar_radius = radii[k];
+        shape_title(cell);
+        assert(RV_FIELD(cell, MarqueeTextView_padding, int32_t) +
+                   WORD(cell, ViewConstraints_left_offset) ==
+               TITLE_PADDING);
+    }
+    assert(!memcmp(cell, stock, sizeof cell));
+    RV_FIELD(cell, MarqueeTextView_padding, int32_t) = 9;
+    bar_radius = 6;
+    shape_title(cell);
+    assert(RV_FIELD(cell, MarqueeTextView_padding, int32_t) == 9);
+
+    /* A separator line beside a picture and one beside text. */
+    for (unsigned beside = 0; beside < 2; beside++) {
+        memset(cell, 0, sizeof cell);
+        c[ViewConstraints_left_reference / 4] = beside;
+        for (unsigned k = 0; k < RV_COUNT(radii); k++) {
+            bar_radius = radii[k];
+            shape_line(cell, 44);
+            assert(WORD(cell, ViewConstraints_right_offset) == (bar_radius ? -6 : 0));
+        }
+        assert(WORD(cell, ViewConstraints_left_offset) == 0);
+    }
+
+    /* An edge a screen put elsewhere stays there. */
+    WORD(cell, ViewConstraints_left_offset) = 40;
+    WORD(cell, ViewConstraints_right_offset) = -40;
+    inset(cell, ViewConstraints_left_offset, SIDE_GAP, SIDE_GAP);
+    inset(cell, ViewConstraints_right_offset, SIDE_GAP, SIDE_GAP);
+    assert(WORD(cell, ViewConstraints_left_offset) == 40 &&
+           WORD(cell, ViewConstraints_right_offset) == -40);
+    bar_radius = text_inset = 0;
+
+    /* The frame behind a list has the list's background only beside the bar. */
+    static uint8_t frame[sizeof cell];
+    memset(cell, 0, sizeof cell);
+    RV_FIELD(cell, View_flags, uint32_t) = ViewFlags_BackgroundStyle;
+    RV_FIELD(cell, View_background_color, uint32_t) = 0xff123456;
+    for (unsigned k = 0; k < RV_COUNT(radii); k++) {
+        bar_radius = radii[k];
+        RV_FIELD(frame, View_flags, uint32_t) |= 1;
+        shape_frame(frame, cell);
+        assert(RV_FIELD(frame, View_flags, uint32_t) ==
+               (bar_radius ? 1 | ViewFlags_BackgroundStyle : 1));
+        assert(WORD(cell, ViewConstraints_top_offset) == (bar_radius ? END_GAP : 0) &&
+               WORD(cell, ViewConstraints_bottom_offset) ==
+                   (bar_radius ? -END_GAP : 0));
+    }
+    RV_FIELD(frame, View_flags, uint32_t) = ViewFlags_BackgroundStyle;
+    shape_frame(frame, cell); /* one that was never shaped keeps its own */
+    assert(RV_FIELD(frame, View_flags, uint32_t) == ViewFlags_BackgroundStyle);
+
+    /* A picture is tinted before copy_picture draws it. */
+    assert(row_hooks[0].handler == (void *)copy_picture && row_hooks[0].priority > 0);
+
+    /* A plain view has no children, whatever lies behind it. */
+    void *plain[View_vtable_bytes / 4] = {0};
+    void *view[1 + 0x200 / sizeof(void *)];
+    memset(view, 0x5a, sizeof view);
+    view[0] = plain;
+    assert(children(view) == 0);
+}
+
+/* Pixel (x, y) of the small picture over `under`, from the strip's rows. */
+static uint32_t small_pixel(int x, int y, uint32_t under)
+{
+    int k = y % STRIP_SMALL, at = x * STRIP / STRIP_SMALL;
+    const uint32_t *above = rounded->strip + k * PICTURE, *below = above + PICTURE;
+    uint32_t down = 224 - (uint32_t)k * 64,
+             along = 224 - (uint32_t)(x % STRIP_SMALL) * 64;
+    uint32_t color = mix(mix(above[at], below[at], down),
+                         mix(above[at + 1], below[at + 1], down), along);
+    unsigned covered =
+        corners_coverage(x, y, PICTURE_SMALL, PICTURE_SMALL, picture_radius);
+    return (covered < 255 ? mix(color, under, covered) : color) | 0xff000000;
+}
+
+/* A picture changes only pixels inside the clip, whatever edge cuts it, and
+ * those have the colours of small_pixel. */
+static void picture_clip_contracts(void)
+{
+    enum { W = 60, H = 60, LEFT = 8, TOP = 7, SIDE = PICTURE_SMALL };
+
+    static const int32_t clips[][4] = {
+        {0, 0, H, W},  {20, 0, H, W},    {0, 21, H, W},        {0, 0, 30, W},
+        {0, 0, H, 31}, {19, 22, 34, 40}, {TOP - 1, 0, TOP, W}, {0, LEFT + SIDE, H, W},
+    };
+    static uint32_t cut[H][W];
+    static struct rounded state;
+    rounded = &state;
+    for (unsigned i = 0; i < RV_COUNT(state.strip); i++)
+        state.strip[i] = 0xff000000 | i * 0x010305;
+    for (picture_radius = 0; picture_radius <= RVT_ARTWORK_RADIUS_MAX; picture_radius++)
+        for (unsigned c = 0; c < RV_COUNT(clips); c++) {
+            const int32_t *clip = clips[c];
+            for (int i = 0; i < H * W; i++)
+                cut[i / W][i % W] = 0xff808080;
+            for (int i = 0; i < STRIPS; i++)
+                draw_strip((uint8_t *)cut, W * 4, clip, LEFT, TOP, i * STRIP_SMALL);
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++) {
+                    int px = x - LEFT, py = y - TOP;
+                    int drawn_here = y >= clip[0] && x >= clip[1] && y < clip[2] &&
+                                     x < clip[3] && px >= 0 && px < SIDE && py >= 0 &&
+                                     py < SIDE;
+                    assert(cut[y][x] ==
+                           (drawn_here ? small_pixel(px, py, 0xff808080) : 0xff808080));
+                    if (drawn_here &&
+                        !corners_coverage(px, py, SIDE, SIDE, picture_radius))
+                        assert(cut[y][x] == 0xff808080);
+                }
+        }
+    picture_radius = 0;
+    rounded = NULL;
+}
+
+/* What the row and a theme ask for, and what stays after a hook that fails. */
+static void bar_choice_contracts(void)
+{
+    uint8_t prefix[RVT_STYLE_BYTES];
+    static const uint8_t roles[RVT_ROLES][3] = {{0}};
+    int before = binds;
+    style_reset();
+    list_rows_set(BAR_THEME);
+    list_rows_follow();
+    assert(!bar_radius && !picture_radius && binds == before);
+    list_rows_set(BAR_ROUNDED);
+    list_rows_follow();
+    assert(bar_radius == 6 && picture_radius == 4 && shape_radius == 6 &&
+           shape_margin == SIDE_GAP && text_inset == 0);
+    assert(binds == before + (int)RV_COUNT(row_hooks));
+    list_rows_set(BAR_PILL);
+    list_rows_follow();
+    assert(bar_radius == 11 && picture_radius == 6 && text_inset == 3);
+    assert(binds == before + (int)RV_COUNT(row_hooks));
+
+    prefix_custom(prefix, roles, 0, 0, NULL);
+    prefix[RVT_STYLE_ARTWORK_RADIUS] = 5; /* round pictures need a round bar */
+    assert(!style_valid(prefix, RVT_CATALOG_MAX));
+    prefix[RVT_STYLE_BAR_RADII] = 12;
+    assert(!style_valid(prefix, RVT_CATALOG_MAX));
+    prefix[RVT_STYLE_BAR_RADII] = 11;
+    assert(style_valid(prefix, RVT_CATALOG_MAX));
+    prefix[RVT_STYLE_BAR_RADII] = 15 << 4 | 11; /* Now Playing's bar */
+    assert(!style_valid(prefix, RVT_CATALOG_MAX));
+    prefix[RVT_STYLE_BAR_RADII] = 14 << 4 | 11;
+    assert(style_valid(prefix, RVT_CATALOG_MAX));
+    prefix[RVT_STYLE_BAR_RADII] = 14 << 4; /* does not round the selection bar */
+    assert(!style_valid(prefix, RVT_CATALOG_MAX));
+    prefix[RVT_STYLE_BAR_RADII] = 11;
+    prefix[RVT_STYLE_ARTWORK_RADIUS] = 0;
+    prefix[RVT_STYLE_COVER_RADIUS] = 65;
+    assert(!style_valid(prefix, RVT_CATALOG_MAX));
+    prefix[RVT_STYLE_COVER_RADIUS] = 64; /* a square bar has round covers too */
+    prefix[RVT_STYLE_BAR_RADII] = 0;
+    assert(style_valid(prefix, RVT_CATALOG_MAX));
+    prefix[RVT_STYLE_COVER_RADIUS] = 0;
+    prefix[RVT_STYLE_BAR_RADII] = 14 << 4 | 8;
+    style_set(prefix, 1);
+    assert(style_playback_radius() == 14);
+    list_rows_follow();
+    assert(bar_radius == 11); /* the row outranks the theme */
+    list_rows_set(BAR_THEME);
+    list_rows_follow();
+    assert(bar_radius == 8 && picture_radius == 4);
+    prefix[RVT_STYLE_ARTWORK_RADIUS] = 1; /* square pictures */
+    style_set(prefix, 1);
+    list_rows_follow();
+    assert(bar_radius == 8 && picture_radius == 0);
+    prefix[RVT_STYLE_ARTWORK_RADIUS] = 23;
+    style_set(prefix, 1);
+    list_rows_follow();
+    assert(bar_radius == 8 && picture_radius == 22);
+    list_rows_set(BAR_SQUARE);
+    list_rows_follow();
+    assert(!bar_radius && !picture_radius && binds == before && !shape_radius &&
+           !rounded);
+    style_reset();
+
+    list_rows_set(BAR_PILL);
+    bind_failures_at = before + 4;
+    list_rows_follow();
+    bind_failures_at = 0;
+    assert(!bar_radius && !picture_radius && binds == before && !shape_radius);
+    list_rows_follow();
+    assert(bar_radius == 11);
+    list_rows_restore();
+    assert(!bar_radius && binds == before && !rounded);
+
+    /* Another extension holds the shape: Apple's rows, without its padding. */
+    shape_radius = 11;
+    shape_held = 1;
+    list_rows_follow();
+    assert(!bar_radius && !picture_radius && !text_inset && binds == before &&
+           !rounded);
+    shape_radius = shape_held = 0;
+    list_rows_set(BAR_THEME);
+}
+
 int main(void)
 {
     rv_module_entry(NULL);
@@ -4109,8 +5555,11 @@ int main(void)
     bar_mapping();
     puts("PASS: colour mapping");
     tint_contracts();
+    shade_contracts();
+    flat_icon_contracts();
     retint_contracts();
     cover_contracts();
+    cover_background_contracts();
     latch_contracts();
     picker_contracts();
     bind_contracts();
@@ -4127,5 +5576,12 @@ int main(void)
     puts("PASS: Menu Covers");
     layout_contracts();
     puts("PASS: Menu Layout");
+    bar_shape_contracts();
+    bar_pixel_contracts();
+    row_contracts();
+    picture_clip_contracts();
+    bar_choice_contracts();
+    cover_corners_contracts();
+    puts("PASS: Selection Bar");
     return 0;
 }
