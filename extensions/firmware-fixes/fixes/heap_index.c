@@ -26,8 +26,9 @@ _Static_assert(offsetof(struct block, next) == HeapBlock_next, "block");
 _Static_assert(offsetof(struct block, previous) == HeapBlock_previous, "block");
 
 /* Block sizes are multiples of 8. Below 1024 each size has a range of its
- * own, above there are four ranges per doubling. */
-enum { EXACT = 1024 / 8, RANGES = EXACT + 4 * 20, WORDS = (RANGES + 31) / 32 };
+ * own, above there are four ranges per doubling. The largest request rounds
+ * up to 2^30 + 8. */
+enum { EXACT = 1024 / 8, RANGES = EXACT + 4 * 21, WORDS = (RANGES + 31) / 32 };
 
 /* The first block of each range, NULL for an empty one, and a bit for each
  * range that has one. */
