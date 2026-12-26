@@ -27,6 +27,9 @@ extern const struct fix frame_clean;
 extern const struct fix bitmap_blits;
 extern const struct fix text_width;
 extern const struct fix heap_index;
+extern const struct fix gl_texture_loops;
+extern const struct fix gl_generated_loops;
+extern const struct fix cover_redraw;
 
 /* Notes the UI task. Call it there before text_width binds. */
 void text_width_start(void);

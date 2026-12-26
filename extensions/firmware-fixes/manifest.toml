@@ -1,7 +1,7 @@
 id = "firmware-fixes"
 name = "Firmware Fixes"
 description = "Fixes bugs and slowdowns in Apple's firmware. Long AAC and Apple Lossless files play to the end. Seeks in them are fast."
-version = "0.4.0"
+version = "0.5.0"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
