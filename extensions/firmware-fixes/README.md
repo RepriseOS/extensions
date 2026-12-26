@@ -12,6 +12,7 @@ Fixes bugs and slowdowns that Apple's firmware has on its own. Each fix is a fil
 | Menu slide | Opening Notes or a calendar, the menu stays visible while it slides away. The stock slide shows the grey background in its place. The same goes for lists such as Artists and Songs while Appearance's Menu Covers is off. |
 | Frame copy | After most screen updates, only the changed part of the picture is copied to the second screen buffer. The stock firmware copies the whole picture each time. |
 | Cache clean | Before a picture larger than 16 KB is shown, the CPU cache is written out in one pass. The stock firmware goes through every line of the picture, 300 KB for a full screen. |
+| Memory search | Apple's code finds free memory in fewer steps. The stock firmware goes through its list of free blocks from the smallest one for each request and each release. |
 | Bitmap drawing | Pictures with transparency or a colour palette draw with fewer CPU instructions. They look the same. |
 | Text pages | Long texts such as Legal, licences and notices open and scroll faster. They look the same. The stock firmware measures the whole text again for every picture it draws. |
 
@@ -19,6 +20,7 @@ RepriseOS releases before API 2.42 run only Long audio and Fast seek. Those rele
 Frame copy, Cache clean and Bitmap drawing need API 2.43.
 Text pages needs API 2.44.
 Menu slide needs API 2.45.
+Memory search needs API 2.46.
 
 | | |
 |---|---|

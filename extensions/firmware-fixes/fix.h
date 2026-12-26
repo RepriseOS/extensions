@@ -5,10 +5,13 @@
 #include "rv_sites.h"
 #include "rv_ui.h"
 
-/* One fix: the hooks it binds, all of them or none. */
+/* One fix: the hooks it binds, all of them or none. begin, when set, runs
+ * before the first one binds and end after the last, with 1 when all did. */
 struct fix {
     const struct rv_hook *hooks;
     uint32_t count;
+    void (*begin)(void);
+    void (*end)(int bound);
 };
 
 #define FIX(hooks_) {.hooks = (hooks_), .count = sizeof(hooks_) / sizeof((hooks_)[0])}
@@ -23,6 +26,7 @@ extern const struct fix frame_copy;
 extern const struct fix frame_clean;
 extern const struct fix bitmap_blits;
 extern const struct fix text_width;
+extern const struct fix heap_index;
 
 /* Notes the UI task. Call it there before text_width binds. */
 void text_width_start(void);
