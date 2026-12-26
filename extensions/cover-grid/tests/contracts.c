@@ -262,27 +262,28 @@ static void test_card(void)
         CHECK(grid_cell(index, 0, &x, &y));
         grid_lift_origin(x, y, WIDTH, HEIGHT - GRID_CAPTION, &x, &y);
         struct card_box box = card_box(0, x, y, WIDTH, HEIGHT), last = box;
-        int in = x < (WIDTH - CARD_WIDTH) / 2, down = y < (HEIGHT - CARD_HEIGHT) / 2;
-        int back = x + GRID_LIFT_SIZE > (WIDTH + CARD_WIDTH) / 2,
-            up = y + GRID_LIFT_SIZE > (HEIGHT + CARD_HEIGHT) / 2;
+        int in = x < (WIDTH - CARD_WIDTH) / 2, down = y < HEIGHT - CARD_HEIGHT;
+        int back = x + GRID_LIFT_SIZE > (WIDTH + CARD_WIDTH) / 2;
         CHECK(box.x == x && box.y == y && box.width == GRID_LIFT_SIZE &&
               box.height == GRID_LIFT_SIZE);
         for (int progress = 1; progress <= CARD_DONE; progress++) {
             box = card_box(progress, x, y, WIDTH, HEIGHT);
-            /* On screen with its edge, every edge moving one way only. */
+            /* On screen, with its edge but at the bottom, where the caption
+             * slides out just ahead of it. Every edge moves one way only. */
+            int caption =
+                HEIGHT - GRID_CAPTION + (GRID_CAPTION * card_grown(progress) >> 8);
             CHECK(box.x >= GRID_EDGE && box.y >= GRID_EDGE);
             CHECK(box.x + box.width + GRID_EDGE <= WIDTH);
-            CHECK(box.y + box.height + GRID_EDGE <= HEIGHT);
+            CHECK(box.y + box.height <= caption && box.y + box.height <= HEIGHT);
             struct card_box both = card_union(last, box);
             CHECK(in ? box.x >= last.x : box.x <= last.x);
             CHECK(down ? box.y >= last.y : box.y <= last.y);
             CHECK(back ? both.x + both.width == last.x + last.width
                        : both.x + both.width == box.x + box.width);
-            CHECK(up ? both.y + both.height == last.y + last.height
-                     : both.y + both.height == box.y + box.height);
+            CHECK(both.y + both.height == box.y + box.height);
             last = box;
         }
-        CHECK(box.x == (WIDTH - CARD_WIDTH) / 2 && box.y == (HEIGHT - CARD_HEIGHT) / 2);
+        CHECK(box.x == (WIDTH - CARD_WIDTH) / 2 && box.y == HEIGHT - CARD_HEIGHT);
         CHECK(box.width == CARD_WIDTH && box.height == CARD_HEIGHT);
     }
     CHECK(card_fade(0) == 0 && card_fade(CARD_DONE) == CARD_WEIGHT);
@@ -290,7 +291,7 @@ static void test_card(void)
 
 static void test_card_rows(void)
 {
-    static const int counts[] = {0, 1, 6, 7, 200};
+    static const int counts[] = {0, 1, 7, 8, 200};
 
     for (unsigned int c = 0; c < sizeof counts / sizeof counts[0]; c++) {
         int count = counts[c], first = 0, y0, y1, last = 0;

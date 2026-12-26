@@ -89,6 +89,9 @@ static struct card_box box(void)
 
 static void invalidate(int x, int y, int width, int height)
 {
+    /* The edge around the card runs past the bottom of the screen. */
+    if (height > card.height - y)
+        height = card.height - y;
     struct rv_rect rect = {(int16_t)x, (int16_t)y, (int16_t)width, (int16_t)height};
     rv_ui_invalidate(card.self, &rect);
 }

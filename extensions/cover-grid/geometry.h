@@ -33,7 +33,7 @@ enum {
     CARD_WIDTH = 256,
     CARD_HEADER = 43,
     CARD_ROW = 24,
-    CARD_ROWS = 6,
+    CARD_ROWS = 7,
     CARD_HEIGHT = CARD_HEADER + CARD_ROWS * CARD_ROW,
 
     /* The opening runs from 0 to CARD_DONE, the closing back. The cover grows
@@ -120,13 +120,14 @@ static inline int card_grown(int progress)
     return p * p * (768 - 2 * p) >> 16;
 }
 
-/* The card at `progress`, between the lifted cover at (x, y) and its place
- * centred in the covers' area. */
+/* The card at `progress`, between the lifted cover at (x, y) and its place in
+ * the middle of the canvas, down to the bottom of the screen as Cover Flow's
+ * track list is. */
 static inline struct card_box card_box(int progress, int x, int y, int width,
                                        int height)
 {
     int eased = card_grown(progress);
-    int left = (width - CARD_WIDTH) / 2, top = (height - CARD_HEIGHT) / 2;
+    int left = (width - CARD_WIDTH) / 2, top = height - CARD_HEIGHT;
     int right = left + CARD_WIDTH, bottom = top + CARD_HEIGHT;
     /* Each edge moves on its own, so none ever steps back. */
     struct card_box box = {x + (left - x) * eased / 256, y + (top - y) * eased / 256, 0,
