@@ -18,8 +18,10 @@ A sync tool puts the files on the iPod. The [codec library](../codec/README.md) 
 
 While it is on, the iPod reports FLAC up to 96 kHz and 32 bits in the codec list sync tools read.
 
+Restart the iPod after you replace the extension over USB. Its FLAC files play again after the restart. If you copied new songs together with the extension, choose Settings > Folder Sync after the restart to add them.
+
 | | |
 |---|---|
 | Default | off |
-| Memory | none while no FLAC file plays. About 60 KB while one plays, up to about 285 KB for files with large blocks |
+| Memory | about 1 KB before the first FLAC file plays. About 120 KB while one plays, up to about 345 KB for files with large blocks. Half of the 120 KB is the decoder, which loads with the first FLAC file. The decoder leaves memory once the player no longer holds a FLAC song. After playback ends, the last song stays held until another one starts |
 | Settings | none |

@@ -8,8 +8,10 @@ A sync tool puts the files on the iPod. The [codec library](../codec/README.md) 
 
 While it is on, the iPod reports Vorbis up to 48 kHz in the codec list sync tools read.
 
+Restart the iPod after you replace the extension over USB. Its Vorbis files play again after the restart. If you copied new songs together with the extension, choose Settings > Folder Sync after the restart to add them.
+
 | | |
 |---|---|
 | Default | off |
-| Memory | none while no Vorbis file plays. About 140 to 150 KB while a Vorbis file plays, most of it the file's codebooks |
+| Memory | about 1 KB before the first Vorbis file plays. About 240 to 250 KB while a Vorbis file plays. 98 KB of that is the decoder, which loads with the first Vorbis file. Most of the rest is the file's codebooks. The decoder leaves memory once the player no longer holds a Vorbis song. After playback ends, the last song stays held until another one starts |
 | Settings | none |
