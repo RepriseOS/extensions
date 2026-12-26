@@ -39,7 +39,7 @@ static int open_file(const char *path, int mode)
         files[i] = file;
         return i;
     }
-    return -1;
+    return LS_OPEN_LIMIT;
 }
 
 int ls_open_r(const char *path) { return open_file(path, FileOpenMode_Read); }

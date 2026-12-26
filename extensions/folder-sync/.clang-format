@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-only
+BasedOnStyle: InheritParentConfig
+ColumnLimit: 110
+UseTab: Never
+IndentWidth: 4
+IndentCaseLabels: false
+BreakBeforeBraces: Linux
+BreakAfterReturnType: None
+PenaltyReturnTypeOnItsOwnLine: 10000
+PointerAlignment: Right
+InsertBraces: true
+InsertNewlineAtEOF: true
+SpaceAfterCStyleCast: false
+SpaceBeforeParens: ControlStatements
+SpacesBeforeTrailingComments: 2
+AlignTrailingComments: Always
+AlignEscapedNewlines: Left
