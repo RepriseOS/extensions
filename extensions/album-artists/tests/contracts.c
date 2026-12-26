@@ -11,6 +11,7 @@
 /* The host doubles as the core: counted blocks from alloc and free. */
 static size_t live_blocks, live_bytes, peak_bytes;
 static int fail_alloc;
+static int fail_after; /* the allocation from here on that fails, 0 for none */
 
 union block {
     max_align_t align;
@@ -20,7 +21,7 @@ union block {
 void *rv_alloc(rv_extension_handle self, uint32_t bytes)
 {
     (void)self;
-    if (fail_alloc)
+    if (fail_alloc || (fail_after && !--fail_after))
         return NULL;
     union block *block = calloc(1, sizeof *block + bytes);
     assert(block);
@@ -217,10 +218,10 @@ static void test_flush_rules(void)
     uint32_t count = token_count;
     assert(!mhod(untagged, 22, various, 7) && token_count == count &&
            !fields_token(untagged));
-    /* The table is exact: four token triples and five slots for ids 2 through 6. */
-    assert(live_blocks == 1 && live_bytes == 4 * 12 + 5 * 2);
+    /* The table is exact: three token triples and five numbers for ids 2 through 6. */
+    assert(live_blocks == 2 && live_bytes == 3 * 12 + 5 * 2);
     fields_destroy(track_data);
-    assert(!live_blocks && invalidated == 1 && !fields_imported());
+    assert(!live_blocks && invalidated == 2 && !fields_imported());
     /* Destroying another TrackData's storage does nothing to the next table. */
     begin();
     fields_destroy(reader);
@@ -251,7 +252,8 @@ static void test_sort_and_lookup(void)
         assert(!mhod(record(40 + i % 20, 0, 100 + i, 3), 22, various, 7));
     uint32_t total = N + 300;
     fields_import_end(0);
-    assert(fields_count() == total && live_bytes == total * 20 && live_blocks == 1);
+    assert(fields_count() == total && live_bytes == total * 10 + 12 &&
+           live_blocks == 2);
     assert(peak_bytes <= total * 20 + 2 * (8 + 256 * 20) + 16);
     uint32_t token = fields_token(records[0]);
     for (unsigned i = 0; i < N; i++)
@@ -282,9 +284,35 @@ static void test_dense_ids(void)
     assert(!mhod(record(0, 0, 5, 0), 22, various, 7));
     assert(!mhod(record(1, 0, 5, 0), 22, various, 7));
     fields_import_end(0);
-    assert(live_blocks == 1 && live_bytes == 2 * sizeof(struct row));
+    assert(live_blocks == 2 && live_bytes == 2 * 10 + 12);
     assert(fields_token(records[0]) == fields_token(records[1]));
     fields_destroy(track_data);
+}
+
+/* Each song keeps its own triple among many, with dense and with sparse ids. */
+static void test_triples(void)
+{
+    static uint16_t names[400];
+    for (uint32_t step = 1; step < 100; step += 50) {
+        begin();
+        for (uint32_t i = 0; i < 900; i++) {
+            uint16_t *name = &names[i * 7 % 400];
+            *name = (uint16_t)(0x100 + i * 7 % 400);
+            assert(!mhod(record(i % 60, 0, i * step, 2), 22, name, 1));
+            if (i % 3 == 0)
+                assert(!mhod(records[i % 60], 29, sort_x, 1));
+        }
+        fields_import_end(0);
+        assert(fields_count() == 900 && !table.chunks && !table.ids == (step == 1));
+        for (uint32_t i = 0; i < 900; i++) {
+            void *r = record(0, 0, i * step, 2);
+            expect_text(r, &names[i * 7 % 400], 1);
+            assert(!fields_sort_token(r, 1) == (i % 3 != 0) &&
+                   !fields_sort_token(r, 0));
+        }
+        fields_destroy(track_data);
+        assert(!live_blocks);
+    }
 }
 
 static void test_failures(void)
@@ -339,6 +367,16 @@ static void test_failures(void)
     fail_alloc = 0;
     assert(!fields_count() && !live_blocks && fields_imported());
     fields_destroy(track_data);
+    /* The import's end allocates the index, the triples and their exact block. Without
+     * memory for the last one the triples stay in the larger block. */
+    begin();
+    assert(!mhod(record(0, 0, 1, 0), 22, various, 7));
+    assert(!mhod(record(1, 0, 2, 0), 22, various, 7));
+    fail_after = 3;
+    fields_import_end(0);
+    assert(!fail_after && fields_count() == 2 && fields_token(records[0]) &&
+           fields_token(records[1]));
+    fields_destroy(track_data);
 }
 
 int main(void)
@@ -346,6 +384,7 @@ int main(void)
     test_flush_rules();
     test_sort_and_lookup();
     test_dense_ids();
+    test_triples();
     test_failures();
     assert(!live_blocks);
     return 0;

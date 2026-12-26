@@ -14,8 +14,10 @@ Every album list, from Albums to Cover Flow, shows one row per album and Album A
 
 File Info shows an Album Artist row for songs whose Album Artist differs from their Artist.
 
+A library can hold 65,535 different combinations of Album Artist and Sort As tags. Songs past that count appear under their Artist.
+
 | | |
 |---|---|
 | Default | on |
-| Memory | about 20 bytes per song whose Album Artist differs from its Artist or that has a Sort As tag, plus the tag text; more while the library loads and while a list is open |
+| Memory | about 10 bytes per song whose Album Artist differs from its Artist or that has a Sort As tag, plus the tag text; more while the library loads and while a list is open |
 | Settings | the two menu visibility flags |
