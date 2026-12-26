@@ -64,6 +64,7 @@ struct depths {
     uint32_t rows[TILE]; /* two rows of a tile */
 };
 static struct depths depth_before[TILE / 2]; /* of the tile being drawn */
+static const uint32_t EMPTY = 0xffffffff;    /* two pixels of the cleared buffer */
 
 static struct {
     uint16_t *pixel, before;
@@ -106,13 +107,40 @@ static void keep_depth(const void *tile)
         depth_before[i] = from[i];
 }
 
-/* The depth test writes the depth of each pixel in its mask. A cover drawn later
- * and further back shows in the corner once the old depth is back. */
+/* Whether nothing was drawn in the tile before. */
+static int was_empty(void)
+{
+    for (int i = 0; i < TILE / 2; i++)
+        for (int j = 0; j < TILE; j++)
+            if (depth_before[i].rows[j] != EMPTY)
+                return 0;
+    return 1;
+}
+
+/* GLTile_TestDepth keeps the bits of a row for the rows below it, but writes the
+ * depth only of pixels that pass. A pixel with its old depth is behind a cover drawn
+ * earlier: its bit goes. */
+static void drop_hidden(const void *tile, uint8_t *mask)
+{
+    const uint16_t *depth = RV_FIELD(tile, GLTile_depth, const uint16_t *);
+    const uint16_t *before = (const uint16_t *)depth_before;
+    for (int y = 0; y < TILE; y++, depth += TILE, before += TILE)
+        for (int x = 0; mask[y] >> x; x++)
+            if (depth[x] == before[x])
+                mask[y] &= (uint8_t)~(1u << x);
+}
+
+/* Each pixel left in the mask has its new depth. A cover drawn later and further back
+ * shows in the corner once the old depth is back. */
 static uint32_t cover_all(void *tile, void *varyings, uint8_t *mask)
 {
-    if (apple.all == GLTile_TestDepth)
-        keep_depth(tile);
-    return apple.all(tile, varyings, mask);
+    if (apple.all != GLTile_TestDepth)
+        return apple.all(tile, varyings, mask);
+    keep_depth(tile);
+    uint32_t covered = apple.all(tile, varyings, mask);
+    if (covered && !was_empty())
+        drop_hidden(tile, mask);
+    return covered;
 }
 
 static uint32_t cover_spans(void *tile, void *varyings, const uint16_t *spans,

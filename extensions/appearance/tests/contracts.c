@@ -3241,17 +3241,24 @@ static void cover_contracts(void)
     assert(!flat_cover_flat());
 }
 
-/* The firmware's tile functions. The test accepts every pixel. */
+/* The firmware's tile functions. The test accepts every pixel but those at depth 0.
+ * The bits of a row stay set in the rows below it, as in GLTile_TestDepth of the
+ * firmware. Its test of spans clears them. */
 enum { NEW_DEPTH = 0x7777 };
 
 uint32_t GLTile_TestDepth(void *tile, void *varyings, uint8_t *mask)
 {
     (void)varyings;
     uint16_t *depth = RV_FIELD(tile, GLTile_depth, uint16_t *);
-    for (int i = 0; i < TILE * TILE; i++)
-        depth[i] = NEW_DEPTH;
-    memset(mask, 0xff, TILE);
-    return 1;
+    unsigned bits = 0;
+    for (int i = 0; i < TILE * TILE; i++) {
+        if (depth[i]) {
+            depth[i] = NEW_DEPTH;
+            bits |= 1u << i % TILE;
+        }
+        mask[i / TILE] = (uint8_t)bits;
+    }
+    return bits;
 }
 
 uint32_t GLTile_TestDepthSpans(void *tile, void *varyings, const uint16_t *spans,
@@ -3409,6 +3416,27 @@ static void turned_cover_contracts(void)
                     assert(cover_pixels[y][x] != 0xffff);
             }
     }
+}
+
+/* A cover drawn behind the round corner of another shows only outside the corner. */
+static void hidden_cover_contracts(void)
+{
+    static uint8_t tile[0x100];
+    for (int slope = -2; slope <= 2; slope++) {
+        uint16_t depth[TILE * TILE];
+        uint8_t mask[TILE];
+        for (int i = 0; i < TILE * TILE; i++)
+            depth[i] = i % TILE > 3 + slope * (i / TILE - 3) ? 5 : 0;
+        RV_FIELD(tile, GLTile_depth, uint16_t *) = depth;
+        apple.all = GLTile_TestDepth;
+        assert(cover_all(tile, NULL, mask));
+        for (int i = 0; i < TILE * TILE; i++) {
+            int shows = i % TILE > 3 + slope * (i / TILE - 3);
+            assert((mask[i / TILE] >> i % TILE & 1) == shows);
+            assert(depth[i] == (shows ? NEW_DEPTH : 0));
+        }
+    }
+    apple.all = NULL;
 }
 
 static void front_cover_contracts(void)
@@ -3574,6 +3602,7 @@ static void cover_corners_contracts(void)
     assert(cover_corners_radius() == 12);
     front_cover_contracts();
     turned_cover_contracts();
+    hidden_cover_contracts();
     set_theme_radius(44);
     assert(cover_corners_reach() == 62 && cover_corners_round() == 0);
     set_theme_radius(RVT_COVER_RADIUS_MAX);
