@@ -5,6 +5,7 @@
 {"asset": "settings-font", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "appearance", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-layout", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "appearance", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-moon", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "appearance", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
+{"asset": "settings-selection", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "appearance", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-theme", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "appearance", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-balance", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "balance", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-bass-enhancement", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "bass-enhancement", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}

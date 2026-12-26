@@ -1,14 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 /* Appearance: a Settings row after Brightness opening a menu of Theme,
- * Font, Accent, Dark Mode, Menu Layout, Menu Covers and Now Playing Cover, whose
- * rows other extensions anchor theirs on. A look is a pack, a theme file's or Classic's
- * from the `classic` asset: its art streamed into the resident bitmaps, plus
- * the colour roles the draw hooks map the stock screens to; the core's
- * canvases follow through ui_set_colors. The settings hold the theme id, Dark
- * Mode and the accent; whatever cannot be put on the screen is written back
- * as what is. While Dark Mode is on Auto, a minute timer reads the schedule
- * and it follows.
+ * Font, Accent, Selection Bar, Dark Mode, Menu Layout, Menu Covers and Now
+ * Playing Cover, whose rows other extensions anchor theirs on. A look is a pack,
+ * a theme file's or Classic's from the `classic` asset: its art streamed into
+ * the resident bitmaps, plus the colour roles the draw hooks map the stock
+ * screens to; the core's canvases follow through ui_set_colors. The settings
+ * hold the theme id, Dark Mode and the accent; whatever cannot be put on the
+ * screen is written back as what is. While Dark Mode is on Auto, a minute timer
+ * reads the schedule and it follows.
  *
  * This module is always loaded: the bitmap catalog, colour roles, draw hooks
  * (bound only while the look is not stock light; the cover and menu cover
@@ -26,6 +26,7 @@
 #include "flat_cover.h"
 #include "fonts.h"
 #include "latch.h"
+#include "list_rows.h"
 #include "look.h"
 #include "lz.h"
 #include "menu_covers.h"
@@ -57,6 +58,8 @@ static const struct rv_setting settings[] = {
                       .captions = dark_mode_captions, .caption_text = auto_caption),
     RV_SETTING_CHOICE(KEY_ACCENT, RV_TEXT(accent, label), ACCENT_DEFAULT,
                       accent_labels),
+    RV_SETTING_CHOICE(KEY_SELECTION_BAR, RV_TEXT(selection_bar, label), BAR_THEME,
+                      selection_bar_labels),
     RV_SETTING_CHOICE(KEY_MENU_LAYOUT, RV_TEXT(menu_layout, label), LAYOUT_THEME,
                       menu_layout_labels, .captions = menu_layout_captions),
     RV_SETTING_CHOICE(KEY_MENU_COVERS, RV_TEXT(menu_covers), COVERS_THEME,
@@ -162,6 +165,7 @@ static void setting_changed(uint16_t key)
         /* At load, and after Reset All Settings emptied the store. */
         if (!rv_setting_get_int(self, KEY_AVAILABLE) && !look_theming_off())
             rv_setting_set_int(self, KEY_AVAILABLE, 1);
+        list_rows_set(rv_setting_get_int(self, KEY_SELECTION_BAR));
         menu_layout_set(rv_setting_get_int(self, KEY_MENU_LAYOUT));
         menu_covers_set(rv_setting_get_int(self, KEY_MENU_COVERS));
         flat_cover_set(rv_setting_get_int(self, KEY_NOW_PLAYING_COVER));
@@ -182,6 +186,9 @@ static void setting_changed(uint16_t key)
         break;
     case KEY_ACCENT:
         look_accent(accent);
+        break;
+    case KEY_SELECTION_BAR:
+        list_rows_set(rv_setting_get_int(self, KEY_SELECTION_BAR));
         break;
     case KEY_MENU_LAYOUT:
         menu_layout_set(rv_setting_get_int(self, KEY_MENU_LAYOUT));
@@ -237,6 +244,8 @@ static const struct rv_row rows[] = {
     RV_ROW_PUSH(RV_TEXT(theme), "theme", .id = "theme"),
     RV_ROW_SETTING(RV_TEXT(font, label), KEY_FONT, .id = "font"),
     RV_ROW_SETTING(RV_TEXT(accent, label), KEY_ACCENT, .id = "accent"),
+    RV_ROW_SETTING(RV_TEXT(selection_bar, label), KEY_SELECTION_BAR,
+                   .id = "selection-bar"),
     RV_ROW_SETTING(RV_TEXT(dark_mode, label), KEY_DARK, .id = "dark-mode"),
     RV_ROW_SETTING(RV_TEXT(menu_layout, label), KEY_MENU_LAYOUT, .id = "menu-layout"),
     RV_ROW_SETTING(RV_TEXT(menu_covers), KEY_MENU_COVERS, .id = "menu-covers"),
@@ -254,6 +263,7 @@ static const struct rv_pane panes[] = {
     {.caption_text = theme_caption, .bitmap = RV_BITMAP("settings-theme")},
     {.caption_setting = KEY_FONT, .bitmap = RV_BITMAP("settings-font")},
     {.caption_text = accent_caption, .bitmap = RV_BITMAP("settings-accent")},
+    {.caption_setting = KEY_SELECTION_BAR, .bitmap = RV_BITMAP("settings-selection")},
     {.caption_text = dark_pane, .bitmap = RV_BITMAP("settings-moon")},
     {.caption_setting = KEY_MENU_LAYOUT, .bitmap = RV_BITMAP("settings-layout")},
     {.caption_setting = KEY_MENU_COVERS, .bitmap = RV_BITMAP("settings-covers")},

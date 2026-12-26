@@ -77,6 +77,12 @@ flat = "Flat"
 tilted_with_reflection = "Tilted With Reflection"
 flat_cover = "Flat Cover"
 
+[selection_bar]
+label = "Selection Bar"
+square = "Square"
+rounded = "Rounded"
+pill = "Pill"
+
 # Problems a pane or the Theme list shows
 [problem]
 not_enough_memory = "Not enough memory"

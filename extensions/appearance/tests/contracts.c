@@ -298,6 +298,47 @@ void View_OffsetBounds(void *view, int dx, int dy, int constraints)
     pane_offset += dx;
 }
 
+/* The lists' Apple side: a bar drawn in shades of grey over black. */
+enum { BAR_WIDTH_MAX = 320, BAR_HEIGHT_MAX = 56, BAR_MARGIN = 2 };
+
+static int bar_picture[BAR_HEIGHT_MAX];
+static int bar_drawn[BAR_HEIGHT_MAX + 2 * BAR_MARGIN][BAR_WIDTH_MAX + 2 * BAR_MARGIN];
+static int layouts_requested;
+void *const ListView_vtable[1], *const ListChildView_vtable[1];
+void *const SelectedRowTextView_vtable[1], *const MenuRowBitmapView_vtable[1];
+
+void *UI_GetRootView(void)
+{
+    return NULL;
+}
+
+void View_RequestLayout(void *view)
+{
+    assert(view);
+    layouts_requested++;
+}
+
+void View_InvalidateRect(void *view, const int32_t *rect)
+{
+    (void)view, (void)rect;
+}
+
+void GraphicsContext_CopyRect(void *to, void *from, const int32_t *source,
+                              const int32_t *target, uint32_t alpha,
+                              const int32_t *mask)
+{
+    assert(to && from && !mask && alpha && alpha <= 255);
+    assert(source[2] - source[0] == target[2] - target[0] &&
+           source[3] - source[1] == target[3] - target[1]);
+    for (int y = 0; y < target[2] - target[0]; y++)
+        for (int x = target[1]; x < target[3]; x++) {
+            int *pixel = &bar_drawn[target[0] + y][x];
+            *pixel += (bar_picture[source[0] + y] - *pixel) * (int)alpha / 255;
+        }
+}
+
+#include "../picture_row.c"
+#include "../list_rows.c"
 #include "../menu_layout.c"
 #include "../menu_covers.c"
 
@@ -313,6 +354,25 @@ static uint8_t firmware_image[CATALOG_FILE_OFFSET + BANK_END];
 static struct rv_file firmware_file;
 static int firmware_open_now, firmware_missing, opens, closes;
 static int corrupt_asset = -1; /* this asset's last byte reads back wrong */
+
+static int shape_radius, shape_margin, shape_held;
+
+int rv_ui_set_selection_shape(rv_extension_handle s, uint8_t radius, uint8_t margin)
+{
+    (void)s;
+    if (shape_held)
+        return RV_ALREADY_BOUND;
+    shape_radius = radius;
+    shape_margin = margin;
+    return RV_OK;
+}
+
+void rv_ui_selection_shape(struct rv_selection_shape *out)
+{
+    memset(out, 0, sizeof *out);
+    out->radius = (uint8_t)shape_radius;
+    out->padding = (uint8_t)(shape_radius > 6 ? (3 * (shape_radius - 6) + 2) / 5 : 0);
+}
 
 int rv_firmware_open(rv_extension_handle s, struct rv_file **file)
 {
@@ -4087,6 +4147,343 @@ static void layout_contracts(void)
     menu_covers_set(COVERS_THEME);
 }
 
+static void draw_bar(int width, int height)
+{
+    int32_t source[] = {0, 0, height, width};
+    int32_t target[] = {BAR_MARGIN, BAR_MARGIN, height + BAR_MARGIN,
+                        width + BAR_MARGIN};
+    static uint8_t bitmap[Bitmap_bytes], context[GraphicsContext_bytes + 4];
+    RV_FIELD(context, GraphicsContext_bitmap, void *) = bitmap;
+    memset(bar_drawn, 0, sizeof bar_drawn);
+    in_rounded_list = 1;
+    assert(copy_bar(context, context, source, target, NULL, 255, 0) == 0);
+    in_rounded_list = 0;
+}
+
+/* The bar covers what its curve says, is the same on both sides, stays inside
+ * its row and leaves the spare pixel of a higher row empty. */
+static void bar_shape_contracts(void)
+{
+    static const int heights[] = {23, 24, 42, 43, 53, 54}, widths[] = {152, 312};
+    for (int r = 1; r <= RVT_SELECTION_RADIUS_MAX; r++)
+        for (unsigned h = 0; h < RV_COUNT(heights); h++)
+            for (unsigned w = 0; w < RV_COUNT(widths); w++) {
+                int height = heights[h], width = widths[w];
+                int spare = height == 24 || height == 43 || height == 54;
+                int bar = height - spare, corner = bar > 23 && r > 10 ? 10 : r;
+                for (int i = 0; i < height; i++)
+                    bar_picture[i] = 255;
+                bar_radius = r;
+                draw_bar(width, height);
+                for (int y = 0; y < height + 2 * BAR_MARGIN; y++)
+                    for (int x = 0; x < width + 2 * BAR_MARGIN; x++) {
+                        int bx = x - BAR_MARGIN, by = y - BAR_MARGIN;
+                        int inside = bx >= 0 && bx < width && by >= 0 && by < bar;
+                        int want =
+                            inside ? (int)corners_coverage(bx, by, width, bar, corner)
+                                   : 0;
+                        assert(abs(bar_drawn[y][x] - want) <= 2);
+                    }
+                /* The light line follows the curve: each column starts with it. */
+                for (int i = 0; i < height; i++)
+                    bar_picture[i] = i ? 0 : 255;
+                draw_bar(width, height);
+                assert(bar_drawn[BAR_MARGIN][BAR_MARGIN + width / 2] == 255);
+                assert(bar_drawn[BAR_MARGIN + bar / 2][BAR_MARGIN + width / 2] == 0);
+                for (int x = 0; x < corner; x++) {
+                    int y = 0;
+                    while (!corner_coverage(x, y, corner))
+                        y++;
+                    assert(abs(bar_drawn[BAR_MARGIN + y][BAR_MARGIN + x] -
+                               (int)corner_coverage(x, y, corner)) <= 2);
+                }
+                for (int y = 0; y < height; y++)
+                    for (int x = 0; x < corner; x++)
+                        assert(bar_drawn[BAR_MARGIN + y][BAR_MARGIN + x] ==
+                               bar_drawn[BAR_MARGIN + y][BAR_MARGIN + width - 1 - x]);
+            }
+    bar_radius = 0;
+    int32_t rect[] = {0, 0, 23, 152};
+    assert(copy_bar(host_player, host_power, rect, rect, NULL, 255, 0) == 0x600d);
+}
+
+/* Pixel_Mix for one channel over an opaque pixel. */
+static uint32_t apple_mix(uint32_t under, uint32_t top, uint32_t alpha)
+{
+    int d = (int)(under + (under > 127)), s = (int)(top + (top > 127));
+    int out = d + ((s - d) * (int)(alpha + (alpha > 127)) >> 8);
+    return (uint32_t)(out - (out > 127));
+}
+
+/* A corner pixel mixed without Apple's copy is the one Apple's copy draws. It
+ * keeps to the clip, and a pixel that is not opaque goes to Apple's copy. */
+static void bar_pixel_contracts(void)
+{
+    uint32_t picture[2], screen[2];
+    const int32_t rect[4] = {0, 0, 1, 2};
+    struct bar b = {.to = host_player,
+                    .from = host_power,
+                    .source = rect,
+                    .target = rect,
+                    .picture = (const uint8_t *)picture,
+                    .screen = (uint8_t *)screen,
+                    .picture_stride = 8,
+                    .screen_stride = 8,
+                    .bottom = 1,
+                    .right = 2};
+    for (uint32_t alpha = 1; alpha < 256; alpha++)
+        for (uint32_t i = 0; i < 256; i++) {
+            uint32_t j = i * 167 + alpha & 255, k = i * 59 + 3 * alpha & 255;
+            picture[1] = 0xff000000 | i << 16 | j << 8 | k;
+            screen[1] = 0xff000000 | j << 16 | k << 8 | i;
+            uint32_t want = 0xff000000 | apple_mix(j, i, alpha) << 16 |
+                            apple_mix(k, j, alpha) << 8 | apple_mix(i, k, alpha);
+            bar_pixel(&b, 0, 0, 1, alpha);
+            assert(screen[1] == want);
+        }
+    screen[0] = screen[1] = 0xff123456;
+    bar_pixel(&b, 0, 0, 1, 0);
+    b.right = 1;
+    bar_pixel(&b, 0, 0, 1, 255);
+    b.right = 2;
+    b.top = 1;
+    bar_pixel(&b, 0, 0, 0, 255);
+    assert(screen[0] == 0xff123456 && screen[1] == 0xff123456);
+    b.top = 0;
+    memset(bar_drawn, 0, sizeof bar_drawn);
+    bar_picture[0] = 200;
+    screen[0] = 0;
+    bar_pixel(&b, 0, 0, 0, 255);
+    assert(!screen[0] && bar_drawn[0][0] == 200);
+}
+
+/* Every changed constraint goes back to Apple's value, whatever shape was on
+ * the screen before. */
+static void row_contracts(void)
+{
+    static uint8_t cell[View_bytes + 0x200], stock[sizeof cell];
+    static const int radii[] = {6, 11, 1, 0};
+    uint32_t *c = &RV_FIELD(cell, View_constraints, uint32_t);
+
+    /* Row heights. */
+    for (unsigned i = 0; i < RV_COUNT(row_heights); i++) {
+        c[ViewConstraints_bottom_mode / 4] = ViewEdgeMode_Height;
+        c[ViewConstraints_bottom_offset / 4] = row_heights[i][0];
+        for (unsigned k = 0; k < RV_COUNT(radii); k++) {
+            bar_radius = radii[k];
+            assert(row_height(cell) == row_heights[i][0]);
+            assert(c[ViewConstraints_bottom_offset / 4] == row_heights[i][!!radii[k]]);
+        }
+    }
+    c[ViewConstraints_bottom_offset / 4] = 80;
+    assert(!row_height(cell) && c[ViewConstraints_bottom_offset / 4] == 80);
+
+    /* A picture. */
+    memset(cell, 0, sizeof cell);
+    c[ViewConstraints_right_mode / 4] = ViewEdgeMode_ContentWidth;
+    c[ViewConstraints_bottom_mode / 4] = ViewEdgeMode_ContentHeight;
+    memcpy(stock, cell, sizeof cell);
+    for (unsigned k = 0; k < RV_COUNT(radii); k++) {
+        bar_radius = radii[k];
+        text_inset = radii[k] == 11 ? 3 : 0;
+        shape_picture(cell);
+        assert(!bar_radius ||
+               (WORD(cell, ViewConstraints_right_offset) == 44 &&
+                WORD(cell, ViewConstraints_left_offset) == 4 - text_inset));
+    }
+    assert(!memcmp(cell, stock, sizeof cell));
+
+    /* The highlighted title, and one with a padding of its own. */
+    memset(cell, 0, sizeof cell);
+    RV_FIELD(cell, MarqueeTextView_padding, int32_t) = TITLE_PADDING;
+    memcpy(stock, cell, sizeof cell);
+    for (unsigned k = 0; k < RV_COUNT(radii); k++) {
+        bar_radius = radii[k];
+        shape_title(cell);
+        assert(RV_FIELD(cell, MarqueeTextView_padding, int32_t) +
+                   WORD(cell, ViewConstraints_left_offset) ==
+               TITLE_PADDING);
+    }
+    assert(!memcmp(cell, stock, sizeof cell));
+    RV_FIELD(cell, MarqueeTextView_padding, int32_t) = 9;
+    bar_radius = 6;
+    shape_title(cell);
+    assert(RV_FIELD(cell, MarqueeTextView_padding, int32_t) == 9);
+
+    /* A separator line beside a picture and one beside text. */
+    for (unsigned beside = 0; beside < 2; beside++) {
+        memset(cell, 0, sizeof cell);
+        c[ViewConstraints_left_reference / 4] = beside;
+        for (unsigned k = 0; k < RV_COUNT(radii); k++) {
+            bar_radius = radii[k];
+            shape_line(cell, 44);
+            assert(WORD(cell, ViewConstraints_right_offset) == (bar_radius ? -6 : 0));
+        }
+        assert(WORD(cell, ViewConstraints_left_offset) == 0);
+    }
+
+    /* An edge a screen put elsewhere stays there. */
+    WORD(cell, ViewConstraints_left_offset) = 40;
+    WORD(cell, ViewConstraints_right_offset) = -40;
+    inset(cell, ViewConstraints_left_offset, SIDE_GAP, SIDE_GAP);
+    inset(cell, ViewConstraints_right_offset, SIDE_GAP, SIDE_GAP);
+    assert(WORD(cell, ViewConstraints_left_offset) == 40 &&
+           WORD(cell, ViewConstraints_right_offset) == -40);
+    bar_radius = text_inset = 0;
+
+    /* The frame behind a list has the list's background only beside the bar. */
+    static uint8_t frame[sizeof cell];
+    memset(cell, 0, sizeof cell);
+    RV_FIELD(cell, View_flags, uint32_t) = ViewFlags_BackgroundStyle;
+    RV_FIELD(cell, View_background_color, uint32_t) = 0xff123456;
+    for (unsigned k = 0; k < RV_COUNT(radii); k++) {
+        bar_radius = radii[k];
+        RV_FIELD(frame, View_flags, uint32_t) |= 1;
+        shape_frame(frame, cell);
+        assert(RV_FIELD(frame, View_flags, uint32_t) ==
+               (bar_radius ? 1 | ViewFlags_BackgroundStyle : 1));
+        assert(WORD(cell, ViewConstraints_top_offset) == (bar_radius ? END_GAP : 0) &&
+               WORD(cell, ViewConstraints_bottom_offset) ==
+                   (bar_radius ? -END_GAP : 0));
+    }
+    RV_FIELD(frame, View_flags, uint32_t) = ViewFlags_BackgroundStyle;
+    shape_frame(frame, cell); /* one that was never shaped keeps its own */
+    assert(RV_FIELD(frame, View_flags, uint32_t) == ViewFlags_BackgroundStyle);
+
+    /* A picture is tinted before copy_picture draws it. */
+    assert(row_hooks[0].handler == (void *)copy_picture && row_hooks[0].priority > 0);
+
+    /* A plain view has no children, whatever lies behind it. */
+    void *plain[View_vtable_bytes / 4] = {0};
+    void *view[1 + 0x200 / sizeof(void *)];
+    memset(view, 0x5a, sizeof view);
+    view[0] = plain;
+    assert(children(view) == 0);
+}
+
+/* Pixel (x, y) of the small picture over `under`, from the strip's rows. */
+static uint32_t small_pixel(int x, int y, uint32_t under)
+{
+    int k = y % STRIP_SMALL, at = x * STRIP / STRIP_SMALL;
+    const uint32_t *above = strip + k * PICTURE, *below = above + PICTURE;
+    uint32_t down = 224 - (uint32_t)k * 64,
+             along = 224 - (uint32_t)(x % STRIP_SMALL) * 64;
+    uint32_t color = mix(mix(above[at], below[at], down),
+                         mix(above[at + 1], below[at + 1], down), along);
+    unsigned covered =
+        corners_coverage(x, y, PICTURE_SMALL, PICTURE_SMALL, picture_radius);
+    return (covered < 255 ? mix(color, under, covered) : color) | 0xff000000;
+}
+
+/* A picture changes only pixels inside the clip, whatever edge cuts it, and
+ * those have the colours of small_pixel. */
+static void picture_clip_contracts(void)
+{
+    enum { W = 60, H = 60, LEFT = 8, TOP = 7, SIDE = PICTURE_SMALL };
+
+    static const int32_t clips[][4] = {
+        {0, 0, H, W},  {20, 0, H, W},    {0, 21, H, W},        {0, 0, 30, W},
+        {0, 0, H, 31}, {19, 22, 34, 40}, {TOP - 1, 0, TOP, W}, {0, LEFT + SIDE, H, W},
+    };
+    static uint32_t rows[STRIP * PICTURE], cut[H][W];
+    for (unsigned i = 0; i < RV_COUNT(rows); i++)
+        rows[i] = 0xff000000 | i * 0x010305;
+    strip = rows;
+    for (picture_radius = 0; picture_radius <= RVT_ARTWORK_RADIUS_MAX; picture_radius++)
+        for (unsigned c = 0; c < RV_COUNT(clips); c++) {
+            const int32_t *clip = clips[c];
+            for (int i = 0; i < H * W; i++)
+                cut[i / W][i % W] = 0xff808080;
+            for (int i = 0; i < STRIPS; i++)
+                draw_strip((uint8_t *)cut, W * 4, clip, LEFT, TOP, i * STRIP_SMALL);
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++) {
+                    int px = x - LEFT, py = y - TOP;
+                    int drawn_here = y >= clip[0] && x >= clip[1] && y < clip[2] &&
+                                     x < clip[3] && px >= 0 && px < SIDE && py >= 0 &&
+                                     py < SIDE;
+                    assert(cut[y][x] ==
+                           (drawn_here ? small_pixel(px, py, 0xff808080) : 0xff808080));
+                    if (drawn_here &&
+                        !corners_coverage(px, py, SIDE, SIDE, picture_radius))
+                        assert(cut[y][x] == 0xff808080);
+                }
+        }
+    picture_radius = 0;
+    strip = NULL;
+}
+
+/* What the row and a theme ask for, and what stays after a hook that fails. */
+static void bar_choice_contracts(void)
+{
+    uint8_t prefix[RVT_STYLE_BYTES];
+    static const uint8_t roles[RVT_ROLES][3] = {{0}};
+    int before = binds;
+    style_reset();
+    list_rows_set(BAR_THEME);
+    list_rows_follow();
+    assert(!bar_radius && !picture_radius && binds == before);
+    list_rows_set(BAR_ROUNDED);
+    list_rows_follow();
+    assert(bar_radius == 6 && picture_radius == 4 && shape_radius == 6 &&
+           shape_margin == SIDE_GAP && text_inset == 0);
+    assert(binds == before + (int)RV_COUNT(row_hooks));
+    list_rows_set(BAR_PILL);
+    list_rows_follow();
+    assert(bar_radius == 11 && picture_radius == 6 && text_inset == 3);
+    assert(binds == before + (int)RV_COUNT(row_hooks));
+
+    prefix_custom(prefix, roles, 0, 0, NULL);
+    prefix[RVT_STYLE_ARTWORK_RADIUS] = 5; /* round pictures need a round bar */
+    assert(!style_valid(prefix, RVT_CATALOG_MAX));
+    prefix[RVT_STYLE_SELECTION_RADIUS] = 12;
+    assert(!style_valid(prefix, RVT_CATALOG_MAX));
+    prefix[RVT_STYLE_SELECTION_RADIUS] = 11;
+    assert(style_valid(prefix, RVT_CATALOG_MAX));
+    prefix[RVT_STYLE_ARTWORK_RADIUS] = 0;
+    prefix[RVT_STYLE_RESERVED] = 1;
+    assert(!style_valid(prefix, RVT_CATALOG_MAX));
+    prefix[RVT_STYLE_RESERVED] = 0;
+    prefix[RVT_STYLE_SELECTION_RADIUS] = 8;
+    style_set(prefix, 1);
+    list_rows_follow();
+    assert(bar_radius == 11); /* the row outranks the theme */
+    list_rows_set(BAR_THEME);
+    list_rows_follow();
+    assert(bar_radius == 8 && picture_radius == 4);
+    prefix[RVT_STYLE_ARTWORK_RADIUS] = 1; /* square pictures */
+    style_set(prefix, 1);
+    list_rows_follow();
+    assert(bar_radius == 8 && picture_radius == 0);
+    prefix[RVT_STYLE_ARTWORK_RADIUS] = 13;
+    style_set(prefix, 1);
+    list_rows_follow();
+    assert(bar_radius == 8 && picture_radius == 12);
+    list_rows_set(BAR_SQUARE);
+    list_rows_follow();
+    assert(!bar_radius && !picture_radius && binds == before && !shape_radius &&
+           !strip);
+    style_reset();
+
+    list_rows_set(BAR_PILL);
+    bind_failures_at = before + 4;
+    list_rows_follow();
+    bind_failures_at = 0;
+    assert(!bar_radius && !picture_radius && binds == before && !shape_radius);
+    list_rows_follow();
+    assert(bar_radius == 11);
+    list_rows_restore();
+    assert(!bar_radius && binds == before && !strip);
+
+    /* Another extension holds the shape: Apple's rows, without its padding. */
+    shape_radius = 11;
+    shape_held = 1;
+    list_rows_follow();
+    assert(!bar_radius && !picture_radius && !text_inset && binds == before && !strip);
+    shape_radius = shape_held = 0;
+    list_rows_set(BAR_THEME);
+}
+
 int main(void)
 {
     rv_module_entry(NULL);
@@ -4127,5 +4524,11 @@ int main(void)
     puts("PASS: Menu Covers");
     layout_contracts();
     puts("PASS: Menu Layout");
+    bar_shape_contracts();
+    bar_pixel_contracts();
+    row_contracts();
+    picture_clip_contracts();
+    bar_choice_contracts();
+    puts("PASS: Selection Bar");
     return 0;
 }

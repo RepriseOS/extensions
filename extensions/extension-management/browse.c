@@ -12,6 +12,7 @@
 #include "browse.h"
 #include "reprise.h"
 #include "rv_libc.h"
+#include "rv_canvas.h"
 #include "rv_ui.h"
 
 rv_extension_handle self;
@@ -439,6 +440,15 @@ CATEGORY_ROWS(CATEGORY_LIST)
 #define CELL_GAP 6          /* least space between a cell's label and value */
 #define PROBLEM 0xffc0392bu
 
+/* The selection bar's shape in lists. A rounded bar floats: the rows move up by
+ * its margin, and their lines start and end with the text. */
+static struct rv_selection_shape shape;
+
+static int text_left(void)
+{
+    return ROW_TEXT_LEFT + shape.padding;
+}
+
 /* What keeps an extension from running, or NULL. */
 static const char *problem(const struct reprise_extension *e, char *out,
                            const char *end)
@@ -547,7 +557,7 @@ static const char *fitting(int width, const char *label, const char *names,
                            uint32_t count, rv_text_id one, rv_text_id many, char *out,
                            const char *end)
 {
-    int room = width - 2 * ROW_TEXT_LEFT - rv_gfx_measure(RV_FONT_TITLE, label) - 12;
+    int room = width - 2 * text_left() - rv_gfx_measure(RV_FONT_TITLE, label) - 12;
     if (rv_gfx_measure(RV_FONT_TITLE, names) <= room)
         return names;
     put_counted(out, end, count == 1 ? one : many, count);
@@ -569,7 +579,8 @@ struct page_row {
 /* A row's line in the separator colour. */
 static void draw_rule(int width, int y)
 {
-    struct rv_rect rule = {0, (int16_t)y, (int16_t)width, 1};
+    int inset = shape.radius ? text_left() : 0;
+    struct rv_rect rule = {(int16_t)inset, (int16_t)y, (int16_t)(width - 2 * inset), 1};
     rv_gfx_fill(&rule, rv_gfx_color(RV_COLOR_SEPARATOR));
 }
 
@@ -579,21 +590,38 @@ static void draw_cell(int x, int y, int width, const struct page_row *cell,
 {
     rv_color ink = rv_gfx_color(RV_COLOR_TEXT), detail = rv_gfx_color(RV_COLOR_DIM);
     if (highlighted) {
-        struct rv_rect bar = {(int16_t)x, (int16_t)y, (int16_t)width,
-                              RV_GFX_ROW_HEIGHT};
-        rv_gfx_bar(&bar);
+        if (!shape.radius)
+            rv_gfx_bar(&(struct rv_rect){(int16_t)x, (int16_t)y, (int16_t)width,
+                                         RV_GFX_ROW_HEIGHT});
         ink = detail = rv_gfx_color(RV_COLOR_HIGHLIGHT_TEXT);
     }
     int top = y + (RV_GFX_ROW_HEIGHT - rv_gfx_line_height(RV_FONT_TITLE) + 2) / 2;
-    rv_gfx_text(x + ROW_TEXT_LEFT, top, RV_FONT_TITLE, ink, cell->label);
-    rv_gfx_text(x + width - ROW_TEXT_LEFT - rv_gfx_measure(RV_FONT_TITLE, cell->value),
+    rv_gfx_text(x + text_left(), top, RV_FONT_TITLE, ink, cell->label);
+    rv_gfx_text(x + width - text_left() - rv_gfx_measure(RV_FONT_TITLE, cell->value),
                 top, RV_FONT_TITLE, detail, cell->value);
+}
+
+/* A switch from `left` to `right`. Beside a rounded bar it is a tile as high as
+ * the bar in lists, 2 px lower than the row, and its text moves down with it. */
+static void draw_switch(int left, int right, int y, const struct page_row *cell,
+                        int highlighted)
+{
+    if (shape.radius) {
+        struct rv_canvas canvas;
+        rv_canvas_begin(&canvas, right, y);
+        rv_canvas_tile(&canvas, left, y + 2, right - left, RV_GFX_ROW_HEIGHT - 2,
+                       highlighted ? RV_CELL_EDITING : RV_CELL_IDLE);
+        left -= shape.margin; /* the text of the rows starts at the margin */
+        right += shape.margin;
+        y++;
+    }
+    draw_cell(left, y, right - left, cell, highlighted);
 }
 
 /* The width `cell` needs. */
 static int cell_width(const struct page_row *cell)
 {
-    return 2 * ROW_TEXT_LEFT + CELL_GAP + rv_gfx_measure(RV_FONT_TITLE, cell->label) +
+    return 2 * text_left() + CELL_GAP + rv_gfx_measure(RV_FONT_TITLE, cell->label) +
            rv_gfx_measure(RV_FONT_TITLE, cell->value);
 }
 
@@ -625,18 +653,21 @@ static void draw_rows(int width, int y, const struct page_row *rows, int count)
  * the only one of them across it. */
 static void draw_switches(int width, int y, int startup, int log_state)
 {
-    draw_rule(width, y);
+    if (!shape.radius)
+        draw_rule(width, y);
     struct page_row enabled = {rv_text(self, RV_TEXT(enabled)), switch_text(startup),
                                NULL};
     struct page_row log = {rv_text(self, RV_TEXT(logging)), switch_text(log_state),
                            NULL};
+    int left = shape.margin, right = width - shape.margin;
     if (log_state == REPRISE_SWITCH_NONE || startup == REPRISE_SWITCH_NONE) {
-        draw_cell(0, y, width, startup == REPRISE_SWITCH_NONE ? &log : &enabled, 1);
+        draw_switch(left, right, y, startup == REPRISE_SWITCH_NONE ? &log : &enabled,
+                    1);
         return;
     }
-    int split = cell_split(width, &log);
-    draw_cell(0, y, split, &enabled, !logging_selected);
-    draw_cell(split, y, width - split, &log, logging_selected);
+    int split = cell_split(width, &log), gap = shape.margin / 2;
+    draw_switch(left, split - gap, y, &enabled, !logging_selected);
+    draw_switch(split + gap, right, y, &log, logging_selected);
 }
 
 /* Alpha and beta as a pill in the stock highlight blue or the capacity bar's
@@ -678,6 +709,8 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
     rv_gfx_fill(&all, rv_gfx_color(RV_COLOR_BACKGROUND));
     if (page >= listed_count)
         return;
+    RV_OPTIONAL(rv_ui_selection_shape, (void)0, &shape);
+    int bottom = height - shape.margin;
     struct reprise_extension e;
     if (!fetch(core_index[page], &e))
         e = listed[page];
@@ -722,10 +755,10 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
     int log_state = logging(core_index[page]);
     int startup = startup_switch(core_index[page]);
     int switches = log_state != REPRISE_SWITCH_NONE || startup != REPRISE_SWITCH_NONE;
-    int top = height - ROWS_FROM_BOTTOM(count + switches);
+    int top = bottom - ROWS_FROM_BOTTOM(count + switches);
     draw_rows(width, top, rows, count);
     if (switches)
-        draw_switches(width, height - ROWS_FROM_BOTTOM(1), startup, log_state);
+        draw_switches(width, bottom - ROWS_FROM_BOTTOM(1), startup, log_state);
 
     if (refused(&e)) {
         rv_gfx_text(LEFT, TOP, RV_FONT_TITLE, rv_gfx_color(RV_COLOR_TEXT),

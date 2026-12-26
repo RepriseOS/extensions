@@ -18,17 +18,20 @@ static const uint8_t *tint_bytes(const struct pack *pack)
     return (const uint8_t *)pack->style + RVT_STYLE_TINTS;
 }
 
-/* Opaque colours, known flags, and tint bytes that name a role on a bitmap
- * the catalog has; checked before anything is written. */
+/* Opaque colours, known flags, radii in range and with what they round, and tint
+ * bytes that name a role on a bitmap the catalog has; checked before anything is
+ * written. */
 static int style_valid(const uint8_t *style, uint32_t catalog_count)
 {
     const uint8_t *p = style + RVT_STYLE_COLORS;
     for (unsigned i = 0; i < RVT_ROLES; i++)
         if (p[i * 4 + 3] != 255)
             return 0;
-    if (le32(style + RVT_STYLE_FLAGS) &
-        ~(uint32_t)(RVT_FLAG_MENU_COVERS_OFF | RVT_FLAG_FLAT_NOW_PLAYING |
-                    RVT_FLAG_FLAT_ICONS | RVT_FLAG_FULL_WIDTH_MENUS))
+    if (style[RVT_STYLE_FLAGS] & ~RVT_FLAGS_ALL ||
+        style[RVT_STYLE_SELECTION_RADIUS] > RVT_SELECTION_RADIUS_MAX ||
+        style[RVT_STYLE_ARTWORK_RADIUS] > RVT_ARTWORK_RADIUS_MAX + 1 ||
+        style[RVT_STYLE_RESERVED] ||
+        (style[RVT_STYLE_ARTWORK_RADIUS] && !style[RVT_STYLE_SELECTION_RADIUS]))
         return 0;
     p = style + RVT_STYLE_PALETTES;
     for (unsigned i = 0; i < RVT_ACCENTS * RVT_ACCENT_SLOTS; i++)

@@ -163,6 +163,11 @@ enum rvt_accent_slot {
 #define RVT_FLAG_FLAT_NOW_PLAYING 2
 #define RVT_FLAG_FLAT_ICONS 4 /* extension menu icons without their reflection */
 #define RVT_FLAG_FULL_WIDTH_MENUS 8
+#define RVT_FLAGS_ALL 15
+
+/* The largest corner radii of the two bytes after the flags. */
+#define RVT_SELECTION_RADIUS_MAX 11
+#define RVT_ARTWORK_RADIUS_MAX 12
 
 /* Tint bytes: RVT_TINT_ROLE plus one of the first RVT_TINT_ROLES roles. A
  * reader packs them two per byte, so they stay below 16. One coverage bit may
@@ -179,7 +184,12 @@ enum rvt_accent_slot {
 
 /* Style prefix offsets. */
 #define RVT_STYLE_COLORS 0 /* RVT_ROLES x RGBA */
-#define RVT_STYLE_FLAGS (RVT_ROLES * 4)
+#define RVT_STYLE_FLAGS (RVT_ROLES * 4) /* u8, RVT_FLAG_* */
+#define RVT_STYLE_SELECTION_RADIUS (RVT_STYLE_FLAGS + 1) /* u8, 0 is square */
+/* u8: the radius of the pictures in tall list rows plus one. 0 takes it from the
+ * selection radius, and is the only value beside a square bar. */
+#define RVT_STYLE_ARTWORK_RADIUS (RVT_STYLE_FLAGS + 2)
+#define RVT_STYLE_RESERVED (RVT_STYLE_FLAGS + 3) /* u8, 0 */
 #define RVT_STYLE_PALETTES (RVT_STYLE_FLAGS + 4) /* RVT_ACCENTS x RVT_ACCENT_SLOTS x RGBA */
 #define RVT_STYLE_TINTS (RVT_STYLE_PALETTES + RVT_ACCENTS * RVT_ACCENT_SLOTS * 4)
 #define RVT_STYLE_BYTES (RVT_STYLE_TINTS + RVT_CATALOG_MAX)
