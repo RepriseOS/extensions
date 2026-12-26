@@ -113,6 +113,7 @@ FLAGS = {
     "menu_covers_off": DEFINES["RVT_FLAG_MENU_COVERS_OFF"],
     "flat_now_playing": DEFINES["RVT_FLAG_FLAT_NOW_PLAYING"],
     "flat_icons": DEFINES["RVT_FLAG_FLAT_ICONS"],
+    "full_width_menus": DEFINES["RVT_FLAG_FULL_WIDTH_MENUS"],
 }
 TINT_NONE = DEFINES["RVT_TINT_NONE"]
 TINT_ROLE = DEFINES["RVT_TINT_ROLE"]

@@ -40,6 +40,13 @@ icons_in_main_and_music = "Icons in Main and Music"
 offer = "Menu covers come back when the music library loads. Reloading now stops playback and returns to the main menu. Later reloads once the iPod rests on the main menu for a minute with nothing playing."
 offer_theme = "This theme shows menu covers. They come back when the music library loads. Reloading now stops playback and returns to the main menu. Later reloads once the iPod rests on the main menu for a minute with nothing playing."
 
+[menu_layout]
+label = "Menu Layout"
+split = "Split"
+full_width = "Full"
+list_and_preview = "List and Preview"
+list_only = "List Only"
+
 [font]
 label = "Font"
 helvetica = "Helvetica"

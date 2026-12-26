@@ -7,6 +7,7 @@
 #include "dark_mode.h"
 #include "fonts.h"
 #include "latch.h"
+#include "menu_layout.h"
 #include "render.h"
 #include "rv_libc.h"
 #include "selection_bar.h"
@@ -304,6 +305,7 @@ struct waiting {
     int dark;
     unsigned accent;
     enum look_pane pane;
+    enum follow_cause cause; /* for look_follow once the switch is done */
     uint8_t header[RVT_HEADER_MAX_BYTES];
 };
 static struct waiting *waiting;
@@ -311,6 +313,7 @@ static struct waiting *waiting;
 static void header_in(void *arg, int result, uint32_t got)
 {
     struct waiting *w = arg;
+    enum follow_cause cause = w->cause;
     waiting = NULL;
     if (result == RV_OK && got == RVT_HEADER_MAX_BYTES) {
         switch_run(w->id, w->dark, w->accent, w->pane, w->file, w->header);
@@ -319,6 +322,18 @@ static void header_in(void *arg, int result, uint32_t got)
         switch_run(w->id, w->dark, w->accent, w->pane, NULL, NULL);
     }
     rv_free(self, w);
+    look_follow(cause);
+}
+
+void look_follow(enum follow_cause cause)
+{
+    if (waiting) {
+        if (cause < waiting->cause)
+            waiting->cause = cause;
+        return;
+    }
+    menu_layout_follow();
+    menu_covers_follow(cause);
 }
 
 /* Opens the look's file and starts the header read; 0 when the switch has to
@@ -339,6 +354,7 @@ static int switch_wait(const char *id, int dark, unsigned accent, enum look_pane
         w->dark = dark;
         w->accent = accent;
         w->pane = pane;
+        w->cause = FOLLOW_SCHEDULE;
         waiting = w;
         if (rv_file_read_async(self, w->file, w->header, RVT_HEADER_MAX_BYTES,
                                header_in, w) == RV_OK)

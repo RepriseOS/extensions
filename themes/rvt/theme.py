@@ -40,6 +40,7 @@ RENDERING = {
     FLAT_SELECTION: None,
     "flat_now_playing": "flat_now_playing",
     "flat_icons": "flat_icons",
+    "full_width_menus": "full_width_menus",
 }
 # The Menu Covers setting a theme applies until the listener chooses one; off
 # sets the flag.
@@ -475,6 +476,7 @@ def template(identifier: str, name: str) -> str:
             "# flat_now_playing = false # true: face-on cover art, no reflection",
             "# flat_icons = false       # true: extension icons this theme does not",
             "#                          # replace lose their reflection",
+            "# full_width_menus = false # true: menus without a preview",
             "",
             "# Bitmaps the iPod draws in one live colour, by role; globs allowed.",
             f"[{appearance}.tint]",

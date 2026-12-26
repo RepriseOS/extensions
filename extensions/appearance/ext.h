@@ -19,6 +19,7 @@ enum {
     KEY_NOW_PLAYING_COVER, /* choice: Theme, Tilted, Flat */
     KEY_FONT,              /* choice: font_labels in fonts.h */
     KEY_FONT_FILES,        /* blob: the chosen font of the folder, font_folder.c */
+    KEY_MENU_LAYOUT,       /* choice: Theme, Split, Full */
 };
 
 /* The manual module that streams a switch, by its index in the manifest. */
