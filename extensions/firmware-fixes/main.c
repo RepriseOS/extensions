@@ -11,6 +11,9 @@ static const struct fix *const fixes[] = {
     &now_playing_events,
     &idle_clock_backlight,
     &artwork_reflection,
+    &frame_copy,
+    &frame_clean,
+    &bitmap_blits,
     NULL,
 };
 
