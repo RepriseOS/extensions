@@ -9,6 +9,7 @@ Fixes bugs and slowdowns that Apple's firmware has on its own. Each fix is a fil
 | Now Playing events | Volume, rating and shuffle changes on Now Playing take less work. The stock player reloads the screen's button actions for each change. |
 | Idle clock backlight | Waking from the Now Playing idle clock, the screen lights up once Now Playing is back. The stock player lights the clock's white page first. |
 | Artwork reflection | Cover Flow and Now Playing reflections draw faster. They look the same. |
+| Menu slide | Opening Notes or a calendar, the menu stays visible while it slides away. The stock slide shows the grey background in its place. The same goes for lists such as Artists and Songs while Appearance's Menu Covers is off. |
 | Frame copy | After most screen updates, only the changed part of the picture is copied to the second screen buffer. The stock firmware copies the whole picture each time. |
 | Cache clean | Before a picture larger than 16 KB is shown, the CPU cache is written out in one pass. The stock firmware goes through every line of the picture, 300 KB for a full screen. |
 | Bitmap drawing | Pictures with transparency or a colour palette draw with fewer CPU instructions. They look the same. |
@@ -17,6 +18,7 @@ Fixes bugs and slowdowns that Apple's firmware has on its own. Each fix is a fil
 RepriseOS releases before API 2.42 run only Long audio and Fast seek. Those releases speed up reflections themselves.
 Frame copy, Cache clean and Bitmap drawing need API 2.43.
 Text pages needs API 2.44.
+Menu slide needs API 2.45.
 
 | | |
 |---|---|

@@ -18,6 +18,7 @@ extern const struct fix fast_seek;
 extern const struct fix now_playing_events;
 extern const struct fix idle_clock_backlight;
 extern const struct fix artwork_reflection;
+extern const struct fix menu_slide;
 extern const struct fix frame_copy;
 extern const struct fix frame_clean;
 extern const struct fix bitmap_blits;
