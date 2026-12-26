@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 #include "pack.h"
+#include "crc.h"
 #include "derive.h"
 #include "ext.h"
+#include "lz.h"
 #include "pixel.h"
 #include "rv_libc.h"
 #include "stock.h"
@@ -10,7 +12,7 @@
 
 static uint32_t checksum(uint32_t sum, const void *data, uint32_t size)
 {
-    return main_module->crc32_update(sum, data, size);
+    return crc32_update(sum, data, size);
 }
 
 static const uint8_t *tint_bytes(const struct pack *pack)
@@ -261,7 +263,7 @@ int pack_apply(struct pack *pack, uint32_t *written, const uint32_t *current)
                 whole = read_exact(file, data, size);
                 sum = checksum(sum, data, size);
             } else {
-                whole = main_module->lz_decode(file, size, data, bytes, &sum);
+                whole = lz_decode(file, size, data, bytes, &sum);
             }
             if (!whole || !indices_valid(&b, data)) {
                 memset(data, 0, bytes);

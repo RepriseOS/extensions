@@ -18,6 +18,7 @@
 #include "osos-2.0.5.h"
 #include "rv_libc.h"
 #include "rv_ui.h"
+#include "text_views.h"
 #include <stddef.h>
 
 /* The strikes a font is rebuilt with, in build order. */
@@ -225,23 +226,6 @@ static void build(void *font, const struct characters *list, uint32_t kind)
                                                                                      &built);
 }
 
-/* Text views lay their text out again, marquees measure it again. */
-static void views_forget(void *view)
-{
-    void *const *vtable = *(void *const *const *)view;
-    if (vtable == (void *const *)SelectedRowTextView_vtable)
-        RV_FIELD(view, MarqueeTextView_measured_for, int32_t) = -1;
-    if (vtable == (void *const *)SelectedRowTextView_vtable ||
-        vtable == (void *const *)TextView_vtable)
-        RV_FIELD(view, TextView_text_changed, uint8_t) = 1;
-    if (vtable[View_find_view_method / 4] != (void *)View_FindViewById)
-        return;
-    void **children = RV_FIELD(view, View_child_items, void **);
-    for (uint32_t i = 0; children && i < RV_FIELD(view, View_child_count, uint32_t); i++)
-        if (children[i])
-            views_forget(children[i]);
-}
-
 /* Frees what collecting `fonts` allocated. */
 static void collected_free(struct reopen *fonts, uint32_t n)
 {
@@ -323,7 +307,7 @@ int fonts_reopen(const char *id)
     memset(ListRow_TextHeights, 0, sizeof ListRow_TextHeights);
     void *root = UI_GetRootView();
     if (root) {
-        views_forget(root);
+        text_views_forget(root);
         View_ReloadTree(root);
     }
     return ok;

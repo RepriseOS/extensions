@@ -29,7 +29,6 @@
 #include "latch.h"
 #include "list_rows.h"
 #include "look.h"
-#include "lz.h"
 #include "menu_covers.h"
 #include "menu_layout.h"
 #include "playback_bar.h"
@@ -330,21 +329,25 @@ static void unload(void)
 
 static const struct main_service service = {
     .state = &look_state,
-    .crc32_update = crc32_update,
     .catalog_count = catalog_count,
     .catalog_fingerprint = catalog_fingerprint,
     .catalog_data = catalog_data,
     .catalog_size = catalog_size,
-    .catalog_crc = catalog_crc,
-    .catalog_file_offset = catalog_file_offset,
     .catalog_layout = catalog_layout,
+    .catalog_argb = catalog_argb,
+    .catalog_calendar_cell = catalog_calendar_cell,
     .style_set = style_set,
     .style_reset = style_reset,
     .style_set_dark = style_set_dark,
     .style_set_accent = style_set_accent,
     .tint_refresh = tint_refresh,
-    .tint_accent_art = tint_accent_art,
-    .lz_decode = lz_decode,
+    .style_color = style_color,
+    .style_dark = style_dark,
+    .style_from_theme = style_from_theme,
+    .style_mono = style_mono,
+    .style_accent_art_active = style_accent_art_active,
+    .color_mix = color_mix,
+    .tint_each_pixel = tint_each_pixel,
     .assets_reserve = assets_reserve,
     .assets_commit = assets_commit,
     .assets_drop = assets_drop,

@@ -28,6 +28,14 @@ static inline uint32_t div255(uint32_t value)
     return (value + 1 + (value >> 8)) >> 8;
 }
 
+/* The colour of a BGRA pixel; its alpha stays. */
+static inline void paint_bgra(uint8_t *bgra, const uint8_t *color)
+{
+    bgra[0] = color[2];
+    bgra[1] = color[1];
+    bgra[2] = color[0];
+}
+
 /* x / d for x below 2^24 and 0 < d below 2^16 as one multiply by the
  * reciprocal, exact over that range (the divisor's 16 bits plus the
  * dividend's 24 fit a 40-bit shift). Division by a constant folds at compile

@@ -5,6 +5,7 @@
  * Loaded for a switch, an accent or font change, or unload. */
 
 #include "switch.h"
+#include "accent_art.h"
 #include "ext.h"
 #include "pack.h"
 #include "rv_libc.h"
@@ -22,10 +23,10 @@ static int empty(const uint32_t *bits)
     return 1;
 }
 
-static void accent_art_tint(struct look_state *s)
+static void tint_accents(struct look_state *s)
 {
     memset(s->accented, 0, sizeof s->accented);
-    main_module->tint_accent_art(s->assets, s->accented);
+    accent_art_tint(s->assets, s->accented);
     for (unsigned i = 0; i < BITMAP_WORDS; i++)
         s->assets[i] |= s->accented[i];
 }
@@ -98,7 +99,7 @@ static enum switch_result switch_apply(struct rv_file *file, const struct look *
     main_module->style_set_dark(look->dark);
     main_module->style_set_accent(look->accent);
     main_module->tint_refresh();
-    accent_art_tint(s);
+    tint_accents(s);
     stock_close();
     return SWITCH_OK;
 }
@@ -115,7 +116,7 @@ static enum switch_result switch_accent(unsigned accent)
         return recover(s, s->assets);
     for (unsigned i = 0; i < BITMAP_WORDS; i++)
         s->assets[i] &= ~s->accented[i];
-    accent_art_tint(s);
+    tint_accents(s);
     return SWITCH_OK;
 }
 
