@@ -25,6 +25,7 @@ static const struct fix *const fixes[] = {
     &fill_rows,
     &extent_map,
     &sort_compare,
+    &voice_mix,
     NULL,
 };
 
