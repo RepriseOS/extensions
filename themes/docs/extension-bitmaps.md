@@ -15,6 +15,7 @@ Regenerate this page with `python3 tools/extension_bitmaps_doc.py`.
 |---|---|---|---|---|---|
 | `appearance` | `settings-accent` | 78x121 | mask8 | - | yes |
 | `appearance` | `settings-appearance` | 78x121 | mask8 | - | yes |
+| `appearance` | `settings-corners` | 78x121 | mask8 | - | yes |
 | `appearance` | `settings-cover` | 78x121 | mask8 | - | yes |
 | `appearance` | `settings-covers` | 78x121 | mask8 | - | yes |
 | `appearance` | `settings-font` | 78x121 | mask8 | - | yes |

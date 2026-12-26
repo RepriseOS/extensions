@@ -47,7 +47,7 @@ static const uint8_t accent_slot[RVT_ROLES] = {
 /* The pack's style prefix, tint roles packed two per byte. */
 static struct {
     uint8_t colors[RVT_ROLES][4];
-    uint8_t flags, selection_radius, artwork_radius;
+    uint8_t flags, selection_radius, artwork_radius, cover_radius;
     uint8_t accents[RVT_ACCENTS][RVT_ACCENT_SLOTS][4];
     uint8_t tint[RVT_CATALOG_MAX / 2];
 } pack;
@@ -93,6 +93,7 @@ void style_set(const uint8_t *prefix, int theme)
     pack.flags = prefix[RVT_STYLE_FLAGS];
     pack.selection_radius = prefix[RVT_STYLE_SELECTION_RADIUS];
     pack.artwork_radius = prefix[RVT_STYLE_ARTWORK_RADIUS];
+    pack.cover_radius = prefix[RVT_STYLE_COVER_RADIUS];
     memcpy(pack.accents, prefix + RVT_STYLE_PALETTES, sizeof pack.accents);
     for (unsigned i = 0; i < RVT_CATALOG_MAX; i += 2)
         pack.tint[i / 2] = (uint8_t)((tint[i] & 15) | (tint[i + 1] << 4));
@@ -159,6 +160,11 @@ int style_selection_radius(void)
 int style_artwork_radius(void)
 {
     return style_from_theme() ? pack.artwork_radius - 1 : -1;
+}
+
+int style_cover_radius(void)
+{
+    return style_from_theme() ? pack.cover_radius : 0;
 }
 
 static unsigned tint_role(unsigned asset)

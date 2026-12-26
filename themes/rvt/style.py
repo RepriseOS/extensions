@@ -226,24 +226,25 @@ def tint_byte(role: str, coverage: str = "alpha") -> int:
     return rvtfile.TINT_ROLE + TINT_ROLES.index(role) | COVERAGE_BITS[coverage]
 
 
-def radii(selection: int | None, artwork: int | None) -> int:
-    """The bits above the flags: the corner radii of the selection bar and of
-    the pictures in tall list rows (None follows the bar)."""
+def radii(selection: int | None, artwork: int | None, cover: int | None) -> int:
+    """The bits above the flags: the corner radii of the selection bar, of
+    the pictures in tall list rows (None follows the bar) and of the covers of
+    Now Playing and Cover Flow."""
     follows = 0 if artwork is None else artwork + 1
-    return (selection or 0) << 8 | follows << 16
+    return (selection or 0) << 8 | follows << 16 | (cover or 0) << 24
 
 
-def split_radii(rendering: int) -> tuple[int, int | None]:
+def split_radii(rendering: int) -> tuple[int, int | None, int]:
     """The inverse of radii; ValueError for a radius the iPod refuses."""
-    selection, follows, reserved = rendering.to_bytes(4, "little")[1:]
+    selection, follows, cover = rendering.to_bytes(4, "little")[1:]
     if (
         selection > rvtfile.SELECTION_RADIUS_MAX
         or follows > rvtfile.ARTWORK_RADIUS_MAX + 1
         or (follows and not selection)
-        or reserved
+        or cover > rvtfile.COVER_RADIUS_MAX
     ):
         raise ValueError(f"corner radii out of range in {rendering:#x}")
-    return selection, follows - 1 if follows else None
+    return selection, follows - 1 if follows else None, cover
 
 
 def encode(colors: dict, flags: int, palettes: dict, tinted: dict) -> bytes:
@@ -281,7 +282,7 @@ def decode(data: bytes) -> dict:
     flags = struct.unpack_from("<I", data, FLAGS_OFFSET)[0]
     if flags & 0xFF & ~ALL_FLAGS:
         raise ValueError(f"unknown rendering flags {flags:#x}")
-    selection, artwork = split_radii(flags)
+    selection, artwork, cover = split_radii(flags)
     at = PALETTE_OFFSET
     palettes = {}
     for name in ACCENTS:
@@ -307,7 +308,7 @@ def decode(data: bytes) -> dict:
             role: "#" + data[i * 4 : i * 4 + 3].hex() for i, role in enumerate(ROLES)
         },
         "rendering": flags & 0xFF,
-        "radii": {"selection": selection, "artwork": artwork},
+        "radii": {"selection": selection, "artwork": artwork, "cover": cover},
         "accents": palettes,
         "tinted": tinted,
     }

@@ -77,6 +77,12 @@ flat = "Flat"
 tilted_with_reflection = "Tilted With Reflection"
 flat_cover = "Flat Cover"
 
+[cover_corners]
+label = "Cover Corners"
+square = "Square"
+rounded = "Rounded"
+places = "Now Playing and Cover Flow"  # where the setting applies
+
 [selection_bar]
 label = "Selection Bar"
 square = "Square"

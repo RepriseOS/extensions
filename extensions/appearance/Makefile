@@ -3,7 +3,7 @@ main_SOURCES := main.c look.c style.c render.c catalog.c crc.c tint.c selection_
     menu_covers.c menu_layout.c list_rows.c flat_cover.c latch.c theme.c theme_picker.c lz.c assets.c dark_mode.c fonts.c \
     font_source.c font_folder.c \
     ../shared/schedule.c ../shared/sun.c
-main_ARM_SOURCES := picture_row.c
+main_ARM_SOURCES := picture_row.c cover_corners.c
 switch_SOURCES := switch.c pack.c derive.c stock.c font_switch.c
 OUT ?= build
 # The theme compiler and the Classic theme live in themes/ at the repository

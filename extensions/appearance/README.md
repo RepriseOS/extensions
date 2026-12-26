@@ -2,7 +2,7 @@
 
 Derives from the core's former Dark Mode (payload/dark_mode.c, 01c89f6) by lgreitis and Alex Ball (alexballvideos-netizen). The Classic theme's dark background is the core's former themes/dark/background-dark-image.png by lgreitis.
 
-Adds Settings > Appearance, after Brightness, with eight rows:
+Adds Settings > Appearance, after Brightness, with nine rows:
 
 | Row | Does |
 |---|---|
@@ -14,6 +14,7 @@ Adds Settings > Appearance, after Brightness, with eight rows:
 | Menu Layout | sets how wide the menus are. Split shows the list with a preview beside it. Full shows the list alone, across the screen. Its Theme value uses the theme's choice, Split for Classic |
 | Menu Covers | shows the highlighted row's cover in the Main and Music menus. Its Theme value uses the theme's choice, on for Classic. Off also frees the covers these menus keep in memory |
 | Now Playing Cover | shows the Now Playing cover tilted with its reflection, or flat. Its Theme value uses the theme's choice, tilted for Classic |
+| Cover Corners | sets the corners of the covers in Now Playing and Cover Flow: square or rounded. The covers in rental details and on a TV follow it. Its Theme value uses the theme's choice, square for Classic |
 
 Full applies to the main menu, Music, Videos, Photos, Extras and the list of calendars. These menus stay split, because their preview shows content or describes the row:
 
@@ -27,7 +28,7 @@ The Menu Covers row is hidden while the menus are full width. Its choice comes b
 
 Turning Menu Covers back on offers a library reload. Changing Menu Layout back to Split offers one too if the library loaded while the menus were full width. Reload shows the covers right away. Later reloads once the main menu has sat a minute with nothing playing.
 
-Other extensions can add rows after any of these. Their ids are `theme`, `accent`, `dark-mode`, `menu-layout`, `menu-covers`, `now-playing-cover`, `font` and `selection-bar`. Night Shift's row follows Dark Mode.
+Other extensions can add rows after any of these. Their ids are `theme`, `accent`, `dark-mode`, `menu-layout`, `menu-covers`, `now-playing-cover`, `cover-corners`, `font` and `selection-bar`. Night Shift's row follows Dark Mode.
 
 ## Themes
 
@@ -116,4 +117,4 @@ The accents are Blue, Teal, Green, Yellow, Orange, Red, Pink, Purple, Graphite a
 |---|---|
 | Default | off |
 | Memory | the main module; more while a theme is on, while the look or the font changes and while the Theme list is open |
-| Settings | Theme, Font, Accent, Dark Mode, Menu Covers, Now Playing Cover |
+| Settings | Theme, Font, Accent, Selection Bar, Dark Mode, Menu Layout, Menu Covers, Now Playing Cover, Cover Corners |

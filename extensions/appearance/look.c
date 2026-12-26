@@ -4,6 +4,7 @@
 #include "ext.h"
 #include "osos-2.0.5.h"
 #include "assets.h"
+#include "cover_corners.h"
 #include "dark_mode.h"
 #include "fonts.h"
 #include "latch.h"
@@ -335,6 +336,7 @@ void look_follow(enum follow_cause cause)
     }
     menu_layout_follow();
     list_rows_follow();
+    cover_corners_follow();
     menu_covers_follow(cause);
 }
 
