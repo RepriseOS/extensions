@@ -30,6 +30,11 @@ extern const struct fix heap_index;
 extern const struct fix gl_texture_loops;
 extern const struct fix gl_generated_loops;
 extern const struct fix cover_redraw;
+extern const struct fix array_get;
+extern const struct fix font_lookup;
+extern const struct fix fill_rows;
+extern const struct fix extent_map;
+extern const struct fix sort_compare;
 
 /* Notes the UI task. Call it there before text_width binds. */
 void text_width_start(void);

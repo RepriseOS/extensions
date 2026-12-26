@@ -20,6 +20,11 @@ static const struct fix *const fixes[] = {
     &gl_texture_loops,
     &gl_generated_loops,
     &cover_redraw,
+    &array_get,
+    &font_lookup,
+    &fill_rows,
+    &extent_map,
+    &sort_compare,
     NULL,
 };
 

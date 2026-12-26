@@ -11,10 +11,10 @@ static void on_blend(const struct blit *blit, const void *next)
         rv_hook_next(next, (uint32_t)blit, 0, 0, 0, 0, 0);
 }
 
-static void on_convert(const struct blit *blit, uint32_t color, const void *fade_rect,
-                       const void *next)
+static void on_convert(const struct blit *blit, uint32_t color,
+                       const int32_t *fade_rect, const void *next)
 {
-    if (!blit_indexed(blit))
+    if (!blit_convert(blit, fade_rect))
         rv_hook_next(next, (uint32_t)blit, color, (uint32_t)fade_rect, 0, 0, 0);
 }
 
