@@ -3271,10 +3271,13 @@ static void cover_contracts(void)
     assert(!flat_cover_flat());
 }
 
-/* Two covers, the second without a reflection, and what GL and the maker of the
- * reflections are called with. */
+/* Three covers: a loaded cover, the placeholder, and one without a reflection. What
+ * GL and the maker of the reflections are called with. */
 static uint8_t gl_context[GLContext_textures + 8];
-static uint8_t textures[3][16];
+static uint8_t textures[4][16];
+static uint8_t cover_texels[2][COVER_BYTES], reflection_texels[COVER_BYTES / 2];
+static uint8_t placeholder[BMap_payload + COVER_BYTES];
+static int placeholder_missing, refreshes;
 static int32_t gl_clear[4];
 static int clears_set, reflections_made;
 
@@ -3291,74 +3294,120 @@ void *eglGetCurrentContext(void)
 
 void *GLTextureMap_GetOrCreate(void *map, uint32_t name)
 {
-    assert(map == gl_context + GLContext_textures && name && name <= 3);
+    assert(map == gl_context + GLContext_textures && name && name <= 4);
     return textures[name - 1];
 }
 
 void ArtworkReflection_GenerateRGB565(const void *reflection, const void *cover)
 {
     const struct picture *to = reflection, *from = cover;
-    assert(from->pixels == textures[0] && from->width == 128 && from->height == 128);
-    assert(to->pixels == textures[1] && to->width == 128 && to->height == 64);
+    assert(from->pixels == cover_texels[0] || from->pixels == cover_texels[1]);
+    assert(from->width == 128 && from->height == 128);
+    assert(to->pixels == reflection_texels && to->width == 128 && to->height == 64);
     reflections_made++;
 }
 
-/* After a look change the open screen gets the new background once, and its
- * reflections are made again from the covers. */
+void GLAlbumArtView_Refresh(void *view)
+{
+    assert(view);
+    refreshes++;
+}
+
+void *UI_GetResourceService(void)
+{
+    return placeholder;
+}
+
+void *ResourceService_GetResource(void *service, uint32_t type, uint32_t id)
+{
+    assert(service == placeholder && type == Resource_BMap &&
+           id == RES_CoverFlow_Proxy_Image);
+    return placeholder_missing ? NULL : placeholder;
+}
+
+/* After a look change the open screen gets the new background once. Now Playing loads
+ * its cover again. In Cover Flow the reflections are made again from the covers, and
+ * only the covers with the placeholder get its new pixels. */
 static void cover_background_contracts(void)
 {
-    static uint8_t view[CoverFlowView_list + 16], covers[2][CoverFlowCover_bytes];
-    static uint8_t renderers[2][ArtworkRenderer_bytes + 8],
-        names[3][ArtworkTexture_bytes];
-    static uint8_t art_view[GLAlbumArtView_animation + 16];
-    static uint8_t animation[GLAlbumArtAnimation_renderer + 8];
+    static uint8_t view[CoverFlowView_list + 16], covers[3][CoverFlowCover_bytes];
+    static uint8_t renderers[3][ArtworkRenderer_bytes + 8],
+        names[4][ArtworkTexture_bytes];
+    static uint8_t art_view[16];
     static const uint8_t roles[RVT_ROLES][3] = {{0, 128, 255}};
+    void *const texels[4] = {cover_texels[0], cover_texels[1], reflection_texels, NULL};
     uint8_t prefix[RVT_STYLE_BYTES];
-    for (uint32_t i = 0; i < 3; i++) {
+    for (uint32_t i = 0; i < 4; i++) {
         RV_FIELD(names[i], ArtworkTexture_name, uint32_t) = i + 1;
-        RV_FIELD(textures[i], GLTexture_texels, void *) = i < 2 ? textures[i] : NULL;
+        RV_FIELD(textures[i], GLTexture_texels, void *) = texels[i];
         RV_FIELD(textures[i], GLTexture_width_log2, uint32_t) = 7;
-        RV_FIELD(textures[i], GLTexture_height_log2, uint32_t) = i ? 6 : 7;
+        RV_FIELD(textures[i], GLTexture_height_log2, uint32_t) = i < 2 ? 7 : 6;
     }
-    RV_FIELD(renderers[0], ArtworkRenderer_front_texture, void *) = names[0];
-    RV_FIELD(renderers[0], ArtworkRenderer_reflection_texture, void *) = names[1];
-    RV_FIELD(renderers[1], ArtworkRenderer_front_texture, void *) = names[0];
-    RV_FIELD(renderers[1], ArtworkRenderer_reflection_texture, void *) = names[2];
-    for (int i = 0; i < 2; i++)
+    for (int i = 0; i < 3; i++) {
+        RV_FIELD(renderers[i], ArtworkRenderer_front_texture, void *) =
+            names[i < 2 ? !i : 0];
+        RV_FIELD(renderers[i], ArtworkRenderer_reflection_texture, void *) =
+            names[i < 2 ? 2 : 3];
         RV_FIELD(covers[i], CoverFlowCover_renderer, void *) = renderers[i];
-    RV_FIELD(covers[0], CoverFlowCover_next, void *) = covers[1];
-    RV_FIELD(art_view, GLAlbumArtView_animation, void *) = animation;
-    RV_FIELD(animation, GLAlbumArtAnimation_renderer, void *) = renderers[0];
+        RV_FIELD(covers[i], CoverFlowCover_next, void *) = i < 2 ? covers[i + 1] : NULL;
+    }
+    uint8_t *pixels = placeholder + BMap_payload;
+    memset(pixels, 0x11, COVER_BYTES);
+    memset(cover_texels[0], 0x11, COVER_BYTES);
+    memset(cover_texels[1], 0x11, COVER_BYTES);
+    cover_texels[1][COVER_BYTES - 1] = 0x12;
 
     cover_background_view(art_view);
-    assert(clears_set == 1 && reflections_made == 1);
+    assert(clears_set == 1 && refreshes == 1);
     for (int i = 0; i < 4; i++)
         assert(gl_clear[i] == 0x10000);
     cover_background_view(art_view);
-    assert(clears_set == 1 && reflections_made == 1);
+    assert(clears_set == 1 && refreshes == 1);
     prefix_custom(prefix, roles, 0, 0, NULL);
     style_set(prefix, 1);
     assert(render_bind(1));
     cover_background_view(art_view);
-    assert(clears_set == 2 && reflections_made == 2);
+    assert(clears_set == 2 && refreshes == 2);
     assert(gl_clear[0] == 0 && gl_clear[1] == 0x8080 && gl_clear[2] == 0x10000 &&
            gl_clear[3] == 0x10000);
 
-    cover_background_flow(); /* no root view yet */
+    cover_background_before(); /* no root view yet */
+    cover_background_follow();
     flow_view = view;
-    cover_background_flow(); /* another screen */
+    cover_background_before(); /* another screen */
+    cover_background_follow();
     flow_open = 1;
-    cover_background_flow(); /* no covers yet */
-    assert(clears_set == 2 && !RV_FIELD(view, CoverFlowView_redraw, uint8_t));
+    cover_background_before(); /* no covers yet */
+    cover_background_follow();
+    assert(clears_set == 2 && !reflections_made &&
+           !RV_FIELD(view, CoverFlowView_redraw, uint8_t));
     RV_FIELD(view, CoverFlowView_list + CoverFlowList_first, void *) = covers[0];
-    cover_background_flow();
-    assert(clears_set == 3 && reflections_made == 3 &&
+    cover_background_before();
+    memset(pixels, 0x22, COVER_BYTES);
+    cover_background_follow();
+    assert(clears_set == 3 && reflections_made == 2 &&
            RV_FIELD(view, CoverFlowView_redraw, uint8_t) == 1);
+    assert(!memcmp(cover_texels[0], pixels, COVER_BYTES));
+    for (int i = 0; i < COVER_BYTES; i++)
+        assert(cover_texels[1][i] == (i < COVER_BYTES - 1 ? 0x11 : 0x12));
+    /* The artwork can change under the same background colour. */
+    cover_background_view(art_view);
+    cover_background_view(art_view);
+    assert(clears_set == 4 && refreshes == 3);
+    /* A change without new artwork leaves the covers alone. */
+    memset(pixels, 0x33, COVER_BYTES);
+    cover_background_follow();
+    assert(reflections_made == 4 && cover_texels[0][0] == 0x22);
+    placeholder_missing = 1;
+    cover_background_before();
+    cover_background_follow();
+    assert(reflections_made == 6 && cover_texels[0][0] == 0x22);
+    placeholder_missing = 0;
     flow_view = NULL;
     flow_open = 0;
     render_bind(0); /* as after a bind that failed: the stock white */
     cover_background_view(art_view);
-    assert(clears_set == 4 && gl_clear[0] == 0x10000 && gl_clear[1] == 0x10000);
+    assert(clears_set == 7 && gl_clear[0] == 0x10000 && gl_clear[1] == 0x10000);
     style_reset();
 }
 

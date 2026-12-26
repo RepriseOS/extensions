@@ -237,7 +237,7 @@ static void finish(enum switch_result result, int asked, int accent,
         problem_at = pane;
     }
     selection_bar_apply();
-    cover_background_flow();
+    cover_background_follow();
     rv_ui_refresh(self, "theme");
     rv_ui_redraw(self);
     latch_finish();
@@ -294,6 +294,7 @@ static void switch_run(const char *id, int dark, unsigned accent, enum look_pane
     } else if (!(switcher = switcher_load())) {
         problem = RV_TEXT(problem, not_enough_memory);
     } else {
+        cover_background_before();
         result = switcher->apply(file, &look, &pack);
     }
     if (file)

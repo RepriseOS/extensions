@@ -50,7 +50,7 @@ int flat_cover_flat(void)
 uint32_t flat_cover_view_draw(uint32_t view, uint32_t argument, uint32_t clip,
                               const void *next)
 {
-    cover_background_view((const uint8_t *)view);
+    cover_background_view((void *)view);
     drawing_view = (void *)view;
     uint32_t result = rv_hook_next(next, view, argument, clip, 0, 0, 0);
     drawing_view = NULL;
