@@ -62,6 +62,8 @@ check: check-credits
 	$(CC) $(TEST_FLAGS) $(call text_flags,playback-log) extensions/playback-log/test.c \
 	    -o "$(OUT)/test-playback-log"
 	"$(OUT)/test-playback-log"
+	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test.c -o "$(OUT)/test-firmware-fixes"
+	"$(OUT)/test-firmware-fixes"
 	$(CC) $(TEST_FLAGS) extensions/usb-audio-in/test.c extensions/usb-audio-in/uac.c \
 	    -o "$(OUT)/test-usb-audio-in"
 	"$(OUT)/test-usb-audio-in"

@@ -4,7 +4,7 @@ main_SOURCES := main.c fixes/long_audio.c fixes/fast_seek.c fixes/now_playing_ev
                 fixes/menu_slide.c fixes/bitmap_blit_hooks.c fixes/text_width.c \
                 fixes/gl_texture_loops.c fixes/gl_generated_loops.c fixes/cover_redraw.c \
                 fixes/array_get.c fixes/font_lookup.c fixes/extent_map.c \
-                fixes/voice_mix.c
+                fixes/voice_mix.c fixes/scrub_knob.c
 main_ARM_SOURCES := fixes/bitmap_blits.c fixes/frame_copy.c fixes/heap_index.c \
                     fixes/gl_texture_loops.S fixes/gl_lit_texture.S fixes/array_get.S \
                     fixes/fill_rows.c fixes/sort_compare.c fixes/voice_mix.S \

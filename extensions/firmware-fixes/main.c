@@ -26,6 +26,7 @@ static const struct fix *const fixes[] = {
     &extent_map,
     &sort_compare,
     &voice_mix,
+    &scrub_knob,
     NULL,
 };
 
