@@ -23,13 +23,14 @@ Fixes bugs and slowdowns that Apple's firmware has on its own. Each fix is a fil
 | Filled areas | Wide areas in one colour fill with fewer CPU instructions. |
 | Opening files | Large files open with less work. The stock firmware looks up every part of a file one by one. The fix covers iPods with a FAT32 disk. |
 | Sorting | Large libraries sort with fewer CPU instructions. The order is the same. |
+| Game sounds | Sound effects in games mix with fewer CPU instructions. They sound the same. |
 
 RepriseOS releases before API 2.42 run only Long audio and Fast seek. Those releases speed up reflections themselves.
 Frame copy, Cache clean and Bitmap drawing need API 2.43.
 Text pages needs API 2.44.
 Menu slide needs API 2.45.
 Memory search needs API 2.46.
-Cover drawing, 3D drawing, Now Playing cover, Menu lists, Font search, Filled areas, Opening files and Sorting need API 2.49.
+Cover drawing, 3D drawing, Now Playing cover, Menu lists, Font search, Filled areas, Opening files, Sorting and Game sounds need API 2.49.
 
 | | |
 |---|---|

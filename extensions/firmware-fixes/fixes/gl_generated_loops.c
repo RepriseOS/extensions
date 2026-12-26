@@ -14,6 +14,8 @@
 #include "osos-2.0.5.h"
 
 void gl_lit_texture_loop(void);
+void gl_blended_picture_loop(void);
+void gl_blended_mask_loop(void);
 
 static const struct known_loop {
     uint32_t size, hash;
@@ -25,6 +27,10 @@ static const struct known_loop {
     {300, 0x359dd681, GLTile_TestDepthSpans},
     /* the pixels of a grey texture with bilinear filtering times a colour */
     {924, 0xc9336c37, gl_lit_texture_loop},
+    /* an RGBA picture with bilinear filtering times a colour, blended */
+    {1544, 0x8142799f, gl_blended_picture_loop},
+    /* a colour with its alpha from a one-byte texture, blended */
+    {960, 0xabad6d39, gl_blended_mask_loop},
 };
 
 /* FNV-1a over words */
