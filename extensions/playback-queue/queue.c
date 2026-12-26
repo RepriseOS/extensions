@@ -155,36 +155,47 @@ static void changed(void *player)
     Audio_SetPlaybackSource(RV_FIELD(player, MediaPlayer_playback_source, void *));
 }
 
-/* A copy of `entry` that ends up at playback index `position`. */
-static struct MediaEntry *insert_at(void *player, struct MediaEntry *entry,
-                                    uint32_t position)
+/* Where copies go: after `anchor` in playback order, first when it is NULL. */
+struct gap {
+    struct MediaEntry *anchor;
+    uint32_t rank; /* The first of the free shuffle ranks */
+};
+
+/* Makes room for `songs` songs at playback index `position`. Each insertion drops
+ * the order caches, so this looks up the entry and sets the ranks once for all. */
+static struct gap open_gap(void *player, uint32_t position, uint32_t songs)
 {
     struct MediaList *list = list_of(player);
     uint32_t count = count_of(player);
-    int reverse = reversed(list);
-    uint32_t rank = reverse ? count - position : position;
-    struct MediaEntry *after =
-        reverse && !position
-            ? RV_FIELD(root_of(list), MediaEntry_group_last, struct MediaEntry *)
-            : NULL;
-    if (position) {
-        after = PlaybackList_GetEntryByIndex(view_of(player), position - 1);
-        if (reverse)
-            after = RV_FIELD(after, MediaEntry_previous, struct MediaEntry *);
-    }
-    struct MediaEntry *cursor[] = {root_of(list), after};
-
-    void *track_data = RV_FIELD(list, MediaList_track_data, void *);
-    TrackData_AcquireStringCaches(track_data);
+    struct gap gap = {
+        position ? PlaybackList_GetEntryByIndex(view_of(player), position - 1) : NULL,
+        reversed(list) ? count - position : position};
     if (shuffled(list)) {
-        /* The shuffle order sorts by rank; leave a gap at `rank`. */
+        /* The shuffle order sorts by rank. */
         void *order = RV_FIELD(list, MediaList_shuffle_index, void *);
         struct MediaEntry **entries =
             (struct MediaEntry **)((uint8_t *)order + MediaOrder_entries);
         for (uint32_t i = 0; i < count; i++)
             RV_FIELD(entries[i], MediaEntry_song_shuffle_rank, uint32_t) =
-                i + (i >= rank);
+                i + (i >= gap.rank ? songs : 0);
     }
+    return gap;
+}
+
+/* A copy of `entry` right after `anchor`, with a rank of the gap. */
+static struct MediaEntry *insert_after(void *player, struct MediaEntry *entry,
+                                       struct MediaEntry *anchor, uint32_t rank)
+{
+    struct MediaList *list = list_of(player);
+    struct MediaEntry *after = anchor;
+    if (reversed(list))
+        after = anchor ? RV_FIELD(anchor, MediaEntry_previous, struct MediaEntry *)
+                       : RV_FIELD(root_of(list), MediaEntry_group_last,
+                                  struct MediaEntry *);
+    struct MediaEntry *cursor[] = {root_of(list), after};
+
+    void *track_data = RV_FIELD(list, MediaList_track_data, void *);
+    TrackData_AcquireStringCaches(track_data);
     struct MediaEntry *inserted = MediaList_CopyEntryAtPosition(entry, list, cursor, 0);
     if (inserted && shuffled(list)) {
         RV_FIELD(inserted, MediaEntry_song_shuffle_rank, uint32_t) = rank;
@@ -193,6 +204,14 @@ static struct MediaEntry *insert_at(void *player, struct MediaEntry *entry,
     }
     TrackData_ReleaseStringCaches(track_data);
     return inserted;
+}
+
+/* A copy of `entry` that ends up at playback index `position`. */
+static struct MediaEntry *insert_at(void *player, struct MediaEntry *entry,
+                                    uint32_t position)
+{
+    struct gap gap = open_gap(player, position, 1);
+    return insert_after(player, entry, gap.anchor, gap.rank);
 }
 
 /* Removes the songs strictly between `from` and `to` in playback order, to the
@@ -330,6 +349,10 @@ void queue_add_browser(void *browser, int last)
 
     stop_artwork(player);
     int inserted = 0;
+    struct gap gap =
+        open_gap(player, last ? count_of(player) : first_pending(player), count);
+    /* Reversed, a later song has the lower rank. */
+    int descending = reversed(list_of(player)) == !!last;
     for (uint32_t i = 0; i < count; i++) {
         /* Play Next puts each song right after the current one: walk backwards. */
         uint32_t index = last ? i : count - 1 - i;
@@ -343,11 +366,13 @@ void queue_add_browser(void *browser, int last)
         if (!entry || !RV_FIELD(entry, MediaEntry_song_record, void *) ||
             (shuffle && !MediaBrowser_EvaluateEntryFilters(browser, entry, source)))
             continue;
-        if (!editable(player))
-            break;
-        uint32_t position = last ? count_of(player) : first_pending(player);
-        if (insert_at(player, entry, position))
-            inserted = 1;
+        struct MediaEntry *copy = insert_after(
+            player, entry, gap.anchor, gap.rank + (descending ? count - 1 - i : i));
+        if (!copy)
+            continue;
+        inserted = 1;
+        if (last)
+            gap.anchor = copy;
     }
     if (inserted)
         changed(player);
