@@ -1,7 +1,7 @@
 id = "opus"
 name = "Opus"
 description = "Play Ogg Opus files, mono and stereo, with seeking."
-version = "0.1.0"
+version = "0.1.1"
 author = "RepriseOS contributors"
 note = "Ported from Rockbox"
 license = "GPL-3.0-only"
