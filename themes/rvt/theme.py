@@ -45,9 +45,11 @@ RENDERING = {
 # Rendering keys that are a corner radius in pixels, and the largest one.
 BAR_RADIUS = "selection_bar_radius"
 ARTWORK_RADIUS = "list_artwork_radius"
+COVER_RADIUS = "cover_radius"
 RADII = {
     BAR_RADIUS: rvtfile.SELECTION_RADIUS_MAX,
     ARTWORK_RADIUS: rvtfile.ARTWORK_RADIUS_MAX,
+    COVER_RADIUS: rvtfile.COVER_RADIUS_MAX,
 }
 # The Menu Covers setting a theme applies until the listener chooses one; off
 # sets the flag.
@@ -496,6 +498,8 @@ def template(identifier: str, name: str) -> str:
             "# list_artwork_radius = 0  # corners of the pictures in tall list",
             "#                          # rows, needs a round bar; left out,",
             "#                          # they follow the bar",
+            "# cover_radius = 0         # corners of the covers in Now Playing",
+            "#                          # and Cover Flow",
             "",
             "# Bitmaps the iPod draws in one live colour, by role; globs allowed.",
             f"[{appearance}.tint]",

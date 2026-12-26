@@ -77,6 +77,12 @@ flat = "Flach"
 tilted_with_reflection = "Geneigt mit Spiegelung"
 flat_cover = "Flaches Cover"
 
+[cover_corners]
+label = "Cover-Ecken"
+square = "Eckig"
+rounded = "Abgerundet"
+places = "„Sie hören“ und Cover Flow"
+
 [selection_bar]
 label = "Auswahlbalken"
 square = "Eckig"

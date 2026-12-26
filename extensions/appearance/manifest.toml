@@ -1,11 +1,11 @@
 id = "appearance"
 name = "Appearance"
 description = "Dark Mode, Accent, fonts and themes that recolour the screens and replace the artwork."
-version = "0.8.0"
+version = "0.9.0"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.48"
+api = "2.50"
 stability = "beta"
 category = "system"
 content = ["Themes", "Fonts"]
@@ -51,6 +51,11 @@ kind = "icon"
 [[asset]]
 name = "settings-selection"
 file = "assets/settings-selection.png"
+kind = "icon"
+
+[[asset]]
+name = "settings-corners"
+file = "assets/settings-corners.png"
 kind = "icon"
 
 [[asset]]

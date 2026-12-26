@@ -30,7 +30,7 @@ static int style_valid(const uint8_t *style, uint32_t catalog_count)
     if (style[RVT_STYLE_FLAGS] & ~RVT_FLAGS_ALL ||
         style[RVT_STYLE_SELECTION_RADIUS] > RVT_SELECTION_RADIUS_MAX ||
         style[RVT_STYLE_ARTWORK_RADIUS] > RVT_ARTWORK_RADIUS_MAX + 1 ||
-        style[RVT_STYLE_RESERVED] ||
+        style[RVT_STYLE_COVER_RADIUS] > RVT_COVER_RADIUS_MAX ||
         (style[RVT_STYLE_ARTWORK_RADIUS] && !style[RVT_STYLE_SELECTION_RADIUS]))
         return 0;
     p = style + RVT_STYLE_PALETTES;

@@ -14,6 +14,7 @@
 #include "catalog.h"
 #include "ext.h"
 #include "osos-2.0.5.h"
+#include "rv_libc.h"
 #include "pixel.h"
 #include "rv_sites.h"
 #include "rv_ui.h"
@@ -160,6 +161,13 @@ static int stock_background(uint32_t view)
 static int background_themed(void)
 {
     return style_dark() || style_from_theme();
+}
+
+void render_background(uint8_t *rgba)
+{
+    memset(rgba, 255, 4);
+    if (background_themed())
+        memcpy(rgba, style_color(RVT_ROLE_BACKGROUND), 4);
 }
 
 /* The highlighted label on the Now Playing thumb. Without a theme the thumb

@@ -19,6 +19,7 @@
 
 #include "../shared/legacy.h"
 #include "catalog.h"
+#include "cover_corners.h"
 #include "crc.h"
 #include "dark_mode.h"
 #include "ext.h"
@@ -66,6 +67,8 @@ static const struct rv_setting settings[] = {
                       menu_covers_labels, .captions = menu_covers_captions),
     RV_SETTING_CHOICE(KEY_NOW_PLAYING_COVER, RV_TEXT(now_playing_cover), NP_COVER_THEME,
                       now_playing_cover_labels, .captions = now_playing_cover_captions),
+    RV_SETTING_CHOICE(KEY_COVER_CORNERS, RV_TEXT(cover_corners, label), CORNERS_THEME,
+                      cover_corners_labels, .captions = cover_corners_captions),
     RV_SETTING_CHOICE(KEY_FONT, RV_TEXT(font, label), FONT_THEME, font_labels,
                       .available = fonts_available, .label_text = fonts_label,
                       .caption_text = fonts_caption),
@@ -168,6 +171,7 @@ static void setting_changed(uint16_t key)
         list_rows_set(rv_setting_get_int(self, KEY_SELECTION_BAR));
         menu_layout_set(rv_setting_get_int(self, KEY_MENU_LAYOUT));
         menu_covers_set(rv_setting_get_int(self, KEY_MENU_COVERS));
+        cover_corners_set(rv_setting_get_int(self, KEY_COVER_CORNERS));
         flat_cover_set(rv_setting_get_int(self, KEY_NOW_PLAYING_COVER));
         memset(id, 0, sizeof id);
         rv_setting_read(self, KEY_THEME, id, sizeof id - 1);
@@ -198,6 +202,9 @@ static void setting_changed(uint16_t key)
         break;
     case KEY_NOW_PLAYING_COVER:
         flat_cover_set(rv_setting_get_int(self, KEY_NOW_PLAYING_COVER));
+        break;
+    case KEY_COVER_CORNERS:
+        cover_corners_set(rv_setting_get_int(self, KEY_COVER_CORNERS));
         break;
     case KEY_FONT:
         look_font();
@@ -251,6 +258,8 @@ static const struct rv_row rows[] = {
     RV_ROW_SETTING(RV_TEXT(menu_covers), KEY_MENU_COVERS, .id = "menu-covers"),
     RV_ROW_SETTING(RV_TEXT(now_playing_cover), KEY_NOW_PLAYING_COVER,
                    .id = "now-playing-cover"),
+    RV_ROW_SETTING(RV_TEXT(cover_corners, label), KEY_COVER_CORNERS,
+                   .id = "cover-corners"),
 };
 
 /* Full-width menus have no room for covers. */
@@ -268,6 +277,7 @@ static const struct rv_pane panes[] = {
     {.caption_setting = KEY_MENU_LAYOUT, .bitmap = RV_BITMAP("settings-layout")},
     {.caption_setting = KEY_MENU_COVERS, .bitmap = RV_BITMAP("settings-covers")},
     {.caption_setting = KEY_NOW_PLAYING_COVER, .bitmap = RV_BITMAP("settings-cover")},
+    {.caption_setting = KEY_COVER_CORNERS, .bitmap = RV_BITMAP("settings-corners")},
 };
 static const struct rv_screen screens[] = {
     RV_SCREEN_LIST_PANES("appearance", RV_TEXT(appearance), rows, panes,
