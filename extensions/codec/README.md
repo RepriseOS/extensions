@@ -2,7 +2,7 @@
 
 Based on [native codec playback](https://github.com/RepriseOS/repriseos/pull/110) by morgenman in RepriseOS. The SM1 programs are written for the [x17](https://github.com/manz/x17) assembler by Emmanuel Peralta (MIT).
 
-The library the format extensions share: FLAC, Hi-Res WAV/AIFF, Opus, Vorbis and WavPack. It loads while one of them is on.
+The library the format extensions share: FLAC, Hi-Res ALAC, Hi-Res WAV/AIFF, Opus, Vorbis and WavPack. It loads while one of them is on.
 
 A format extension hands the library its codec when it loads. When Apple's player opens a file the codec claims, the library builds its own parser for it and installs its own decoder, the way Apple plays MP3 and AAC: the parser cuts the file into frames or packets as the player reads it into its cache, and the decoder turns one frame at a time into sound as it plays. The cache holds the compressed file, so a track reads from the disk in one burst and the disk sleeps for the rest of it. Apple's player does the rest: buffering, seeking, the output and the audio effects.
 

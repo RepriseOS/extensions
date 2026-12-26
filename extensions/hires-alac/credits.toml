@@ -1,0 +1,21 @@
+[package]
+copyright = ["RepriseOS contributors"]
+contributors = ["mooseses"]
+notice = """
+Playback through Apple's player is based on native codec playback by morgenman (RepriseOS pull request #110).
+"""
+
+[[part]]
+name = "ALAC decoder"
+by = "David Hammerton"
+copyright = ["2005 David Hammerton"]
+source = "github.com/Rockbox/rockbox, lib/rbcodec/codecs/libalac"
+license = "MIT"
+license_file = "libalac/COPYING"
+
+[[part]]
+name = "Rockbox ALAC changes and ARM routines"
+by = "Rockbox contributors and Michael Giacomelli"
+copyright = ["2026 Michael Giacomelli"]
+source = "github.com/Rockbox/rockbox, lib/rbcodec/codecs/libalac"
+license = "GPL-2.0-or-later"
