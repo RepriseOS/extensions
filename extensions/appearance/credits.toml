@@ -1,13 +1,9 @@
 [package]
 copyright = ["RepriseOS contributors"]
 contributors = ["paviro (Maintainer)", "lgreitis (Maintainer)", "MeowIce", "alexballvideos-netizen", "kayboll"]
-
-[[part]]
-name = "RevisionOS Appearance"
-by = "0xAu"
-source = "github.com/aurelian-th/ipod-things, source/firmware/extensions/appearance at 30bf79b"
-used_for = "the idea of fonts from a folder"
-license = "GPL-3.0-only"
+notice = """
+The idea of fonts from a folder is from RevisionOS Appearance by 0xAu (github.com/aurelian-th/ipod-things).
+"""
 
 [[part]]
 name = "Cupertino Icons"
