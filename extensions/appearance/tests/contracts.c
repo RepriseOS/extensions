@@ -3525,37 +3525,50 @@ static void page_header_contracts(void)
     uint8_t prefix[RVT_STYLE_BYTES];
     prefix_custom(prefix, roles, 0, 0, NULL);
     style_set(prefix, 1);
-    for (int part = 0; part < 2; part++) {
+    /* On the screen, a redraw of a part of it, and on the page's own picture. */
+    for (int part = 0; part < 3; part++) {
+        int top = part == 2 ? 0 : TOP;
         for (int y = 0; y < HEIGHT; y++)
             for (int x = 0; x < WIDTH; x++) {
-                int line = x == LEFT || x == LEFT + OUTER - 1 || y == TOP;
+                int line = x == LEFT || x == LEFT + OUTER - 1 || y == top;
                 memset(page[y][x], line ? 0x80 : 0x20, 4);
             }
         memcpy(before, page, sizeof page);
         struct header at = {
             &page[0][0][0], WIDTH * 4,
-            LEFT,           TOP,
-            OUTER,          {TOP + 1, LEFT + 1, HEIGHT, LEFT + OUTER - 1}};
-        if (part) { /* a redraw of rows 10 on and columns up to 40 */
+            LEFT,           top,
+            OUTER,          {top + 1, LEFT + 1, HEIGHT, LEFT + OUTER - 1}};
+        if (part == 1) { /* a redraw of rows 10 on and columns up to 40 */
             at.clip[0] = 10;
             at.clip[3] = 40;
         }
         round_header(&at, 0, OUTER);
         for (int y = 0; y < HEIGHT; y++)
             for (int x = 0; x < WIDTH; x++) {
-                int column = x - LEFT, row = y - TOP;
+                int column = x - LEFT, row = y - top;
                 int corner = row >= 0 && row < 17 && column >= 0 && column < OUTER &&
                              (column < 17 || column >= OUTER - 17);
-                if (part)
+                if (part == 1)
                     corner = corner && y >= 10 && x < 40;
                 if (!corner)
                     assert(!memcmp(page[y][x], before[y][x], 4));
                 else if (!eased_coverage(column, row, OUTER, OUTER, 17, 0))
-                    assert(!memcmp(page[y][x], background, 4));
-                else if (eased_coverage(column, row, OUTER, OUTER, 17, 0) == 255 &&
-                         (!column || !row || column == OUTER - 1 ||
-                          !eased_coverage(column - 1, row - 1, OUTER - 2, OUTER - 2, 16,
-                                          0)))
+                    assert(part == 2 ? !memcmp(page[y][x], background, 4)
+                                     : !page[y][x][3]);
+                else if (eased_coverage(column, row, OUTER, OUTER, 17, 0) < 255) {
+                    /* The line, as clear as the curve leaves it. */
+                    int covered = eased_coverage(column, row, OUTER, OUTER, 17, 0);
+                    assert(page[y][x][3] == (part == 2 ? 255 : covered));
+                    for (int i = 0; i < 3; i++) {
+                        int share = part == 2 ? covered : 255;
+                        int behind = background[i] * (255 - share);
+                        assert(page[y][x][i] >= (0x20 * share + behind) / 255);
+                        assert(page[y][x][i] <= (0x80 * share + behind) / 255);
+                    }
+                } else if (eased_coverage(column, row, OUTER, OUTER, 17, 0) == 255 &&
+                           (!column || !row || column == OUTER - 1 ||
+                            !eased_coverage(column - 1, row - 1, OUTER - 2, OUTER - 2,
+                                            16, 0)))
                     assert(page[y][x][0] == 0x80); /* the line */
                 else if (column && row && column < OUTER - 1 &&
                          eased_coverage(column - 1, row - 1, OUTER - 2, OUTER - 2, 16,

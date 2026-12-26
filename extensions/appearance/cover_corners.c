@@ -454,11 +454,13 @@ static uint8_t *pixel_at(const struct header *at, int x, int y)
            (uint32_t)(at->left + x) * 4;
 }
 
-/* Draws the corners in columns `first` to `last`: the background outside the
- * curve, the line along it, the header inside. */
+/* Draws the corners in columns `first` to `last`: the line along the curve and the
+ * header inside. Outside it the page's own picture, which starts with the header, gets
+ * the background. The screen gets clear pixels: the covers and what was drawn behind
+ * them are on the display layer below. Its colours are not multiplied by their alpha. */
 static void round_header(const struct header *at, int first, int last)
 {
-    int width = at->width, reach_px = page_reach();
+    int width = at->width, reach_px = page_reach(), on_screen = at->top > 0;
     int32_t clip[4];
     memcpy(clip, at->clip, sizeof clip);
     /* The header's clip ends where the line starts. */
@@ -481,11 +483,13 @@ static void round_header(const struct header *at, int first, int last)
                 header =
                     eased_coverage(x - 1, y - 1, width - 2, width - 2, reach_px - 1, 0);
             uint8_t *pixel = pixel_at(at, x, y);
-            for (int i = 0; i < 3; i++)
+            unsigned outside = on_screen ? 0 : 255 - page;
+            unsigned all = page + outside;
+            for (int i = 0; all && i < 3; i++)
                 pixel[i] = (uint8_t)((pixel[i] * header + line[i] * (page - header) +
-                                      background[2 - i] * (255 - page)) /
-                                     255);
-            pixel[3] = 255;
+                                      background[2 - i] * outside) /
+                                     all);
+            pixel[3] = (uint8_t)all;
         }
     }
 }
