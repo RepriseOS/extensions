@@ -179,48 +179,51 @@ Screens RepriseOS draws itself use `dim`, `paragraph`, `fill`, `separator` and `
 
 ### Glass
 
-`[light.glass]` and `[dark.glass]` put glass panes behind the controls of Now Playing and the title in Cover Flow. An empty table is enough. Without the table there is no glass. Glass works with tilted, flat and round covers and with Album Glow.
+`[light.glass]` and `[dark.glass]` put glass panes behind the controls of Now Playing, the title in Cover Flow, the letter shown while scrolling fast and the Search box. An empty table is enough. Without the table there is no glass. The listener can choose On or Off in the Glass row. On shows the default look in every theme. Off shows no panes. The row does not change the selection bar. Glass works with tilted, flat and round covers and with Album Glow.
 
 ```toml
-[light.glass]           # both panes, with the default look
-clearness = 40          # a value for both
+[light.glass]           # all four panes, with the default look
+clearness = 40          # a value for all four
 
 [light.glass.now_playing]
 round_scrubber = true   # a value for one
 
 [dark.glass]
-cover_flow = false      # only Now Playing
+cover_flow = false      # no pane in Cover Flow
 selection_bar = true    # and a glass bar in lists
 ```
 
 | Element | Default | What it is |
 |---|---|---|
-| `now_playing` | on | a pane behind the times, the volume, the rating, the shuffle choice and Genius. The playback and volume bars are slim, with round ends. Chapters are gaps in the playback bar. The pane slides with its controls |
+| `now_playing` | on | a pane behind the times, the volume, the rating, the shuffle choice and Genius. The playback and volume bars are slim. Chapters are gaps in the playback bar. The pane slides with its controls |
 | `cover_flow` | on | a pane behind the album and the artist. It is as wide as the longer line needs |
+| `quick_scroll` | on | a pane behind the letter shown while scrolling fast. It takes the place of the dark tile |
+| `search` | on | a pane behind the letters of Search and the field with the typed text |
 | `selection_bar` | off | light and shade on the bar behind the highlighted row in lists |
 
-An element is `true`, `false` or a table of its own values. A value in `[<appearance>.glass]` applies to `now_playing` and `cover_flow`. A value in the element's table comes first. The selection bar only takes values from its own table.
+An element is `true`, `false` or a table of its own values. A value in `[<appearance>.glass]` applies to the four panes. A value in the element's table comes first. The selection bar only takes values from its own table.
 
 The panes blur what lies behind them. Where that is too bright or too dark for the `text` colour, the pane is made darker or lighter. The accent colours the playback bar and the chosen shuffle mode. The theme's own art is used for the scrubber, the volume icons, the stars, the shuffle icon and the knob of Genius, so draw it for a pane.
 
-**Both panes**
+**All four panes**
 
 | Key | Values | Light | Dark | |
 |---|---|---|---|---|
-| `tint` | a colour or `"accent"` | `"#ffffff"` | `"#ffffff"` | the colour of the glass |
-| `tint_top` | 0 to 100 | `8` | `6` | percent of the tint at the top |
-| `tint_bottom` | 0 to 100 | `5` | `2` | percent of the tint at the bottom |
-| `clearness` | 0 to 100 | `34` | `34` | percent of the picture behind that shows sharp. `0` is frosted glass |
+| `tint` | a colour or `"accent"` | `"#c8c8c8"` | `"#ffffff"` | the colour of the glass |
+| `tint_top` | 0 to 100 | `40` | `4` | percent of the tint at the top. More makes the pane more even and less see-through |
+| `tint_bottom` | 0 to 100 | `40` | `1` | percent of the tint at the bottom |
+| `clearness` | 0 to 100 | `50`, Search `34` | `50`, Search `34` | percent of the picture behind that shows less blurred. `0` is frosted glass |
+| `softness` | 0 to 3 | `3` | `3` | how blurred that part is. `0` shows it sharp |
 | `saturation` | 0 to 200 | `141` | `125` | strength of the colours behind, in percent. `100` leaves them |
 | `bend` | 0 to 10 | `9` | `9` | how far the edge bends the picture, in pixels |
-| `light_top` | 0 to 100 | `96` | `55` | light on the upper edge, in percent |
-| `light_side` | 0 to 100 | `53` | `16` | light on the round ends |
-| `light_bottom` | 0 to 100 | `80` | `31` | light on the lower edge |
+| `light_top` | 0 to 100 | `100` | `55` | light on the upper edge, in percent |
+| `light_side` | 0 to 100 | `80` | `16` | light on the round ends |
+| `light_bottom` | 0 to 100 | `90` | `31` | light on the lower edge |
 | `edge_reflection` | 0 to 100 | `90` | `90` | percent of that light that takes the colours around the pane. `0` is white light |
 | `edge_min_brightness` | 0 to 100 | `100` | `35` | the least brightness of these colours, in percent |
 | `edge_spill` | 0 to 100 | `26`, Cover Flow `39` | `26`, Cover Flow `39` | percent of these colours that runs into the pane |
-| `edge_shade` | 0 to 100 | `5` | `3` | percent of shade just inside the edge |
-| `shadow` | 0 to 100 | `15` | `0` | percent of shadow around the pane |
+| `edge_shade` | 0 to 100 | `0` | `0` | percent of shade just inside the edge |
+| `shadow` | 0 to 100 | `12` | `0` | percent of shadow around the pane |
 
 **`now_playing`**
 
@@ -230,6 +233,8 @@ The panes blur what lies behind them. Where that is too bright or too dark for t
 | `fit_controls` | `true`, `false` | `true` | `true` | `true`: the panes of the rating, the shuffle choice and Genius are as wide as these. `false`: all are as wide as the playback pane |
 | `round_scrubber` | `true`, `false` | `false` | `false` | `true`: a white round scrubber in place of the art |
 | `bar_height` | 2 to 9 | `5` | `5` | of the playback and volume bars, in pixels |
+| `bar_corner_radius` | 0 to 5 | `5` | `5` | of these bars. From half of `bar_height` on, the ends are round |
+| `control_corner_radius` | 0 to 12 | `12` | `12` | of the field behind the chosen shuffle mode, and of the slider of Genius |
 | `groove_color` | a colour | `"#000000"` | `"#ffffff"` | of the empty part of the bars and of the slider of Genius |
 | `groove_opacity` | 0 to 100 | `15` | `20` | of the groove, in percent |
 
@@ -240,6 +245,21 @@ The panes blur what lies behind them. Where that is too bright or too dark for t
 | `corner_radius` | 0 to 22 | `22` | `22` | of the pane, in pixels. `22` makes round ends |
 | `min_width` | 60 to 300 | `170` | `170` | the least width, in pixels. Odd values round down |
 | `max_width` | 60 to 300 | `300` | `300` | the greatest width |
+
+**`quick_scroll`**
+
+| Key | Values | Light | Dark | |
+|---|---|---|---|---|
+| `corner_radius` | 0 to 33 | `18` | `18` | of the pane, in pixels |
+
+**`search`**
+
+| Key | Values | Light | Dark | |
+|---|---|---|---|---|
+| `corner_radius` | 0 to 21 | `21` | `21` | of the pane, in pixels. `21` makes round ends |
+| `field_color` | a colour | `"#ffffff"` | `"#ffffff"` | of the field with the typed text |
+| `field_opacity` | 0 to 100 | `92` | `24` | of the field, in percent |
+| `field_corner_radius` | 0 to 13 | `13` | `13` | of the field. `13` makes round ends |
 
 **`selection_bar`**
 

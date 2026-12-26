@@ -33,6 +33,8 @@ with tempfile.TemporaryDirectory(prefix="appearance-tests-") as name:
     sys.path.insert(0, str(root.parents[1] / "shared"))
     import testtext
 
+    inc = root.parent / "tools" / "glass_inc.py"
+    subprocess.run([sys.executable, inc, work / "glass_defaults.inc"], check=True)
     text_flags = testtext.flags(sdk, root.parent, work)
     classic = root.parent / "build" / "classic.rvt"
     if not classic.is_file():

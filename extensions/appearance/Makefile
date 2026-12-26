@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 main_SOURCES := main.c look.c style.c render.c catalog.c crc.c tint.c selection_bar.c \
-    menu_covers.c menu_layout.c list_rows.c playback_bar.c glass_views.c flat_cover.c \
+    menu_covers.c menu_layout.c list_rows.c playback_bar.c glass_views.c glass_lists.c \
+    flat_cover.c \
     cover_background.c latch.c theme.c theme_picker.c assets.c dark_mode.c fonts.c \
     font_source.c font_folder.c \
     ../shared/schedule.c ../shared/sun.c
@@ -22,6 +23,9 @@ include $(SDK)/rv.mk
 $(OUT)/catalog.inc: $(CATALOG) tools/catalog_inc.py | $(OUT)
 	$(PYTHON) tools/catalog_inc.py $< $@
 $(OUT)/main/catalog.c.o $(OUT)/switch/switch_catalog.c.o: $(OUT)/catalog.inc
+$(OUT)/glass_defaults.inc: tools/glass_inc.py $(THEMES)/rvt/glass.py $(RVT_DATA)/rvt.h | $(OUT)
+	$(PYTHON) tools/glass_inc.py $@
+$(OUT)/main/glass_views.c.o: $(OUT)/glass_defaults.inc
 $(OUT)/switch-arm/%.o: ARM_CFLAGS += -O2
 $(OUT)/main-arm/cover_corners.c.o $(OUT)/main-arm/cover_lines.c.o: ARM_CFLAGS += -O2
 

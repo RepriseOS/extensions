@@ -181,6 +181,8 @@ enum rvt_glass_element {
     RVT_GLASS_NOW_PLAYING,   /* behind the controls below the cover */
     RVT_GLASS_COVER_FLOW,    /* behind the album's title and artist */
     RVT_GLASS_SELECTION_BAR, /* of lists; its corners are RVT_STYLE_BAR_RADII */
+    RVT_GLASS_QUICK_SCROLL,  /* behind the letter while a list scrolls fast */
+    RVT_GLASS_SEARCH,        /* behind the text and the letters of Search */
     RVT_GLASS_ELEMENTS
 };
 /* The bytes of a pane. Strengths are of 255. */
@@ -203,9 +205,11 @@ enum rvt_glass_byte {
     RVT_GLASS_EDGE_MIN_BRIGHTNESS, /* the least brightness of these colours */
     RVT_GLASS_RADIUS,              /* of the corners, in pixels */
     RVT_GLASS_FLAGS,               /* RVT_GLASS_FLAG_* */
-    /* Now Playing: the height of the bar in pixels and the RGBA of its groove, the
-     * empty part. Cover Flow: the least and the greatest width in units of 2 pixels,
-     * then zeros. */
+    /* Now Playing: the height of the bar in pixels, the RGBA of its groove, the empty
+     * part, and the radii of the bar's corners (low four bits) and of those of the
+     * shuffle choice and the slider of Genius. Cover Flow: the least and the greatest
+     * width in units of 2 pixels, then zeros. Search: the RGBA of the text field and
+     * the radius of its corners. Radii above half the height mean round ends. */
     RVT_GLASS_EXTRA,
     RVT_GLASS_PANE_BYTES = 24
 };
@@ -213,10 +217,19 @@ enum rvt_glass_byte {
 #define RVT_GLASS_FLAG_FULL 2   /* Now Playing: every control on a pane of one size */
 #define RVT_GLASS_FLAG_SCRUBBER 4 /* Now Playing: a round scrubber, not the art */
 #define RVT_GLASS_FLAGS_ALL 7
+#define RVT_GLASS_SOFTNESS_SHIFT 4 /* two more bits of the flags: how far the clear part
+                                    * is out of focus */
+#define RVT_GLASS_SOFTNESS_MAX 3
 #define RVT_GLASS_BEND_MAX 10
 #define RVT_GLASS_CLEARNESS_MAX 32
 #define RVT_GLASS_NOW_PLAYING_RADIUS_MAX 15
 #define RVT_GLASS_COVER_FLOW_RADIUS_MAX 22
+#define RVT_GLASS_QUICK_SCROLL_RADIUS_MAX 33
+#define RVT_GLASS_SEARCH_RADIUS_MAX 21
+#define RVT_GLASS_BAR_RADIUS_MAX 5
+#define RVT_GLASS_CONTROL_RADIUS_MAX 12
+#define RVT_GLASS_CONTROL_RADIUS_SHIFT 4
+#define RVT_GLASS_FIELD_RADIUS_MAX 13
 #define RVT_GLASS_BAR_MIN 2 /* height of Now Playing's bar */
 #define RVT_GLASS_BAR_MAX 9
 #define RVT_GLASS_WIDTH_MIN 60 /* of the pane in Cover Flow, in pixels */

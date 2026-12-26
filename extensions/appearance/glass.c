@@ -44,7 +44,9 @@ static inline int light_of(int most, int floor)
     return bright > 992 ? 992 : bright;
 }
 
-/* `light` of 255 lies over the pane, and the colours around run into it by `spill`. */
+/* `light` of 255 lies over the pane, and the colours around run into it by `spill`.
+ * The cells have the tint already. The sharp picture has not: its share stays as it is,
+ * and the cells give way to as much tint as makes the pane even. */
 static void set_mix(struct glass_mix *mix, const struct glass_look *look, int clear,
                     int shade, int light, int spill)
 {
@@ -52,8 +54,20 @@ static void set_mix(struct glass_mix *mix, const struct glass_look *look, int cl
     int around = light * look->cast / 255;
     mix->white = (uint8_t)((light - around) * (255 - spill) / 255 >> 2);
     mix->around = (uint8_t)((around * (255 - spill) / 255 + spill) >> 2);
-    mix->clear = (uint8_t)(clear * (left + 1) >> 8);
-    mix->stays = (uint8_t)(((left + 1) >> 2) - 2 * mix->clear);
+    int whole = (left + 1) >> 2, tint = (look->tint_top + look->tint_bottom) / 2;
+    int most = whole * (255 - tint) / 510;
+    clear = clear * (left + 1) >> 8;
+    clear = clear < most ? clear : most;
+    int more = tint < 255 ? (2 * clear * tint + (255 - tint) / 2) / (255 - tint) : 0;
+    more = more < whole - 2 * clear ? more : whole - 2 * clear;
+    mix->clear = (uint8_t)clear;
+    mix->tint = (uint8_t)more;
+    mix->stays = (uint8_t)(whole - 2 * clear - more);
+    /* What the divisions lose would show as a dark line. */
+    int lost = 64 - (255 - spill) * (255 - light) / 255 * (255 - shade) / 255 / 4 -
+               whole - mix->white - mix->around;
+    if (lost > 0 && (mix->white || mix->around))
+        *(mix->white ? &mix->white : &mix->around) += (uint8_t)lost;
 }
 
 /* One pixel of light, then a soft glow. `depth` is in 1/32 pixels from the outline. */
@@ -88,15 +102,20 @@ static int corner_depth(int x, int y, int round, int *far_x, int *far_y, int *fa
 }
 
 void glass_make_shape(struct glass_shape *shape, int round,
-                      const struct glass_look *look, int light_text)
+                      const struct glass_look *look, int light_text, int soft)
 {
     int radius = round > GLASS_EDGE ? round : GLASS_EDGE;
-    int sharp = GLASS_CLEAR_FULL - look->clear;
+    struct glass_mix middle;
+    set_mix(&middle, look, look->clear, 255, 0, 0);
+    shape->tint_pair = (uint32_t)(look->tint[0] * 992 / 255) << 16 |
+                       (uint32_t)(look->tint[2] * 992 / 255);
+    shape->tint_green = (uint32_t)(look->tint[1] * 2016 / 255);
     shape->round = (uint8_t)round;
+    shape->soft = (uint8_t)(look->clear ? soft : 0);
     shape->radius = (uint8_t)radius;
     shape->light_text = (uint8_t)light_text;
     /* The sharp picture shows as well, so the blurred one has to make up for it. */
-    shape->pull = (uint16_t)(256 * GLASS_CLEAR_FULL / (sharp > 0 ? sharp : 1));
+    shape->pull = (uint16_t)(256 * 64 / (middle.stays ? middle.stays : 1));
     for (int i = 0; i < GLASS_DIMS; i++) {
         int seen = LIGHT_TEXT_MOST + 2 * i + 1;
         int less = (seen - LIGHT_TEXT_MOST) * shape->pull / seen;
@@ -112,8 +131,8 @@ void glass_make_shape(struct glass_shape *shape, int round,
                                      y < radius ? 32 * y + 16 : middle, 32 * round, &dx,
                                      &dy, &far);
             edge->cover = (uint8_t)clip_to(depth + 16, 0, 32);
-            /* The rim stays blurred, that makes it look thick. */
-            int clear = look->clear * clip_to(depth - 96, 0, 128) / 128;
+            /* The outermost pixel stays blurred. */
+            int clear = look->clear * clip_to(depth - 40, 0, 64) / 64;
             int rim = rim_at(depth);
             int up = far ? 256 * dy / far : 0;
             int side = look->light_side * (256 - up);
@@ -152,7 +171,7 @@ void glass_make_shape(struct glass_shape *shape, int round,
             int out = root(256 * (dx * dx + dy * dy)) - 16 * round;
             int part = clip_to(16 * GLASS_SOFT - out, 0, 16 * GLASS_SOFT);
             part = part * part / (16 * GLASS_SOFT) * look->shadow / (16 * GLASS_SOFT);
-            shape->shadow[y][x] = (uint8_t)(32 - (part + 4) / 8);
+            shape->shadow[y][x] = (uint8_t)part;
         }
 }
 
@@ -278,10 +297,6 @@ FAST static void color_cells(struct glass_work *work, int columns, int rows, int
                              const struct glass_shape *shape)
 {
     int light_text = shape->light_text;
-    /* The tint in the units of a cell: 0 to 31 * 32 and 63 * 32. */
-    uint32_t tint_pair = (uint32_t)(look->tint[0] * 992 / 255) << 16 |
-                         (uint32_t)(look->tint[2] * 992 / 255);
-    uint32_t tint_green = (uint32_t)(look->tint[1] * 2016 / 255);
     int vivid = look->vivid - 128;
     for (int row = 0; row < rows; row++) {
         int y = clip_to((row - GLASS_AROUND) * GLASS_CELL + 2, 0, height - 1);
@@ -289,7 +304,8 @@ FAST static void color_cells(struct glass_work *work, int columns, int rows, int
             look->tint_top + (look->tint_bottom - look->tint_top) * y / (height - 1);
         /* Of 64: a channel and its part fit 16 bits. */
         uint32_t adds = (uint32_t)(tint + 2) >> 2, stays = 64 - adds;
-        uint32_t add_pair = tint_pair * adds, add_green = tint_green * adds;
+        uint32_t add_pair = shape->tint_pair * adds;
+        uint32_t add_green = shape->tint_green * adds;
         struct glass_cell *cell = work->cells[row];
         for (int column = 0; column < columns; column++, cell++) {
             /* From 11 bits for red and blue and 12 for green. */
@@ -330,10 +346,12 @@ FAST static void color_cells(struct glass_work *work, int columns, int rows, int
  * It is mixed as `mix` says, but for the sharp picture. */
 FAST static void make_line(struct glass_work *work, int first, int last, int rows,
                            int y, const struct glass_mix *mix,
-                           const struct glass_cell *around)
+                           const struct glass_cell *around,
+                           const struct glass_shape *shape)
 {
     uint32_t stays = mix->stays, by = mix->around;
-    uint32_t white_pair = 0x03e003e0u * mix->white, white_green = 2016u * mix->white;
+    uint32_t white_pair = 0x03e003e0u * mix->white + shape->tint_pair * mix->tint;
+    uint32_t white_green = 2016u * mix->white + shape->tint_green * mix->tint;
     y = clip_to(y + 4 * GLASS_AROUND * GLASS_CELL - 6, 0, (rows - 1) * 16 - 1);
     const struct glass_cell *a = work->cells[y >> 4], *b = work->cells[(y >> 4) + 1];
     uint32_t v = (uint32_t)y & 15;
@@ -417,9 +435,10 @@ FAST static void draw_line_clear(uint16_t *to, const uint32_t *cell, int count,
 FAST static void draw_ring(uint16_t *to, int count, const struct glass_work *work,
                            int x, int y, const struct glass_edge *edge, int step,
                            int below, uint32_t low, const uint32_t *pattern,
-                           unsigned phase)
+                           unsigned phase, const struct glass_shape *shape)
 {
     uint32_t high = 8 - low; /* of the two colours */
+    uint32_t tint_pair = shape->tint_pair, tint_green = shape->tint_green;
     x = 4 * x + 4 * GLASS_AROUND * GLASS_CELL - 6;
     y = 4 * y + 4 * GLASS_AROUND * GLASS_CELL - 6;
     uint32_t blurred = 0, blurred_green = 0, around = 0, around_green = 0;
@@ -447,12 +466,12 @@ FAST static void draw_ring(uint16_t *to, int count, const struct glass_work *wor
             around_green = (top->green * high + bottom->green * low) >> 3;
         }
         const struct glass_mix *mix = &edge->mix[below];
-        uint32_t red_blue =
-            (blurred * mix->stays + 0x03e003e0u * mix->white + around * mix->around) >>
-                6 &
-            PAIR;
+        uint32_t red_blue = (blurred * mix->stays + 0x03e003e0u * mix->white +
+                             around * mix->around + tint_pair * mix->tint) >>
+                                6 &
+                            PAIR;
         uint32_t green = (blurred_green * mix->stays + 2016u * mix->white +
-                          around_green * mix->around) >>
+                          around_green * mix->around + tint_green * mix->tint) >>
                          6;
         uint32_t color = join(red_blue, green), dots = pattern[phase++ & 3];
         color += apart(*to) * mix->clear;
@@ -463,21 +482,128 @@ FAST static void draw_ring(uint16_t *to, int count, const struct glass_work *wor
     }
 }
 
-/* Darkens the pixels from `x` to `end` of a row to `stays` of 32. */
-FAST static void darken(uint16_t *row, int x, int end, int width, uint32_t stays,
+/* Darkens the pixels from `x` to `end` of a row by `dark` of 256. The pattern also hides
+ * the steps between two of the 32 parts that a pixel has room for. */
+FAST static void darken(uint16_t *row, int x, int end, int width, uint32_t dark,
                         const uint32_t *pattern)
 {
     x = x < 0 ? 0 : x;
     end = end < width ? end : width;
     for (; x < end; x++)
-        row[x] = finish(apart(row[x]) * stays, pattern[x & 3]);
+        row[x] = finish(apart(row[x]) *
+                            (32 - ((dark + (pattern[(x + 1) & 3] >> 2 & 7)) >> 3)),
+                        pattern[x & 3]);
+}
+
+/* The first pixel that the pane covers whole, in the row `y` from its edge. */
+static int first_whole(const struct glass_shape *shape, int y)
+{
+    y = y < shape->radius ? y : shape->radius;
+    int x = shape->start[y];
+    while (x < shape->radius && shape->edge[y][x].cover < 32)
+        x++;
+    return x;
+}
+
+/* The clear part of the picture is put out of focus where it is, by two running means
+ * across and two down. A mean of 4 and one of 8 pixels make a bell of 11. The sums keep
+ * a channel's room above it, so all channels are added at once. The first and
+ * last row show no clear part and stay. */
+#define SOFT_INSET 1
+#define ROUNDING 0x00200801u /* the lowest bit of each channel */
+
+struct blur {
+    int first, second, reach; /* the two lengths, and pixels on each side */
+    unsigned shift;           /* of their product */
+};
+static const struct blur blurs[GLASS_SOFTEST] = {
+    {4, 2, 2, 3}, {4, 4, 3, 4}, {8, 4, 5, 5}};
+
+FAST static void soften_row(uint16_t *row, int from, int end, int width,
+                            const struct blur *blur)
+{
+    uint32_t last[8] = {0}, sums[4] = {0}, one = 0, two = 0;
+    uint32_t half = ROUNDING << (blur->shift - 1);
+    unsigned first = (unsigned)blur->first - 1, second = (unsigned)blur->second - 1;
+    unsigned shift = blur->shift;
+    int reach = blur->reach;
+    for (int x = from - reach; x < end + reach; x++) {
+        uint32_t in = apart(row[clip_to(x, 0, width - 1)]);
+        uint32_t *was = &last[(unsigned)x & first], *sum = &sums[(unsigned)x & second];
+        one += in - *was;
+        *was = in;
+        two += one - *sum;
+        *sum = one;
+        if (x >= from + reach) {
+            uint32_t out = (two + half) >> shift & CHANNELS;
+            row[x - reach] = (uint16_t)(out | out >> 16);
+        }
+    }
+}
+
+/* The same down, for the columns of a pane. */
+FAST static void soften_columns(uint16_t *picture, int width, int height, int stride,
+                                const struct glass_rect *at,
+                                const struct glass_shape *shape,
+                                const struct blur *blur, struct glass_work *work)
+{
+    uint32_t half = ROUNDING << (blur->shift - 1);
+    int reach = blur->reach, shift = (int)blur->shift;
+    int left = at->left < 0 ? 0 : at->left;
+    int right = at->left + at->width < width ? at->left + at->width : width;
+    for (; left < right; left += GLASS_STRIP) {
+        int count = right - left < GLASS_STRIP ? right - left : GLASS_STRIP;
+        uint32_t one[GLASS_STRIP] = {0}, two[GLASS_STRIP] = {0};
+        memset(work->last, 0, sizeof work->last);
+        memset(work->sums, 0, sizeof work->sums);
+        for (int y = SOFT_INSET - reach; y < at->height - SOFT_INSET + reach; y++) {
+            const uint16_t *in =
+                picture + clip_to(at->top + y, 0, height - 1) * stride + left;
+            uint32_t *was = work->last[y & (blur->first - 1)];
+            uint32_t *sum = work->sums[y & (blur->second - 1)];
+            for (int x = 0; x < count; x++) {
+                uint32_t pixel = apart(in[x]);
+                one[x] += pixel - was[x];
+                was[x] = pixel;
+                two[x] += one[x] - sum[x];
+                sum[x] = one[x];
+            }
+            int to = y - reach,
+                ey = at->height - 1 - to < to ? at->height - 1 - to : to;
+            if (to < SOFT_INSET)
+                continue;
+            int inset = first_whole(shape, ey);
+            int x = clip_to(at->left + inset - left, 0, count);
+            int end = clip_to(at->left + at->width - inset - left, 0, count);
+            uint16_t *out = picture + (at->top + to) * stride + left;
+            for (; x < end; x++) {
+                uint32_t mean = (two[x] + half) >> shift & CHANNELS;
+                out[x] = (uint16_t)(mean | mean >> 16);
+            }
+        }
+    }
+}
+
+static void soften(uint16_t *picture, int width, int height, int stride,
+                   const struct glass_rect *at, const struct glass_shape *shape,
+                   struct glass_work *work)
+{
+    const struct blur *blur = &blurs[shape->soft - 1];
+    for (int y = SOFT_INSET; y < at->height - SOFT_INSET; y++) {
+        int ey = at->height - 1 - y < y ? at->height - 1 - y : y;
+        int inset = first_whole(shape, ey);
+        soften_row(picture + (at->top + y) * stride,
+                   clip_to(at->left + inset, 0, width),
+                   clip_to(at->left + at->width - inset, 0, width), width, blur);
+    }
+    soften_columns(picture, width, height, stride, at, shape, blur, work);
 }
 
 /* The shadow outside the pane: a clear pane would show one below it. */
 static void draw_shadow(uint16_t *picture, int width, int height, int stride,
                         const struct glass_rect *at, const struct glass_shape *shape)
 {
-    int full = shape->round + GLASS_SOFT, radius = shape->radius;
+    int full = shape->round + GLASS_SOFT;
     int left = at->left - GLASS_SOFT, right = at->left + at->width + GLASS_SOFT - 1;
     int top = at->top - GLASS_SOFT + GLASS_DOWN;
     int bottom = at->top + at->height + GLASS_SOFT + GLASS_DOWN - 1;
@@ -488,22 +614,17 @@ static void draw_shadow(uint16_t *picture, int width, int height, int stride,
         uint16_t *row = picture + y * stride;
         int in_pane = y >= at->top && y < at->top + at->height, ends = full;
         if (in_pane) {
-            /* Up to the first pixel that the pane covers whole. */
             int py = y - at->top;
             py = at->height - 1 - py < py ? at->height - 1 - py : py;
-            py = py < radius ? py : radius;
-            ends = shape->start[py];
-            while (ends < radius && shape->edge[py][ends].cover < 32)
-                ends++;
-            ends += GLASS_SOFT;
+            ends = first_whole(shape, py) + GLASS_SOFT;
         }
         for (int i = 0; i < ends; i++) {
-            if (parts[i] == 32)
+            if (!parts[i])
                 continue;
             darken(row, left + i, left + i + 1, width, parts[i], pattern);
             darken(row, right - i, right - i + 1, width, parts[i], pattern);
         }
-        if (!in_pane && parts[full] < 32)
+        if (!in_pane && parts[full])
             darken(row, left + full, right + 1 - full, width, parts[full], pattern);
     }
 }
@@ -535,6 +656,8 @@ void glass_draw(uint16_t *picture, int width, int height, int stride,
         color_around(work, columns, bottom, work->around[1], shape, floor);
     }
     color_cells(work, columns, rows, at->height, look, shape);
+    if (shape->soft)
+        soften(picture, width, height, stride, at, shape, work);
     if (look->shadow)
         draw_shadow(picture, width, height, stride, at, shape);
     /* The cells that a line needs in the widest row. */
@@ -561,12 +684,12 @@ void glass_draw(uint16_t *picture, int width, int height, int stride,
         if (ey < SPILL_ROWS && ey < radius) {
             make_line(work, line_first, line_last, rows,
                       4 * y + (below ? flat->shift_y : -flat->shift_y), mix,
-                      work->around[below]);
+                      work->around[below], shape);
         } else if (y == spare) {
             spare = -1;
         } else {
             make_line(work, line_first, line_last, rows, 4 * y + 2, mix,
-                      work->around[below]);
+                      work->around[below], shape);
             spare = y + 1;
         }
         /* The straight part goes from the middle of one cell to that of another. */
@@ -589,10 +712,10 @@ void glass_draw(uint16_t *picture, int width, int height, int stride,
             draw_line(row + from, line, last - first, pattern);
         int start = shape->start[ey];
         draw_ring(row + start, from - start, work, start, y, &edges[start], 1, below,
-                  (uint32_t)low, dots, (unsigned)(at->left + start));
+                  (uint32_t)low, dots, (unsigned)(at->left + start), shape);
         draw_ring(row + to, at->width - start - to, work, to, y,
                   &edges[at->width - 1 - to], -1, below, (uint32_t)low, dots,
-                  (unsigned)(at->left + to));
+                  (unsigned)(at->left + to), shape);
         if (!whole)
             memcpy(shown, row + seen, bytes);
     }
@@ -637,19 +760,21 @@ uint32_t glass_selection_color(const struct glass_selection *s, int x, int y)
     return color;
 }
 
-/* The part of pixel (x, y) in a bar with round ends that is `length` quarter pixels
- * long, of 16. */
-static int bar_part(int x, int y, int length, int height)
+/* How far `at` lies outside the straight part of a side of `length`. */
+static int past(int at, int length, int radius)
 {
-    int inside = 0,
-        radius = 2 * height; /* in quarter pixels, the ends are half circles */
+    return at < radius ? radius - at : at > length - radius ? at - length + radius : 0;
+}
+
+/* The part of pixel (x, y) in a bar that is `length` quarter pixels long, of 16.
+ * `radius` is in eighths of a pixel. */
+static int bar_part(int x, int y, int length, int height, int radius)
+{
+    int inside = 0;
     for (int i = 0; i < 16; i++) {
         int px = 8 * x + 2 * (i & 3) + 1, py = 8 * y + 2 * (i >> 2) + 1;
-        int dx = px < 2 * radius              ? 2 * radius - px
-                 : px > 2 * (length - radius) ? px - 2 * (length - radius)
-                                              : 0;
-        int dy = py - 2 * radius;
-        inside += px < 2 * length && dx * dx + dy * dy <= 4 * radius * radius;
+        int dx = past(px, 2 * length, radius), dy = past(py, 8 * height, radius);
+        inside += px < 2 * length && dx * dx + dy * dy <= radius * radius;
     }
     return inside;
 }
@@ -657,6 +782,17 @@ static int bar_part(int x, int y, int length, int height)
 /* A colour, alpha in its upper byte, over a pixel of the layer. */
 static uint32_t lay(uint32_t under, const uint8_t color[3], unsigned alpha)
 {
+    if (!alpha)
+        return under;
+    if (under >> 24 == 255) {
+        /* v / 255 of v up to 255 * 255, as every channel of an opaque pixel has. */
+        uint32_t out = 0xff;
+        for (int shift = 16, c = 0; c < 3; c++, shift -= 8) {
+            unsigned v = color[c] * alpha + (under >> shift & 255) * (255 - alpha);
+            out = out << 8 | (v + 1 + (v >> 8)) >> 8;
+        }
+        return out;
+    }
     unsigned below = (under >> 24) * (255 - alpha) / 255, all = alpha + below;
     if (!all)
         return 0;
@@ -684,9 +820,10 @@ void glass_draw_bar(uint8_t *layer, int stride, const struct glass_rect *at, int
                     const struct glass_bar *look, const struct glass_rect *clip)
 {
     int height = at->height, end = 4 * at->width;
+    int radius = 8 * look->radius < 4 * height ? 8 * look->radius : 4 * height;
     filled = clip_to(filled, 0, end);
-    if (filled && filled < 4 * height)
-        filled = 4 * height;
+    if (filled && filled < radius)
+        filled = radius; /* two corners, in quarter pixels */
     int first = clip->left > at->left ? clip->left - at->left : 0;
     int last = clip->left + clip->width - at->left;
     last = last < at->width ? last : at->width;
@@ -709,11 +846,44 @@ void glass_draw_bar(uint8_t *layer, int stride, const struct glass_rect *at, int
             } else if (whole && !row[x] && 4 * (x + height) < filled) {
                 row[x] = full;
             } else {
-                unsigned part = (unsigned)bar_part(x, y, end, height);
+                unsigned part =
+                    whole ? 16 : (unsigned)bar_part(x, y, end, height, radius);
                 row[x] = lay(row[x], look->groove, look->groove[3] * part / 16);
-                part = filled ? (unsigned)bar_part(x, y, filled, height) : 0;
+                part = filled ? (unsigned)bar_part(x, y, filled, height, radius) : 0;
                 row[x] = lay(row[x], color, look->fill_top[3] * part / 16);
             }
+        }
+    }
+}
+
+static inline uint32_t to_rgb565(uint32_t pixel)
+{
+    return (pixel >> 8 & 0xf800) | (pixel >> 5 & 0x07e0) | (pixel >> 3 & 0x001f);
+}
+
+FAST void glass_take(uint16_t *picture, int width, int height, const uint8_t *layer,
+                     int stride)
+{
+    for (; height-- > 0; layer += stride) {
+        const uint32_t *from = (const uint32_t *)layer;
+        for (int x = 0; x < width; x++)
+            *picture++ = (uint16_t)to_rgb565(from[x]);
+    }
+}
+
+FAST void glass_put(const uint16_t *picture, int width, int height, uint8_t *layer,
+                    int stride)
+{
+    for (; height-- > 0; layer += stride) {
+        uint32_t *to = (uint32_t *)layer;
+        for (int x = 0; x < width; x++) {
+            uint32_t pixel = *picture++;
+            if (pixel == to_rgb565(to[x]))
+                continue;
+            uint32_t pair = (pixel & 0xf800) << 8 | (pixel & 0x1f) << 3;
+            uint32_t green = (pixel & 0x07e0) << 5;
+            to[x] = 0xff000000u | pair | (pair >> 5 & 0x00070007u) | green |
+                    (green >> 6 & 0x0300u);
         }
     }
 }
