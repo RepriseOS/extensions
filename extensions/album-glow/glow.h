@@ -44,8 +44,12 @@ void glow_make_shape(struct glow_shape *shape, const struct glow_light *light);
 void glow_pick(const uint16_t *cover, int width, int height, int stride,
                uint8_t rgb[3]);
 int glow_is_dark(uint16_t background);
-/* The glow at full strength for a cover's colour on a background. */
-void glow_peak(const uint8_t rgb[3], uint16_t background, uint8_t peak[3]);
+/* The glow at full strength for a cover's colour on a dark background. */
+void glow_peak(const uint8_t rgb[3], uint8_t peak[3]);
+/* A light background with `part` of 256 of a cover's colour in it. The result is a
+ * colour that a pixel can have. */
+void glow_tint(const uint8_t rgb[3], uint16_t background, int part, uint8_t tint[3]);
+void glow_fill(uint16_t *picture, const uint8_t rgb[3]);
 /* The first `levels` strengths. */
 void glow_make_ramp(struct glow_ramp *ramp, uint16_t background, const uint8_t peak[3],
                     int levels);
