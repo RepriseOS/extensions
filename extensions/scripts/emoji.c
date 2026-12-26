@@ -471,6 +471,12 @@ static int marquee_left(void *graphics, const char *text, int cache_width,
     return destination_left - source_left + (inset > 0 ? inset : 0);
 }
 
+/* v / 255 for v up to 65534, without a call to the division routine. */
+static unsigned div255(unsigned v)
+{
+    return (v + 1 + (v >> 8)) >> 8;
+}
+
 static void blend(uint8_t *p, unsigned r, unsigned g, unsigned b, unsigned a)
 {
     /* Now Playing has a transparent text plane. */
@@ -482,12 +488,12 @@ static void blend(uint8_t *p, unsigned r, unsigned g, unsigned b, unsigned a)
         return;
     }
     if (p[3] == 255) {
-        p[0] = (b * a + p[0] * (255 - a) + 127) / 255;
-        p[1] = (g * a + p[1] * (255 - a) + 127) / 255;
-        p[2] = (r * a + p[2] * (255 - a) + 127) / 255;
+        p[0] = div255(b * a + p[0] * (255 - a) + 127);
+        p[1] = div255(g * a + p[1] * (255 - a) + 127);
+        p[2] = div255(r * a + p[2] * (255 - a) + 127);
         return;
     }
-    unsigned under = (p[3] * (255 - a) + 127) / 255;
+    unsigned under = div255(p[3] * (255 - a) + 127);
     unsigned opacity = under + a;
     p[0] = (b * a + p[0] * under) / opacity;
     p[1] = (g * a + p[1] * under) / opacity;

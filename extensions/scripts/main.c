@@ -10,7 +10,9 @@
 
 #include "../languages/service.h"
 #include "../shared/glyphs.h"
+#include "../shared/text_views.h"
 #include "bidi.h"
+#include "bidi_service.h"
 #include "emoji.h"
 #include "rv_menus.h"
 #include "font_glyphs.h"
@@ -28,10 +30,12 @@
 
 enum {
     KEY_EMOJI = 1,
+    KEY_RTL, /* right-to-left text has shown: the bidi module loads at boot */
     MAX_FONT_SIZE = 80,
     READY_POLLS = 20,
     READY_POLL_MS = 250,
-    SLOW_POLL_MS = 1000
+    SLOW_POLL_MS = 1000,
+    RETRY_ROOM = 64 * 1024
 };
 
 static rv_extension_handle self;
@@ -43,16 +47,31 @@ static uint8_t stale[SCRIPT_COUNT];
 static int timer_armed;
 static uint32_t polls;
 static struct label_cache *labels;
+/* A read of the package failed, with the most bytes free on the heap at such a
+ * failure. */
+static int held;
+static uint32_t held_free;
+static int unordered; /* the views may hold text set before the bidi module loaded */
 
-void *bidi_allocate(size_t bytes)
+/* After a failure the package is read again when disk mode ends, or once the
+ * heap has more room and the disk is powered. */
+static int may_read(void)
 {
-    return rv_alloc(self, bytes);
+    uint32_t powered = 0;
+    if (!held)
+        return 1;
+    if (rv_heap_free_bytes() < held_free + RETRY_ROOM)
+        return 0;
+    Disk_GetPowerState(&powered);
+    return powered != 0;
 }
 
-void bidi_free(void *block)
+static void hold(void)
 {
-    if (block)
-        rv_free(self, block);
+    uint32_t bytes = rv_heap_free_bytes();
+    if (!held || bytes > held_free)
+        held_free = bytes;
+    held = 1;
 }
 
 static int has_shown(int script, uint32_t cp)
@@ -61,12 +80,26 @@ static int has_shown(int script, uint32_t cp)
     return seen[script][bit >> 3] >> (bit & 7) & 1;
 }
 
+/* 1 when the bidi module is loaded. It stays, and loads at boot from then on. */
+static int load_bidi(void)
+{
+    if (bidi_loaded())
+        return 1;
+    if (rv_module_load(self, BIDI_MODULE) != RV_OK)
+        return 0;
+    bidi_link(rv_module_service(self, BIDI_MODULE));
+    unordered = bidi_wanted();
+    if (!rv_setting_get_int(self, KEY_RTL))
+        rv_setting_set_int(self, KEY_RTL, 1);
+    return bidi_loaded();
+}
+
 /* 1 when the script's outlines are in memory. */
 static int load(int script)
 {
     if (outlines_loaded(script))
         return 1;
-    if (!outlines_load(self, script))
+    if ((scripts[script].rtl && !load_bidi()) || !outlines_load(self, script))
         return 0;
     if (!labels && scripts[script].rtl) {
         labels = rv_alloc(self, sizeof *labels);
@@ -102,7 +135,7 @@ static int arm(uint32_t ms)
 /* A timer the heap has no room for leaves the script unwanted. */
 static void want(int script)
 {
-    if (script < 0 || wanted[script] || !arm(1))
+    if (script < 0 || wanted[script] || !may_read() || !arm(1))
         return;
     wanted[script] = 1;
 }
@@ -152,6 +185,28 @@ static void append_glyphs(void)
     FontCache_BuildAllGlyphs(GlyphStrikeKind_Append);
 }
 
+/* Text a view was given in its stored order is set again in visual order. */
+static void show_text(void)
+{
+    void *root = unordered ? UI_GetRootView() : NULL;
+    if (root) {
+        text_views_forget(root);
+        unordered = 0;
+    }
+    rv_ui_redraw(self);
+}
+
+/* What the shown text and the settings ask for, 0 when a read failed. */
+static int read_wanted(void)
+{
+    if ((bidi_wanted() || rv_setting_get_int(self, KEY_RTL)) && !load_bidi())
+        return 0;
+    for (int s = 0; s < SCRIPT_COUNT; s++)
+        if (wanted[s] && !load(s))
+            return 0;
+    return 1;
+}
+
 /* UI task. Reads the wanted outlines, then builds their characters once
  * Apple's glyph pass is done. */
 static void load_wanted(void *arg)
@@ -165,14 +220,22 @@ static void load_wanted(void *arg)
     }
     want_ui_script();
     int rebuild = 0;
+    if (may_read()) {
+        held = 0;
+        if (!read_wanted())
+            hold();
+    }
     for (int s = 0; s < SCRIPT_COUNT; s++) {
-        /* A full heap leaves the script unwanted, for the next string to retry. */
-        if (wanted[s] && !load(s))
+        /* A script that could not be read stays unwanted, for a later string. */
+        if (!outlines_loaded(s))
             wanted[s] = 0;
         rebuild |= stale[s];
     }
-    if (!rebuild)
+    if (!rebuild) {
+        if (unordered)
+            show_text();
         return;
+    }
     void *model = UI_GetSelectionModel();
     if (!model || !SelectionModel_GlyphsReady(model)) {
         arm(++polls <= READY_POLLS ? READY_POLL_MS : SLOW_POLL_MS);
@@ -182,7 +245,7 @@ static void load_wanted(void *arg)
     append_glyphs();
     for (int s = 0; s < SCRIPT_COUNT; s++)
         stale[s] = 0;
-    rv_ui_redraw(self);
+    show_text();
 }
 
 /* Apple's later passes rebuild each font's set with the loaded scripts'
@@ -351,6 +414,8 @@ static uint32_t draw_text(uint32_t view, uint32_t text, uint32_t style,
         return rv_hook_next(next, view, text, style, 0, 0, 0);
 
     int rtl = bidi_starts_rtl(logical, FIELD_BYTES);
+    if (bidi_wanted() && !bidi_loaded() && may_read())
+        arm(1);
     if (!emoji && !rtl)
         return rv_hook_next(next, view, (uintptr_t)display, style, 0, 0, 0);
 
@@ -554,7 +619,15 @@ static uint32_t list_destroy(uintptr_t model, const void *next)
     return rv_hook_next(next, model, 0, 0, 0, 0, 0);
 }
 
+/* The package can be another one after disk mode. */
+static uint32_t disk_mode_exit(const void *next)
+{
+    held = 0;
+    return rv_hook_next(next, 0, 0, 0, 0, 0, 0);
+}
+
 static const struct rv_hook hooks[] = {
+    RV_HOOK_FILTER(RV_SITE_DiskModeExit_PopToMainScreen_call, disk_mode_exit),
     RV_HOOK_FILTER(RV_SITE_MediaListSelection_IndexedProperty_slot, list_property),
     RV_HOOK_FILTER(RV_SITE_MediaListSelection_Destroy_slot, list_destroy),
     RV_HOOK_FILTER(RV_SITE_MediaListSelection_Destroy_call, list_destroy),
@@ -582,6 +655,7 @@ static const rv_text_id captions[] = {
     [EMOJI_OFF] = RV_TEXT(original),
 };
 static const struct rv_setting settings[] = {
+    RV_SETTING_BOOL(KEY_RTL, 0, 0),
     RV_SETTING_CHOICE(KEY_EMOJI, RV_TEXT(emoji), EMOJI_COLOUR, styles,
                       .captions = captions),
 };
@@ -596,7 +670,8 @@ static const struct rv_menu_entry entries[] = {
 
 static void change_style(uint16_t key)
 {
-    (void)key;
+    if (key == KEY_RTL)
+        return;
     list_forget(self, NULL);
     emoji_mode(self, rv_setting_get_int(self, KEY_EMOJI));
     rv_ui_redraw(self);
