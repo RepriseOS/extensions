@@ -81,7 +81,7 @@ A pack is at least `RVT_PACK_HEADER_BYTES` (8) plus `RVT_STYLE_BYTES` long.
 |---|---|---|
 | 0 | 16 x 4 | Colour roles in `enum rvt_role` order: background, text, accent fill, accent text, on accent, selection, cover border, icon tint, selection start, selection end, selection top line, dim, paragraph, fill, separator, accent wash |
 | 64 | u8 | Rendering flags: `RVT_FLAG_MENU_COVERS_OFF`, `RVT_FLAG_FLAT_NOW_PLAYING`, `RVT_FLAG_FLAT_ICONS`, `RVT_FLAG_FULL_WIDTH_MENUS` |
-| 65 | u8 | Corner radius of the selection bar in pixels, at most `RVT_SELECTION_RADIUS_MAX` (11); 0 is the square bar |
+| 65 | u8 | Low four bits: corner radius of the selection bar in pixels, at most `RVT_SELECTION_RADIUS_MAX` (11); 0 is the square bar. High four bits: corner radius of the bar in Now Playing, at most `RVT_PLAYBACK_RADIUS_MAX` (14); 0 is square |
 | 66 | u8 | Corner radius of the pictures in tall list rows plus 1, at most `RVT_ARTWORK_RADIUS_MAX` (22) plus 1; 0 follows the selection bar, and must be 0 with the square bar |
 | 67 | u8 | Corner radius of the covers in Now Playing and Cover Flow, in pixels of a cover 128 pixels wide, at most `RVT_COVER_RADIUS_MAX` (64); 0 is square |
 | 68 | 10 x 9 x 4 | One palette per accent in `enum rvt_accent` order, each in `enum rvt_accent_slot` order: accent fill, accent text, selection, on accent, icon tint, selection start, selection end, selection top line, accent wash; a slot replaces the role of its name while that accent is picked |

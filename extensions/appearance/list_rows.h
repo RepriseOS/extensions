@@ -4,11 +4,12 @@
 #define LIST_ROWS_H
 #include "rv_api.h"
 
-/* The shape of the selection bar in lists. The setting is Theme (what the look
- * says; stock is square), Square, Rounded or Pill. */
+/* The shape of the selection bar in lists, and of Now Playing's bar. The setting is
+ * Theme (what the look says; stock is square), Square, Rounded or Pill. */
 enum { BAR_THEME, BAR_SQUARE, BAR_ROUNDED, BAR_PILL, BARS };
 
 extern const rv_text_id selection_bar_labels[BARS];
+extern const rv_text_id selection_bar_captions[BARS];
 void list_rows_set(int choice);
 /* Brings the lists to the shape the setting and the look ask for. */
 void list_rows_follow(void);

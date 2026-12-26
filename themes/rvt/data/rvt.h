@@ -167,6 +167,7 @@ enum rvt_accent_slot {
 
 /* The largest corner radii of the three bytes after the flags. */
 #define RVT_SELECTION_RADIUS_MAX 11
+#define RVT_PLAYBACK_RADIUS_MAX 14
 #define RVT_ARTWORK_RADIUS_MAX 22
 #define RVT_COVER_RADIUS_MAX 64
 
@@ -186,7 +187,11 @@ enum rvt_accent_slot {
 /* Style prefix offsets. */
 #define RVT_STYLE_COLORS 0 /* RVT_ROLES x RGBA */
 #define RVT_STYLE_FLAGS (RVT_ROLES * 4) /* u8, RVT_FLAG_* */
-#define RVT_STYLE_SELECTION_RADIUS (RVT_STYLE_FLAGS + 1) /* u8, 0 is square */
+/* u8: the selection bar's radius in the low four bits, the radius of Now Playing's
+ * bar in the high four. 0 is square. */
+#define RVT_STYLE_BAR_RADII (RVT_STYLE_FLAGS + 1)
+#define RVT_SELECTION_RADIUS_MASK 15
+#define RVT_PLAYBACK_RADIUS_SHIFT 4
 /* u8: the radius of the pictures in tall list rows plus one. 0 takes it from the
  * selection radius, and is the only value beside a square bar. */
 #define RVT_STYLE_ARTWORK_RADIUS (RVT_STYLE_FLAGS + 2)
