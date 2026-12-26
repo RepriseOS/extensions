@@ -4,6 +4,7 @@
 #include "ext.h"
 #include "osos-2.0.5.h"
 #include "assets.h"
+#include "cover_background.h"
 #include "cover_corners.h"
 #include "dark_mode.h"
 #include "fonts.h"
@@ -236,6 +237,7 @@ static void finish(enum switch_result result, int asked, int accent,
         problem_at = pane;
     }
     selection_bar_apply();
+    cover_background_flow();
     rv_ui_refresh(self, "theme");
     rv_ui_redraw(self);
     latch_finish();

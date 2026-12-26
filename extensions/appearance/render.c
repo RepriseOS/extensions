@@ -26,6 +26,8 @@
  * the fill underneath stays stock too. */
 static int stock_fill;
 
+static unsigned bound; /* how many of themed_hooks are bound, from the first */
+
 enum {
     SURFACE_LIGHT_MIN = 0xb0, /* greys from here up are surfaces */
     TEXT_DARK_MAX = 0x80,     /* greys to here are text */
@@ -163,10 +165,11 @@ static int background_themed(void)
     return style_dark() || style_from_theme();
 }
 
+/* White also while a look could not bind its hooks: the text is Apple's then. */
 void render_background(uint8_t *rgba)
 {
     memset(rgba, 255, 4);
-    if (background_themed())
+    if (bound && background_themed())
         memcpy(rgba, style_color(RVT_ROLE_BACKGROUND), 4);
 }
 
@@ -323,9 +326,9 @@ static uint32_t background_fill(uint32_t context, uint32_t rect, uint32_t view,
 
 /* A channel as a 16.16 fraction of 255: c * 65536 / 255 is c * 257 plus one
  * for c = 255. */
-static uint32_t fraction(uint8_t channel)
+int32_t render_fraction(uint8_t channel)
 {
-    return channel * 257u + ((channel + 1u) >> 8);
+    return channel * 257 + ((channel + 1) >> 8);
 }
 
 /* (red, green, blue, alpha) in 16.16: the GLES clear behind Cover Flow and album art. */
@@ -334,9 +337,9 @@ static uint32_t clear_color(uint32_t red, uint32_t green, uint32_t blue, uint32_
 {
     if (background_themed()) {
         const uint8_t *background = style_color(RVT_ROLE_BACKGROUND);
-        red = fraction(background[0]);
-        green = fraction(background[1]);
-        blue = fraction(background[2]);
+        red = (uint32_t)render_fraction(background[0]);
+        green = (uint32_t)render_fraction(background[1]);
+        blue = (uint32_t)render_fraction(background[2]);
     }
     return rv_hook_next(next, red, green, blue, alpha, 0, 0);
 }
@@ -557,8 +560,6 @@ static const struct rv_hook themed_hooks[] = {
     RV_HOOK_FILTER(RV_SITE_CalendarDayCell_BottomMarkerBlit_call, marker_blit),
 };
 #define THEMED_HOOKS RV_COUNT(themed_hooks)
-
-static unsigned bound; /* how many of themed_hooks are bound, from the first */
 
 static const struct rv_hook engraved_hook =
     RV_HOOK_FILTER(RV_SITE_TextView_DrawString_entry, label_draw);

@@ -60,7 +60,8 @@ uint8_t Palette_White[4] = {255, 255, 255, 255};
 #include "../catalog.c"
 #include "../crc.c"
 
-/* Pointers of the tile record at their firmware offsets overlap on a 64-bit host. */
+/* Pointers of the tile and texture records at their firmware offsets overlap on a
+ * 64-bit host. */
 #include "osos-2.0.5.h"
 #undef GLTile_depth
 #undef GLTile_color_stride
@@ -72,6 +73,11 @@ uint8_t Palette_White[4] = {255, 255, 255, 255};
 #define GLTile_cover_tile_function 0x50
 #define GLTile_cover_spans_function 0x58
 #define GLTile_draw_function 0x60
+#undef GLTexture_width_log2
+#undef GLTexture_height_log2
+#define GLTexture_width_log2 0x8
+#define GLTexture_height_log2 0xc
+#include "../cover_background.c"
 #include "../cover_corners.c"
 #include "../flat_cover.c"
 #include "../font_source.c"
@@ -275,9 +281,16 @@ int ScreenLockService_GetFocusedDigit(void *service)
 }
 
 static uint8_t picker[View_bytes], selection_view[View_bytes];
+/* The root view of a test that sets it, and whether it holds Cover Flow. */
+static uint8_t *flow_view;
+static int flow_open;
 
 void *View_FindViewById(void *view, uint32_t id)
 {
+    if (view == flow_view) {
+        assert(id == RES_CoverFlow_GLESView);
+        return flow_open ? view : NULL;
+    }
     assert(view == picker && id == RES_DateTimePicker_Focus);
     return selection_view;
 }
@@ -325,7 +338,7 @@ void *const SelectedRowTextView_vtable[1], *const MenuRowBitmapView_vtable[1];
 
 void *UI_GetRootView(void)
 {
-    return NULL;
+    return flow_view;
 }
 
 void View_RequestLayout(void *view)
@@ -3258,6 +3271,97 @@ static void cover_contracts(void)
     assert(!flat_cover_flat());
 }
 
+/* Two covers, the second without a reflection, and what GL and the maker of the
+ * reflections are called with. */
+static uint8_t gl_context[GLContext_textures + 8];
+static uint8_t textures[3][16];
+static int32_t gl_clear[4];
+static int clears_set, reflections_made;
+
+void glClearColorx(int32_t red, int32_t green, int32_t blue, int32_t alpha)
+{
+    gl_clear[0] = red, gl_clear[1] = green, gl_clear[2] = blue, gl_clear[3] = alpha;
+    clears_set++;
+}
+
+void *eglGetCurrentContext(void)
+{
+    return gl_context;
+}
+
+void *GLTextureMap_GetOrCreate(void *map, uint32_t name)
+{
+    assert(map == gl_context + GLContext_textures && name && name <= 3);
+    return textures[name - 1];
+}
+
+void ArtworkReflection_GenerateRGB565(const void *reflection, const void *cover)
+{
+    const struct picture *to = reflection, *from = cover;
+    assert(from->pixels == textures[0] && from->width == 128 && from->height == 128);
+    assert(to->pixels == textures[1] && to->width == 128 && to->height == 64);
+    reflections_made++;
+}
+
+/* After a look change the open screen gets the new background once, and its
+ * reflections are made again from the covers. */
+static void cover_background_contracts(void)
+{
+    static uint8_t view[CoverFlowView_list + 16], covers[2][CoverFlowCover_bytes];
+    static uint8_t renderers[2][ArtworkRenderer_bytes + 8],
+        names[3][ArtworkTexture_bytes];
+    static uint8_t art_view[GLAlbumArtView_animation + 16];
+    static uint8_t animation[GLAlbumArtAnimation_renderer + 8];
+    static const uint8_t roles[RVT_ROLES][3] = {{0, 128, 255}};
+    uint8_t prefix[RVT_STYLE_BYTES];
+    for (uint32_t i = 0; i < 3; i++) {
+        RV_FIELD(names[i], ArtworkTexture_name, uint32_t) = i + 1;
+        RV_FIELD(textures[i], GLTexture_texels, void *) = i < 2 ? textures[i] : NULL;
+        RV_FIELD(textures[i], GLTexture_width_log2, uint32_t) = 7;
+        RV_FIELD(textures[i], GLTexture_height_log2, uint32_t) = i ? 6 : 7;
+    }
+    RV_FIELD(renderers[0], ArtworkRenderer_front_texture, void *) = names[0];
+    RV_FIELD(renderers[0], ArtworkRenderer_reflection_texture, void *) = names[1];
+    RV_FIELD(renderers[1], ArtworkRenderer_front_texture, void *) = names[0];
+    RV_FIELD(renderers[1], ArtworkRenderer_reflection_texture, void *) = names[2];
+    for (int i = 0; i < 2; i++)
+        RV_FIELD(covers[i], CoverFlowCover_renderer, void *) = renderers[i];
+    RV_FIELD(covers[0], CoverFlowCover_next, void *) = covers[1];
+    RV_FIELD(art_view, GLAlbumArtView_animation, void *) = animation;
+    RV_FIELD(animation, GLAlbumArtAnimation_renderer, void *) = renderers[0];
+
+    cover_background_view(art_view);
+    assert(clears_set == 1 && reflections_made == 1);
+    for (int i = 0; i < 4; i++)
+        assert(gl_clear[i] == 0x10000);
+    cover_background_view(art_view);
+    assert(clears_set == 1 && reflections_made == 1);
+    prefix_custom(prefix, roles, 0, 0, NULL);
+    style_set(prefix, 1);
+    assert(render_bind(1));
+    cover_background_view(art_view);
+    assert(clears_set == 2 && reflections_made == 2);
+    assert(gl_clear[0] == 0 && gl_clear[1] == 0x8080 && gl_clear[2] == 0x10000 &&
+           gl_clear[3] == 0x10000);
+
+    cover_background_flow(); /* no root view yet */
+    flow_view = view;
+    cover_background_flow(); /* another screen */
+    flow_open = 1;
+    cover_background_flow(); /* no covers yet */
+    assert(clears_set == 2 && !RV_FIELD(view, CoverFlowView_redraw, uint8_t));
+    RV_FIELD(view, CoverFlowView_list + CoverFlowList_first, void *) = covers[0];
+    cover_background_flow();
+    assert(clears_set == 3 && reflections_made == 3 &&
+           RV_FIELD(view, CoverFlowView_redraw, uint8_t) == 1);
+    flow_view = NULL;
+    flow_open = 0;
+    render_bind(0); /* as after a bind that failed: the stock white */
+    cover_background_view(art_view);
+    assert(clears_set == 4 && gl_clear[0] == 0x10000 && gl_clear[1] == 0x10000);
+    style_reset();
+}
+
 /* The firmware's tile functions. The test accepts every pixel but those at depth 0.
  * The bits of a row stay set in the rows below it, as in GLTile_TestDepth of the
  * firmware. Its test of spans clears them. */
@@ -3542,6 +3646,7 @@ static void page_header_contracts(void)
     uint8_t prefix[RVT_STYLE_BYTES];
     prefix_custom(prefix, roles, 0, 0, NULL);
     style_set(prefix, 1);
+    assert(render_bind(1));
     /* On the screen, a redraw of a part of it, and on the page's own picture. */
     for (int part = 0; part < 3; part++) {
         int top = part == 2 ? 0 : TOP;
@@ -3593,6 +3698,7 @@ static void page_header_contracts(void)
                     assert(page[y][x][0] == 0x20);
             }
     }
+    render_bind(0);
     style_reset();
 }
 
@@ -4958,6 +5064,7 @@ int main(void)
     tint_contracts();
     retint_contracts();
     cover_contracts();
+    cover_background_contracts();
     latch_contracts();
     picker_contracts();
     bind_contracts();
