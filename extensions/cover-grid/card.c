@@ -6,6 +6,7 @@
 #include "scale.h"
 #include "shared.h"
 #include "osos-2.0.5.h"
+#include "rv_canvas.h"
 #include "rv_libc.h"
 #include "rv_media.h"
 #include <stddef.h>
@@ -679,7 +680,7 @@ enum card_result card_input(const struct rv_input *in)
     if (card.direction)
         return CARD_CONSUMED;
     if (in->kind == RV_INPUT_WHEEL) {
-        int next = grid_clamp(card.selected + in->delta, 0, card.tracks - 1);
+        int next = rv_canvas_step(card.selected, in->delta, card.tracks - 1);
         if (next == card.selected)
             return CARD_CONSUMED;
         stop_marquee();

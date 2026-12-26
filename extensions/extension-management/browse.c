@@ -808,7 +808,7 @@ static int page_input(const struct rv_context *ctx, const struct rv_input *input
     int log_state = logging(index);
     if (input->kind == RV_INPUT_WHEEL && startup != REPRISE_SWITCH_NONE &&
         log_state != REPRISE_SWITCH_NONE) {
-        logging_selected = input->delta > 0;
+        logging_selected = rv_canvas_step(logging_selected, input->delta, 1);
         rv_ui_invalidate(ctx->self, NULL);
         return 1;
     }

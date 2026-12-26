@@ -159,11 +159,11 @@ static void wheel(int delta)
         /* The Custom values play only in Custom. The wheel stops at Mode in the
          * other modes. */
         int last = value(PARAM_MODE) == CROSSFEED_CUSTOM ? PARAM_COUNT - 1 : PARAM_MODE;
-        editor.parameter = rv_clamp(editor.parameter + delta, 0, last);
+        editor.parameter = rv_canvas_step(editor.parameter, delta, last);
         return;
     }
     int previous = value(editor.parameter);
-    int next = rv_clamp(previous + delta, 0, counts[editor.parameter] - 1);
+    int next = rv_canvas_step(previous, delta, counts[editor.parameter] - 1);
     if (next == previous)
         return;
     /* Main republishes from setting_changed, so the change plays at once. */

@@ -744,7 +744,7 @@ static int input(const struct rv_context *ctx, const struct rv_input *in)
         int albums = count();
         if (!albums)
             return 1;
-        int next = grid_clamp(link->selected + in->delta, 0, albums - 1);
+        int next = rv_canvas_step(link->selected, in->delta, albums - 1);
         if (next == link->selected)
             return 1;
         int previous = link->selected;
