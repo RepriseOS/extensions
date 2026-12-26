@@ -40,6 +40,8 @@ RAW_VALUE_SOURCE_BYTES = 256 * MIB
 def required_libraries(doc):
     """The required library ids. For SDKs older than RVX API 1.84, which have no
     libraries(), the table is read here."""
+    if hasattr(manifest, "package_libraries"):
+        return manifest.package_libraries(doc)[0]
     if hasattr(manifest, "libraries"):
         return manifest.libraries(doc)[0]
     if "libraries" in doc:

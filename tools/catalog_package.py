@@ -58,7 +58,9 @@ def verify(doc, package):
     if header["api"] >> 16 != api >> 16 or header["api"] < api:
         raise ValueError("package and manifest API mismatch")
 
-    if hasattr(manifest, "libraries"):
+    if hasattr(manifest, "package_libraries"):
+        required, optional = manifest.package_libraries(doc)
+    elif hasattr(manifest, "libraries"):
         required, optional = manifest.libraries(doc)
     else:
         required, optional = manifest.requires(doc), []
