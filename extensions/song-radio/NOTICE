@@ -7,6 +7,6 @@ Source: github.com/RepriseOS/extensions
 Contributors:
 metacurb
 
-RepriseOS playback list insertion by lgreitis and brilliant-alien. Source: github.com/RepriseOS/repriseos, payload/play_next.c and payload/queue_selection.c. Used for adding tracks to the native playback list. GPL-3.0-only.
+Adding songs to the playback list is based on Play Next and Play Last by lgreitis and brilliant-alien.
 
 The licence texts are in the LICENSE file.
