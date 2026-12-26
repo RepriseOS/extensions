@@ -337,6 +337,7 @@ void GraphicsContext_CopyRect(void *to, void *from, const int32_t *source,
         }
 }
 
+#include "../picture_row.c"
 #include "../list_rows.c"
 #include "../menu_layout.c"
 #include "../menu_covers.c"
@@ -4151,9 +4152,11 @@ static void draw_bar(int width, int height)
     int32_t source[] = {0, 0, height, width};
     int32_t target[] = {BAR_MARGIN, BAR_MARGIN, height + BAR_MARGIN,
                         width + BAR_MARGIN};
+    static uint8_t bitmap[Bitmap_bytes], context[GraphicsContext_bytes + 4];
+    RV_FIELD(context, GraphicsContext_bitmap, void *) = bitmap;
     memset(bar_drawn, 0, sizeof bar_drawn);
     in_rounded_list = 1;
-    assert(copy_bar(host_player, host_power, source, target, NULL, 255, 0) == 0);
+    assert(copy_bar(context, context, source, target, NULL, 255, 0) == 0);
     in_rounded_list = 0;
 }
 
@@ -4202,6 +4205,56 @@ static void bar_shape_contracts(void)
     bar_radius = 0;
     int32_t rect[] = {0, 0, 23, 152};
     assert(copy_bar(host_player, host_power, rect, rect, NULL, 255, 0) == 0x600d);
+}
+
+/* Pixel_Mix for one channel over an opaque pixel. */
+static uint32_t apple_mix(uint32_t under, uint32_t top, uint32_t alpha)
+{
+    int d = (int)(under + (under > 127)), s = (int)(top + (top > 127));
+    int out = d + ((s - d) * (int)(alpha + (alpha > 127)) >> 8);
+    return (uint32_t)(out - (out > 127));
+}
+
+/* A corner pixel mixed without Apple's copy is the one Apple's copy draws. It
+ * keeps to the clip, and a pixel that is not opaque goes to Apple's copy. */
+static void bar_pixel_contracts(void)
+{
+    uint32_t picture[2], screen[2];
+    const int32_t rect[4] = {0, 0, 1, 2};
+    struct bar b = {.to = host_player,
+                    .from = host_power,
+                    .source = rect,
+                    .target = rect,
+                    .picture = (const uint8_t *)picture,
+                    .screen = (uint8_t *)screen,
+                    .picture_stride = 8,
+                    .screen_stride = 8,
+                    .bottom = 1,
+                    .right = 2};
+    for (uint32_t alpha = 1; alpha < 256; alpha++)
+        for (uint32_t i = 0; i < 256; i++) {
+            uint32_t j = i * 167 + alpha & 255, k = i * 59 + 3 * alpha & 255;
+            picture[1] = 0xff000000 | i << 16 | j << 8 | k;
+            screen[1] = 0xff000000 | j << 16 | k << 8 | i;
+            uint32_t want = 0xff000000 | apple_mix(j, i, alpha) << 16 |
+                            apple_mix(k, j, alpha) << 8 | apple_mix(i, k, alpha);
+            bar_pixel(&b, 0, 0, 1, alpha);
+            assert(screen[1] == want);
+        }
+    screen[0] = screen[1] = 0xff123456;
+    bar_pixel(&b, 0, 0, 1, 0);
+    b.right = 1;
+    bar_pixel(&b, 0, 0, 1, 255);
+    b.right = 2;
+    b.top = 1;
+    bar_pixel(&b, 0, 0, 0, 255);
+    assert(screen[0] == 0xff123456 && screen[1] == 0xff123456);
+    b.top = 0;
+    memset(bar_drawn, 0, sizeof bar_drawn);
+    bar_picture[0] = 200;
+    screen[0] = 0;
+    bar_pixel(&b, 0, 0, 0, 255);
+    assert(!screen[0] && bar_drawn[0][0] == 200);
 }
 
 /* Every changed constraint goes back to Apple's value, whatever shape was on
@@ -4308,8 +4361,22 @@ static void row_contracts(void)
     assert(children(view) == 0);
 }
 
+/* Pixel (x, y) of the small picture over `under`, from the strip's rows. */
+static uint32_t small_pixel(int x, int y, uint32_t under)
+{
+    int k = y % STRIP_SMALL, at = x * STRIP / STRIP_SMALL;
+    const uint32_t *above = strip + k * PICTURE, *below = above + PICTURE;
+    uint32_t down = 224 - (uint32_t)k * 64,
+             along = 224 - (uint32_t)(x % STRIP_SMALL) * 64;
+    uint32_t color = mix(mix(above[at], below[at], down),
+                         mix(above[at + 1], below[at + 1], down), along);
+    unsigned covered =
+        corners_coverage(x, y, PICTURE_SMALL, PICTURE_SMALL, picture_radius);
+    return (covered < 255 ? mix(color, under, covered) : color) | 0xff000000;
+}
+
 /* A picture changes only pixels inside the clip, whatever edge cuts it, and
- * those are the same as without one. */
+ * those have the colours of small_pixel. */
 static void picture_clip_contracts(void)
 {
     enum { W = 60, H = 60, LEFT = 8, TOP = 7, SIDE = PICTURE_SMALL };
@@ -4318,7 +4385,7 @@ static void picture_clip_contracts(void)
         {0, 0, H, W},  {20, 0, H, W},    {0, 21, H, W},        {0, 0, 30, W},
         {0, 0, H, 31}, {19, 22, 34, 40}, {TOP - 1, 0, TOP, W}, {0, LEFT + SIDE, H, W},
     };
-    static uint32_t rows[STRIP * PICTURE], whole[H][W], cut[H][W];
+    static uint32_t rows[STRIP * PICTURE], cut[H][W];
     for (unsigned i = 0; i < RV_COUNT(rows); i++)
         rows[i] = 0xff000000 | i * 0x010305;
     strip = rows;
@@ -4329,20 +4396,18 @@ static void picture_clip_contracts(void)
                 cut[i / W][i % W] = 0xff808080;
             for (int i = 0; i < STRIPS; i++)
                 draw_strip((uint8_t *)cut, W * 4, clip, LEFT, TOP, i * STRIP_SMALL);
-            if (!c)
-                memcpy(whole, cut, sizeof whole);
             for (int y = 0; y < H; y++)
                 for (int x = 0; x < W; x++) {
                     int px = x - LEFT, py = y - TOP;
                     int drawn_here = y >= clip[0] && x >= clip[1] && y < clip[2] &&
                                      x < clip[3] && px >= 0 && px < SIDE && py >= 0 &&
                                      py < SIDE;
-                    assert(cut[y][x] == (drawn_here ? whole[y][x] : 0xff808080));
+                    assert(cut[y][x] ==
+                           (drawn_here ? small_pixel(px, py, 0xff808080) : 0xff808080));
                     if (drawn_here &&
                         !corners_coverage(px, py, SIDE, SIDE, picture_radius))
                         assert(cut[y][x] == 0xff808080);
                 }
-            assert(c || whole[TOP + SIDE / 2][LEFT + SIDE / 2] != 0xff808080);
         }
     picture_radius = 0;
     strip = NULL;
@@ -4460,6 +4525,7 @@ int main(void)
     layout_contracts();
     puts("PASS: Menu Layout");
     bar_shape_contracts();
+    bar_pixel_contracts();
     row_contracts();
     picture_clip_contracts();
     bar_choice_contracts();

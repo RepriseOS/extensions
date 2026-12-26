@@ -18,6 +18,7 @@
 #include "corner.h"
 #include "ext.h"
 #include "osos-2.0.5.h"
+#include "picture_row.h"
 #include "rv_libc.h"
 #include "rv_sites.h"
 #include "rv_ui.h"
@@ -288,10 +289,114 @@ static void copy(void *to, void *from, int source_top, const int32_t *source,
     GraphicsContext_CopyRect(to, from, s, t, alpha, NULL);
 }
 
+/* `weight` of 256 parts `a`, the rest `b`. */
+static uint32_t mix(uint32_t a, uint32_t b, uint32_t weight)
+{
+    uint32_t rest = 256 - weight;
+    uint32_t rb = ((a & 0xff00ff) * weight + (b & 0xff00ff) * rest) >> 8;
+    uint32_t ag = ((a >> 8) & 0xff00ff) * weight + ((b >> 8) & 0xff00ff) * rest;
+    return (rb & 0xff00ff) | (ag & 0xff00ff00);
+}
+
+/* The corner pixels of a bar's curve, worked out once per radius. The bar's first
+ * and last row are its light and dark line. They follow the corners: a pixel takes
+ * the line's colour as far as the pixel outside it is uncovered. */
+static struct bar_curve {
+    int radius;
+    uint8_t width[RVT_SELECTION_RADIUS_MAX]; /* corner pixels in each row */
+
+    struct {
+        uint8_t under, line; /* parts of 255 of the bar, then of the line over it */
+    } at[RVT_SELECTION_RADIUS_MAX][RVT_SELECTION_RADIUS_MAX];
+} bar_curve;
+
+static void set_bar_curve(int r)
+{
+    if (bar_curve.radius == r)
+        return;
+    bar_curve.radius = r;
+    for (int y = 0; y < r; y++) {
+        int x = 0;
+        for (; x < r && corner_coverage(x, y ? y - 1 : 0, r) < 255; x++) {
+            int outside = y ? (int)corner_coverage(x, y - 1, r) : 0;
+            int line = (int)corner_coverage(x, y, r) - outside;
+            bar_curve.at[y][x].line = (uint8_t)line;
+            bar_curve.at[y][x].under =
+                (uint8_t)(outside ? 255 * outside / (255 - line) : 0);
+        }
+        bar_curve.width[y] = (uint8_t)x;
+    }
+}
+
+/* What copy_bar draws from and to. */
+struct bar {
+    void *to, *from;
+    const int32_t *source, *target;
+    const uint8_t *picture; /* at the source's corner; NULL: only by Apple's copy */
+    uint8_t *screen;        /* at the target's corner */
+    uint32_t picture_stride, screen_stride;
+    int top, left, bottom, right; /* of the clip, from the target's corner */
+};
+
+static const uint8_t *pixels_of(const void *context, uint32_t *stride)
+{
+    const uint8_t *bitmap = RV_FIELD(context, GraphicsContext_bitmap, const uint8_t *);
+    *stride = RV_FIELD(bitmap, Bitmap_stride, uint32_t);
+    return RV_FIELD(bitmap, Bitmap_format, uint16_t) == BMapFormat_BGRA8888
+               ? RV_FIELD(bitmap, Bitmap_pixels, const uint8_t *)
+               : NULL;
+}
+
+static void find_pixels(struct bar *b)
+{
+    const uint8_t *picture = pixels_of(b->from, &b->picture_stride);
+    const uint8_t *screen = pixels_of(b->to, &b->screen_stride);
+    if (!picture || !screen)
+        return;
+    int y = b->target[0] + RV_FIELD(b->to, GraphicsContext_origin_y, int32_t);
+    int x = b->target[1] + RV_FIELD(b->to, GraphicsContext_origin_x, int32_t);
+    b->top = RV_FIELD(b->to, GraphicsContext_clip_top, int32_t) - y;
+    b->left = RV_FIELD(b->to, GraphicsContext_clip_left, int32_t) - x;
+    b->bottom = RV_FIELD(b->to, GraphicsContext_clip_bottom, int32_t) - y;
+    b->right = RV_FIELD(b->to, GraphicsContext_clip_right, int32_t) - x;
+    b->screen = (uint8_t *)screen + y * (int32_t)b->screen_stride + x * 4;
+    b->picture =
+        picture +
+        (b->source[0] + RV_FIELD(b->from, GraphicsContext_origin_y, int32_t)) *
+            (int32_t)b->picture_stride +
+        (b->source[1] + RV_FIELD(b->from, GraphicsContext_origin_x, int32_t)) * 4;
+}
+
+/* One pixel of the bar. Apple's copy sets up a rectangle for each call, so an
+ * opaque pixel on an opaque one is mixed here, with the result of its Pixel_Mix:
+ * there a channel above 127 counts one more. */
+static void bar_pixel(const struct bar *b, int from_row, int row, int x, unsigned alpha)
+{
+    if (!alpha)
+        return;
+    if (b->picture) {
+        if (row < b->top || row >= b->bottom || x < b->left || x >= b->right)
+            return;
+        uint32_t color = ((const uint32_t *)(b->picture + (uint32_t)from_row *
+                                                              b->picture_stride))[x];
+        uint32_t *out = (uint32_t *)(b->screen + row * (int32_t)b->screen_stride) + x;
+        if (color >> 24 == 255 && *out >> 24 == 255) {
+            uint32_t weight = alpha + (alpha >> 7), result = 0xff;
+            for (int shift = 16; shift >= 0; shift -= 8) {
+                uint32_t s = color >> shift & 0xff, d = *out >> shift & 0xff;
+                uint32_t sum =
+                    ((s + (s >> 7)) * weight + (d + (d >> 7)) * (256 - weight)) >> 8;
+                result = result << 8 | (sum - (sum > 127));
+            }
+            *out = result;
+            return;
+        }
+    }
+    copy(b->to, b->from, from_row, b->source, b->target, row, x, row + 1, x + 1, alpha);
+}
+
 /* The bar from its cached picture. A row a pixel higher than the others leaves
- * that pixel empty below the bar. The picture's first and last row are its
- * light and dark line. They follow the corners: a pixel takes the line's colour
- * as far as the pixel outside it is uncovered. */
+ * that pixel empty below the bar. */
 static uint32_t copy_bar(void *to, void *from, const int32_t *source,
                          const int32_t *target, const void *next, uint32_t alpha,
                          uint32_t mask)
@@ -308,39 +413,24 @@ static uint32_t copy_bar(void *to, void *from, const int32_t *source,
     r = r > width / 2 ? width / 2 : r;
     copy(to, from, r, source, target, r, 0, half, width, 255);
     copy(to, from, half + spare, source, target, half, 0, bar - r, width, 255);
+    set_bar_curve(r);
+    struct bar b = {.to = to, .from = from, .source = source, .target = target};
+    find_pixels(&b);
     for (int y = 0; y < r; y++) {
-        int in = 0;
-        while (in < r && corner_coverage(in, y ? y - 1 : 0, r) < 255)
-            in++;
+        int in = bar_curve.width[y];
         for (int low = 0; low < 2; low++) {
             int row = low ? bar - 1 - y : y;
             int from_row = low ? row + spare : row, line_row = low ? height - 1 : 0;
             copy(to, from, from_row, source, target, row, in, row + 1, width - in, 255);
-            for (int x = 0; x < in; x++) {
-                int covered = (int)corner_coverage(x, y, r);
-                int outside = y ? (int)corner_coverage(x, y - 1, r) : 0;
-                int line = covered - outside;
-                int under = outside ? 255 * outside / (255 - line) : 0;
+            for (int x = 0; x < in; x++)
                 for (int side = 0; side < 2; side++) {
                     int at = side ? width - 1 - x : x;
-                    copy(to, from, from_row, source, target, row, at, row + 1, at + 1,
-                         (unsigned)under);
-                    copy(to, from, line_row, source, target, row, at, row + 1, at + 1,
-                         (unsigned)line);
+                    bar_pixel(&b, from_row, row, at, bar_curve.at[y][x].under);
+                    bar_pixel(&b, line_row, row, at, bar_curve.at[y][x].line);
                 }
-            }
         }
     }
     return 0;
-}
-
-/* `weight` of 256 parts `a`, the rest `b`. */
-static uint32_t mix(uint32_t a, uint32_t b, uint32_t weight)
-{
-    uint32_t rest = 256 - weight;
-    uint32_t rb = ((a & 0xff00ff) * weight + (b & 0xff00ff) * rest) >> 8;
-    uint32_t ag = ((a >> 8) & 0xff00ff) * weight + ((b >> 8) & 0xff00ff) * rest;
-    return (rb & 0xff00ff) | (ag & 0xff00ff00);
 }
 
 enum { STRIP = 5, STRIPS = PICTURE / STRIP, STRIP_SMALL = PICTURE_SMALL / STRIPS };
@@ -362,6 +452,35 @@ static void fill_strip(const uint8_t *pixels, uint32_t stride, int x, int y,
     }
 }
 
+/* The coverage of a picture's corner, worked out once per radius. */
+static struct {
+    int radius;
+    uint8_t at[RVT_ARTWORK_RADIUS_MAX][RVT_ARTWORK_RADIUS_MAX];
+} picture_curve;
+
+static void set_picture_curve(int r)
+{
+    if (picture_curve.radius == r)
+        return;
+    picture_curve.radius = r;
+    for (int y = 0; y < r; y++)
+        for (int x = 0; x < r; x++)
+            picture_curve.at[y][x] = (uint8_t)corner_coverage(x, y, r);
+}
+
+/* Rounds a row's ends over what is on the screen. */
+static void round_ends(uint32_t *row, const uint32_t *screen, const uint8_t *covered,
+                       int first, int end)
+{
+    for (int i = 0; i < picture_curve.radius && covered[i] < 255; i++) {
+        int ends[] = {i, PICTURE_SMALL - 1 - i};
+        for (unsigned k = 0; k < RV_COUNT(ends); k++)
+            if (ends[k] >= first && ends[k] < end)
+                row[ends[k]] =
+                    mix(row[ends[k]], screen[ends[k]], covered[i]) | 0xff000000;
+    }
+}
+
 /* One strip of the picture inside `clip`: its five rows become four, and each
  * pixel lies between two of the picture's. (left, top) is the picture's corner
  * and `first` the strip's first row in it. */
@@ -370,23 +489,24 @@ static void draw_strip(uint8_t *pixels, uint32_t stride, const int32_t *clip, in
 {
     enum { SIDE = PICTURE_SMALL };
 
+    int begin = clip[1] > left ? clip[1] - left : 0;
+    int end = clip[3] < left + SIDE ? clip[3] - left : SIDE;
+
+    if (begin >= end)
+        return;
+    set_picture_curve(picture_radius);
     for (int k = 0; k < STRIP_SMALL; k++) {
         int y = first + k;
         if (top + y < clip[0] || top + y >= clip[2])
             continue;
-        const uint32_t *above = strip + k * PICTURE, *below = above + PICTURE;
+        const uint32_t *above = strip + k * PICTURE;
         uint32_t *out = (uint32_t *)(pixels + (uint32_t)(top + y) * stride) + left;
-        for (int x = 0; x < SIDE; x++) {
-            if (left + x < clip[1] || left + x >= clip[3])
-                continue;
-            int at = x * STRIP / STRIP_SMALL;
-            uint32_t down = 224 - (uint32_t)k * 64,
-                     along = 224 - (uint32_t)(x % STRIP_SMALL) * 64;
-            uint32_t color = mix(mix(above[at], below[at], down),
-                                 mix(above[at + 1], below[at + 1], down), along);
-            unsigned covered = corners_coverage(x, y, SIDE, SIDE, picture_radius);
-            out[x] = (covered < 255 ? mix(color, out[x], covered) : color) | 0xff000000;
-        }
+        uint32_t row[SIDE];
+        picture_row(row, above, above + PICTURE, (unsigned)k);
+        int edge = y < SIDE / 2 ? y : SIDE - 1 - y;
+        if (edge < picture_radius)
+            round_ends(row, out, picture_curve.at[edge], begin, end);
+        memcpy(out + begin, row + begin, (uint32_t)(end - begin) * sizeof *row);
     }
 }
 
