@@ -9,11 +9,6 @@ struct contrast_text {
     uint16_t count, index;
 };
 
-struct accent_art {
-    uint16_t index;
-    uint8_t role;
-};
-
 /* catalog_offsets[i] is bitmap i's offset from the bank base, word aligned,
  * with the padding that follows it in the low two bits; the last entry ends
  * the bank. */
@@ -44,16 +39,6 @@ uint8_t *catalog_data(uint32_t index)
 uint32_t catalog_size(uint32_t index)
 {
     return offset_of(index + 1) - offset_of(index) - (catalog_offsets[index] & 3u);
-}
-
-uint32_t catalog_crc(uint32_t index)
-{
-    return catalog_crcs[index];
-}
-
-uint32_t catalog_file_offset(uint32_t index)
-{
-    return CATALOG_FILE_OFFSET + offset_of(index);
 }
 
 /* A BMap: the header's format, stride, depth and bounds, then its data length
@@ -208,15 +193,6 @@ uint32_t catalog_field_center(void)
 uint32_t catalog_calendar_cell(unsigned place)
 {
     return calendar_cells[place < CALENDAR_CELLS ? place : 0];
-}
-
-int catalog_accent_art(uint32_t i, uint32_t *index, uint8_t *role)
-{
-    if (i >= sizeof accent_art / sizeof *accent_art)
-        return 0;
-    *index = accent_art[i].index;
-    *role = accent_art[i].role;
-    return 1;
 }
 
 int catalog_contrast_text(uint32_t view)

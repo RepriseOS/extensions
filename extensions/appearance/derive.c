@@ -50,7 +50,7 @@ static void set_index(const struct layout *b, uint8_t *rows, uint32_t x, uint32_
 }
 
 /* The pair whose `from` is `k`, or NULL. */
-static const uint8_t *lookup(const uint8_t *table, uint32_t count, uint32_t k)
+static const uint8_t *find_pair(const uint8_t *table, uint32_t count, uint32_t k)
 {
     uint32_t low = 0, high = count;
     while (low < high) {
@@ -63,6 +63,24 @@ static const uint8_t *lookup(const uint8_t *table, uint32_t count, uint32_t k)
             high = mid;
     }
     return NULL;
+}
+
+/* find_pair with the last answer kept: neighbouring pixels often match. */
+struct last_pair {
+    const uint8_t *to;
+    uint32_t key;
+    int known;
+};
+
+static inline const uint8_t *lookup(const uint8_t *table, uint32_t count, uint32_t k,
+                                    struct last_pair *last)
+{
+    if (!last->known || last->key != k) {
+        last->to = find_pair(table, count, k);
+        last->key = k;
+        last->known = 1;
+    }
+    return last->to;
 }
 
 static int exact_565(const uint8_t *rgba)
@@ -85,25 +103,26 @@ int derive_recolor(uint32_t asset, const struct layout *b, const uint8_t *table,
     if (b->colors) {
         uint8_t *entry = data + b->start;
         for (uint32_t i = 0; i < b->colors; i++, entry += 4) {
-            const uint8_t *to = lookup(table, count, key_bgra(entry));
+            const uint8_t *to = find_pair(table, count, key_bgra(entry));
             if (to)
                 entry[0] = to[2], entry[1] = to[1], entry[2] = to[0], entry[3] = to[3];
         }
         return 1;
     }
     uint8_t *row = data + b->pixels;
+    struct last_pair last = {0};
     for (uint32_t y = 0; y < b->height; y++, row += b->stride)
         for (uint32_t x = 0; x < b->width; x++) {
             if (is_565(b)) {
                 uint8_t *p = row + x * 2;
-                const uint8_t *to = lookup(table, count, key_565(le16(p)));
+                const uint8_t *to = lookup(table, count, key_565(le16(p)), &last);
                 if (to) {
                     uint32_t w = rgb565_pack(to);
                     p[0] = (uint8_t)w, p[1] = (uint8_t)(w >> 8);
                 }
             } else {
                 uint8_t *p = row + x * 4;
-                const uint8_t *to = lookup(table, count, key_bgra(p));
+                const uint8_t *to = lookup(table, count, key_bgra(p), &last);
                 if (to)
                     p[0] = to[2], p[1] = to[1], p[2] = to[0], p[3] = to[3];
             }
@@ -203,13 +222,20 @@ int derive_relight(uint32_t asset, const struct layout *b, const int32_t *p,
      * neighbour. Pruning in place is safe because only full pixels count as
      * neighbours and pruning never creates one. */
     for (uint32_t y = 0; y < h; y++) {
-        const uint8_t *bg = palette + index_at(b, rows, 0, y) * 4;
+        uint32_t last = index_at(b, rows, 0, y);
+        const uint8_t *bg = palette + last * 4;
+        uint8_t covered = 0; /* the background's own; p[DEAD] is not negative */
         for (uint32_t x = 0; x < w; x++) {
-            int32_t o = offset_from(palette + index_at(b, rows, x, y) * 4, bg);
-            t[y * w + x] =
-                (uint8_t)(o <= p[DEAD] ? 0
-                          : o >= p[K]  ? FULL
-                                       : divide((uint32_t)(o - p[DEAD]) * FULL, range));
+            uint32_t index = index_at(b, rows, x, y);
+            if (index != last) {
+                int32_t o = offset_from(palette + index * 4, bg);
+                covered = (uint8_t)(o <= p[DEAD] ? 0
+                                    : o >= p[K] ? FULL
+                                                : divide((uint32_t)(o - p[DEAD]) * FULL,
+                                                         range));
+                last = index;
+            }
+            t[y * w + x] = covered;
         }
     }
     for (uint32_t y = 0; y < h; y++)
@@ -230,18 +256,27 @@ int derive_relight(uint32_t asset, const struct layout *b, const int32_t *p,
     /* The grays overwrite the coverage in place; the palette is read here and
      * rewritten only after this pass. */
     for (uint32_t y = 0; y < h; y++) {
-        const uint8_t *bg = palette + index_at(b, rows, 0, y) * 4;
+        uint32_t last = index_at(b, rows, 0, y), last_covered = FULL + 1;
+        const uint8_t *bg = palette + last * 4;
+        uint8_t gray = 0;
         int32_t bgd = p[BG_BASE] + (luma(bg) * ONE - p[BG_REF]) * p[BG_SLOPE] / ONE;
         bgd = clamp(bgd, p[BG_LO], p[BG_HI]);
         for (uint32_t x = 0; x < w; x++) {
-            const uint8_t *c = palette + index_at(b, rows, x, y) * 4;
+            uint32_t index = index_at(b, rows, x, y), covered = t[y * w + x];
+            if (index == last && covered == last_covered) {
+                t[y * w + x] = gray;
+                continue;
+            }
+            last = index;
+            last_covered = covered;
+            const uint8_t *c = palette + index * 4;
             int32_t icon =
                 p[ICON_BASE] + p[ICON_LUMA] * luma(c) + p[ICON_ROW] * (int32_t)y;
             icon = clamp(icon, p[ICON_LO], p[ICON_HI]);
             int32_t mixed =
-                bgd + (int32_t)divide((uint32_t)(icon - bgd) * t[y * w + x] + FULL / 2,
+                bgd + (int32_t)divide((uint32_t)(icon - bgd) * covered + FULL / 2,
                                       reciprocal(FULL));
-            t[y * w + x] = (uint8_t)((mixed + ONE / 2) >> 8);
+            t[y * w + x] = gray = (uint8_t)((mixed + ONE / 2) >> 8);
         }
     }
     memset(map, 0, GRAY_MAP);

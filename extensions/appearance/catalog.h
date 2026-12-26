@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 /* The firmware's bitmap bank: Apple's BMaps lie one after another in RAM,
- * word aligned, in catalog order. The catalog (catalog.inc, generated from the
- * themes directory's osos-2.0.5.json) gives each bitmap's offset in the bank
- * and its stock checksum, and names the ones the extension treats specially. */
+ * word aligned, in catalog order. The catalog (catalog.inc and
+ * catalog_switch.inc, generated from the themes directory's osos-2.0.5.json)
+ * gives each bitmap's offset in the bank and its stock checksum, and names the
+ * ones the extension treats specially. */
 
 #ifndef CATALOG_H
 #define CATALOG_H
@@ -30,9 +31,9 @@ uint32_t catalog_count(void);
 const uint8_t *catalog_fingerprint(void);
 uint8_t *catalog_data(uint32_t index);
 uint32_t catalog_size(uint32_t index);
-/* The low 16 bits of the stock bytes' CRC-32. */
+/* The low 16 bits of the stock bytes' CRC-32. In the switch module. */
 uint32_t catalog_crc(uint32_t index);
-/* The offset of a bitmap's bytes in the firmware file. */
+/* The offset of a bitmap's bytes in the firmware file. In the switch module. */
 uint32_t catalog_file_offset(uint32_t index);
 /* 0 for an index past the catalog or a header that does not describe the
  * bitmap's bytes. */
@@ -69,7 +70,8 @@ enum calendar_place {
 
 /* The bitmap of a cell place, below CALENDAR_CELLS. */
 uint32_t catalog_calendar_cell(unsigned place);
-/* Stock blue art that follows the accent: entry i's index and role; 0 past the end. */
+/* Stock blue art that follows the accent: entry i's index and role; 0 past the
+ * end. In the switch module. */
 int catalog_accent_art(uint32_t i, uint32_t *index, uint8_t *role);
 
 /* Accent art roles past the rvt roles. ACCENT_HUE art takes the hue of

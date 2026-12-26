@@ -85,6 +85,8 @@ uint8_t Palette_White[4] = {255, 255, 255, 255};
 #include "../theme.c"
 #include "../theme_picker.c"
 #include "../tint.c"
+#include "../accent_art.c"
+#include "../switch_catalog.c"
 #include "../derive.c"
 #include "../pack.c"
 #include "../stock.c"
@@ -806,21 +808,25 @@ int rv_asset_set_provider(rv_extension_handle s, const struct rv_asset_provider 
 
 static const struct main_service host_service = {
     .state = &look_state,
-    .crc32_update = crc32_update,
     .catalog_count = catalog_count,
     .catalog_fingerprint = catalog_fingerprint,
     .catalog_data = catalog_data,
     .catalog_size = catalog_size,
-    .catalog_crc = catalog_crc,
-    .catalog_file_offset = catalog_file_offset,
     .catalog_layout = catalog_layout,
+    .catalog_argb = catalog_argb,
+    .catalog_calendar_cell = catalog_calendar_cell,
     .style_set = style_set,
     .style_reset = style_reset,
     .style_set_dark = style_set_dark,
     .style_set_accent = style_set_accent,
     .tint_refresh = tint_refresh,
-    .tint_accent_art = tint_accent_art,
-    .lz_decode = lz_decode,
+    .style_color = style_color,
+    .style_dark = style_dark,
+    .style_from_theme = style_from_theme,
+    .style_mono = style_mono,
+    .style_accent_art_active = style_accent_art_active,
+    .color_mix = color_mix,
+    .tint_each_pixel = tint_each_pixel,
     .assets_reserve = assets_reserve,
     .assets_commit = assets_commit,
     .assets_drop = assets_drop,
@@ -4583,9 +4589,12 @@ static void draw_bar(int width, int height)
     static uint8_t bitmap[Bitmap_bytes], context[GraphicsContext_bytes + 4];
     RV_FIELD(context, GraphicsContext_bitmap, void *) = bitmap;
     memset(bar_drawn, 0, sizeof bar_drawn);
+    static struct rounded state;
+    rounded = &state;
     in_rounded_list = 1;
     assert(copy_bar(context, context, source, target, NULL, 255, 0) == 0);
     in_rounded_list = 0;
+    rounded = NULL;
 }
 
 /* The bar covers what its curve says, is the same on both sides, stays inside
@@ -4793,7 +4802,7 @@ static void row_contracts(void)
 static uint32_t small_pixel(int x, int y, uint32_t under)
 {
     int k = y % STRIP_SMALL, at = x * STRIP / STRIP_SMALL;
-    const uint32_t *above = strip + k * PICTURE, *below = above + PICTURE;
+    const uint32_t *above = rounded->strip + k * PICTURE, *below = above + PICTURE;
     uint32_t down = 224 - (uint32_t)k * 64,
              along = 224 - (uint32_t)(x % STRIP_SMALL) * 64;
     uint32_t color = mix(mix(above[at], below[at], down),
@@ -4813,10 +4822,11 @@ static void picture_clip_contracts(void)
         {0, 0, H, W},  {20, 0, H, W},    {0, 21, H, W},        {0, 0, 30, W},
         {0, 0, H, 31}, {19, 22, 34, 40}, {TOP - 1, 0, TOP, W}, {0, LEFT + SIDE, H, W},
     };
-    static uint32_t rows[STRIP * PICTURE], cut[H][W];
-    for (unsigned i = 0; i < RV_COUNT(rows); i++)
-        rows[i] = 0xff000000 | i * 0x010305;
-    strip = rows;
+    static uint32_t cut[H][W];
+    static struct rounded state;
+    rounded = &state;
+    for (unsigned i = 0; i < RV_COUNT(state.strip); i++)
+        state.strip[i] = 0xff000000 | i * 0x010305;
     for (picture_radius = 0; picture_radius <= RVT_ARTWORK_RADIUS_MAX; picture_radius++)
         for (unsigned c = 0; c < RV_COUNT(clips); c++) {
             const int32_t *clip = clips[c];
@@ -4838,7 +4848,7 @@ static void picture_clip_contracts(void)
                 }
         }
     picture_radius = 0;
-    strip = NULL;
+    rounded = NULL;
 }
 
 /* What the row and a theme ask for, and what stays after a hook that fails. */
@@ -4901,7 +4911,7 @@ static void bar_choice_contracts(void)
     list_rows_set(BAR_SQUARE);
     list_rows_follow();
     assert(!bar_radius && !picture_radius && binds == before && !shape_radius &&
-           !strip);
+           !rounded);
     style_reset();
 
     list_rows_set(BAR_PILL);
@@ -4912,13 +4922,14 @@ static void bar_choice_contracts(void)
     list_rows_follow();
     assert(bar_radius == 11);
     list_rows_restore();
-    assert(!bar_radius && binds == before && !strip);
+    assert(!bar_radius && binds == before && !rounded);
 
     /* Another extension holds the shape: Apple's rows, without its padding. */
     shape_radius = 11;
     shape_held = 1;
     list_rows_follow();
-    assert(!bar_radius && !picture_radius && !text_inset && binds == before && !strip);
+    assert(!bar_radius && !picture_radius && !text_inset && binds == before &&
+           !rounded);
     shape_radius = shape_held = 0;
     list_rows_set(BAR_THEME);
 }

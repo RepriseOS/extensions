@@ -1,9 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 /* The RVT_LZ stream of a pixels record or an extension bitmap, read from the
- * file in stack-sized pieces and decoded straight into its destination. In
- * the main module, so the asset provider has it while the switch module is
- * unloaded; the switch module calls it through main_service. */
+ * file in stack-sized pieces and decoded straight into its destination, by the
+ * switch module. */
 
 #ifndef LZ_H
 #define LZ_H

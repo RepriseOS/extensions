@@ -16,22 +16,29 @@
 
 struct main_service {
     struct look_state *state;
-    uint32_t (*crc32_update)(uint32_t crc, const void *data, uint32_t size);
     uint32_t (*catalog_count)(void);
     const uint8_t *(*catalog_fingerprint)(void);
     uint8_t *(*catalog_data)(uint32_t index);
     uint32_t (*catalog_size)(uint32_t index);
-    uint32_t (*catalog_crc)(uint32_t index);
-    uint32_t (*catalog_file_offset)(uint32_t index);
     int (*catalog_layout)(uint32_t index, struct layout *b);
+    uint8_t *(*catalog_argb)(uint32_t index, uint32_t *width, uint32_t *height,
+                             uint32_t *stride);
+    uint32_t (*catalog_calendar_cell)(unsigned place);
     void (*style_set)(const uint8_t *prefix, int theme);
     void (*style_reset)(void);
     void (*style_set_dark)(int dark);
     void (*style_set_accent)(unsigned accent);
     void (*tint_refresh)(void);
-    void (*tint_accent_art)(const uint32_t *skip, uint32_t *touched);
-    int (*lz_decode)(struct rv_file *file, uint32_t stream_bytes, uint8_t *out,
-                     uint32_t bytes, uint32_t *crc);
+    const uint8_t *(*style_color)(enum rvt_role role);
+    int (*style_dark)(void);
+    int (*style_from_theme)(void);
+    int (*style_mono)(void);
+    int (*style_accent_art_active)(void);
+    void (*color_mix)(uint8_t out[4], const uint8_t *from, const uint8_t *to,
+                      unsigned weight);
+    void (*tint_each_pixel)(uint32_t index,
+                            void (*fn)(uint8_t *bgra, const uint8_t *color),
+                            const uint8_t *color);
     struct asset_entry *(*assets_reserve)(uint32_t count);
     void (*assets_commit)(void);
     void (*assets_drop)(void);
