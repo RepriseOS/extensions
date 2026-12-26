@@ -145,10 +145,11 @@ class StyleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "rendering flags"):
             style.encode(colors, 16, palettes, {})
         for radii in (
-            style.radii(12, None, 0),
-            style.radii(6, 23, 0),
-            style.radii(0, 4, 0),
-            style.radii(0, None, 65),
+            style.radii(12, 0, None, 0),
+            style.radii(0, 15, None, 0),
+            style.radii(6, 0, 23, 0),
+            style.radii(0, 7, 4, 0),
+            style.radii(0, 0, None, 65),
         ):
             with self.subTest(radii), self.assertRaisesRegex(ValueError, "radii"):
                 style.encode(colors, radii, palettes, {})

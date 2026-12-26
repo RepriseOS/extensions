@@ -214,6 +214,7 @@ class ThemeTests(unittest.TestCase):
             "light.rendering.flat_selection: expected true or false": "[light.rendering]\nflat_selection = 1\n",
             "light.rendering.covers: unknown key; known: cover_radius, flat_icons": "[light.rendering]\ncovers = true\n",
             "light.rendering.selection_bar_radius: expected a whole number from 0 to 11": "[light.rendering]\nselection_bar_radius = 12\n",
+            "light.rendering.playback_bar_radius: expected a whole number from 0 to 14": "[light.rendering]\nplayback_bar_radius = 15\n",
             "light.rendering.list_artwork_radius: expected a whole number from 0 to 22": "[light.rendering]\nlist_artwork_radius = true\n",
             "light.rendering.list_artwork_radius: needs selection_bar_radius above 0": "[light.rendering]\nlist_artwork_radius = 4\n",
             "light.rendering.cover_radius: expected a whole number from 0 to 64": "[light.rendering]\ncover_radius = 65\n",
@@ -226,15 +227,16 @@ class ThemeTests(unittest.TestCase):
     def test_corner_radii(self):
         build = self.compile(
             "[light.rendering]\nselection_bar_radius = 11\nlist_artwork_radius = 0\n"
-            "cover_radius = 64\n"
+            "cover_radius = 64\nplayback_bar_radius = 14\n"
             "[dark.rendering]\nselection_bar_radius = 6\n"
         )
         self.assertEqual(
-            self.pack(build)["radii"], {"selection": 11, "artwork": 0, "cover": 64}
+            self.pack(build)["radii"],
+            {"selection": 11, "playback": 14, "artwork": 0, "cover": 64},
         )
         self.assertEqual(
             self.pack(build, "dark")["radii"],
-            {"selection": 6, "artwork": None, "cover": 0},
+            {"selection": 6, "playback": 0, "artwork": None, "cover": 0},
         )
 
     # Tints

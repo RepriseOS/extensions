@@ -44,6 +44,9 @@ enum {
 const rv_text_id selection_bar_labels[BARS] = {
     RV_TEXT(theme), RV_TEXT(selection_bar, square), RV_TEXT(selection_bar, rounded),
     RV_TEXT(selection_bar, pill)};
+const rv_text_id selection_bar_captions[BARS] = {
+    RV_TEXT(covers, use_theme_default), RV_TEXT(selection_bar, places),
+    RV_TEXT(selection_bar, places), RV_TEXT(selection_bar, places)};
 
 static int bar_choice;      /* the setting */
 static int bar_radius;      /* on the screen; 0 is Apple's bar */

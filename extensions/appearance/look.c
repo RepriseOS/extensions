@@ -9,6 +9,7 @@
 #include "fonts.h"
 #include "latch.h"
 #include "list_rows.h"
+#include "playback_bar.h"
 #include "menu_layout.h"
 #include "render.h"
 #include "rv_libc.h"
@@ -336,6 +337,7 @@ void look_follow(enum follow_cause cause)
     }
     menu_layout_follow();
     list_rows_follow();
+    playback_bar_follow();
     cover_corners_follow();
     menu_covers_follow(cause);
 }

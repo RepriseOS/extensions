@@ -44,10 +44,12 @@ RENDERING = {
 }
 # Rendering keys that are a corner radius in pixels, and the largest one.
 BAR_RADIUS = "selection_bar_radius"
+PLAYBACK_RADIUS = "playback_bar_radius"
 ARTWORK_RADIUS = "list_artwork_radius"
 COVER_RADIUS = "cover_radius"
 RADII = {
     BAR_RADIUS: rvtfile.SELECTION_RADIUS_MAX,
+    PLAYBACK_RADIUS: rvtfile.PLAYBACK_RADIUS_MAX,
     ARTWORK_RADIUS: rvtfile.ARTWORK_RADIUS_MAX,
     COVER_RADIUS: rvtfile.COVER_RADIUS_MAX,
 }
@@ -495,9 +497,10 @@ def template(identifier: str, name: str) -> str:
             "#                          # replace lose their reflection",
             "# full_width_menus = false # true: menus without a preview",
             "# selection_bar_radius = 0 # corners of the selection bar in pixels",
+            "# playback_bar_radius = 0  # corners of the bar in Now Playing",
             "# list_artwork_radius = 0  # corners of the pictures in tall list",
-            "#                          # rows, needs a round bar; left out,",
-            "#                          # they follow the bar",
+            "#                          # rows, needs selection_bar_radius; left",
+            "#                          # out, they follow the selection bar",
             "# cover_radius = 0         # corners of the covers in Now Playing",
             "#                          # and Cover Flow",
             "",

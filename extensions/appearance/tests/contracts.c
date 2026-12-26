@@ -353,6 +353,17 @@ void GraphicsContext_CopyRect(void *to, void *from, const int32_t *source,
 
 #include "../picture_row.c"
 #include "../list_rows.c"
+
+/* Tested in tests/playback_bar.c. */
+void playback_bar_set(int value)
+{
+    (void)value;
+}
+
+void playback_bar_follow(void)
+{
+}
+
 #include "../menu_layout.c"
 #include "../menu_covers.c"
 
@@ -4853,19 +4864,27 @@ static void bar_choice_contracts(void)
     prefix_custom(prefix, roles, 0, 0, NULL);
     prefix[RVT_STYLE_ARTWORK_RADIUS] = 5; /* round pictures need a round bar */
     assert(!style_valid(prefix, RVT_CATALOG_MAX));
-    prefix[RVT_STYLE_SELECTION_RADIUS] = 12;
+    prefix[RVT_STYLE_BAR_RADII] = 12;
     assert(!style_valid(prefix, RVT_CATALOG_MAX));
-    prefix[RVT_STYLE_SELECTION_RADIUS] = 11;
+    prefix[RVT_STYLE_BAR_RADII] = 11;
     assert(style_valid(prefix, RVT_CATALOG_MAX));
+    prefix[RVT_STYLE_BAR_RADII] = 15 << 4 | 11; /* Now Playing's bar */
+    assert(!style_valid(prefix, RVT_CATALOG_MAX));
+    prefix[RVT_STYLE_BAR_RADII] = 14 << 4 | 11;
+    assert(style_valid(prefix, RVT_CATALOG_MAX));
+    prefix[RVT_STYLE_BAR_RADII] = 14 << 4; /* does not round the selection bar */
+    assert(!style_valid(prefix, RVT_CATALOG_MAX));
+    prefix[RVT_STYLE_BAR_RADII] = 11;
     prefix[RVT_STYLE_ARTWORK_RADIUS] = 0;
     prefix[RVT_STYLE_COVER_RADIUS] = 65;
     assert(!style_valid(prefix, RVT_CATALOG_MAX));
     prefix[RVT_STYLE_COVER_RADIUS] = 64; /* a square bar has round covers too */
-    prefix[RVT_STYLE_SELECTION_RADIUS] = 0;
+    prefix[RVT_STYLE_BAR_RADII] = 0;
     assert(style_valid(prefix, RVT_CATALOG_MAX));
     prefix[RVT_STYLE_COVER_RADIUS] = 0;
-    prefix[RVT_STYLE_SELECTION_RADIUS] = 8;
+    prefix[RVT_STYLE_BAR_RADII] = 14 << 4 | 8;
     style_set(prefix, 1);
+    assert(style_playback_radius() == 14);
     list_rows_follow();
     assert(bar_radius == 11); /* the row outranks the theme */
     list_rows_set(BAR_THEME);

@@ -24,14 +24,17 @@ static const uint8_t *tint_bytes(const struct pack *pack)
 static int style_valid(const uint8_t *style, uint32_t catalog_count)
 {
     const uint8_t *p = style + RVT_STYLE_COLORS;
+    unsigned selection = style[RVT_STYLE_BAR_RADII] & RVT_SELECTION_RADIUS_MASK;
     for (unsigned i = 0; i < RVT_ROLES; i++)
         if (p[i * 4 + 3] != 255)
             return 0;
     if (style[RVT_STYLE_FLAGS] & ~RVT_FLAGS_ALL ||
-        style[RVT_STYLE_SELECTION_RADIUS] > RVT_SELECTION_RADIUS_MAX ||
+        selection > RVT_SELECTION_RADIUS_MAX ||
+        style[RVT_STYLE_BAR_RADII] >> RVT_PLAYBACK_RADIUS_SHIFT >
+            RVT_PLAYBACK_RADIUS_MAX ||
         style[RVT_STYLE_ARTWORK_RADIUS] > RVT_ARTWORK_RADIUS_MAX + 1 ||
         style[RVT_STYLE_COVER_RADIUS] > RVT_COVER_RADIUS_MAX ||
-        (style[RVT_STYLE_ARTWORK_RADIUS] && !style[RVT_STYLE_SELECTION_RADIUS]))
+        (style[RVT_STYLE_ARTWORK_RADIUS] && !selection))
         return 0;
     p = style + RVT_STYLE_PALETTES;
     for (unsigned i = 0; i < RVT_ACCENTS * RVT_ACCENT_SLOTS; i++)

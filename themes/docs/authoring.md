@@ -55,6 +55,7 @@ yellow = { accent = "#ffcc00", on_accent = "#000000" }
 flat_selection = false
 flat_now_playing = false
 selection_bar_radius = 6
+playback_bar_radius = 5
 
 [light.tint]            # role = [catalog names, globs or id/asset]; see Tint
 icon_tint = ["Settings_EQ_*_Image", "Media_*Proxy_Image"]
@@ -163,8 +164,9 @@ A role the theme sets keeps that colour. The zero line of an editor's plot is ha
 | `flat_now_playing` | `false` | `true`: the cover face-on, no reflection; Cover Flow is unchanged. `false`: the tilted cover with its reflection. The flag holds until the listener changes Now Playing Cover |
 | `flat_icons` | `false` | `true`: the Settings icons of [extensions](#extension-bitmaps) the theme does not replace are drawn without their reflection. `false`: they keep it |
 | `full_width_menus` | `false` | `true`: the menus are full width and show no preview. The [Appearance README](../../extensions/appearance/README.md) lists the menus that stay split. `false`: the menus are split. The flag holds until the listener changes Menu Layout |
-| `selection_bar_radius` | `0` | the corner radius of the selection bar in pixels, 0 to 11. `0`: Apple's square bar. Rounded in the Selection Bar row is `6`, Pill is `11`. With a radius the bar leaves a gap to the edges of the screen, and the text moves in for the larger ones. Applies until the listener changes Selection Bar |
-| `list_artwork_radius` | follows the bar | the corner radius of the pictures in tall list rows, 0 to 22: covers, film posters, podcasts, game icons and the All Songs icon. The pictures are 44 pixels wide. `22` makes them circles. Needs a `selection_bar_radius` above 0. Applies until the listener changes Selection Bar |
+| `selection_bar_radius` | `0` | the corner radius of the selection bar in pixels, 0 to 11. `0`: Apple's square bar. Rounded in the Bar Corners row is `6`, Pill is `11`. With a radius the bar leaves a gap to the edges of the screen, and the text moves in for the larger ones. Applies until the listener changes Bar Corners |
+| `playback_bar_radius` | `0` | the corner radius in pixels, 0 to 14, of the bar in Now Playing and in the video player. It shows playback, scrubbing, volume and, for videos, brightness. The bar uses at most half its height, `7` with Apple's art. `0`: square. Rounded in the Bar Corners row is `5`, Pill is half the height. The reflection under the bar gets the same corners. It works without `selection_bar_radius`. Applies until the listener changes Bar Corners |
+| `list_artwork_radius` | follows the selection bar | the corner radius of the pictures in tall list rows, 0 to 22: covers, film posters, podcasts, game icons and the All Songs icon. The pictures are 44 pixels wide. `22` makes them circles. Needs a `selection_bar_radius` above 0. Applies until the listener changes Bar Corners |
 | `cover_radius` | `0` | the corner radius of the covers in Now Playing and Cover Flow, 0 to 64. It is measured on a cover 128 pixels wide and scales with the cover. Up to `44` the corners ease into the edges and look as round as a circle of this radius. Above that they turn into a circle. The cover is round at `64`. `0`: square. Rounded in the Cover Corners row is `12`. The page with an album's tracks in Cover Flow has corners of at most `24`. It works with the tilted and with the flat cover. Applies until the listener changes Cover Corners |
 
 Stock blue art for selection, focus and progress that the theme leaves stock is recoloured with `selection` or `accent_fill`, keeping its shading. This covers option bar thumbs, the active button, picker and calendar highlights, the Settings checkmark, the progress and Genius sliders, new-item dots, rating stars and playback glyphs. The bluish calendar day cell takes the hue of `accent_fill` and keeps its lightness. Classic's dark appearance gives the day cells of the shown month the same hue under every accent but Mono. Replaced art is not recoloured.
@@ -172,6 +174,17 @@ Stock blue art for selection, focus and progress that the theme leaves stock is 
 Stock white art of highlighted rows that the theme leaves stock and untinted takes `on_accent` while `on_accent` differs from white. This covers the submenu chevron, the Settings checkmark, the playing and video icons, the Genius icons, the Genius slider icon and the podcast new-item dots.
 
 Screens RepriseOS draws itself use `dim`, `paragraph`, `fill`, `separator` and `accent_wash` for their greys and the selected cell. They draw the highlighted row or the cell being edited on the lists' selection bar with `on_accent` text, and use `accent_text` for accent text.
+
+### Round shapes
+
+A key rounds the shapes in the first row. Art rounds the others.
+
+| Shape | Rounded by |
+|---|---|
+| Selection bar, pictures in lists, covers, the bar in Now Playing and in the video player | the [rendering keys](#rendering) |
+| Dialog buttons and their tray, option bars, the shuffle selector, the Search field, the Brightness slider, the bars of TV output, storage, disk mode and the charging screen | their `Left` and `Right` art |
+| Pickers, lock digits, calendar days, the Quick Scroll letter | the whole picture |
+| Title bar | keep it square: split menus show only a part of it |
 
 ### Fonts
 

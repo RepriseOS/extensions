@@ -233,9 +233,12 @@ def describe(result: dict) -> str:
             lines.append(f"  {role:13} {value}")
         lines.append(f"  rendering     {', '.join(flags)}")
         radii = pack["radii"]
-        artwork = "as the bar" if radii["artwork"] is None else radii["artwork"]
+        artwork = (
+            "as the selection bar" if radii["artwork"] is None else radii["artwork"]
+        )
         lines.append(
-            f"  corners       bar {radii['selection']}, list artwork {artwork}, "
+            f"  corners       selection bar {radii['selection']}, "
+            f"playback bar {radii['playback']}, list artwork {artwork}, "
             f"covers {radii['cover']}"
         )
         kinds = ", ".join(f"{n} {kind}" for kind, n in counts(pack["records"]).items())

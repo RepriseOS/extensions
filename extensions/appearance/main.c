@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 /* Appearance: a Settings row after Brightness opening a menu of Theme,
- * Font, Accent, Selection Bar, Dark Mode, Menu Layout, Menu Covers and Now
+ * Font, Accent, Bar Corners, Dark Mode, Menu Layout, Menu Covers and Now
  * Playing Cover, whose rows other extensions anchor theirs on. A look is a pack,
  * a theme file's or Classic's from the `classic` asset: its art streamed into
  * the resident bitmaps, plus the colour roles the draw hooks map the stock
@@ -32,6 +32,7 @@
 #include "lz.h"
 #include "menu_covers.h"
 #include "menu_layout.h"
+#include "playback_bar.h"
 #include "rv_api.h"
 #include "rv_libc.h"
 #include "rv_menus.h"
@@ -60,7 +61,7 @@ static const struct rv_setting settings[] = {
     RV_SETTING_CHOICE(KEY_ACCENT, RV_TEXT(accent, label), ACCENT_DEFAULT,
                       accent_labels),
     RV_SETTING_CHOICE(KEY_SELECTION_BAR, RV_TEXT(selection_bar, label), BAR_THEME,
-                      selection_bar_labels),
+                      selection_bar_labels, .captions = selection_bar_captions),
     RV_SETTING_CHOICE(KEY_MENU_LAYOUT, RV_TEXT(menu_layout, label), LAYOUT_THEME,
                       menu_layout_labels, .captions = menu_layout_captions),
     RV_SETTING_CHOICE(KEY_MENU_COVERS, RV_TEXT(menu_covers), COVERS_THEME,
@@ -169,6 +170,7 @@ static void setting_changed(uint16_t key)
         if (!rv_setting_get_int(self, KEY_AVAILABLE) && !look_theming_off())
             rv_setting_set_int(self, KEY_AVAILABLE, 1);
         list_rows_set(rv_setting_get_int(self, KEY_SELECTION_BAR));
+        playback_bar_set(rv_setting_get_int(self, KEY_SELECTION_BAR));
         menu_layout_set(rv_setting_get_int(self, KEY_MENU_LAYOUT));
         menu_covers_set(rv_setting_get_int(self, KEY_MENU_COVERS));
         cover_corners_set(rv_setting_get_int(self, KEY_COVER_CORNERS));
@@ -193,6 +195,7 @@ static void setting_changed(uint16_t key)
         break;
     case KEY_SELECTION_BAR:
         list_rows_set(rv_setting_get_int(self, KEY_SELECTION_BAR));
+        playback_bar_set(rv_setting_get_int(self, KEY_SELECTION_BAR));
         break;
     case KEY_MENU_LAYOUT:
         menu_layout_set(rv_setting_get_int(self, KEY_MENU_LAYOUT));
