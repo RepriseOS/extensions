@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="78" height="121" viewBox="0 0 78 121" data-finish="stock-rim">
+  <rect width="78" height="121" fill="black"/>
+  <!-- A loudspeaker without a sound -->
+  <path d="M10 31.5H20L34.5 18.5V57.5L20 44.5H10Z" fill="white" stroke="white" stroke-width="3.5" stroke-linejoin="round"/>
+  <path d="M47 29.5L64 46.5M64 29.5L47 46.5" fill="none" stroke="white" stroke-width="5.5" stroke-linecap="round"/>
+</svg>

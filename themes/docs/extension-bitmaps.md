@@ -24,6 +24,12 @@ Regenerate this page with `python3 tools/extension_bitmaps_doc.py`.
 | `balance` | `settings-balance` | 78x121 | mask8 | - | yes |
 | `bass-enhancement` | `settings-bass-enhancement` | 78x121 | mask8 | - | yes |
 | `battery-percentage` | `settings-battery-percentage` | 78x121 | mask8 | - | yes |
+| `better-reboot` | `home` | 119x119 | bgra8888 | - | no |
+| `better-reboot` | `settings-anti-pop` | 78x121 | mask8 | - | yes |
+| `better-reboot` | `settings-autosave` | 78x121 | mask8 | - | yes |
+| `better-reboot` | `settings-better-reboot` | 78x121 | mask8 | - | yes |
+| `better-reboot` | `settings-resume-song` | 78x121 | mask8 | - | yes |
+| `better-reboot` | `settings-shut-down` | 78x121 | mask8 | - | yes |
 | `channels` | `settings-channels` | 78x121 | mask8 | - | yes |
 | `compressor` | `settings-compressor` | 78x121 | mask8 | - | yes |
 | `crossfeed` | `settings-crossfeed` | 78x121 | mask8 | - | yes |

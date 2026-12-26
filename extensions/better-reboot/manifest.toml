@@ -1,0 +1,62 @@
+id = "better-reboot"
+name = "Better Reboot"
+description = "Restarts the iPod without a pop: the music fades out, and the song and its queue come back, paused. Also after an empty battery."
+version = "0.13.0"
+author = "RepriseOS contributors"
+license = "GPL-3.0-only"
+repository = "https://github.com/RepriseOS/extensions"
+api = "2.12"
+stability = "alpha"
+category = "system"
+
+[[module]]
+name = "main"
+trigger = "always"
+
+# The first call, MediaPlayer_GetInstance, in the handler of the power state that every
+# sleep goes through on its way to PowerState_IdleSleep. The music is paused after it.
+[[site]]
+name = "falling_asleep"
+address = "SITE_PowerController_HandleEnteringSleep_GetInstance_call"
+expected = 0xebff5be1
+kind = "call"
+argc = 0
+
+# In Input_HandleButton, the call that answers whether a button that goes down, or is let go,
+# counts. The OS ignores one that goes down within 100 ms after another one.
+[[site]]
+name = "button"
+address = "SITE_Input_HandleButton_Filter_call"
+expected = 0xeb01247b
+kind = "call"
+argc = 2
+
+[[asset]]
+name = "settings-better-reboot"
+file = "assets/settings-better-reboot.png"
+kind = "icon"
+
+[[asset]]
+name = "settings-shut-down"
+file = "assets/settings-shut-down.png"
+kind = "icon"
+
+[[asset]]
+name = "settings-resume-song"
+file = "assets/settings-resume-song.png"
+kind = "icon"
+
+[[asset]]
+name = "settings-autosave"
+file = "assets/settings-autosave.png"
+kind = "icon"
+
+[[asset]]
+name = "settings-anti-pop"
+file = "assets/settings-anti-pop.png"
+kind = "icon"
+
+[[asset]]
+name = "home"
+file = "assets/home.png"
+kind = "picture"

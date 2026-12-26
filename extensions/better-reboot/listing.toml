@@ -1,0 +1,3 @@
+details = "Hold Menu and Center, or choose Restart iPod, and the music fades out, the screen darkens with a spinner, and the iPod restarts without the loud pop in connected speakers. The current song is waiting afterwards, paused where it was, with its queue and shuffled order. It is also saved when the iPod falls asleep and while the battery is almost empty, so a flat battery does not lose your place."
+
+icon = "assets/settings-better-reboot.png"

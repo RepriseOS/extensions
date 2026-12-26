@@ -2,7 +2,7 @@
 SDK ?= ../osos-lab/rvx-sdk
 OUT ?= build
 extensions := album-artists appearance balance bass-enhancement battery-percentage \
-              channels chapter-marks chapter-menu clicker-modes codec compressor \
+              better-reboot channels chapter-marks chapter-menu clicker-modes codec compressor \
               cover-grid crossfeed dsp equalizer eu-volume-limit extension-management \
               fatigue-reduction file-info firmware-fixes flac folder-sync hires-wav homebrew \
               iap-auth-bypass iap2 languages library-sorting \
@@ -36,6 +36,7 @@ check: check-credits
 	$(PYTHON) extensions/balance/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/bass-enhancement/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/battery-percentage/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/better-reboot/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/channels/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/codec/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/compressor/tests/run.py "$(abspath $(SDK))"
