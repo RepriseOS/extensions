@@ -122,8 +122,7 @@ static void on_create_back_bitmap(uint8_t *window, const void *next)
             pair->drawn = pair->other = NULL;
 }
 
-/* Copies whole 32-bit pixels, at least one. */
-static void copy_words(uint32_t *to, const uint32_t *from, uint32_t words)
+void copy_words(uint32_t *to, const uint32_t *from, uint32_t words)
 {
     for (; words >= 8; words -= 8)
         __asm__ volatile("ldmia %1!, {r3-r6, r8-r10, r12}\n\t"
