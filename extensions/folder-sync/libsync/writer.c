@@ -233,7 +233,7 @@ int build_db(const char *out_path)
 {
     uint32_t *ix, total_len;
     uint8_t *al_used;
-    size_t tsave = ls_state.scratch_used, vsz, avail;
+    size_t tsave = ls_state.scratch_used, torders, vsz, avail, reserve, half;
 
     uint32_t max_items;
     uint8_t *img, *vscratch;
@@ -283,6 +283,30 @@ int build_db(const char *out_path)
         }
     }
 
+    /* The passes copy a long master item through scratch. put_master fills the items
+     * after its indexes, so sorting may use their space. */
+    reserve = ls_state.item_max > 0 ? ls_state.item_max + 8 : 0;
+    half = ls_state.track_count / 2 * sizeof(*ix);
+    ls_state.order_scratch = NULL;
+    if (half <= (max_items + 1) * sizeof(*ls_state.items)) {
+        ls_state.order_scratch = (uint32_t *)ls_state.items;
+        half = 0;
+    }
+
+    /* The 4-64 KiB buffer of the write pass. The space for sorting follows it and goes
+     * before verification. */
+    avail = ls_state.capacity - ls_state.used - ls_state.scratch_used;
+    avail = avail > reserve + half + 8 ? avail - reserve - half - 8 : 0;
+    ls_state.o_wcap = avail >= 65536u + ALIGNMENT ? 65536u : (avail >= 16384u + ALIGNMENT ? 16384u : 4096u);
+    TNEW(ls_state.o_wbuf, ls_state.o_wcap + ALIGNMENT - 1);
+    ls_state.o_wbuf = aligned_buffer(ls_state.o_wbuf);
+    torders = ls_state.scratch_used;
+    if (half && half + 8 + reserve <= ls_state.capacity - ls_state.used - ls_state.scratch_used) {
+        ls_state.order_scratch = alloc_scratch(half);
+    }
+    rank_keys(ix);
+    keep_orders(reserve);
+
     /* Pass 1: measure total size and collect section/playlist length fixups. */
     ls_state.o_mode = O_MEASURE;
     ls_state.fixup_count = 0;
@@ -320,12 +344,7 @@ int build_db(const char *out_path)
         return 0;
     }
 
-    /* Pass 3: stream the database through a 4-64 KiB buffer. */
-    avail = ls_state.capacity - ls_state.used - ls_state.scratch_used;
-    ls_state.o_wcap = avail >= 65536u ? 65536u : (avail >= 16384u ? 16384u : 4096u);
-    TNEW(ls_state.o_wbuf, ls_state.o_wcap + ALIGNMENT - 1);
-    ls_state.o_wbuf = aligned_buffer(ls_state.o_wbuf);
-
+    /* Pass 3: stream the database through the buffer. */
     ls_state.stage = "write database";
     ls_state.o_wfd = ls_open_w(out_path);
     if (ls_state.o_wfd < 0) {
@@ -349,6 +368,8 @@ int build_db(const char *out_path)
         ls_state.scratch_used = tsave;
         return fail("can't write new iTunesDB");
     }
+
+    ls_state.scratch_used = torders;
 
     /* When the full schema check fits, reuse the bytes verified by hash58. */
     img = NULL;

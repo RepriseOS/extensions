@@ -87,11 +87,23 @@ struct track {
 
 _Static_assert(sizeof(struct track) <= 64, "ls_qsort element size");
 
+/* What the sort indexes read of a track. rank_keys() turns each text field into its
+ * place among the texts of all tracks and the letter of its jump table entry. */
 struct key {
-    const uint8_t *s[6]; /* Field values */
-    uint32_t n[6];       /* Field lengths */
-    uint32_t cd;         /* Disc number */
-    uint32_t tn;         /* Track number */
+    union {
+        const uint8_t *s[6]; /* Field values */
+        uintptr_t letter[6];
+    };
+
+    union {
+        struct {
+            uint32_t n[6]; /* Field lengths */
+            uint32_t cd;   /* Disc number */
+            uint32_t tn;   /* Track number */
+        };
+
+        uint32_t rank[8]; /* Six places, cd and tn */
+    };
 };
 
 struct album {
