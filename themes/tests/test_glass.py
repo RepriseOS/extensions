@@ -51,14 +51,14 @@ class GlassTests(unittest.TestCase):
                 light_top=140,
                 light_side=41,
                 light_bottom=79,
-                shade=8,
+                edge_shade=8,
                 shadow=0,
                 bend=9,
                 saturation=160,
                 clearness=11,
-                edge_color=230,
+                edge_reflection=230,
                 edge_spill=99,
-                edge_brightness=89,
+                edge_min_brightness=89,
                 radius=22,
                 flags=0,
                 min_width=170,
@@ -70,8 +70,8 @@ class GlassTests(unittest.TestCase):
         build = self.compile(
             '[light.glass]\ntint = "#102030"\nshadow = 0\n'
             "[light.glass.cover_flow]\nshadow = 100\nmin_width = 60\nmax_width = 61\n"
-            "[light.glass.now_playing]\nfit_controls = false\nround_knob = true\n"
-            'bar_height = 9\nbar_color = "#a0b0c0"\nbar_opacity = 100\n'
+            "[light.glass.now_playing]\nfit_controls = false\nround_scrubber = true\n"
+            'bar_height = 9\ngroove_color = "#a0b0c0"\ngroove_opacity = 100\n'
         )
         pack = self.pack(build)
         self.assertEqual(list(pack["glass"]), ["now_playing", "cover_flow"])
@@ -81,10 +81,10 @@ class GlassTests(unittest.TestCase):
         self.assertEqual((playing["shadow"], bubble["shadow"]), (0, 255))
         self.assertEqual((bubble["min_width"], bubble["max_width"]), (60, 60))
         self.assertEqual(
-            playing["flags"], rvtfile.GLASS_FLAG_FULL | rvtfile.GLASS_FLAG_KNOB
+            playing["flags"], rvtfile.GLASS_FLAG_FULL | rvtfile.GLASS_FLAG_SCRUBBER
         )
         self.assertEqual(
-            (playing["bar_height"], playing["bar_color"][:6]), (9, "a0b0c0")
+            (playing["bar_height"], playing["groove_color"][:6]), (9, "a0b0c0")
         )
         self.assertIn(
             "glass         now_playing, cover_flow",
@@ -109,14 +109,14 @@ class GlassTests(unittest.TestCase):
             "light.glass.radius: unknown key": "[light.glass]\nradius = 1\n",
             "light.glass.tint: expected": '[light.glass]\ntint = "white"\n',
             "light.glass.bend: expected a whole number from 0 to 10": "[light.glass]\nbend = 11\n",
-            "light.glass.saturation: expected a whole number from 0 to 199": "[light.glass]\nsaturation = 200\n",
-            "light.glass.shade: expected a whole number": "[light.glass]\nshade = true\n",
+            "light.glass.saturation: expected a whole number from 0 to 200": "[light.glass]\nsaturation = 201\n",
+            "light.glass.edge_shade: expected a whole number": "[light.glass]\nedge_shade = true\n",
             "light.glass.cover_flow: expected true, false or a table": "[light.glass]\ncover_flow = 1\n",
             "light.glass.cover_flow.bar_height: unknown key": "[light.glass.cover_flow]\nbar_height = 4\n",
             "light.glass.cover_flow.corner_radius: expected a whole number from 0 to 22": "[light.glass.cover_flow]\ncorner_radius = 23\n",
             "light.glass.cover_flow.min_width: is greater than max_width": "[light.glass.cover_flow]\nmin_width = 200\nmax_width = 100\n",
             "light.glass.now_playing.corner_radius: expected a whole number from 0 to 15": "[light.glass.now_playing]\ncorner_radius = 16\n",
-            "light.glass.now_playing.round_knob: expected true or false": "[light.glass.now_playing]\nround_knob = 1\n",
+            "light.glass.now_playing.round_scrubber: expected true or false": "[light.glass.now_playing]\nround_scrubber = 1\n",
             "light.glass.selection_bar.clearness: unknown key": "[light.glass.selection_bar]\nclearness = 4\n",
             "light.glass.selection_bar: needs selection_bar_radius above 0": "[light.rendering]\nselection_bar_radius = 0\n[light.glass]\nselection_bar = true\n",
         }.items():

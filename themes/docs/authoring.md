@@ -186,7 +186,7 @@ Screens RepriseOS draws itself use `dim`, `paragraph`, `fill`, `separator` and `
 clearness = 40          # a value for both
 
 [light.glass.now_playing]
-round_knob = true       # a value for one
+round_scrubber = true   # a value for one
 
 [dark.glass]
 cover_flow = false      # only Now Playing
@@ -211,16 +211,16 @@ The panes blur what lies behind them. Where that is too bright or too dark for t
 | `tint_top` | 0 to 100 | `8` | `6` | percent of the tint at the top |
 | `tint_bottom` | 0 to 100 | `5` | `2` | percent of the tint at the bottom |
 | `clearness` | 0 to 100 | `34` | `34` | percent of the picture behind that shows sharp. `0` is frosted glass |
-| `saturation` | 0 to 199 | `141` | `125` | strength of the colours behind, in percent. `100` leaves them |
+| `saturation` | 0 to 200 | `141` | `125` | strength of the colours behind, in percent. `100` leaves them |
 | `bend` | 0 to 10 | `9` | `9` | how far the edge bends the picture, in pixels |
 | `light_top` | 0 to 100 | `96` | `55` | light on the upper edge, in percent |
 | `light_side` | 0 to 100 | `53` | `16` | light on the round ends |
 | `light_bottom` | 0 to 100 | `80` | `31` | light on the lower edge |
-| `edge_color` | 0 to 100 | `90` | `90` | percent of that light that takes the colour around the pane |
-| `edge_brightness` | 0 to 100 | `100` | `35` | the least brightness of that colour |
-| `shade` | 0 to 100 | `5` | `3` | percent of shade just inside the edge |
+| `edge_reflection` | 0 to 100 | `90` | `90` | percent of that light that takes the colours around the pane. `0` is white light |
+| `edge_min_brightness` | 0 to 100 | `100` | `35` | the least brightness of these colours, in percent |
+| `edge_spill` | 0 to 100 | `26`, Cover Flow `39` | `26`, Cover Flow `39` | percent of these colours that runs into the pane |
+| `edge_shade` | 0 to 100 | `5` | `3` | percent of shade just inside the edge |
 | `shadow` | 0 to 100 | `15` | `0` | percent of shadow around the pane |
-| `edge_spill` | 0 to 100 | `26`, Cover Flow `39` | the same | percent of the colours around that run into the pane |
 
 **`now_playing`**
 
@@ -228,10 +228,10 @@ The panes blur what lies behind them. Where that is too bright or too dark for t
 |---|---|---|---|---|
 | `corner_radius` | 0 to 15 | `15` | `15` | of the pane, in pixels. `15` makes round ends |
 | `fit_controls` | `true`, `false` | `true` | `true` | `true`: the panes of the rating, the shuffle choice and Genius are as wide as these. `false`: all are as wide as the playback pane |
-| `round_knob` | `true`, `false` | `false` | `false` | `true`: a white round scrubber in place of the art |
+| `round_scrubber` | `true`, `false` | `false` | `false` | `true`: a white round scrubber in place of the art |
 | `bar_height` | 2 to 9 | `5` | `5` | of the playback and volume bars, in pixels |
-| `bar_color` | a colour | `"#000000"` | `"#ffffff"` | of the empty part of the bars and of the slider of Genius |
-| `bar_opacity` | 0 to 100 | `15` | `20` | of that colour, in percent |
+| `groove_color` | a colour | `"#000000"` | `"#ffffff"` | of the empty part of the bars and of the slider of Genius |
+| `groove_opacity` | 0 to 100 | `15` | `20` | of the groove, in percent |
 
 **`cover_flow`**
 
@@ -251,7 +251,7 @@ The panes blur what lies behind them. Where that is too bright or too dark for t
 | `light_top` | 0 to 100 | `90` | `90` | light on the upper edge, in percent |
 | `light_side` | 0 to 100 | `35` | `35` | light on the ends |
 | `light_bottom` | 0 to 100 | `55` | `55` | light on the lower edge |
-| `shade` | 0 to 100 | `4` | `4` | percent of shade just inside the edge |
+| `edge_shade` | 0 to 100 | `4` | `4` | percent of shade just inside the edge |
 
 A glass bar needs round corners. `selection_bar_radius` is `11` when the theme leaves it out, and `0` is an error. With Square in the Bar Corners row the bar is Apple's. The text on the bar is `on_accent`. For a flat bar leave `selection_bar` out and set `flat_selection`.
 

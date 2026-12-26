@@ -193,24 +193,25 @@ enum rvt_glass_byte {
     RVT_GLASS_LIGHT_TOP, /* the light on the edge */
     RVT_GLASS_LIGHT_SIDE,
     RVT_GLASS_LIGHT_BOTTOM,
-    RVT_GLASS_SHADE,      /* the dark ring inside the edge */
+    RVT_GLASS_EDGE_SHADE, /* the dark ring inside the edge */
     RVT_GLASS_SHADOW,     /* around the pane */
     RVT_GLASS_BEND,       /* pixels, at most RVT_GLASS_BEND_MAX */
     RVT_GLASS_SATURATION, /* of what is behind, 128 leaves it */
     RVT_GLASS_CLEARNESS,  /* the part of the sharp picture, of 32 */
-    RVT_GLASS_EDGE_COLOR, /* how far the light takes the colours around the pane */
-    RVT_GLASS_EDGE_SPILL, /* how far these colours run into the pane */
-    RVT_GLASS_EDGE_BRIGHTNESS, /* the least brightness of these colours */
-    RVT_GLASS_RADIUS,          /* of the corners, in pixels */
-    RVT_GLASS_FLAGS,           /* RVT_GLASS_FLAG_* */
-    /* Now Playing: the height of the bar in pixels and the RGBA of its empty part.
-     * Cover Flow: the least and the greatest width in units of 2 pixels, then zeros. */
+    RVT_GLASS_EDGE_REFLECTION, /* how far the light takes the colours around the pane */
+    RVT_GLASS_EDGE_SPILL,      /* how far these colours run into the pane */
+    RVT_GLASS_EDGE_MIN_BRIGHTNESS, /* the least brightness of these colours */
+    RVT_GLASS_RADIUS,              /* of the corners, in pixels */
+    RVT_GLASS_FLAGS,               /* RVT_GLASS_FLAG_* */
+    /* Now Playing: the height of the bar in pixels and the RGBA of its groove, the
+     * empty part. Cover Flow: the least and the greatest width in units of 2 pixels,
+     * then zeros. */
     RVT_GLASS_EXTRA,
     RVT_GLASS_PANE_BYTES = 24
 };
 #define RVT_GLASS_FLAG_ACCENT 1 /* the tint is the accent; the colour above is unused */
 #define RVT_GLASS_FLAG_FULL 2   /* Now Playing: every control on a pane of one size */
-#define RVT_GLASS_FLAG_KNOB 4   /* Now Playing: a round knob in place of the diamond */
+#define RVT_GLASS_FLAG_SCRUBBER 4 /* Now Playing: a round scrubber, not the art */
 #define RVT_GLASS_FLAGS_ALL 7
 #define RVT_GLASS_BEND_MAX 10
 #define RVT_GLASS_CLEARNESS_MAX 32

@@ -58,12 +58,13 @@ enum {
 /* The look is the first bytes of a pane. */
 _Static_assert(offsetof(struct glass_look, tint_top) == RVT_GLASS_TINT_TOP &&
                    offsetof(struct glass_look, light_top) == RVT_GLASS_LIGHT_TOP &&
-                   offsetof(struct glass_look, shade) == RVT_GLASS_SHADE &&
+                   offsetof(struct glass_look, shade) == RVT_GLASS_EDGE_SHADE &&
                    offsetof(struct glass_look, bend) == RVT_GLASS_BEND &&
                    offsetof(struct glass_look, vivid) == RVT_GLASS_SATURATION &&
                    offsetof(struct glass_look, clear) == RVT_GLASS_CLEARNESS &&
-                   offsetof(struct glass_look, cast) == RVT_GLASS_EDGE_COLOR &&
-                   offsetof(struct glass_look, floor) == RVT_GLASS_EDGE_BRIGHTNESS &&
+                   offsetof(struct glass_look, cast) == RVT_GLASS_EDGE_REFLECTION &&
+                   offsetof(struct glass_look, floor) ==
+                       RVT_GLASS_EDGE_MIN_BRIGHTNESS &&
                    sizeof(struct glass_look) == RVT_GLASS_RADIUS,
                "a pane begins with its look");
 
@@ -502,7 +503,7 @@ static uint32_t draw_bar(void *view, uint32_t argument, uint32_t clip, const voi
     }
     if (knob)
         draw_knob(view, context, &s, at.left + filled / 4, BAR_MIDDLE,
-                  pane[RVT_GLASS_FLAGS] & RVT_GLASS_FLAG_KNOB);
+                  pane[RVT_GLASS_FLAGS] & RVT_GLASS_FLAG_SCRUBBER);
     return 0;
 }
 

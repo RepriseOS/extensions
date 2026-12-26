@@ -520,7 +520,7 @@ def template(identifier: str, name: str) -> str:
             "# element is true, false or a table of its values (docs/authoring.md).",
             f"# [{appearance}.glass]",
             "# clearness = 34           # how much shows through unblurred",
-            "# selection_bar = true     # a glass bar in lists; left out, it is flat",
+            "# selection_bar = true     # a glass bar in lists; off when left out",
             f"# [{appearance}.glass.now_playing]",
             "# corner_radius = 15",
             "",

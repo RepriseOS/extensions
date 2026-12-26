@@ -97,6 +97,11 @@ void glass_make_shape(struct glass_shape *shape, int round,
     shape->light_text = (uint8_t)light_text;
     /* The sharp picture shows as well, so the blurred one has to make up for it. */
     shape->pull = (uint16_t)(256 * GLASS_CLEAR_FULL / (sharp > 0 ? sharp : 1));
+    for (int i = 0; i < GLASS_DIMS; i++) {
+        int seen = LIGHT_TEXT_MOST + 2 * i + 1;
+        int less = (seen - LIGHT_TEXT_MOST) * shape->pull / seen;
+        shape->dim[i] = (uint8_t)clip_to(256 - less, 0, 255);
+    }
     for (int y = 0; y <= radius; y++) {
         struct glass_edge *row = shape->edge[y];
         for (int x = 0; x <= radius; x++) {
@@ -298,8 +303,7 @@ FAST static void color_cells(struct glass_work *work, int columns, int rows, int
             /* Green looks brighter than its part of the grey. */
             int seen = light_text && 2 * green > 5 * grey ? 2 * green / 5 : grey;
             if (light_text && seen > LIGHT_TEXT_MOST) {
-                int stays = 256 - (seen - LIGHT_TEXT_MOST) * shape->pull / seen;
-                stays = stays < 0 ? 0 : stays;
+                int stays = shape->dim[(seen - LIGHT_TEXT_MOST) >> 1];
                 red = red * stays >> 8;
                 blue = blue * stays >> 8;
                 green = green * stays >> 8;
@@ -409,13 +413,13 @@ FAST static void draw_line_clear(uint16_t *to, const uint32_t *cell, int count,
 }
 
 /* `count` pixels of a round end from (x, y) of the pane on. `edge` goes by `step`: 1 at
- * the left end, -1 at the right one. */
+ * the left end, -1 at the right one. `low` of 8 is the part of the lower colours. */
 FAST static void draw_ring(uint16_t *to, int count, const struct glass_work *work,
                            int x, int y, const struct glass_edge *edge, int step,
-                           int below, int height, const uint32_t *pattern,
+                           int below, uint32_t low, const uint32_t *pattern,
                            unsigned phase)
 {
-    uint32_t low = (uint32_t)(8 * y / height), high = 8 - low; /* of the two colours */
+    uint32_t high = 8 - low; /* of the two colours */
     x = 4 * x + 4 * GLASS_AROUND * GLASS_CELL - 6;
     y = 4 * y + 4 * GLASS_AROUND * GLASS_CELL - 6;
     uint32_t blurred = 0, blurred_green = 0, around = 0, around_green = 0;
@@ -541,6 +545,8 @@ void glass_draw(uint16_t *picture, int width, int height, int stride,
     int line_last = (at->width - widest - 2) / GLASS_CELL + GLASS_AROUND;
     int whole = seen_end - seen == at->width;
     int spare = -1; /* the row that can have the line of the one above */
+    /* 8 * y / height, counted: a division is a call on this CPU, a slow one. */
+    int low = 0, eighths = 0;
     for (int y = 0; y < at->height; y++) {
         int below = y >= at->height - radius, ey = below ? at->height - 1 - y : y;
         ey = ey < radius ? ey : radius;
@@ -549,6 +555,9 @@ void glass_draw(uint16_t *picture, int width, int height, int stride,
         uint16_t *shown = picture + (at->top + y) * stride + at->left + seen, *row;
         size_t bytes = (size_t)(seen_end - seen) * sizeof *row;
         const struct glass_mix *mix = &flat->mix[below];
+        for (; eighths >= at->height; eighths -= at->height)
+            low++;
+        eighths += 8;
         if (ey < SPILL_ROWS && ey < radius) {
             make_line(work, line_first, line_last, rows,
                       4 * y + (below ? flat->shift_y : -flat->shift_y), mix,
@@ -580,9 +589,9 @@ void glass_draw(uint16_t *picture, int width, int height, int stride,
             draw_line(row + from, line, last - first, pattern);
         int start = shape->start[ey];
         draw_ring(row + start, from - start, work, start, y, &edges[start], 1, below,
-                  at->height, dots, (unsigned)(at->left + start));
+                  (uint32_t)low, dots, (unsigned)(at->left + start));
         draw_ring(row + to, at->width - start - to, work, to, y,
-                  &edges[at->width - 1 - to], -1, below, at->height, dots,
+                  &edges[at->width - 1 - to], -1, below, (uint32_t)low, dots,
                   (unsigned)(at->left + to));
         if (!whole)
             memcpy(shown, row + seen, bytes);

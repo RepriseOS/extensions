@@ -19,14 +19,14 @@ PERCENT = {
     "tint_top": ("tint_top", 100, 255),
     "tint_bottom": ("tint_bottom", 100, 255),
     "clearness": ("clearness", 100, rvtfile.GLASS_CLEARNESS_MAX),
-    "saturation": ("saturation", 199, 128),
+    "saturation": ("saturation", 200, 128),
     "light_top": ("light_top", 100, 255),
     "light_side": ("light_side", 100, 255),
     "light_bottom": ("light_bottom", 100, 255),
-    "edge_color": ("edge_color", 100, 255),
+    "edge_reflection": ("edge_reflection", 100, 255),
     "edge_spill": ("edge_spill", 100, 255),
-    "edge_brightness": ("edge_brightness", 100, 255),
-    "shade": ("shade", 100, 255),
+    "edge_min_brightness": ("edge_min_brightness", 100, 255),
+    "edge_shade": ("edge_shade", 100, 255),
     "shadow": ("shadow", 100, 255),
 }
 BEND = "bend"
@@ -36,11 +36,23 @@ RADIUS_MAX = {
     NOW_PLAYING: rvtfile.GLASS_NOW_PLAYING_RADIUS_MAX,
     COVER_FLOW: rvtfile.GLASS_COVER_FLOW_RADIUS_MAX,
 }
-FIT, KNOB = "fit_controls", "round_knob"
-BAR_HEIGHT, BAR_COLOR, BAR_OPACITY = "bar_height", "bar_color", "bar_opacity"
+FIT, SCRUBBER = "fit_controls", "round_scrubber"
+BAR_HEIGHT, GROOVE_COLOR, GROOVE_OPACITY = (
+    "bar_height",
+    "groove_color",
+    "groove_opacity",
+)
 WIDTH_MIN, WIDTH_MAX = "min_width", "max_width"
 KEYS = {
-    NOW_PLAYING: (*SHARED, RADIUS, FIT, KNOB, BAR_HEIGHT, BAR_COLOR, BAR_OPACITY),
+    NOW_PLAYING: (
+        *SHARED,
+        RADIUS,
+        FIT,
+        SCRUBBER,
+        BAR_HEIGHT,
+        GROOVE_COLOR,
+        GROOVE_OPACITY,
+    ),
     COVER_FLOW: (*SHARED, RADIUS, WIDTH_MIN, WIDTH_MAX),
     SELECTION_BAR: (
         TINT,
@@ -49,7 +61,7 @@ KEYS = {
         "light_top",
         "light_side",
         "light_bottom",
-        "shade",
+        "edge_shade",
     ),
 }
 
@@ -64,9 +76,9 @@ _LIGHT = {
     "light_top": 96,
     "light_side": 53,
     "light_bottom": 80,
-    "edge_color": 90,
-    "edge_brightness": 100,
-    "shade": 5,
+    "edge_reflection": 90,
+    "edge_min_brightness": 100,
+    "edge_shade": 5,
     "shadow": 15,
 }
 _DARK = {
@@ -79,16 +91,16 @@ _DARK = {
     "light_top": 55,
     "light_side": 16,
     "light_bottom": 31,
-    "edge_color": 90,
-    "edge_brightness": 35,
-    "shade": 3,
+    "edge_reflection": 90,
+    "edge_min_brightness": 35,
+    "edge_shade": 3,
     "shadow": 0,
 }
 _NOW_PLAYING = {
     "edge_spill": 26,
     RADIUS: 15,
     FIT: True,
-    KNOB: False,
+    SCRUBBER: False,
     BAR_HEIGHT: 5,
 }
 _COVER_FLOW = {"edge_spill": 39, RADIUS: 22, WIDTH_MIN: 170, WIDTH_MAX: 300}
@@ -99,16 +111,20 @@ _SELECTION_BAR = {
     "light_top": 90,
     "light_side": 35,
     "light_bottom": 55,
-    "shade": 4,
+    "edge_shade": 4,
 }
 DEFAULTS = {
     "light": {
-        NOW_PLAYING: _LIGHT | _NOW_PLAYING | {BAR_COLOR: "#000000", BAR_OPACITY: 15},
+        NOW_PLAYING: _LIGHT
+        | _NOW_PLAYING
+        | {GROOVE_COLOR: "#000000", GROOVE_OPACITY: 15},
         COVER_FLOW: _LIGHT | _COVER_FLOW,
         SELECTION_BAR: _SELECTION_BAR,
     },
     "dark": {
-        NOW_PLAYING: _DARK | _NOW_PLAYING | {BAR_COLOR: "#ffffff", BAR_OPACITY: 20},
+        NOW_PLAYING: _DARK
+        | _NOW_PLAYING
+        | {GROOVE_COLOR: "#ffffff", GROOVE_OPACITY: 20},
         COVER_FLOW: _DARK | _COVER_FLOW,
         SELECTION_BAR: _SELECTION_BAR,
     },
@@ -127,11 +143,11 @@ def check(key: str, value, element: str | None, where: str):
 
     if key == TINT:
         return value if value == ACCENT else theme.color(value, where)
-    if key == BAR_COLOR:
+    if key == GROOVE_COLOR:
         return theme.color(value, where)
     if key in PERCENT:
         return _whole(value, 0, PERCENT[key][1], where)
-    if key == BAR_OPACITY:
+    if key == GROOVE_OPACITY:
         return _whole(value, 0, 100, where)
     if key == BEND:
         return _whole(value, 0, rvtfile.GLASS_BEND_MAX, where)
@@ -212,11 +228,11 @@ def encode(elements: dict) -> bytes:
         if element == NOW_PLAYING:
             if not values[FIT]:
                 pane[byte["flags"]] |= rvtfile.GLASS_FLAG_FULL
-            if values[KNOB]:
-                pane[byte["flags"]] |= rvtfile.GLASS_FLAG_KNOB
+            if values[SCRUBBER]:
+                pane[byte["flags"]] |= rvtfile.GLASS_FLAG_SCRUBBER
             pane[extra] = values[BAR_HEIGHT]
-            pane[extra + 1 : extra + 4] = bytes.fromhex(values[BAR_COLOR][1:])
-            pane[extra + 4] = scaled(values[BAR_OPACITY], 255)
+            pane[extra + 1 : extra + 4] = bytes.fromhex(values[GROOVE_COLOR][1:])
+            pane[extra + 4] = scaled(values[GROOVE_OPACITY], 255)
         elif element == COVER_FLOW:
             pane[extra] = values[WIDTH_MIN] // 2
             pane[extra + 1] = values[WIDTH_MAX] // 2
@@ -243,7 +259,7 @@ def decode(data: bytes, where: str) -> dict[str, dict[str, int]]:
         extra = pane[byte["extra"] :]
         del values["extra"]
         if element == NOW_PLAYING:
-            values |= {"bar_height": extra[0], "bar_color": extra[1:5].hex()}
+            values |= {"bar_height": extra[0], "groove_color": extra[1:5].hex()}
         elif element == COVER_FLOW:
             values |= {"min_width": 2 * extra[0], "max_width": 2 * extra[1]}
         if (

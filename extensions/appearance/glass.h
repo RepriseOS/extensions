@@ -23,6 +23,7 @@ enum {
     GLASS_DOWN = 2, /* the shadow lies this much lower */
     GLASS_LEVELS = 992 / 8 + 1,
     GLASS_CLEAR_FULL = 32,
+    GLASS_DIMS = 400, /* up to the brightest cell, a saturated green */
 };
 
 struct glass_look {
@@ -62,6 +63,8 @@ struct glass_shape {
     uint8_t radius; /* of the tables: at least as far as the edge changes a pixel */
     uint8_t light_text;
     uint16_t pull; /* how strongly the blurred picture gives way to text, of 256 */
+    /* By every second brightness that is too much for light text: what stays, of 256. */
+    uint8_t dim[GLASS_DIMS];
     uint8_t start[GLASS_RADIUS_MAX + 1]; /* by row: the first pixel of the pane */
     uint8_t flat[GLASS_RADIUS_MAX + 1];  /* and the first that is like the middle */
     /* The last pixel repeats up to the end of a cell. */
