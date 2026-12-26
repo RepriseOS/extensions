@@ -92,11 +92,10 @@ static int verify_managed_track(struct verify_context *ctx, uint32_t offset,
 
 static void mark_album_used(struct verify_context *ctx, uint32_t id)
 {
-    for (uint32_t index = 0; index < ctx->album_count; ++index) {
-        if (ctx->album_ids[index] == id) {
-            ctx->album_used[index] = 1;
-            return;
-        }
+    uint32_t index = find_id(ctx->sorted_albums, ctx->album_count, id);
+
+    if (index < ctx->album_count) {
+        ctx->album_used[index] = 1;
     }
 }
 
