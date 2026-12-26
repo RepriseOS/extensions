@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="78" height="121" viewBox="0 0 78 121">
+  <defs>
+    <g id="broadcast">
+      <circle cx="39" cy="37" r="5.5" fill="currentColor"/>
+      <path d="M39 47v17M26.3 24.3a18 18 0 0 0 0 25.4m25.4-25.4a18 18 0 0 1 0 25.4M17.1 15.1a31 31 0 0 0 0 43.8m43.8-43.8a31 31 0 0 1 0 43.8"
+            fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/>
+    </g>
+    <linearGradient id="reflection-opacity" x2="0" y2="1">
+      <stop stop-color="white" stop-opacity=".32"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </linearGradient>
+    <mask id="reflection">
+      <rect y="85" width="78" height="36" fill="url(#reflection-opacity)"/>
+    </mask>
+  </defs>
+  <rect width="78" height="121" fill="black"/>
+  <use xlink:href="#broadcast" color="#363636" transform="translate(0 1.5)"/>
+  <use xlink:href="#broadcast" color="#e0e0e0"/>
+  <g mask="url(#reflection)">
+    <use xlink:href="#broadcast" color="#e0e0e0" transform="translate(0 150) scale(1 -1)"/>
+  </g>
+</svg>
