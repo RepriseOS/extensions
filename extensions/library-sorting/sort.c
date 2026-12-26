@@ -135,17 +135,26 @@ static int song_album_only(const void *record)
             MediaRecordFlags8F_PlaceholderAlbum);
 }
 
+struct last_row {
+    uint32_t album, row;
+    int album_only, valid;
+};
+
 /* The row a song belongs to: among the rows of its album token and its kind
  * (album-only for a compilation or placeholder song), an album-only row or
  * the row whose artist is the song's key (0 for a song without an artist),
  * else the first of them, as for rows keyed by the album alone; 0 for a song
  * whose album has no row of its kind. The rows of a token sit in the index's
- * probe run from the token's slot, in row order. */
+ * probe run from the token's slot, in row order. `last` keeps the answer for the
+ * songs that follow, where the album and its kind alone decide it. */
 static uint32_t row_of(const struct sorting *s, const uint32_t *index, uint32_t slots,
-                       const void *record)
+                       const void *record, struct last_row *last)
 {
     uint32_t album = RV_FIELD(record, MediaRecord_album, uint32_t);
     int album_only = song_album_only(record);
+    if (last->valid && last->album == album && last->album_only == album_only)
+        return last->row;
+    *last = (struct last_row){album, 0, album_only, 1};
     uint32_t want = 0;
     int have_artist = 0;
     uint32_t first = 0;
@@ -156,12 +165,13 @@ static uint32_t row_of(const struct sorting *s, const uint32_t *index, uint32_t 
             ((candidate->flags & ALBUM_ONLY_FLAGS) != 0) != album_only)
             continue;
         if (album_only)
-            return index[slot];
+            return last->row = index[slot];
         if (!first) {
             first = index[slot];
             continue;
         }
         /* Only duplicate album names need a track's Album Artist lookup. */
+        last->valid = 0;
         if (!have_artist) {
             want = s->albums ? s->albums->album_key(record)
                              : RV_FIELD(record, MediaRecord_artist, uint32_t);
@@ -172,7 +182,7 @@ static uint32_t row_of(const struct sorting *s, const uint32_t *index, uint32_t 
         if (candidate->artist == want)
             return index[slot];
     }
-    return first;
+    return last->row = first;
 }
 
 /* One pass over the list's songs: each row's earliest year, newest date
@@ -224,6 +234,7 @@ static int collect(struct sorting *s, uint32_t count)
         RV_FIELD(order, MediaOrder_capacity, uint32_t) >= tracks &&
         RV_FIELD(order, MediaOrder_entries, struct MediaEntry *) == first)
         entries = (struct MediaEntry **)(order + MediaOrder_entries);
+    struct last_row last = {0};
     for (uint32_t i = 0; i < tracks; i++) {
         struct MediaEntry *entry =
             entries ? entries[i]
@@ -233,7 +244,7 @@ static int collect(struct sorting *s, uint32_t count)
         if (!record ||
             (filtered && !MediaBrowser_EvaluateEntryFilters(s->browser, entry, NULL)))
             continue;
-        uint32_t row = row_of(s, index, slots, record);
+        uint32_t row = row_of(s, index, slots, record, &last);
         if (!row--)
             continue;
         if (!s->records[row])
