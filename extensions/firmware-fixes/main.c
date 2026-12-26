@@ -16,18 +16,29 @@ static const struct fix *const fixes[] = {
     &frame_clean,
     &bitmap_blits,
     &text_width,
+    &heap_index,
     NULL,
 };
 
-static void bind(rv_extension_handle self, const struct fix *fix)
+static int bind_all(rv_extension_handle self, const struct fix *fix)
 {
     for (uint32_t i = 0; i < fix->count; i++) {
         if (rv_hook_bind(self, &fix->hooks[i]) != RV_OK) {
             while (i--)
                 rv_hook_unbind(self, &fix->hooks[i]);
-            return;
+            return 0;
         }
     }
+    return 1;
+}
+
+static void bind(rv_extension_handle self, const struct fix *fix)
+{
+    if (fix->begin)
+        fix->begin();
+    int bound = bind_all(self, fix);
+    if (fix->end)
+        fix->end(bound);
 }
 
 static const struct rv_descriptor extension = {
