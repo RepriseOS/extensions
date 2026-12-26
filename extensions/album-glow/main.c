@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* Album Glow: light in the main colour of a cover on the background behind it, in
- * Cover Flow and in Now Playing. A light background gets an even tint. The firmware
- * clears its picture and draws the covers into it; the glow is painted in between. In
- * Cover Flow the colour is a mix of the covers near the middle by their distance to it,
- * so it moves with the covers.
+/* Album Glow: light in the colours along the edges of a cover on the background behind
+ * it, in Cover Flow and in Now Playing. A light background gets an even tint of the
+ * main colour. The firmware clears its picture and draws the covers into it; the glow is
+ * painted in between. In Cover Flow the colours are a mix of the covers near the middle
+ * by their distance to it, so they move with the covers.
  *
  * Based on RevisionOS Ambient Art by 0xAu (github.com/aurelian-th/ipod-things). */
 
@@ -26,14 +26,14 @@ enum {
     NEAR = 55 << 16, /* the distance of the next cover: it gives no colour */
     KNOWN = 8,       /* covers whose colour is kept */
     SAMPLES = 16,
+    LEFT = 43 << 16, /* how far a cover moves to its place in Now Playing */
+    MOVED = 64,      /* the steps of that way */
 };
 
-static struct glow_ramp ramp;
-static struct glow_shape shape;
-static const struct glow_light *shape_of; /* what `shape` was made from */
+static struct glow_map map;
 
 /* By screen: Now Playing, Cover Flow. The light on the floor of Cover Flow starts behind
- * the cover, so that it is weaker. */
+ * the cover, so that it is weaker. The other covers hide the left and right edges. */
 static const struct glow_light lights[2] = {
     {.left = 10,
      .top = 36,
@@ -42,7 +42,9 @@ static const struct glow_light lights[2] = {
      .side = 120,
      .above = 80,
      .below = 80,
-     .full = 175},
+     .full = 175,
+     .blend = 42,
+     .rows = 256},
     {.left = 96,
      .top = 40,
      .right = 224,
@@ -50,60 +52,81 @@ static const struct glow_light lights[2] = {
      .side = 240,
      .above = 70,
      .below = 96,
-     .full = 190},
+     .full = 190,
+     .blend = 65},
 };
 
 /* By screen: how much of the colour a light background gets, of 256. These are 10 % and
  * 20 %. The covers hide most of the background in Cover Flow. */
 static const uint8_t tints[2] = {26, 51};
-static const struct glow_light everywhere = {
-    .right = GLOW_WIDTH, .bottom = GLOW_HEIGHT, .full = 255};
 
 static int only_dark; /* the setting */
 
-static void paint(uint16_t *picture, int in_cover_flow, const uint8_t rgb[3])
+/* The light on the way from Cover Flow to Now Playing. */
+static void move_light(struct glow_light *light, int moved)
 {
-    static uint16_t ramp_background;
-    static uint8_t ramp_peak[3];
-    static int ramp_made;
-    uint16_t background = picture[0];
-    int dark = glow_is_dark(background);
-    const struct glow_light *light = dark ? &lights[in_cover_flow] : &everywhere;
-    if (only_dark && !dark)
-        return;
-    uint8_t peak[3];
-    if (shape_of != light) {
-        glow_make_shape(&shape, light);
-        shape_of = light;
-        ramp_made = 0;
-    }
-    if (!dark) {
-        glow_tint(rgb, background, tints[in_cover_flow], peak);
-        glow_fill(picture, peak);
-        reflection_begin(picture, &shape, background, peak);
-        return;
-    }
-    glow_peak(rgb, peak);
-    if (!ramp_made || ramp_background != background ||
-        memcmp(peak, ramp_peak, sizeof peak)) {
-        glow_make_ramp(&ramp, background, peak, (shape.most * 255 >> 10) + 1);
-        ramp_background = background;
-        memcpy(ramp_peak, peak, sizeof peak);
-        ramp_made = 1;
-    }
-    glow_paint(picture, &shape, &ramp);
-    reflection_begin(picture, &shape, background, peak);
+    const int16_t *from = (const int16_t *)&lights[1],
+                  *to = (const int16_t *)&lights[0];
+    for (unsigned i = 0; i < sizeof *light / sizeof *from; i++)
+        ((int16_t *)light)[i] = (int16_t)(from[i] + (to[i] - from[i]) * moved / MOVED);
 }
 
-/* The colour of a cover's picture. The firmware loads other covers into the same
+/* `moved` of MOVED is how far the cover is on its way to Now Playing. */
+static void paint(uint16_t *picture, int in_cover_flow, int moved,
+                  const struct glow_colors *colors)
+{
+    static struct glow_shape shape;
+    static uint8_t tint[3];
+    static struct glow_light light;
+    static int shape_of = -1; /* the `moved` that `light` and `shape` are for */
+
+    static struct {
+        struct glow_colors colors;
+        uint16_t background;
+        uint8_t place, moved, made;
+    } last; /* what `map` was made from */
+
+    uint16_t background = picture[0];
+    int dark = glow_is_dark(background);
+    if (only_dark && !dark)
+        return;
+    if (!dark)
+        moved = 0; /* the tint is the same everywhere */
+    if (!last.made || last.background != background || last.place != in_cover_flow ||
+        last.moved != moved || memcmp(&last.colors, colors, sizeof *colors)) {
+        last.made = 1;
+        last.background = background;
+        last.place = (uint8_t)in_cover_flow;
+        last.moved = (uint8_t)moved;
+        last.colors = *colors;
+        if (!dark) {
+            glow_tint(colors->main, background, tints[in_cover_flow], tint);
+            glow_make_even_map(&map, background, tint);
+        } else {
+            if (shape_of != moved) {
+                move_light(&light, moved);
+                glow_make_shape(&shape, &light);
+                shape_of = moved;
+            }
+            glow_make_map(&map, &light, &shape, background, colors);
+        }
+    }
+    if (dark)
+        glow_paint(picture, &map);
+    else
+        glow_fill(picture, tint);
+    reflection_begin(picture, &map, background);
+}
+
+/* The colours of a cover's picture. The firmware loads other covers into the same
  * memory, so some of the pixels tell whether it is the same picture. */
-static const uint8_t *cover_color(const uint16_t *pixels, int width, int height,
-                                  int stride)
+static const struct glow_colors *cover_colors(const uint16_t *pixels, int width,
+                                              int height, int stride)
 {
     static struct {
         const uint16_t *pixels;
         uint32_t sum;
-        uint8_t rgb[3];
+        struct glow_colors colors;
     } known[KNOWN];
 
     static unsigned oldest;
@@ -113,19 +136,19 @@ static const uint8_t *cover_color(const uint16_t *pixels, int width, int height,
                                 (i * 7 % SAMPLES * 2 + 1) * width / (2 * SAMPLES)];
     for (int i = 0; i < KNOWN; i++)
         if (known[i].pixels == pixels && known[i].sum == sum)
-            return known[i].rgb;
+            return &known[i].colors;
     unsigned at = oldest++ % KNOWN;
     for (unsigned i = 0; i < KNOWN; i++)
         if (known[i].pixels == pixels)
             at = i;
     known[at].pixels = pixels;
     known[at].sum = sum;
-    glow_pick(pixels, width, height, stride, known[at].rgb);
-    return known[at].rgb;
+    glow_pick(pixels, width, height, stride, &known[at].colors);
+    return &known[at].colors;
 }
 
 /* The picture of a cover in Cover Flow is a texture. */
-static const uint8_t *texture_color(const uint8_t *renderer)
+static const struct glow_colors *texture_colors(const uint8_t *renderer)
 {
     const uint8_t *artwork =
         RV_FIELD(renderer, ArtworkRenderer_front_texture, const uint8_t *);
@@ -141,13 +164,17 @@ static const uint8_t *texture_color(const uint8_t *renderer)
     uint32_t height = RV_FIELD(texture, GLTexture_height_log2, uint32_t);
     if (!pixels || width < 4 || height < 4 || width > 8 || height > 8)
         return NULL;
-    return cover_color(pixels, 1 << width, 1 << height, 1 << width);
+    return cover_colors(pixels, 1 << width, 1 << height, 1 << width);
 }
 
 static uint32_t draw_covers(const uint8_t *list, const void *next)
 {
-    static uint8_t last[3] = {90, 90, 90};
-    uint32_t weights = 0, sum[3] = {0};
+    enum { ALL = sizeof(struct glow_colors) };
+    static struct glow_colors last;
+    static int known;
+    int near = 0;
+    int32_t middle = 0;
+    uint32_t weights = 0, sum[ALL] = {0};
     for (const uint8_t *cover = RV_FIELD(list, CoverFlowList_first, const uint8_t *);
          cover; cover = RV_FIELD(cover, CoverFlowCover_next, const uint8_t *)) {
         const uint8_t *renderer =
@@ -158,19 +185,29 @@ static uint32_t draw_covers(const uint8_t *list, const void *next)
             continue;
         int32_t x = RV_FIELD(place, AnimationNode_value, int32_t);
         int32_t weight = (NEAR - (x < 0 ? -x : x)) >> 10;
-        const uint8_t *rgb = weight > 0 ? texture_color(renderer) : NULL;
-        if (!rgb)
+        const uint8_t *colors =
+            weight > 0 ? (const uint8_t *)texture_colors(renderer) : NULL;
+        if (weight > 0) {
+            near++;
+            middle = RV_FIELD(cover, CoverFlowCover_place, int32_t) ? 0 : x;
+        }
+        if (!colors)
             continue;
         weights += (uint32_t)weight;
-        for (int c = 0; c < 3; c++)
-            sum[c] += (uint32_t)weight * rgb[c];
+        for (int c = 0; c < ALL; c++)
+            sum[c] += (uint32_t)weight * colors[c];
     }
-    for (int c = 0; weights && c < 3; c++)
-        last[c] = (uint8_t)(sum[c] / weights);
+    for (int c = 0; weights && c < ALL; c++)
+        ((uint8_t *)&last)[c] = (uint8_t)(sum[c] / weights);
+    known |= weights != 0;
+    /* The middle cover alone and left of its place is on its way to Now Playing or back.
+     * While the covers scroll there is another one near, or the one that leaves is not
+     * the middle one any more. */
+    int moved = near == 1 && middle < 0 ? -middle / (LEFT / MOVED) : 0;
     void *picture = NULL;
     GameGraphics_GetCurrentPixelBuffer(&picture);
-    if (picture)
-        paint(picture, 1, last);
+    if (picture && known)
+        paint(picture, 1, moved < MOVED ? moved : MOVED, &last);
     uint32_t result = rv_hook_next(next, (uint32_t)list, 0, 0, 0, 0, 0);
     reflection_end();
     return result;
@@ -201,9 +238,9 @@ static uint32_t draw_now_playing(uint32_t renderer, const void *next)
             view[2] - view[0] == GLOW_HEIGHT && view[3] - view[1] == GLOW_WIDTH)
             GameGraphics_GetCurrentPixelBuffer(&picture);
         if (picture)
-            paint(picture, 0,
-                  cover_color(pixels, width, height,
-                              (int)RV_FIELD(image, Bitmap_stride, uint32_t) / 2));
+            paint(picture, 0, MOVED,
+                  cover_colors(pixels, width, height,
+                               (int)RV_FIELD(image, Bitmap_stride, uint32_t) / 2));
     }
     uint32_t result = rv_hook_next(next, renderer, 0, 0, 0, 0, 0);
     reflection_end();
