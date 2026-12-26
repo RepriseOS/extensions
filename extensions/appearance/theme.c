@@ -123,9 +123,9 @@ static int section_find(const uint8_t *header, uint32_t name, struct section *pl
         return entry[RVT_SECTION_KIND] == RVT_SECTION_DATA &&
                entry[RVT_SECTION_CODEC] == RVT_CODEC_RAW &&
                !le16(entry + RVT_SECTION_ZERO) &&
-               le32(entry + RVT_SECTION_SIZE) == place->bytes && place->offset % 4 == 0 &&
-               place->offset >= header_bytes(header) && place->bytes &&
-               place->bytes <= 0xffffffffu - place->offset;
+               le32(entry + RVT_SECTION_SIZE) == place->bytes &&
+               place->offset % 4 == 0 && place->offset >= header_bytes(header) &&
+               place->bytes && place->bytes <= 0xffffffffu - place->offset;
     }
     return 0;
 }
@@ -135,6 +135,13 @@ static int pack_place(const uint8_t *header, int dark, struct section *pack)
 {
     return section_find(header, dark ? RVT_HASH_DARK : RVT_HASH_LIGHT, pack) &&
            pack->bytes >= RVT_PACK_HEADER_BYTES + RVT_STYLE_BYTES;
+}
+
+/* The glass of an appearance from a checked header; a theme may have none. */
+static void glass_place(const uint8_t *header, int dark, struct section *glass)
+{
+    if (!section_find(header, dark ? RVT_HASH_DARK_GLASS : RVT_HASH_LIGHT_GLASS, glass))
+        memset(glass, 0, sizeof *glass);
 }
 
 /* The place of font `font` (0 regular, 1 bold) from a checked header. */
@@ -219,6 +226,7 @@ int look_header_place(const uint8_t *header, struct look *look, struct section *
         (look->id[0] && memcmp(header + RVT_HEADER_ID, look->id, RVT_ID_BYTES)))
         return 0;
     look->header_crc = le32(header + RVT_HEADER_CRC);
+    glass_place(header, look->dark, &look->glass);
     return pack_place(header, look->dark, pack);
 }
 
@@ -379,6 +387,7 @@ enum theme_result theme_header(const uint8_t *header, const char *id, int dark,
         result = THEME_NOT_IN_APPEARANCE;
     }
     look->dark = dark;
+    glass_place(header, dark, &look->glass);
     return pack_place(header, dark, pack) ? result : THEME_UNAVAILABLE;
 }
 

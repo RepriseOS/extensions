@@ -26,6 +26,7 @@
 #include "assets.h"
 #include "flat_cover.h"
 #include "fonts.h"
+#include "glass_views.h"
 #include "latch.h"
 #include "list_rows.h"
 #include "look.h"
@@ -351,6 +352,7 @@ static const struct main_service service = {
     .assets_reserve = assets_reserve,
     .assets_commit = assets_commit,
     .assets_drop = assets_drop,
+    .glass_set = glass_set,
     .fonts_use = fonts_use,
     .fonts_file = fonts_file,
 };

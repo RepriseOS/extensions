@@ -32,6 +32,8 @@ Other extensions can add rows after any of these. Their ids are `theme`, `accent
 
 ## Themes
 
+A theme can put glass behind the controls of Now Playing and the title in Cover Flow, and on the bar behind the highlighted row. The [authoring guide](../../themes/docs/authoring.md#glass) lists the options. Classic has none.
+
 Themes are `<id>.rvt` files in `/Reprise/Themes/`. Build them with the compiler in the [themes directory](../../themes/README.md), which also holds the Classic theme. The Theme row lists Classic and up to 64 themes by name. A theme with the id `classic` is skipped.
 
 A theme may have a light appearance, a dark one or both. With only one, Dark Mode shows that one and the pane says "Theme only supports dark mode" or "Theme only supports light mode". If the chosen theme's file is missing, Classic shows and Theme says "Theme unavailable". The theme returns once the file is back.

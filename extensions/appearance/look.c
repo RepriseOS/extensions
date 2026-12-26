@@ -8,6 +8,7 @@
 #include "cover_corners.h"
 #include "dark_mode.h"
 #include "fonts.h"
+#include "glass_views.h"
 #include "latch.h"
 #include "list_rows.h"
 #include "playback_bar.h"
@@ -26,7 +27,7 @@ static int busy;            /* a switch is writing settings */
 static int theming_off;     /* a restore failed: no theming until the next boot */
 static rv_text_id problem;  /* what the last switch could not do; 0 for nothing */
 static enum look_pane problem_at; /* the pane that shows it */
-static int font_failed; /* the last font change; the Font pane says so */
+static int font_failed;           /* the last font change; the Font pane says so */
 static int
     standing_in; /* Classic is on screen for a stored theme whose file is missing */
 
@@ -138,12 +139,10 @@ static void settings_write_back(int asked)
     busy = 1;
     theme_setting(id);
     if (!standing_in && memcmp(id, look_state.active.id, RVT_ID_BYTES))
-        rv_setting_write(self, KEY_THEME, RV_SETTING_TYPE_STRING,
-                           look_state.active.id,
-                           (uint32_t)strlen(look_state.active.id));
+        rv_setting_write(self, KEY_THEME, RV_SETTING_TYPE_STRING, look_state.active.id,
+                         (uint32_t)strlen(look_state.active.id));
     if ((stored == DARK_AUTO ? asked : stored == DARK_ON) != look_state.active.dark)
-        rv_setting_set_int(self, KEY_DARK,
-                             look_state.active.dark ? DARK_ON : DARK_OFF);
+        rv_setting_set_int(self, KEY_DARK, look_state.active.dark ? DARK_ON : DARK_OFF);
     if ((unsigned)rv_setting_get_int(self, KEY_ACCENT) != look_state.active.accent)
         rv_setting_set_int(self, KEY_ACCENT, (int32_t)look_state.active.accent);
     busy = 0;
@@ -342,6 +341,7 @@ void look_follow(enum follow_cause cause)
     list_rows_follow();
     playback_bar_follow();
     cover_corners_follow();
+    glass_follow();
     menu_covers_follow(cause);
 }
 
@@ -403,8 +403,8 @@ void look_switch_at_load(const char *id, int dark, unsigned accent)
 
 void look_select(const char *id)
 {
-    look_switch(id, dark_mode_wanted(),
-                (unsigned)rv_setting_get_int(self, KEY_ACCENT), PANE_THEME);
+    look_switch(id, dark_mode_wanted(), (unsigned)rv_setting_get_int(self, KEY_ACCENT),
+                PANE_THEME);
 }
 
 void look_accent(unsigned accent)
@@ -465,6 +465,8 @@ void look_unload(void)
         waiting = NULL;
     }
     list_rows_restore();
+    glass_set(NULL);
+    glass_follow();
     const struct switch_service *switcher = switcher_load();
     /* Apple's faces read the source's font through this extension's code. */
     if (fonts_streamed()) {

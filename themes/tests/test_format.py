@@ -93,7 +93,16 @@ class HeaderTests(unittest.TestCase):
         self.assertEqual(defines["RVT_HEADER_MAX_BYTES"], 428 + 12 * 24)
         self.assertEqual(
             list(format.SECTIONS),
-            ["light", "dark", "font-regular", "font-bold", "notice", "license"],
+            [
+                "light",
+                "dark",
+                "light-glass",
+                "dark-glass",
+                "font-regular",
+                "font-bold",
+                "notice",
+                "license",
+            ],
         )
         self.assertEqual(format.PACK_OFFSETS, (0, 4))
         self.assertEqual(

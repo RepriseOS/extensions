@@ -99,6 +99,8 @@
 #define RVT_HASH_FONT_BOLD 0x0d99ed10u    /* "font-bold" */
 #define RVT_HASH_NOTICE 0x9860a5b1u       /* "notice" */
 #define RVT_HASH_LICENSE 0x083e3344u      /* "license" */
+#define RVT_HASH_LIGHT_GLASS 0xe30d2c72u  /* "light-glass" */
+#define RVT_HASH_DARK_GLASS 0xf01445e4u   /* "dark-glass" */
 
 /* Bits of the appearances a file has. */
 #define RVT_APPEARANCE_LIGHT 1
@@ -170,6 +172,57 @@ enum rvt_accent_slot {
 #define RVT_PLAYBACK_RADIUS_MAX 14
 #define RVT_ARTWORK_RADIUS_MAX 22
 #define RVT_COVER_RADIUS_MAX 64
+
+/* The glass of an appearance, a section of RVT_GLASS_BYTES or more, of which a
+ * reader uses the first: u8 with bit 1 << rvt_glass_element for each element that is
+ * glass, three zero bytes, then a pane of RVT_GLASS_PANE_BYTES per element. An
+ * appearance without the section has none. */
+enum rvt_glass_element {
+    RVT_GLASS_NOW_PLAYING,   /* behind the controls below the cover */
+    RVT_GLASS_COVER_FLOW,    /* behind the album's title and artist */
+    RVT_GLASS_SELECTION_BAR, /* of lists; its corners are RVT_STYLE_BAR_RADII */
+    RVT_GLASS_ELEMENTS
+};
+/* The bytes of a pane. Strengths are of 255. */
+enum rvt_glass_byte {
+    RVT_GLASS_TINT_RED,
+    RVT_GLASS_TINT_GREEN,
+    RVT_GLASS_TINT_BLUE,
+    RVT_GLASS_TINT_TOP, /* strength of the tint in the first and the last row */
+    RVT_GLASS_TINT_BOTTOM,
+    RVT_GLASS_LIGHT_TOP, /* the light on the edge */
+    RVT_GLASS_LIGHT_SIDE,
+    RVT_GLASS_LIGHT_BOTTOM,
+    RVT_GLASS_EDGE_SHADE, /* the dark ring inside the edge */
+    RVT_GLASS_SHADOW,     /* around the pane */
+    RVT_GLASS_BEND,       /* pixels, at most RVT_GLASS_BEND_MAX */
+    RVT_GLASS_SATURATION, /* of what is behind, 128 leaves it */
+    RVT_GLASS_CLEARNESS,  /* the part of the sharp picture, of 32 */
+    RVT_GLASS_EDGE_REFLECTION, /* how far the light takes the colours around the pane */
+    RVT_GLASS_EDGE_SPILL,      /* how far these colours run into the pane */
+    RVT_GLASS_EDGE_MIN_BRIGHTNESS, /* the least brightness of these colours */
+    RVT_GLASS_RADIUS,              /* of the corners, in pixels */
+    RVT_GLASS_FLAGS,               /* RVT_GLASS_FLAG_* */
+    /* Now Playing: the height of the bar in pixels and the RGBA of its groove, the
+     * empty part. Cover Flow: the least and the greatest width in units of 2 pixels,
+     * then zeros. */
+    RVT_GLASS_EXTRA,
+    RVT_GLASS_PANE_BYTES = 24
+};
+#define RVT_GLASS_FLAG_ACCENT 1 /* the tint is the accent; the colour above is unused */
+#define RVT_GLASS_FLAG_FULL 2   /* Now Playing: every control on a pane of one size */
+#define RVT_GLASS_FLAG_SCRUBBER 4 /* Now Playing: a round scrubber, not the art */
+#define RVT_GLASS_FLAGS_ALL 7
+#define RVT_GLASS_BEND_MAX 10
+#define RVT_GLASS_CLEARNESS_MAX 32
+#define RVT_GLASS_NOW_PLAYING_RADIUS_MAX 15
+#define RVT_GLASS_COVER_FLOW_RADIUS_MAX 22
+#define RVT_GLASS_BAR_MIN 2 /* height of Now Playing's bar */
+#define RVT_GLASS_BAR_MAX 9
+#define RVT_GLASS_WIDTH_MIN 60 /* of the pane in Cover Flow, in pixels */
+#define RVT_GLASS_WIDTH_MAX 300
+#define RVT_GLASS_PANES 4
+#define RVT_GLASS_BYTES (RVT_GLASS_PANES + RVT_GLASS_ELEMENTS * RVT_GLASS_PANE_BYTES)
 
 /* Tint bytes: RVT_TINT_ROLE plus one of the first RVT_TINT_ROLES roles. A
  * reader packs them two per byte, so they stay below 16. One coverage bit may

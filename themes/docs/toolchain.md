@@ -60,6 +60,7 @@ It also has each appearance's size in bytes, and `fonts`: per font of `[fonts]` 
 | `rvt/credits.py`, `rvt/licences/` | `credits.toml`: its checks, the Notice and Licence pages and the licence texts, byte copies of the SDK's `credits.py` and `licences/` |
 | `rvt/catalog.py` | Catalog loading, lookup, the fingerprint |
 | `rvt/theme.py` | `theme.toml`: validation and the resolution of colours, accents, tints and rules |
+| `rvt/glass.py` | The glass tables of `theme.toml`: the defaults, the checks and the bytes of the section |
 | `rvt/fonts.py` | Font files: the checks, the family and the characters a font lacks |
 | `rvt/bitmaps.py` | PNG reading, palette fitting, the native pixel formats |
 | `rvt/style.py` | The colours, rendering, accent palettes and tint bytes of an appearance; the Classic colours and the built-in accents |

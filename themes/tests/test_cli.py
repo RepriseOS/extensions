@@ -124,6 +124,7 @@ class CliTests(unittest.TestCase):
                 "contrast",
                 "extension_bitmaps",
                 "extension_tinted",
+                "glass",
                 "palette_reduced",
                 "records",
             ],

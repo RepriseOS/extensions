@@ -119,6 +119,24 @@ SELECTION_RADIUS_MAX = DEFINES["RVT_SELECTION_RADIUS_MAX"]
 PLAYBACK_RADIUS_MAX = DEFINES["RVT_PLAYBACK_RADIUS_MAX"]
 ARTWORK_RADIUS_MAX = DEFINES["RVT_ARTWORK_RADIUS_MAX"]
 COVER_RADIUS_MAX = DEFINES["RVT_COVER_RADIUS_MAX"]
+GLASS_ELEMENTS = _names("rvt_glass_element", "RVT_GLASS_")
+# The bytes of a glass pane, name -> offset.
+GLASS_FIELDS = _values("rvt_glass_byte", "RVT_GLASS_")
+GLASS_PANE_BYTES = VALUES["RVT_GLASS_PANE_BYTES"]
+GLASS_PANES = DEFINES["RVT_GLASS_PANES"]
+GLASS_BYTES = DEFINES["RVT_GLASS_BYTES"]
+GLASS_FLAG_ACCENT = DEFINES["RVT_GLASS_FLAG_ACCENT"]
+GLASS_FLAG_FULL = DEFINES["RVT_GLASS_FLAG_FULL"]
+GLASS_FLAG_SCRUBBER = DEFINES["RVT_GLASS_FLAG_SCRUBBER"]
+GLASS_FLAGS_ALL = DEFINES["RVT_GLASS_FLAGS_ALL"]
+GLASS_BEND_MAX = DEFINES["RVT_GLASS_BEND_MAX"]
+GLASS_CLEARNESS_MAX = DEFINES["RVT_GLASS_CLEARNESS_MAX"]
+GLASS_NOW_PLAYING_RADIUS_MAX = DEFINES["RVT_GLASS_NOW_PLAYING_RADIUS_MAX"]
+GLASS_COVER_FLOW_RADIUS_MAX = DEFINES["RVT_GLASS_COVER_FLOW_RADIUS_MAX"]
+GLASS_BAR_MIN = DEFINES["RVT_GLASS_BAR_MIN"]
+GLASS_BAR_MAX = DEFINES["RVT_GLASS_BAR_MAX"]
+GLASS_WIDTH_MIN = DEFINES["RVT_GLASS_WIDTH_MIN"]
+GLASS_WIDTH_MAX = DEFINES["RVT_GLASS_WIDTH_MAX"]
 TINT_NONE = DEFINES["RVT_TINT_NONE"]
 TINT_ROLE = DEFINES["RVT_TINT_ROLE"]
 TINT_DARKNESS = DEFINES["RVT_TINT_DARKNESS"]
@@ -200,6 +218,8 @@ RAW, LZ = DEFINES["RVT_CODEC_RAW"], DEFINES["RVT_CODEC_LZ"]
 SECTIONS = {
     "light": DEFINES["RVT_HASH_LIGHT"],
     "dark": DEFINES["RVT_HASH_DARK"],
+    "light-glass": DEFINES["RVT_HASH_LIGHT_GLASS"],
+    "dark-glass": DEFINES["RVT_HASH_DARK_GLASS"],
     "font-regular": DEFINES["RVT_HASH_FONT_REGULAR"],
     "font-bold": DEFINES["RVT_HASH_FONT_BOLD"],
     "notice": DEFINES["RVT_HASH_NOTICE"],
@@ -207,6 +227,8 @@ SECTIONS = {
 }
 # The most bytes of each section but the packs, and the ones lz may store.
 SECTION_LIMITS = {
+    "light-glass": GLASS_BYTES,
+    "dark-glass": GLASS_BYTES,
     "font-regular": FONT_MAX,
     "font-bold": FONT_MAX,
     "notice": NOTICE_MAX,
@@ -262,6 +284,8 @@ if (
     or EXTENSION_BITMAP.size != EXTENSION_BITMAP_BYTES
     or EXTENSION_KINDS != {"bitmap": 1, "bitmap_lz": 2}
     or BMAP_HEADER_BYTES != 28
+    or GLASS_ELEMENTS != ("now_playing", "cover_flow", "selection_bar")
+    or GLASS_FIELDS["extra"] + 5 > GLASS_PANE_BYTES
     or EXTENSION_BITMAP_MAX_BYTES < BMAP_HEADER_BYTES + MENU_ROWS_BYTES
     or STYLE_COLORS != 0
     or STYLE_FLAGS != len(ROLES) * 4
@@ -371,12 +395,14 @@ def encode_file(
     notice: bytes | None = None,
     fonts: dict[str, bytes] | None = None,
     font_family: str | None = None,
+    glass: dict[str, bytes] | None = None,
 ) -> bytes:
     """A complete .rvt: packs maps an appearance name to (body, record count,
     extension bitmap count), metadata a key of METADATA to its string, fonts a
     name of FONTS to the file's bytes. font_family, the id of a font that
-    ships with the appearance extension, goes without fonts. The notice and
-    the licence text are stored as lz where that is smaller."""
+    ships with the appearance extension, goes without fonts. glass maps an
+    appearance name to its glass section. The notice and the licence text are
+    stored as lz where that is smaller."""
     from rvt import lz  # lz takes its constants from this module
 
     if len(fingerprint) != FINGERPRINT_BYTES:
@@ -398,6 +424,10 @@ def encode_file(
         if fonts:
             raise ValueError("fonts: a font family goes without font files")
     sections = {key: encode_pack(*packs[key]) for key in APPEARANCES if key in packs}
+    for key, content in sorted((glass or {}).items(), reverse=True):
+        if key not in packs:
+            raise ValueError(f"{key}-glass: the theme has no {key} appearance")
+        sections[f"{key}-glass"] = content
     sections |= {f"font-{key}": fonts[key] for key in FONTS if key in fonts}
     if notice is not None:
         sections["notice"] = notice
@@ -538,6 +568,9 @@ def decode_file(data: bytes) -> dict:
         raise ValueError("file: has no light or dark pack")
     if "license" not in sections:
         raise ValueError("file: has no licence text")
+    for key in APPEARANCES:
+        if f"{key}-glass" in sections and key not in sections:
+            raise ValueError(f"file: has {key} glass and no {key} pack")
     if "font-bold" in sections and "font-regular" not in sections:
         raise ValueError("file: a bold font needs a regular one")
     family = _cstring(raw_family, "header font family", "ascii") or None
@@ -560,4 +593,9 @@ def decode_file(data: bytes) -> dict:
         "notice": sections.get("notice"),
         "license_text": sections["license"],
         "packs": packs,
+        "glass": {
+            key: sections[f"{key}-glass"]
+            for key in APPEARANCES
+            if f"{key}-glass" in sections
+        },
     }

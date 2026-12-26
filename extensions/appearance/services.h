@@ -42,6 +42,7 @@ struct main_service {
     struct asset_entry *(*assets_reserve)(uint32_t count);
     void (*assets_commit)(void);
     void (*assets_drop)(void);
+    void (*glass_set)(const uint8_t *section);
     void (*fonts_use)(const char *id);
     int (*fonts_file)(const char *path);
 };
