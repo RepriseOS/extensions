@@ -27,6 +27,7 @@ extern const struct fix frame_clean;
 extern const struct fix bitmap_blits;
 extern const struct fix text_width;
 extern const struct fix heap_index;
+extern const struct fix gl_tiles;
 extern const struct fix gl_texture_loops;
 extern const struct fix gl_generated_loops;
 extern const struct fix cover_redraw;
@@ -37,6 +38,12 @@ extern const struct fix extent_map;
 extern const struct fix sort_compare;
 extern const struct fix voice_mix;
 extern const struct fix scrub_knob;
+extern const struct fix copy_rows;
+extern const struct fix event_tables;
+extern const struct fix cover_paths;
 
 /* Notes the UI task. Call it there before text_width binds. */
 void text_width_start(void);
+
+/* Copies whole 32-bit pixels. The ranges do not overlap. */
+void copy_words(uint32_t *to, const uint32_t *from, uint32_t words);

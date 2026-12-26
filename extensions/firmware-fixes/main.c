@@ -17,6 +17,7 @@ static const struct fix *const fixes[] = {
     &bitmap_blits,
     &text_width,
     &heap_index,
+    &gl_tiles,
     &gl_texture_loops,
     &gl_generated_loops,
     &cover_redraw,
@@ -27,6 +28,9 @@ static const struct fix *const fixes[] = {
     &sort_compare,
     &voice_mix,
     &scrub_knob,
+    &copy_rows,
+    &event_tables,
+    &cover_paths,
     NULL,
 };
 
