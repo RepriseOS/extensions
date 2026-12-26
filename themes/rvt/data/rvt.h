@@ -162,6 +162,7 @@ enum rvt_accent_slot {
 #define RVT_FLAG_MENU_COVERS_OFF 1
 #define RVT_FLAG_FLAT_NOW_PLAYING 2
 #define RVT_FLAG_FLAT_ICONS 4 /* extension menu icons without their reflection */
+#define RVT_FLAG_FULL_WIDTH_MENUS 8
 
 /* Tint bytes: RVT_TINT_ROLE plus one of the first RVT_TINT_ROLES roles. A
  * reader packs them two per byte, so they stay below 16. One coverage bit may

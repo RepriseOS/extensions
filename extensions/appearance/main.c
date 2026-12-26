@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 /* Appearance: a Settings row after Brightness opening a menu of Theme,
- * Font, Accent, Dark Mode, Menu Covers and Now Playing Cover, whose rows other
- * extensions anchor theirs on. A look is a pack, a theme file's or Classic's
+ * Font, Accent, Dark Mode, Menu Layout, Menu Covers and Now Playing Cover, whose
+ * rows other extensions anchor theirs on. A look is a pack, a theme file's or Classic's
  * from the `classic` asset: its art streamed into the resident bitmaps, plus
  * the colour roles the draw hooks map the stock screens to; the core's
  * canvases follow through ui_set_colors. The settings hold the theme id, Dark
@@ -29,6 +29,7 @@
 #include "look.h"
 #include "lz.h"
 #include "menu_covers.h"
+#include "menu_layout.h"
 #include "rv_api.h"
 #include "rv_libc.h"
 #include "rv_menus.h"
@@ -56,6 +57,8 @@ static const struct rv_setting settings[] = {
                       .captions = dark_mode_captions, .caption_text = auto_caption),
     RV_SETTING_CHOICE(KEY_ACCENT, RV_TEXT(accent, label), ACCENT_DEFAULT,
                       accent_labels),
+    RV_SETTING_CHOICE(KEY_MENU_LAYOUT, RV_TEXT(menu_layout, label), LAYOUT_THEME,
+                      menu_layout_labels, .captions = menu_layout_captions),
     RV_SETTING_CHOICE(KEY_MENU_COVERS, RV_TEXT(menu_covers), COVERS_THEME,
                       menu_covers_labels, .captions = menu_covers_captions),
     RV_SETTING_CHOICE(KEY_NOW_PLAYING_COVER, RV_TEXT(now_playing_cover), NP_COVER_THEME,
@@ -81,7 +84,7 @@ static void dark_follow(const struct schedule *s)
     memset(id, 0, sizeof id);
     rv_setting_read(self, KEY_THEME, id, sizeof id - 1);
     look_switch(id, night, (unsigned)rv_setting_get_int(self, KEY_ACCENT), PANE_DARK);
-    menu_covers_follow(FOLLOW_SCHEDULE);
+    look_follow(FOLLOW_SCHEDULE);
 }
 
 static void tick(void *arg)
@@ -159,6 +162,7 @@ static void setting_changed(uint16_t key)
         /* At load, and after Reset All Settings emptied the store. */
         if (!rv_setting_get_int(self, KEY_AVAILABLE) && !look_theming_off())
             rv_setting_set_int(self, KEY_AVAILABLE, 1);
+        menu_layout_set(rv_setting_get_int(self, KEY_MENU_LAYOUT));
         menu_covers_set(rv_setting_get_int(self, KEY_MENU_COVERS));
         flat_cover_set(rv_setting_get_int(self, KEY_NOW_PLAYING_COVER));
         memset(id, 0, sizeof id);
@@ -179,6 +183,9 @@ static void setting_changed(uint16_t key)
     case KEY_ACCENT:
         look_accent(accent);
         break;
+    case KEY_MENU_LAYOUT:
+        menu_layout_set(rv_setting_get_int(self, KEY_MENU_LAYOUT));
+        break;
     case KEY_MENU_COVERS:
         menu_covers_set(rv_setting_get_int(self, KEY_MENU_COVERS));
         break;
@@ -191,9 +198,9 @@ static void setting_changed(uint16_t key)
     default:
         break;
     }
-    menu_covers_follow(key == RV_SETTING_KEY_ALL ? FOLLOW_LOAD
-                       : key == KEY_MENU_COVERS  ? FOLLOW_ROW
-                                                 : FOLLOW_LOOK);
+    look_follow(key == RV_SETTING_KEY_ALL                          ? FOLLOW_LOAD
+                : key == KEY_MENU_COVERS || key == KEY_MENU_LAYOUT ? FOLLOW_ROW
+                                                                   : FOLLOW_LOOK);
 }
 
 static const char *theme_caption(const struct rv_context *ctx)
@@ -231,20 +238,30 @@ static const struct rv_row rows[] = {
     RV_ROW_SETTING(RV_TEXT(font, label), KEY_FONT, .id = "font"),
     RV_ROW_SETTING(RV_TEXT(accent, label), KEY_ACCENT, .id = "accent"),
     RV_ROW_SETTING(RV_TEXT(dark_mode, label), KEY_DARK, .id = "dark-mode"),
+    RV_ROW_SETTING(RV_TEXT(menu_layout, label), KEY_MENU_LAYOUT, .id = "menu-layout"),
     RV_ROW_SETTING(RV_TEXT(menu_covers), KEY_MENU_COVERS, .id = "menu-covers"),
     RV_ROW_SETTING(RV_TEXT(now_playing_cover), KEY_NOW_PLAYING_COVER,
                    .id = "now-playing-cover"),
 };
+
+/* Full-width menus have no room for covers. */
+static int row_available(const struct rv_context *ctx, uint32_t row)
+{
+    (void)ctx;
+    return rows[row].key != KEY_MENU_COVERS || !menu_layout_full();
+}
 static const struct rv_pane panes[] = {
     {.caption_text = theme_caption, .bitmap = RV_BITMAP("settings-theme")},
     {.caption_setting = KEY_FONT, .bitmap = RV_BITMAP("settings-font")},
     {.caption_text = accent_caption, .bitmap = RV_BITMAP("settings-accent")},
     {.caption_text = dark_pane, .bitmap = RV_BITMAP("settings-moon")},
+    {.caption_setting = KEY_MENU_LAYOUT, .bitmap = RV_BITMAP("settings-layout")},
     {.caption_setting = KEY_MENU_COVERS, .bitmap = RV_BITMAP("settings-covers")},
     {.caption_setting = KEY_NOW_PLAYING_COVER, .bitmap = RV_BITMAP("settings-cover")},
 };
 static const struct rv_screen screens[] = {
-    RV_SCREEN_LIST_PANES("appearance", RV_TEXT(appearance), rows, panes),
+    RV_SCREEN_LIST_PANES("appearance", RV_TEXT(appearance), rows, panes,
+                         .list.available = row_available),
     THEME_PICKER_SCREEN,
     RV_SCREEN_CHOICE("font", RV_TEXT(font, label), KEY_FONT, font_labels,
                      .bitmap = RV_BITMAP("settings-font"), .opened = font_folder_opened,

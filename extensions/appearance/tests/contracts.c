@@ -281,6 +281,24 @@ void *Navigator_Get(void)
     return host_navigator;
 }
 
+/* Menu Layout's Apple side: the window of a sliding list, and how far the
+ * panes have moved. */
+static uint8_t list_window[Window_clip + 16];
+static int pane_moves, pane_offset;
+
+void *View_GetWindow(void *view)
+{
+    return view ? list_window : NULL;
+}
+
+void View_OffsetBounds(void *view, int dx, int dy, int constraints)
+{
+    assert(view && !dy && constraints);
+    pane_moves++;
+    pane_offset += dx;
+}
+
+#include "../menu_layout.c"
 #include "../menu_covers.c"
 
 /* The file under test: an rv_file is a cursor into a byte buffer. */
@@ -672,9 +690,15 @@ int rv_ui_set_colors(rv_extension_handle s, const rv_color *colors)
     return RV_OK;
 }
 
+static int menu_refreshes;
+
 void rv_ui_refresh(rv_extension_handle s, const char *screen)
 {
     (void)s;
+    if (screen && !strcmp(screen, "appearance")) {
+        menu_refreshes++;
+        return;
+    }
     assert(!screen || !strcmp(screen, "theme"));
 }
 
@@ -1321,7 +1345,8 @@ static void reader_contracts(void)
     rv_file_close(NULL, opened);
     put32(section_entry(b.bytes, RVT_HASH_FONT_BOLD) + RVT_SECTION_STORED,
           RVT_FONT_MAX + 1);
-    put32(section_entry(b.bytes, RVT_HASH_FONT_BOLD) + RVT_SECTION_SIZE, RVT_FONT_MAX + 1);
+    put32(section_entry(b.bytes, RVT_HASH_FONT_BOLD) + RVT_SECTION_SIZE,
+          RVT_FONT_MAX + 1);
     sign_header(&b);
     assert(theme_open(provided_id, 1, &opened, &look, &place) == THEME_OK &&
            look.fonts == 1);
@@ -3624,6 +3649,21 @@ static void waiting_contracts(void)
            !strcmp(theme_id_setting, "example"));
     assert(redraws == 1 && !open_files && !allocations && !look_problem(PANE_THEME));
     latch_unload();
+    /* Menu Layout and Menu Covers follow once the switch is done. */
+    menu_layout_set(LAYOUT_FULL);
+    look_switch("", 0, ACCENT_DEFAULT, PANE_THEME);
+    look_follow(FOLLOW_LOOK);
+    look_follow(FOLLOW_SCHEDULE);
+    assert(!hooked && waiting->cause == FOLLOW_LOOK);
+    read_deliver(RV_OK);
+    assert(hooked);
+    menu_layout_set(LAYOUT_THEME);
+    look_follow(FOLLOW_LOOK);
+    assert(!hooked);
+    latch_unload();
+    look_switch(id, 0, ACCENT_DEFAULT, PANE_THEME);
+    read_deliver(RV_OK);
+    latch_unload();
     /* Classic dark reads its asset's header the same way. */
     look_switch("", 1, ACCENT_DEFAULT, PANE_DARK);
     assert(read_waiting.file == &classic_file && look_state.active.id[0]);
@@ -3912,6 +3952,141 @@ static void covers_contracts(void)
     MediaArtworkProvider = NULL;
 }
 
+/* Applies one resource of an instance to a pane. */
+static void apply_layout(uint8_t *manager, uint32_t screen, uint32_t layout,
+                         const uint32_t *instance, uint32_t type)
+{
+    static uint8_t pane[View_bytes];
+    RV_FIELD(manager, LayoutManager_screen, uint32_t) = screen;
+    RV_FIELD(manager, LayoutManager_layout, uint32_t) = layout;
+    apply_resources(manager, screen, pane, instance, NULL, type, 1);
+}
+
+static void layout_contracts(void)
+{
+    static const uint32_t full[] = {
+        RES_MainMenus_Main_Screen, RES_MainMenus_Music_Screen, RES_VideosMenu_Screen,
+        RES_PhotosMenu_Screen,     RES_No_Photos_Screen,       RES_ExtrasMenu_Screen,
+        RES_Calendar_Menu_Screen};
+    static const uint32_t split[] = {RES_SettingsMenu_Main_Screen,
+                                     RES_Settings_DateTime_Screen, RES_FirstBoot_Screen,
+                                     0};
+    for (unsigned i = 0; i < RV_COUNT(full); i++)
+        assert(full_width_screen(full[i]));
+    for (unsigned i = 0; i < RV_COUNT(split); i++)
+        assert(!full_width_screen(split[i]));
+    assert(full_width_layout(RES_StatusBarWhite_Template_HalfWidth) ==
+           RES_StatusBarWhite_Template_FullWidth);
+    assert(full_width_layout(RES_SettingsList_Template_HalfWidth) ==
+           RES_SettingsList_Template_FullWidth);
+    assert(full_width_layout(RES_StatusBarWhite_Template_FullWidth) ==
+           RES_StatusBarWhite_Template_FullWidth);
+    assert(full_width_layout(0) == 0);
+
+    /* A hook that does not bind leaves none behind. */
+    int before = binds, timers_before = timers;
+    menu_layout_set(LAYOUT_FULL);
+    bind_failures_at = before + 4;
+    menu_layout_follow();
+    assert(!hooked && binds == before);
+    bind_failures_at = 0;
+    int refreshes = menu_refreshes;
+    menu_layout_follow();
+    assert(hooked && binds == before + (int)RV_COUNT(layout_hooks));
+    menu_layout_follow();
+    assert(menu_refreshes == refreshes + 1);
+
+    static uint8_t manager[LayoutManager_transition_window + sizeof(void *)];
+    uint32_t list[4] = {0}, pane[4] = {0};
+    list[SsinInstance_template / 4] = RES_SettingsList_Template;
+    list[SsinInstance_layout_events_id / 4] = RES_SettingsList_Template_HalfWidth;
+    pane[SsinInstance_template / 4] = RES_ExtrasPreview_Lock_Template;
+
+    /* Into Extras from nowhere: full width, and the pane goes at once. */
+    apply_layout(manager, RES_ExtrasMenu_Screen, 1, list, Resource_VLyt);
+    assert(passed[3] != (uint32_t)(uintptr_t)list && list_full && !widening);
+    assert(list[SsinInstance_layout_events_id / 4] ==
+           RES_SettingsList_Template_HalfWidth);
+    apply_layout(manager, RES_ExtrasMenu_Screen, 1, pane, Resource_VCvs);
+    assert(pane_moves == 1 && pane_offset == SCREEN_WIDTH);
+    apply_layout(manager, RES_ExtrasMenu_Screen, 2, pane, Resource_VCvs);
+    assert(pane_moves == 1);
+
+    /* Into Settings: stock layout, the pane is back, the bar follows the list. */
+    apply_layout(manager, RES_SettingsMenu_Main_Screen, 3, list, Resource_VLyt);
+    assert(passed[3] == (uint32_t)(uintptr_t)list && !list_full);
+    apply_layout(manager, RES_SettingsMenu_Main_Screen, 3, pane, Resource_VCvs);
+    assert(pane_moves == 2 && !pane_offset);
+    bar_edge(0, 0, 0, 200, NULL, 135, 1);
+    assert(passed[3] == SLIDE_MS - EDGE_IN_MS && passed[4] == EDGE_IN_MS);
+    bar_edge(0, 0, 0, SLIDE_MS, NULL, 0, 1);
+    assert(passed[3] == SLIDE_MS && passed[4] == 0);
+
+    /* Back: the pane stays until the slide is over. */
+    apply_layout(manager, RES_ExtrasMenu_Screen, 4, list, Resource_VLyt);
+    assert(widening && timers == timers_before + 1);
+    apply_layout(manager, RES_ExtrasMenu_Screen, 4, pane, Resource_VCvs);
+    assert(!pane_offset);
+    bar_edge(0, 0, 0, 200, NULL, 135, 1);
+    assert(passed[3] == EDGE_OUT_MS && passed[4] == 0);
+    widened(NULL);
+    timers--;
+    assert(!widening && pane_offset == SCREEN_WIDTH);
+
+    /* A slide cut short by the next layout: into Settings during the way back. */
+    apply_layout(manager, RES_SettingsMenu_Main_Screen, 5, pane, Resource_VCvs);
+    apply_layout(manager, RES_ExtrasMenu_Screen, 6, pane, Resource_VCvs);
+    assert(widening && !pane_offset);
+    apply_layout(manager, RES_SettingsMenu_Main_Screen, 7, pane, Resource_VCvs);
+    assert(!widening && timers == timers_before && !pane_offset);
+
+    /* The lists' clips open; the clip animation does not run. */
+    passed[0] = 0xdead;
+    list_clips(1, host_provider, host_player, 0, NULL);
+    assert(passed[0] == 0xdead);
+    assert(RV_FIELD(list_window, Window_clip + 12, int32_t) == SCREEN_WIDTH);
+
+    /* Pictures that start in the pane slide in from the edge and out to it. */
+    list_full = 1;
+    next_result = InstanceStyle_FromPane;
+    assert(enter_style(manager, 0, 0, 0, NULL) == InstanceStyle_SlideRight);
+    list_full = 0;
+    assert(enter_style(manager, 0, 0, 0, NULL) == InstanceStyle_FromPane);
+    assert(leave_style(manager, 0, 0, 0, NULL) == InstanceStyle_FromPane);
+    RV_FIELD(manager, LayoutManager_screen, uint32_t) = RES_ExtrasMenu_Screen;
+    assert(leave_style(manager, 0, 0, 0, NULL) == InstanceStyle_SlideRightLayer2);
+    /* The pane's background leaves at once when the menu itself is a copy. */
+    next_result = InstanceStyle_StillLayer2;
+    assert(leave_style(manager, 0, 0, 0, NULL) == InstanceStyle_StillLayer2);
+    RV_FIELD(manager, LayoutManager_transition_window, void *) = manager;
+    assert(leave_style(manager, 0, 0, 0, NULL) == InstanceStyle_InPlace);
+
+    /* Full width hides the covers without freeing them. */
+    next_result = 0x600d;
+    menu_covers_set(COVERS_ON);
+    assert(menu_covers_enabled() && !menu_covers_query(0, 0, NULL));
+    assert(menu_covers_query(0, 1, NULL) == 0x600d);
+
+    /* Turned off, nothing stays behind. */
+    apply_layout(manager, RES_ExtrasMenu_Screen, 8, pane, Resource_VCvs);
+    widened(NULL);
+    timers--;
+    list_full = 1;
+    menu_layout_set(LAYOUT_SPLIT);
+    menu_layout_follow();
+    /* A full-width menu on screen keeps its pane away until the next layout. */
+    assert(hooked && !menu_layout_full() && pane_offset);
+    apply_layout(manager, RES_ExtrasMenu_Screen, 9, list, Resource_VLyt);
+    assert(passed[3] == (uint32_t)(uintptr_t)list && !list_full);
+    apply_layout(manager, RES_ExtrasMenu_Screen, 9, pane, Resource_VCvs);
+    assert(!pane_offset);
+    menu_layout_follow();
+    assert(!hooked && binds == before && timers == timers_before && !pane_offset);
+    assert(menu_covers_query(0, 0, NULL) == 0x600d);
+    menu_layout_set(LAYOUT_THEME);
+    menu_covers_set(COVERS_THEME);
+}
+
 int main(void)
 {
     rv_module_entry(NULL);
@@ -3950,5 +4125,7 @@ int main(void)
     puts("PASS: schedule, Dark Mode");
     covers_contracts();
     puts("PASS: Menu Covers");
+    layout_contracts();
+    puts("PASS: Menu Layout");
     return 0;
 }

@@ -8,6 +8,7 @@
 #ifndef LOOK_H
 #define LOOK_H
 #include "catalog.h"
+#include "menu_covers.h"
 #include "rv_api.h"
 #include <stdint.h>
 
@@ -69,6 +70,9 @@ void look_switch(const char *id, int dark, unsigned accent, enum look_pane pane)
 /* look_switch reading on the UI task, for the look at load: the first screen
  * shows it. */
 void look_switch_at_load(const char *id, int dark, unsigned accent);
+/* Menu Layout and Menu Covers follow the look and their settings, after the
+ * switch that still waits for its file if there is one. */
+void look_follow(enum follow_cause cause);
 /* Another accent on the current look. */
 void look_accent(unsigned accent);
 /* The fonts the Font setting and the look ask for, put on the screen: after a

@@ -28,7 +28,7 @@ static int style_valid(const uint8_t *style, uint32_t catalog_count)
             return 0;
     if (le32(style + RVT_STYLE_FLAGS) &
         ~(uint32_t)(RVT_FLAG_MENU_COVERS_OFF | RVT_FLAG_FLAT_NOW_PLAYING |
-                    RVT_FLAG_FLAT_ICONS))
+                    RVT_FLAG_FLAT_ICONS | RVT_FLAG_FULL_WIDTH_MENUS))
         return 0;
     p = style + RVT_STYLE_PALETTES;
     for (unsigned i = 0; i < RVT_ACCENTS * RVT_ACCENT_SLOTS; i++)

@@ -41,6 +41,13 @@ icons_in_main_and_music = "Symbole in Haupt- und Musikmenü"
 offer = "Menücover kehren zurück, wenn die Mediathek geladen wird. „Neu laden“ stoppt die Wiedergabe und kehrt zum Hauptmenü zurück. Mit „Später“ wird neu geladen, sobald der iPod eine Minute ohne Wiedergabe im Hauptmenü ruht."
 offer_theme = "Dieses Design zeigt Menücover. Sie kehren zurück, wenn die Mediathek geladen wird. „Neu laden“ stoppt die Wiedergabe und kehrt zum Hauptmenü zurück. Mit „Später“ wird neu geladen, sobald der iPod eine Minute ohne Wiedergabe im Hauptmenü ruht."
 
+[menu_layout]
+label = "Menülayout"
+split = "Geteilt"
+full_width = "Voll"
+list_and_preview = "Liste und Vorschau"
+list_only = "Nur Liste"
+
 [font]
 label = "Schrift"
 helvetica = "Helvetica"
