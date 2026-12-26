@@ -2,12 +2,12 @@
 
 /* Apple's importer discards the Album Artist (mhod 22), Sort Artist (23) and
  * Sort Album Artist (29) strings. These hooks intern them in the TrackData's
- * artist cache instead and keep one 20-byte row per song that needs one: a
- * song whose Album Artist is its Artist and that carries no Sort As stores
- * nothing, because the browser resolves a missing Album Artist to the Artist.
- * While the import runs the rows collect in fixed chunks; when it ends they
- * move into one exact-size block, each chunk freed as it is copied, and the
- * block uses a direct index for dense persistent ids or sorted rows for sparse ids.
+ * artist cache instead and keep one row per song that needs one: a song whose
+ * Album Artist is its Artist and that carries no Sort As stores nothing,
+ * because the browser resolves a missing Album Artist to the Artist. While the
+ * import runs the rows collect in fixed chunks. When it ends each distinct
+ * token triple is kept once and a song takes 10 bytes, its persistent id and the
+ * number of its triple, sorted by id; dense ids take a number per possible id.
  *
  * The mhods of one mhit are parsed before the next mhit begins, so one
  * pending record collects a song's values and is flushed when another record
@@ -30,8 +30,12 @@ enum { TOKEN, SORT_ALBUM_ARTIST, SORT_ARTIST, TOKENS };
 
 #define CHUNK_ROWS 256
 
+struct id {
+    uint32_t low, high;
+};
+
 struct row {
-    uint32_t id_low, id_high;
+    struct id id;
     uint32_t tokens[TOKENS];
 };
 
@@ -46,9 +50,9 @@ static struct {
     void *owner; /* the TrackData of the import, NULL before the first */
     void *cache; /* its artist string cache */
     struct chunk *chunks;
-    struct row *rows;
-    uint32_t (*dense_tokens)[TOKENS];
-    uint16_t *slots;
+    uint32_t (*triples)[TOKENS]; /* the distinct token triples */
+    struct id *ids;              /* sorted, NULL for dense ids */
+    uint16_t *numbers;           /* triple + 1 per id, 0 for none */
     uint32_t id_high, first_id, span;
     uint32_t count;
     uint8_t sealed; /* a later mhod only skips its bytes */
@@ -58,6 +62,12 @@ static struct {
         uint32_t tokens[TOKENS];
     } pending;
 } table;
+
+static void release(void *block)
+{
+    if (block)
+        rv_free(self, block);
+}
 
 static void drop_chunks(void)
 {
@@ -73,13 +83,11 @@ static void clear(void)
     if (table.owner)
         browser_invalidate(table.owner);
     drop_chunks();
-    if (table.rows)
-        rv_free(self, table.rows);
-    table.rows = NULL;
-    if (table.dense_tokens)
-        rv_free(self, table.dense_tokens);
-    table.dense_tokens = NULL;
-    table.slots = NULL;
+    release(table.triples);
+    release(table.ids ? (void *)table.ids : table.numbers);
+    table.triples = NULL;
+    table.ids = NULL;
+    table.numbers = NULL;
     table.count = 0;
     table.sealed = 0;
     table.pending.record = NULL;
@@ -92,9 +100,9 @@ static const uint32_t *persistent_id(const void *record)
     return &RV_FIELD(record, MediaRecord_dbid, const uint32_t);
 }
 
-static int before(const struct row *row, const uint32_t *id)
+static int before(const struct id *a, const struct id *b)
 {
-    return row->id_high < id[1] || (row->id_high == id[1] && row->id_low < id[0]);
+    return a->high < b->high || (a->high == b->high && a->low < b->low);
 }
 
 static void append(const void *record, const uint32_t *tokens)
@@ -110,8 +118,7 @@ static void append(const void *record, const uint32_t *tokens)
     struct row *row = &chunk->rows[chunk->count++];
     table.count++;
     const uint32_t *id = persistent_id(record);
-    row->id_low = id[0];
-    row->id_high = id[1];
+    row->id = (struct id){id[0], id[1]};
     for (unsigned i = 0; i < TOKENS; i++)
         row->tokens[i] = tokens[i];
 }
@@ -134,113 +141,172 @@ static void flush(void)
         tokens[i] = 0;
 }
 
-static void sift(struct row *rows, uint32_t root, uint32_t count)
+/* Moves the first `used` triples into a block for `capacity`. Without memory they stay
+ * where they are. */
+static int size_triples(uint32_t used, uint32_t capacity)
+{
+    uint32_t (*triples)[TOKENS] = rv_alloc(self, capacity * sizeof *triples);
+    if (!triples)
+        return 0;
+    for (uint32_t i = 0; i < used; i++)
+        for (unsigned j = 0; j < TOKENS; j++)
+            triples[i][j] = table.triples[i][j];
+    release(table.triples);
+    table.triples = triples;
+    return 1;
+}
+
+/* Puts the number of each row's token triple, from 1, in place of its first token and
+ * keeps the triples once each. A song past UINT16_MAX triples gets 0, as one without
+ * tags. 0 without memory. */
+static int number_triples(void)
+{
+    uint32_t slots = 64, used = 0, capacity = 0;
+    while (slots < table.count + table.count / 3)
+        slots *= 2;
+    uint16_t *index = rv_alloc(self, slots * sizeof *index);
+    if (!index)
+        return 0;
+    for (struct chunk *chunk = table.chunks; chunk; chunk = chunk->next) {
+        for (uint32_t i = 0; i < chunk->count; i++) {
+            uint32_t *tokens = chunk->rows[i].tokens;
+            uint32_t slot = tokens[TOKEN] * 0x9e3779b1u ^
+                            tokens[SORT_ALBUM_ARTIST] * 0x85ebca6bu ^
+                            tokens[SORT_ARTIST] * 0xc2b2ae35u;
+            slot = (slot ^ slot >> 16) & (slots - 1);
+            for (; index[slot]; slot = (slot + 1) & (slots - 1)) {
+                const uint32_t *known = table.triples[index[slot] - 1];
+                if (known[0] == tokens[0] && known[1] == tokens[1] &&
+                    known[2] == tokens[2])
+                    break;
+            }
+            if (!index[slot] && used < UINT16_MAX) {
+                if (used == capacity) {
+                    capacity = capacity ? capacity * 2 : 64;
+                    if (!size_triples(used, capacity)) {
+                        rv_free(self, index);
+                        return 0;
+                    }
+                }
+                for (unsigned j = 0; j < TOKENS; j++)
+                    table.triples[used][j] = tokens[j];
+                index[slot] = (uint16_t)++used;
+            }
+            tokens[0] = index[slot];
+        }
+    }
+    rv_free(self, index);
+    size_triples(used, used); /* gives back what no triple uses */
+    return 1;
+}
+
+/* One number per possible id, when the ids are close enough together for that to take
+ * no more than the sorted ids. Duplicate ids go to the sorted ids. */
+static int pack_dense(void)
+{
+    uint32_t high = table.chunks->rows[0].id.high;
+    uint32_t first = UINT32_MAX, last = 0;
+    for (struct chunk *chunk = table.chunks; chunk; chunk = chunk->next) {
+        for (uint32_t i = 0; i < chunk->count; i++) {
+            const struct id *id = &chunk->rows[i].id;
+            if (id->high != high)
+                return 0;
+            if (id->low < first)
+                first = id->low;
+            if (id->low > last)
+                last = id->low;
+        }
+    }
+    uint32_t difference = last - first;
+    if (difference >= table.count * ((sizeof(struct id) + sizeof *table.numbers) /
+                                     sizeof *table.numbers))
+        return 0;
+    uint16_t *numbers = rv_alloc(self, (difference + 1) * sizeof *numbers);
+    if (!numbers)
+        return 0;
+    for (struct chunk *chunk = table.chunks; chunk; chunk = chunk->next) {
+        for (uint32_t i = 0; i < chunk->count; i++) {
+            const struct row *row = &chunk->rows[i];
+            uint16_t *number = &numbers[row->id.low - first];
+            if (*number) {
+                rv_free(self, numbers);
+                return 0;
+            }
+            *number = (uint16_t)row->tokens[0];
+        }
+    }
+    table.numbers = numbers;
+    table.first_id = first;
+    table.id_high = high;
+    table.span = difference + 1;
+    return 1;
+}
+
+static void swap(uint32_t a, uint32_t b)
+{
+    struct id id = table.ids[a];
+    uint16_t number = table.numbers[a];
+    table.ids[a] = table.ids[b];
+    table.numbers[a] = table.numbers[b];
+    table.ids[b] = id;
+    table.numbers[b] = number;
+}
+
+static void sift(uint32_t root, uint32_t count)
 {
     while (root < count / 2) {
         uint32_t child = root * 2 + 1;
-        if (child + 1 < count && before(&rows[child], &rows[child + 1].id_low))
+        if (child + 1 < count && before(&table.ids[child], &table.ids[child + 1]))
             child++;
-        if (!before(&rows[root], &rows[child].id_low))
+        if (!before(&table.ids[root], &table.ids[child]))
             break;
-        struct row swap = rows[root];
-        rows[root] = rows[child];
-        rows[child] = swap;
+        swap(root, child);
         root = child;
     }
 }
 
-/* A dense range of ids can store each token triple once and use a
- * one-based 16-bit index per possible id. Use it only when smaller than
- * the sorted rows. Duplicate ids retain the sorted lookup's tie behavior. */
-static int pack_dense(void)
+/* The ids and their numbers in one block, each chunk freed as it is copied, heapsorted
+ * by id in place. */
+static int pack_sorted(void)
 {
-    if (!table.count || table.count > UINT16_MAX)
+    uint32_t count = table.count, at = 0;
+    table.ids = rv_alloc(self, count * (sizeof *table.ids + sizeof *table.numbers));
+    if (!table.ids)
         return 0;
-    uint32_t high = table.chunks->rows[0].id_high;
-    uint32_t first = UINT32_MAX, last = 0;
-    for (struct chunk *chunk = table.chunks; chunk; chunk = chunk->next) {
-        for (uint32_t i = 0; i < chunk->count; i++) {
-            const struct row *row = &chunk->rows[i];
-            if (row->id_high != high)
-                return 0;
-            if (row->id_low < first)
-                first = row->id_low;
-            if (row->id_low > last)
-                last = row->id_low;
-        }
-    }
-    uint32_t difference = last - first;
-    uint32_t token_bytes = table.count * sizeof *table.dense_tokens;
-    uint32_t saved_bytes = table.count * sizeof(struct row) - token_bytes;
-    if (difference >= saved_bytes / sizeof *table.slots - 1)
-        return 0;
-    uint32_t span = difference + 1;
-    uint32_t (*tokens)[TOKENS] =
-        rv_alloc(self, token_bytes + span * sizeof *table.slots);
-    if (!tokens)
-        return 0;
-    uint16_t *slots = (uint16_t *)(tokens + table.count);
-    uint32_t used = 0;
-    for (struct chunk *chunk = table.chunks; chunk; chunk = chunk->next) {
-        for (uint32_t i = 0; i < chunk->count; i++) {
-            const struct row *row = &chunk->rows[i];
-            uint16_t *slot = &slots[row->id_low - first];
-            if (*slot) {
-                rv_free(self, tokens);
-                return 0;
-            }
-            for (unsigned j = 0; j < TOKENS; j++)
-                tokens[used][j] = row->tokens[j];
-            *slot = (uint16_t)++used;
-        }
-    }
-    table.dense_tokens = tokens;
-    table.slots = slots;
-    table.first_id = first;
-    table.id_high = high;
-    table.span = span;
-    return 1;
-}
-
-/* The chunks into one exact-size block, heapsorted by persistent id in place.
- * Without memory for the block the import's rows are dropped. */
-static void finish(void)
-{
-    if (pack_dense()) {
-        drop_chunks();
-        table.sealed = 1;
-        return;
-    }
-    uint32_t count = table.count;
-    struct row *rows = count ? rv_alloc(self, count * sizeof *rows) : NULL;
-    uint32_t at = 0;
+    table.numbers = (uint16_t *)(table.ids + count);
     while (table.chunks) {
         struct chunk *chunk = table.chunks;
-        if (rows)
-            for (uint32_t i = 0; i < chunk->count; i++)
-                rows[at++] = chunk->rows[i];
+        for (uint32_t i = 0; i < chunk->count; i++, at++) {
+            table.ids[at] = chunk->rows[i].id;
+            table.numbers[at] = (uint16_t)chunk->rows[i].tokens[0];
+        }
         table.chunks = chunk->next;
         rv_free(self, chunk);
     }
-    table.rows = rows;
-    table.count = rows ? count : 0;
-    table.sealed = 1;
-    if (!rows)
-        return;
     for (uint32_t i = count / 2; i; i--)
-        sift(rows, i - 1, count);
+        sift(i - 1, count);
     for (uint32_t i = count; i > 1; i--) {
-        struct row swap = rows[0];
-        rows[0] = rows[i - 1];
-        rows[i - 1] = swap;
-        sift(rows, 0, i - 1);
+        swap(0, i - 1);
+        sift(0, i - 1);
     }
+    return 1;
+}
+
+/* Without memory for the table the import's rows are dropped. */
+static void finish(void)
+{
+    if (table.count && !(number_triples() && (pack_dense() || pack_sorted())))
+        clear();
+    drop_chunks();
+    table.sealed = 1;
 }
 
 void fields_import_begin(void *reader)
 {
     clear();
     table.owner = RV_FIELD(reader, ITunesReader_owner, void *);
+    /* A new library may lie where one lay that loaded before this extension ran. */
+    browser_invalidate(table.owner);
     table.cache = (uint8_t *)table.owner + TrackData_artist_cache;
 }
 
@@ -308,26 +374,27 @@ static const uint32_t *lookup(const void *record)
     if (!record || !table.sealed || !table.count ||
         *(void *const *)record != table.owner)
         return NULL;
-    const uint32_t *id = persistent_id(record);
-    if (table.slots) {
-        uint32_t offset = id[0] - table.first_id;
-        if (id[1] != table.id_high || offset >= table.span)
+    const uint32_t *words = persistent_id(record);
+    const struct id id = {words[0], words[1]};
+    uint32_t at = id.low - table.first_id;
+    if (!table.ids) {
+        if (id.high != table.id_high || at >= table.span)
             return NULL;
-        uint16_t slot = table.slots[offset];
-        return slot ? table.dense_tokens[slot - 1] : NULL;
+    } else {
+        uint32_t high = table.count;
+        at = 0;
+        while (at < high) {
+            uint32_t middle = at + (high - at) / 2;
+            if (before(&table.ids[middle], &id))
+                at = middle + 1;
+            else
+                high = middle;
+        }
+        if (at == table.count || table.ids[at].high != id.high ||
+            table.ids[at].low != id.low)
+            return NULL;
     }
-    uint32_t low = 0, high = table.count;
-    while (low < high) {
-        uint32_t middle = low + (high - low) / 2;
-        if (before(&table.rows[middle], id))
-            low = middle + 1;
-        else
-            high = middle;
-    }
-    const struct row *row = &table.rows[low];
-    return low < table.count && row->id_high == id[1] && row->id_low == id[0]
-               ? row->tokens
-               : NULL;
+    return table.numbers[at] ? table.triples[table.numbers[at] - 1] : NULL;
 }
 
 uint32_t fields_token(const void *record)
