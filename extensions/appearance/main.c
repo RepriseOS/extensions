@@ -4,12 +4,11 @@
  * Font, Accent, Selection Bar, Dark Mode, Menu Layout, Menu Covers and Now
  * Playing Cover, whose rows other extensions anchor theirs on. A look is a pack,
  * a theme file's or Classic's from the `classic` asset: its art streamed into
- * the resident bitmaps, plus
- * the colour roles the draw hooks map the stock screens to; the core's
- * canvases follow through ui_set_colors. The settings hold the theme id, Dark
- * Mode and the accent; whatever cannot be put on the screen is written back
- * as what is. While Dark Mode is on Auto, a minute timer reads the schedule
- * and it follows.
+ * the resident bitmaps, plus the colour roles the draw hooks map the stock
+ * screens to; the core's canvases follow through ui_set_colors. The settings
+ * hold the theme id, Dark Mode and the accent; whatever cannot be put on the
+ * screen is written back as what is. While Dark Mode is on Auto, a minute timer
+ * reads the schedule and it follows.
  *
  * This module is always loaded: the bitmap catalog, colour roles, draw hooks
  * (bound only while the look is not stock light; the cover and menu cover

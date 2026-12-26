@@ -444,6 +444,11 @@ CATEGORY_ROWS(CATEGORY_LIST)
  * its margin, and their lines start and end with the text. */
 static struct rv_selection_shape shape;
 
+static int text_left(void)
+{
+    return ROW_TEXT_LEFT + shape.padding;
+}
+
 /* What keeps an extension from running, or NULL. */
 static const char *problem(const struct reprise_extension *e, char *out,
                            const char *end)
@@ -552,8 +557,7 @@ static const char *fitting(int width, const char *label, const char *names,
                            uint32_t count, rv_text_id one, rv_text_id many, char *out,
                            const char *end)
 {
-    int room = width - 2 * (ROW_TEXT_LEFT + shape.padding) -
-               rv_gfx_measure(RV_FONT_TITLE, label) - 12;
+    int room = width - 2 * text_left() - rv_gfx_measure(RV_FONT_TITLE, label) - 12;
     if (rv_gfx_measure(RV_FONT_TITLE, names) <= room)
         return names;
     put_counted(out, end, count == 1 ? one : many, count);
@@ -572,11 +576,6 @@ struct page_row {
     const struct page_row *right;
 };
 
-static int text_left(void)
-{
-    return ROW_TEXT_LEFT + shape.padding;
-}
-
 /* A row's line in the separator colour. */
 static void draw_rule(int width, int y)
 {
@@ -591,10 +590,9 @@ static void draw_cell(int x, int y, int width, const struct page_row *cell,
 {
     rv_color ink = rv_gfx_color(RV_COLOR_TEXT), detail = rv_gfx_color(RV_COLOR_DIM);
     if (highlighted) {
-        struct rv_rect bar = {(int16_t)x, (int16_t)y, (int16_t)width,
-                              RV_GFX_ROW_HEIGHT};
         if (!shape.radius)
-            rv_gfx_bar(&bar);
+            rv_gfx_bar(&(struct rv_rect){(int16_t)x, (int16_t)y, (int16_t)width,
+                                         RV_GFX_ROW_HEIGHT});
         ink = detail = rv_gfx_color(RV_COLOR_HIGHLIGHT_TEXT);
     }
     int top = y + (RV_GFX_ROW_HEIGHT - rv_gfx_line_height(RV_FONT_TITLE) + 2) / 2;

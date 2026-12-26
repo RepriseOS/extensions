@@ -362,9 +362,36 @@ static void fill_strip(const uint8_t *pixels, uint32_t stride, int x, int y,
     }
 }
 
+/* One strip of the picture inside `clip`: its five rows become four, and each
+ * pixel lies between two of the picture's. (left, top) is the picture's corner
+ * and `first` the strip's first row in it. */
+static void draw_strip(uint8_t *pixels, uint32_t stride, const int32_t *clip, int left,
+                       int top, int first)
+{
+    enum { SIDE = PICTURE_SMALL };
+
+    for (int k = 0; k < STRIP_SMALL; k++) {
+        int y = first + k;
+        if (top + y < clip[0] || top + y >= clip[2])
+            continue;
+        const uint32_t *above = strip + k * PICTURE, *below = above + PICTURE;
+        uint32_t *out = (uint32_t *)(pixels + (uint32_t)(top + y) * stride) + left;
+        for (int x = 0; x < SIDE; x++) {
+            if (left + x < clip[1] || left + x >= clip[3])
+                continue;
+            int at = x * STRIP / STRIP_SMALL;
+            uint32_t down = 224 - (uint32_t)k * 64,
+                     along = 224 - (uint32_t)(x % STRIP_SMALL) * 64;
+            uint32_t color = mix(mix(above[at], below[at], down),
+                                 mix(above[at + 1], below[at + 1], down), along);
+            unsigned covered = corners_coverage(x, y, SIDE, SIDE, picture_radius);
+            out[x] = (covered < 255 ? mix(color, out[x], covered) : color) | 0xff000000;
+        }
+    }
+}
+
 /* A tall row's picture with round corners. The firmware's own copy brings five of
- * its rows at a time to the list's 32 bits, whatever its format. They become four:
- * each pixel lies between two of the picture's. */
+ * its rows at a time to the list's 32 bits, whatever its format. */
 static uint32_t copy_picture(void *to, void *from, const int32_t *source,
                              const int32_t *target, const void *next, uint32_t alpha,
                              uint32_t mask)
@@ -392,40 +419,20 @@ static uint32_t copy_picture(void *to, void *from, const int32_t *source,
     RV_FIELD(context, GraphicsContext_origin_y, int32_t) = 0;
     memcpy((uint8_t *)context + GraphicsContext_clip_top, whole, sizeof whole);
 
-    enum { SIDE = PICTURE_SMALL, ROWS = STRIP_SMALL };
-
     int left = target[1] + RV_FIELD(to, GraphicsContext_origin_x, int32_t);
     int top = target[0] + RV_FIELD(to, GraphicsContext_origin_y, int32_t);
     uint32_t stride = RV_FIELD(screen, Bitmap_stride, uint32_t);
     uint8_t *pixels = RV_FIELD(screen, Bitmap_pixels, uint8_t *);
     int opaque = RV_FIELD(picture, Bitmap_format, uint16_t) == BMapFormat_RGB565;
     for (int i = 0; i < STRIPS; i++) {
-        int first = i * ROWS;
-        if (top + first >= clip[2] || top + first + ROWS <= clip[0])
+        int first = i * STRIP_SMALL;
+        if (top + first >= clip[2] || top + first + STRIP_SMALL <= clip[0])
             continue;
         if (!opaque)
-            fill_strip(pixels, stride, left + SIDE / 2, top + first, clip);
+            fill_strip(pixels, stride, left + PICTURE_SMALL / 2, top + first, clip);
         const int32_t part[] = {i * STRIP, 0, (i + 1) * STRIP, PICTURE};
         GraphicsContext_CopyRect(context, from, part, whole, 255, NULL);
-        for (int k = 0; k < ROWS; k++) {
-            int y = first + k;
-            if (top + y < clip[0] || top + y >= clip[2])
-                continue;
-            const uint32_t *above = strip + k * PICTURE, *below = above + PICTURE;
-            uint32_t *out = (uint32_t *)(pixels + (uint32_t)(top + y) * stride) + left;
-            for (int x = 0; x < SIDE; x++) {
-                if (left + x < clip[1] || left + x >= clip[3])
-                    continue;
-                int at = x * STRIP / STRIP_SMALL;
-                uint32_t down = 224 - (uint32_t)k * 64,
-                         along = 224 - (uint32_t)(x % STRIP_SMALL) * 64;
-                uint32_t color = mix(mix(above[at], below[at], down),
-                                     mix(above[at + 1], below[at + 1], down), along);
-                unsigned covered = corners_coverage(x, y, SIDE, SIDE, picture_radius);
-                out[x] =
-                    (covered < 255 ? mix(color, out[x], covered) : color) | 0xff000000;
-            }
-        }
+        draw_strip(pixels, stride, clip, left, top, first);
     }
     return 0;
 }
@@ -592,14 +599,17 @@ static void shape(int radius, int pictures)
 {
     if (radius == bar_radius && pictures == picture_radius)
         return;
-    if (!bind(radius != 0))
+    /* Square while another extension holds the shape. */
+    if (!bind(radius != 0) ||
+        rv_ui_set_selection_shape(self, (uint8_t)radius, SIDE_GAP) != RV_OK) {
+        bind(0);
         radius = pictures = 0;
+    }
     bar_radius = radius;
     picture_radius = pictures;
-    rv_ui_set_selection_shape(self, (uint8_t)radius, SIDE_GAP);
     struct rv_selection_shape out;
     rv_ui_selection_shape(&out);
-    text_inset = out.padding;
+    text_inset = radius ? out.padding : 0;
     memset(drawn, 0, sizeof drawn);
     shape_lists(UI_GetRootView(), 2 * DEPTH);
     rv_ui_redraw(self);
