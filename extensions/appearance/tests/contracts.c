@@ -3387,6 +3387,7 @@ static int turned_coverage(const struct pose *pose, int x, int y)
 static void turned_cover_contracts(void)
 {
     rounding = ALL_FOUR;
+    turn = TURNED;
     for (int radius = 4; radius <= RVT_COVER_RADIUS_MAX; radius += 4)
         for (int width = 32; width <= 96; width += 32)
             for (int slant = -200; slant <= 200; slant += 100) {
@@ -3450,9 +3451,36 @@ static void hidden_cover_contracts(void)
     apple.all = NULL;
 }
 
+/* The start of the curve moves evenly while a cover turns. */
+static void turning_cover_contracts(void)
+{
+    enum { S_STEP = 700, T_STEP = 512 };
+
+    const int32_t s[] = {0, 0, S_STEP * TILE, 0}, t[] = {0, T_STEP, 0, T_STEP};
+    curve = WHOLE / COVER_SIDE * 17;
+    for (int32_t t_end = 0; t_end <= WHOLE; t_end += WHOLE) {
+        int32_t s_last = curve,
+                t_last = t_end ? curve + T_STEP / 2 : curve - T_STEP / 2;
+        for (turn = 0; turn <= TURNED; turn++) {
+            struct span span;
+            set_span(&span, s, t, t_end, 3);
+            assert(span.s_start <= s_last);
+            assert(s_last - span.s_start <= S_STEP / 2 / TURNED + 1);
+            assert(span.t_start <= t_last);
+            assert(t_last - span.t_start <= (t_end ? T_STEP / TURNED + 1 : 0));
+            s_last = span.s_start;
+            t_last = span.t_start;
+            if (!turn)
+                assert(s_last == curve);
+        }
+        assert(s_last == curve - S_STEP / 2 && t_last == curve - T_STEP / 2);
+    }
+}
+
 static void front_cover_contracts(void)
 {
     const int step = WHOLE / COVER_SIDE;
+    turn = 0;
     /* In the firmware a cover that faces the viewer has the middle of a pixel in s
      * and a point 0.4 pixels lower in t. The reflection has twice the step and
      * starts on the cover's last row. */
@@ -3489,6 +3517,7 @@ static void front_cover_contracts(void)
 static void cover_quad_contracts(void)
 {
     static uint8_t tile[0x100], renderer[0x200];
+    int32_t points[12] = {0};
     uint32_t texture = 5;
     int32_t whole = WHOLE / COVER_SIDE * cover_corners_reach();
     RV_FIELD(tile, GLTile_cover_tile_function, cover_all_fn *) = GLTile_TestDepth;
@@ -3501,9 +3530,18 @@ static void cover_quad_contracts(void)
     rounding = ALL_FOUR;
     begin_draw(tile, NULL);
     assert((RV_FIELD(tile, GLTile_draw_function, draw_fn *) == draw_tile));
+    RV_FIELD(renderer + ArtworkRenderer_cover_points, GLVertexArray_data,
+             const int32_t *) = points;
     memcpy(renderer + ArtworkRenderer_cover_mesh + GLQuadMesh_texture, &texture, 4);
     next_result = 0x600d;
     assert(draw_quad(1, renderer, NULL, ALL_FOUR) == 0x600d && curve == whole);
+    assert(turn == 0);
+    points[2] = 2 << 16; /* the two sides 2 units apart in depth */
+    draw_quad(1, renderer, NULL, ALL_FOUR);
+    assert(turn == TURNED / 2);
+    points[5] = 40 << 16;
+    draw_quad(1, renderer, NULL, ALL_FOUR);
+    assert(turn == TURNED);
     assert((RV_FIELD(tile, GLTile_draw_function, draw_fn *) == draw_white));
     assert((RV_FIELD(tile, GLTile_cover_tile_function, cover_all_fn *) ==
             GLTile_TestDepth));
@@ -3627,6 +3665,7 @@ static void cover_corners_contracts(void)
     front_cover_contracts();
     turned_cover_contracts();
     hidden_cover_contracts();
+    turning_cover_contracts();
     set_theme_radius(44);
     assert(cover_corners_reach() == 62 && cover_corners_round() == 0);
     set_theme_radius(RVT_COVER_RADIUS_MAX);

@@ -32,6 +32,7 @@ enum {
     COARSE = 6,    /* 8 units, so that the cubes of a large curve fit */
     FINE_REACH = 23 * 512, /* the largest curve in fine units */
     EASED_RADIUS = RVT_COVER_RADIUS_MAX - ROUND_STEPS,
+    TURNED = 64,
     PAGE_REACH = 34, /* of the page's 256 pixels: its title stays clear */
 };
 
@@ -165,10 +166,17 @@ static int32_t size(int32_t value)
     return value < 0 ? -value : value;
 }
 
-/* Whether the cover faces the viewer: t is the same along a row. */
-static int faces(const int32_t *t)
+/* How far the cover is turned, up to TURNED: 0 where it faces the viewer. */
+static int32_t turn;
+
+/* A cover turns around its upright middle, so its sides lie at different depths. At
+ * TURNED the upper edge of the middle cover in Cover Flow rises by about 4 pixels. */
+static int32_t turn_of(const uint8_t *renderer)
 {
-    return t[0] == t[2] && t[1] == t[3];
+    const int32_t *points = RV_FIELD(renderer + ArtworkRenderer_cover_points,
+                                     GLVertexArray_data, const int32_t *);
+    int32_t apart = size(points[2] - points[3 + 2]) >> 12; /* sixteenths of a unit */
+    return apart < TURNED ? apart : TURNED;
 }
 
 /* A row of a tile, in units of `fine`. */
@@ -193,8 +201,8 @@ static int32_t to_curve(int32_t x, int32_t y)
 
 /* The part of a pixel inside the curve, of 255. `x` and `y` are its distances past
  * the start of the curve in units of `fine`, so that the cubes of a cover seen from
- * its side fit. `turn` is -1 where only one of the two grows with s or t. */
-static int inside(const struct row *row, int32_t x, int32_t y, int turn)
+ * its side fit. `sign` is -1 where only one of the two grows with s or t. */
+static int inside(const struct row *row, int32_t x, int32_t y, int sign)
 {
     int32_t x2 = x * x, y2 = y * y, left = to_curve(x, y);
     if (left >= row->clear)
@@ -206,7 +214,7 @@ static int inside(const struct row *row, int32_t x, int32_t y, int turn)
         x2 = (x2 * (ROUND_STEPS - circle) + reach * x / 3 * 2 * circle) / ROUND_STEPS;
         y2 = (y2 * (ROUND_STEPS - circle) + reach * y / 3 * 2 * circle) / ROUND_STEPS;
     }
-    y2 *= turn;
+    y2 *= sign;
     int32_t right = size(x2 * row->s_right + y2 * row->t_right);
     int32_t down = size(x2 * row->s_down + y2 * row->t_down);
     int32_t slope = right > down ? right + down / 8 * 3 : down + right / 8 * 3;
@@ -265,17 +273,16 @@ static void set_ends(int32_t at, int32_t step, int32_t start, int32_t end, int32
 static void set_span(struct span *span, const int32_t *s, const int32_t *t,
                      int32_t t_end, int y)
 {
-    int front = faces(t);
     span->s = s[0] + y * s[1];
     span->t = t[0] + y * t[1];
     span->s_step = (s[2] + y * s[3] - span->s) / TILE;
     span->t_step = (t[2] + y * t[3] - span->t) / TILE;
     /* A cover that faces the viewer has a whole pixel at its upper and lower edge,
      * and its values are those of the pixel's far side. The edges of a turned cover
-     * are steps: there the curve ends half a pixel outside. */
+     * are steps: there the curve ends half a pixel outside. In between it moves. */
     int32_t half = size(t[1]) / 2;
-    span->s_start = front ? curve : curve - size(span->s_step) / 2;
-    span->t_start = front && t_end ? curve + half : curve - half;
+    span->s_start = curve - size(span->s_step) / 2 * turn / TURNED;
+    span->t_start = t_end ? curve + half - half * 2 * turn / TURNED : curve - half;
     set_ends(span->s, span->s_step, span->s_start, WHOLE, &span->far_s, &span->near_s);
     set_ends(span->t, span->t_step, span->t_start, t_end, &span->far_t, &span->near_t);
     struct row *row = &span->row;
@@ -409,6 +416,7 @@ static uint32_t draw_quad(uint32_t mesh, const uint8_t *renderer, const void *ne
 {
     curve = WHOLE / COVER_SIDE * cover_corners_reach();
     circle = cover_corners_round();
+    turn = turn_of(renderer);
     if (shows_back(renderer)) {
         curve = WHOLE / COVER_SIDE * page_reach() / 2;
         circle = 0;
