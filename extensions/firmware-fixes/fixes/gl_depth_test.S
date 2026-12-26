@@ -92,16 +92,59 @@ row:    ldmia   depth, {r1, r2, r3, r12}
         bne     1f
         stmia   depth, {near_0-near_3}
         mov     all, #0xff
-2:      strb    all, [out], #1
+        strb    all, [out], #1
         add     depth, depth, #16
         subs    rows, rows, #1
         bne     row
         mov     r0, all
         pop     {r4-r12, pc}
-1:      mov     pass, #0xff
-        bl      test_row
+        /* All eight pixels are candidates. Compare and write each depth
+         * together, while its old pair is in a register. The low halves
+         * compare shifted left so the other pixel cannot affect the flags. */
+        .macro  cover_pair near, old, index
+        mov     lr, \near, lsl #16
+        cmp     lr, \old, lsl #16
+        strhlo  \near, [depth, #(4 * \index)]
+        bichs   pass, pass, #(1 << (2 * \index))
+        mov     lr, \near, lsr #16
+        cmp     lr, \old, lsr #16
+        strhlo  lr, [depth, #(4 * \index + 2)]
+        bichs   pass, pass, #(2 << (2 * \index))
+        .endm
+
+1:      ldmia   depth, {r1, r3, r8, r12}
+        mov     pass, #0xff
+        cover_pair near_0, r1, 0
+        cover_pair near_1, r3, 1
+        cover_pair near_2, r8, 2
+        cover_pair near_3, r12, 3
         orr     all, all, pass
-        b       2b
+        /* Upright covers often have the same overlap for several rows.
+         * r1, r3, r8, r12 still hold the four words before the test.
+         * Reuse the result only while all eight old depths match. */
+        push    {r4-r7}
+        ldmia   depth, {r4-r7}
+repeat_row:
+        strb    all, [out], #1
+        add     depth, depth, #16
+        subs    rows, rows, #1
+        beq     end_repeat
+        ldr     lr, [depth]
+        teq     lr, r1
+        ldreq   lr, [depth, #4]
+        teqeq   lr, r3
+        ldreq   lr, [depth, #8]
+        teqeq   lr, r8
+        ldreq   lr, [depth, #12]
+        teqeq   lr, r12
+        stmiaeq depth, {r4-r7}
+        beq     repeat_row
+        pop     {r4-r7}
+        b       row
+end_repeat:
+        pop     {r4-r7}
+        mov     r0, all
+        pop     {r4-r12, pc}
 
 apple_test:
         mov     r1, r9
@@ -192,12 +235,17 @@ test_row:
         test_two near_1, 1
         test_two near_2, 2
         test_two near_3, 3
+        cmp     pass, #0
+        beq     2f
+        cmp     pass, #0xff
+        stmiaeq depth, {near_0-near_3}
+        beq     2f
 write_row:
         write_two near_0, 0
         write_two near_1, 1
         write_two near_2, 2
         write_two near_3, 3
-        teq     depth, #0               /* ne */
+2:      teq     depth, #0               /* ne */
         bx      lr
         .ltorg
         .size   gl_test_depth_spans, . - gl_test_depth_spans

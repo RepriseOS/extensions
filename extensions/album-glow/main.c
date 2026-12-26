@@ -93,7 +93,9 @@ static void paint(uint16_t *picture, int in_cover_flow, int moved,
     if (!dark)
         moved = 0; /* the tint is the same everywhere */
     if (!last.made || last.background != background || last.place != in_cover_flow ||
-        last.moved != moved || memcmp(&last.colors, colors, sizeof *colors)) {
+        last.moved != moved ||
+        (dark ? memcmp(&last.colors, colors, sizeof *colors)
+              : memcmp(last.colors.main, colors->main, sizeof colors->main))) {
         last.made = 1;
         last.background = background;
         last.place = (uint8_t)in_cover_flow;

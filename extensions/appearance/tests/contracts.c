@@ -3708,6 +3708,24 @@ static void hidden_cover_contracts(void)
             assert(depth[i] == (shows ? NEW_DEPTH : 0));
         }
     }
+    /* Each half of a depth pair can change independently. A change must
+     * never add a pixel omitted from the original mask. */
+    static _Alignas(uint32_t) uint16_t depths[TILE * TILE];
+    RV_FIELD(tile, GLTile_depth, uint16_t *) = depths;
+    for (unsigned changed = 0; changed <= 255; changed++) {
+        uint8_t mask[TILE];
+        for (int i = 0; i < TILE * TILE; i++)
+            depths[i] = (uint16_t)(0x100 + i);
+        keep_depth(tile);
+        for (int i = 0; i < TILE * TILE; i++)
+            if (changed & (1u << (i % TILE)))
+                depths[i] ^= 0x8001;
+        for (int y = 0; y < TILE; y++)
+            mask[y] = (uint8_t)(255u >> y);
+        drop_hidden(tile, mask);
+        for (int y = 0; y < TILE; y++)
+            assert(mask[y] == (changed & (255u >> y)));
+    }
     apple.all = NULL;
 }
 

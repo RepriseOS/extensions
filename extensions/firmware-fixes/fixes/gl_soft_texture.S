@@ -101,7 +101,10 @@ bytes   .req lr         /* the coverage bytes */
         cmp     apart, #TWO_PAIRS
         addhs   apart, apart, apart, lsr #1
         sub     a, a, apart, lsr #1
+        /* The last sample is seven steps from the first. The next tile's
+         * first sample can be outside even when this row needs no clamp. */
         add     to, a, other, lsl #3
+        sub     to, to, other
         orr     u, a, to
         add     to, to, apart
         orr     u, u, to
@@ -171,8 +174,10 @@ row:    ldrb    to, [bytes], #1
         add     to, to, place
         orr     u, u, to
         add     to, to, step, lsl #3
+        sub     to, to, step
         orr     u, u, to
         add     to, place, step, lsl #3
+        sub     to, to, step
         orr     u, u, to
         ldr     to, [sp, #DOWN]
         cmp     u, #0x10000

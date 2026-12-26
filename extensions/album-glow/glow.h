@@ -41,6 +41,7 @@ struct glow_light {
  * much of 256 each zone gives to a column and to a row of points. */
 struct glow_shape {
     uint8_t across[GLOW_COLUMNS], down[GLOW_ROWS];
+    uint16_t lower[GLOW_ROWS]; /* share of the lower edge, out of 256 */
     uint16_t column_zones[GLOW_COLUMNS][GLOW_ZONES], row_zones[GLOW_ROWS][GLOW_ZONES];
 };
 

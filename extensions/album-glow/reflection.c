@@ -49,6 +49,8 @@ static inline uint32_t half_turn(uint32_t value)
 FAST static void add_some(uint16_t *row, uint32_t bits, const uint32_t *pair, int odd)
 {
     for (int x = 0; bits; x += 2, bits >>= 2) {
+        if (!(bits & 3))
+            continue;
         if ((bits & 3) == 3)
             *(word *)(row + x) += pair[odd];
         else if (bits & 1)
@@ -84,7 +86,8 @@ FAST static void draw_tile(void *tile, int32_t *varyings, uint8_t *mask)
     const int32_t *t = &RV_FIELD(varyings, GLTileVaryings_t, int32_t);
     int32_t step = t[1] + t[3], at = t[0] + t[2] + step / 2;
     uint16_t *row = RV_FIELD(tile, GLTile_color, uint16_t *);
-    uint16_t drawn[TILE / 2]; /* two rows each */
+    /* Save coverage before the renderer advances its inputs. */
+    uint16_t drawn[TILE / 2];
     for (int y = 0; y < TILE / 2; y++)
         drawn[y] = (uint16_t)(mask[2 * y] | mask[2 * y + 1] << 8);
     apple_draw(tile, varyings, mask);
@@ -98,9 +101,10 @@ FAST static void draw_tile(void *tile, int32_t *varyings, uint8_t *mask)
     uint32_t lower = points[GLOW_COLUMNS] + points[GLOW_COLUMNS + 1];
     if (upper * 4 == plain && lower * 4 == plain)
         return;
-    for (int y = 0; y < TILE / 2; y++, row += 2 * GLOW_WIDTH, at += 2 * step) {
+    uint32_t sum = upper * 4;
+    for (int y = 0; y < TILE / 2;
+         y++, row += 2 * GLOW_WIDTH, at += 2 * step, sum += lower - upper) {
         uint32_t bits = drawn[y];
-        uint32_t sum = upper * (uint32_t)(4 - y) + lower * (uint32_t)y;
         if (!bits || sum == plain)
             continue;
         int32_t place = at >> 12;
@@ -164,6 +168,12 @@ void reflection_begin(const uint16_t *picture, const struct glow_map *map,
 {
     glow_picture = picture;
     glow_map = map;
+    static int ready;
+    if (ready && glow_background == background) {
+        active = 1;
+        return;
+    }
+    ready = 1;
     glow_background = background;
     plain = glow_sum(background);
     for (uint32_t i = 0; i <= GLOW_PARTS - LEAST_PART; i++)
