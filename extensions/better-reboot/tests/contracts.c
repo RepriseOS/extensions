@@ -360,7 +360,7 @@ static uint32_t large_writes(void)
 static int chip_is_off, chip_calls;
 static uint32_t chip_since;
 
-int AudioCodec_SetPowerMode(uint32_t mode)
+int AudioCodec_InitViaOps(uint32_t mode)
 {
     assert(mode == ChipPower_Down || mode == ChipPower_Up);
     assert(chip_is_off == (mode == ChipPower_Up)); /* as the OS does it, in turns */

@@ -1,7 +1,7 @@
 id = "better-reboot"
 name = "Better Reboot"
 description = "Restarts the iPod without a pop: the music fades out, and the song and its queue come back, paused. Also after an empty battery."
-version = "0.13.0"
+version = "0.13.1"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"

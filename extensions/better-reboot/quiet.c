@@ -39,7 +39,7 @@ static void on_tick(void *arg)
 void quiet_start(uint32_t fall)
 {
     started = 1;
-    AudioCodec_SetPowerMode(ChipPower_Down);
+    AudioCodec_InitViaOps(ChipPower_Down);
     ticks = 0;
     fall_ticks = fall / TICK_MS;
     timer = fall_ticks ? rv_timer_start(self, TICK_MS, 1, on_tick, NULL) : NULL;
@@ -58,6 +58,6 @@ void quiet_end(void)
     rv_timer_cancel(self, &timer);
     if (ticks)
         Accessory_SetPowerMode(AccessoryPower_On);
-    AudioCodec_SetPowerMode(ChipPower_Up);
+    AudioCodec_InitViaOps(ChipPower_Up);
     started = done = 0;
 }
