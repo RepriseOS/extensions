@@ -4,10 +4,18 @@
 
 #include "dsp.h"
 
-/* Pump task only. */
-static int32_t wide[DSP_LIMITER_CHUNK_FRAMES * 2],
-    previous[DSP_LIMITER_CHUNK_FRAMES * 2];
-static int16_t limited[DSP_LIMITER_CHUNK_FRAMES * 2];
+enum { FADE_CHUNK_FRAMES = 16 };
+
+/* Pump task only. Without a fade `wide` takes a whole chunk; the three buffers
+ * of a fade share its memory. */
+static union {
+    int32_t wide[DSP_LIMITER_CHUNK_FRAMES * 2];
+
+    struct {
+        int32_t wide[FADE_CHUNK_FRAMES * 2], previous[FADE_CHUNK_FRAMES * 2];
+        int16_t limited[FADE_CHUNK_FRAMES * 2];
+    } fade;
+} scratch;
 
 static void limit_peaks(struct dsp_limiter *limiter, const int32_t *in, int16_t *out,
                         uint32_t frames)
@@ -67,28 +75,75 @@ static void limit_peaks(struct dsp_limiter *limiter, const int32_t *in, int16_t 
     limiter->index = index;
 }
 
+/* Frames from `in` into the delay line at `delay`, the ones they replace into
+ * `out`, up to a sample outside +-32767. Returns the frames left. The line
+ * holds only samples inside that range. dsp_limiter_release scales what plays
+ * by the gain of a cut that returns to 0, and ends when it is there. */
+#ifdef DSP_ARM_CASCADE
+uint32_t dsp_limiter_pass(const int32_t *in, int32_t (*delay)[2], int16_t *out,
+                          uint32_t frames);
+uint32_t dsp_limiter_release(const int32_t *in, int32_t (*delay)[2], int16_t *out,
+                             uint32_t frames, int32_t *cut);
+_Static_assert(DSP_LIMITER_RELEASE_SHIFT == 12 && DSP_LIMITER_UNITY == 1 << 30,
+               "the release of cascade_arm.S");
+#else
+static int in_range(const int32_t *in)
+{
+    return (uint32_t)in[0] + 32767u < 65535u && (uint32_t)in[1] + 32767u < 65535u;
+}
+
+static uint32_t dsp_limiter_pass(const int32_t *in, int32_t (*delay)[2], int16_t *out,
+                                 uint32_t frames)
+{
+    for (; frames && in_range(in); frames--, in += 2, out += 2, delay++) {
+        out[0] = (int16_t)(*delay)[0];
+        out[1] = (int16_t)(*delay)[1];
+        (*delay)[0] = in[0];
+        (*delay)[1] = in[1];
+    }
+    return frames;
+}
+
+static uint32_t dsp_limiter_release(const int32_t *in, int32_t (*delay)[2],
+                                    int16_t *out, uint32_t frames, int32_t *cut)
+{
+    for (; frames && *cut && in_range(in); frames--, in += 2, out += 2, delay++) {
+        *cut -= (*cut >> DSP_LIMITER_RELEASE_SHIFT) + 1;
+        if (*cut < 0)
+            *cut = 0;
+        int32_t gain = (DSP_LIMITER_UNITY - *cut) >> 18;
+        out[0] = (int16_t)(((*delay)[0] * gain + (1 << 11)) >> 12);
+        out[1] = (int16_t)(((*delay)[1] * gain + (1 << 11)) >> 12);
+        (*delay)[0] = in[0];
+        (*delay)[1] = in[1];
+    }
+    return frames;
+}
+#endif
+
 void dsp_limiter_run(struct dsp_limiter *limiter, const int32_t *in, int16_t *out,
                      uint32_t frames)
 {
-    if (!limiter->cut && !limiter->hold) {
-        /* After release the delay contains only samples that fit in S16. */
-        uint32_t index = limiter->index;
-        while (frames) {
-            uint32_t left = (uint32_t)in[0] + 32767u;
-            uint32_t right = (uint32_t)in[1] + 32767u;
-            if ((left | right) >= 65535u)
-                break;
-            int32_t *delayed = limiter->delay[index];
-            out[0] = (int16_t)delayed[0];
-            out[1] = (int16_t)delayed[1];
-            delayed[0] = in[0];
-            delayed[1] = in[1];
-            index = (index + 1) & (DSP_LIMITER_FRAMES - 1);
-            in += 2;
-            out += 2;
-            frames--;
+    while (frames && !limiter->hold) {
+        uint32_t index = limiter->index, run = DSP_LIMITER_FRAMES - index, left;
+        int32_t (*delay)[2] = limiter->delay + index;
+        if (run > frames)
+            run = frames;
+        if (limiter->cut) {
+            left = dsp_limiter_release(in, delay, out, run, &limiter->cut);
+            if (left != run)
+                limiter->target = limiter->slope = 0;
+        } else {
+            left = dsp_limiter_pass(in, delay, out, run);
         }
-        limiter->index = index;
+        run -= left;
+        limiter->index = (index + run) & (DSP_LIMITER_FRAMES - 1);
+        in += run * 2;
+        out += run * 2;
+        frames -= run;
+        /* An over ends the run; so does a cut that has returned to 0. */
+        if (!run)
+            break;
     }
     if (frames)
         limit_peaks(limiter, in, out, frames);
@@ -105,13 +160,15 @@ void dsp_fade_run_limited(struct rv_fade *fade, struct dsp_limiter *limiter,
                           dsp_fade_wide_fn run, void *playing, void *fading,
                           int16_t *samples, uint32_t frames)
 {
+    int32_t *wide = scratch.fade.wide, *previous = scratch.fade.previous;
+    int16_t *limited = scratch.fade.limited;
     while (frames) {
-        uint32_t chunk =
-            frames < DSP_LIMITER_CHUNK_FRAMES ? frames : DSP_LIMITER_CHUNK_FRAMES;
+        uint32_t most = fade->remaining ? FADE_CHUNK_FRAMES : DSP_LIMITER_CHUNK_FRAMES;
+        uint32_t chunk = frames < most ? frames : most;
         if (!fade->remaining) {
-            if (!run(playing, samples, wide, chunk))
+            if (!run(playing, samples, scratch.wide, chunk))
                 return;
-            dsp_limiter_run(limiter, wide, samples, chunk);
+            dsp_limiter_run(limiter, scratch.wide, samples, chunk);
         } else {
             if (chunk > fade->remaining)
                 chunk = fade->remaining;

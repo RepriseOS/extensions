@@ -1,7 +1,7 @@
 id = "dsp"
 name = "DSP"
 description = "Signal processing the audio effects share: the look-ahead limiter, filter designs, the biquad cascade and the maths behind them."
-version = "0.2.1"
+version = "0.2.2"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
