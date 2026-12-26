@@ -65,6 +65,10 @@ check: check-credits
 	"$(OUT)/test-playback-log"
 	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test.c -o "$(OUT)/test-firmware-fixes"
 	"$(OUT)/test-firmware-fixes"
+	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_cover_edges.c \
+	    extensions/firmware-fixes/fixes/cover_edges_smooth.c -lm \
+	    -o "$(OUT)/test-cover-edges"
+	"$(OUT)/test-cover-edges"
 	$(CC) $(TEST_FLAGS) extensions/usb-audio-in/test.c extensions/usb-audio-in/uac.c \
 	    -o "$(OUT)/test-usb-audio-in"
 	"$(OUT)/test-usb-audio-in"

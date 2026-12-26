@@ -1,0 +1,84 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+
+/* Cover Flow draws the slanted edges of its covers in steps. Apple blends them
+ * only once the covers stand still, at fixed places on the screen. This blends
+ * them in each frame where the covers are. Apple's two passes stay out. */
+
+#include "cover_edges.h"
+#include "../fix.h"
+#include "osos-2.0.5.h"
+
+enum {
+    NO_OPERATION = 0xe1a00000,
+    DEPTH_FAR = 32767,
+    DEPTH_16_BIT = 0, /* GameSurface_depth_mode */
+};
+
+static struct edge_cover covers[EDGE_COVERS];
+static int count, drawing;
+
+static void smooth(void)
+{
+    const uint8_t *context = GLContext_GetCurrent();
+    if (!context)
+        return;
+    int32_t projection[16], viewport[4];
+    glGetFixedv(GL_ProjectionMatrix, projection);
+    glGetIntegerv(GL_Viewport, viewport);
+    const uint8_t *tile = RV_FIELD(context, GLContext_tile, const uint8_t *);
+    const uint8_t *surface = RV_FIELD(tile, GLTile_surface, const uint8_t *);
+    const struct edge_surface to = {
+        .color = RV_FIELD(surface, GameSurface_pixels, uint16_t *),
+        .depth = RV_FIELD(surface, GameSurface_depth, uint16_t *),
+        .width = RV_FIELD(surface, GameSurface_width, int),
+        .height = RV_FIELD(surface, GameSurface_height, int),
+    };
+    const struct edge_view view = {
+        .scale_x = (-projection[0] * (viewport[2] / 2) + 0x8000) >> 16,
+        .scale_y = (-projection[5] * (viewport[3] / 2) + 0x8000) >> 16,
+        .away = -projection[15],
+        .depth_scale = (int32_t)(((int64_t)projection[14] * DEPTH_FAR) >> 16),
+    };
+    if (to.color && to.depth && view.depth_scale > 0 &&
+        RV_FIELD(surface, GameSurface_depth_mode, uint8_t) == DEPTH_16_BIT &&
+        viewport[2] == to.width && viewport[3] == to.height)
+        cover_edges_smooth(&to, &view, covers, count);
+}
+
+static uint32_t draw_list(uint32_t list, const void *next)
+{
+    count = 0;
+    drawing = 1;
+    uint32_t result = rv_hook_next(next, list, 0, 0, 0, 0, 0);
+    drawing = 0;
+    if (count)
+        smooth();
+    return result;
+}
+
+/* The corners: both upper ones, then both lower ones, x, y and z each. */
+static uint32_t draw_cover(uint32_t mesh, const void *next)
+{
+    if (drawing && count < EDGE_COVERS) {
+        const uint8_t *renderer = (const uint8_t *)mesh - ArtworkRenderer_cover_mesh;
+        const int32_t *points = RV_FIELD(renderer + ArtworkRenderer_cover_points,
+                                         GLVertexArray_data, const int32_t *);
+        struct edge_cover *cover = &covers[count++];
+        for (int i = 0; i < 2; i++, points += 3) {
+            cover->x[i] = points[0];
+            cover->upper[i] = points[1];
+            cover->z[i] = points[2];
+            cover->lower[i] = points[6 + 1];
+        }
+    }
+    return rv_hook_next(next, mesh, 0, 0, 0, 0, 0);
+}
+
+static const struct rv_hook hooks[] = {
+    RV_HOOK_FILTER(RV_SITE_CoverFlowView_DrawList_call, draw_list),
+    RV_HOOK_FILTER(RV_SITE_ArtworkRenderer_Draw_Cover_call, draw_cover),
+    RV_HOOK_WORD(RV_RAW_SITE(0), NO_OPERATION),
+    RV_HOOK_WORD(RV_RAW_SITE(1), NO_OPERATION),
+};
+
+const struct fix cover_edges = FIX(hooks);

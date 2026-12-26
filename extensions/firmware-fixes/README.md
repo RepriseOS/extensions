@@ -16,6 +16,7 @@ Fixes bugs and slowdowns that Apple's firmware has on its own. Each fix is a fil
 | Bitmap drawing | Text and pictures with transparency or a colour palette draw with fewer CPU instructions. They look the same. |
 | Text pages | Long texts such as Legal, licences and notices open and scroll faster. They look the same. The stock firmware measures the whole text again for every picture it draws. |
 | Cover drawing | Cover Flow and the Now Playing cover draw with fewer CPU instructions. They look the same. |
+| Cover edges | The slanted edges of covers are smooth while Cover Flow moves. The stock player smooths them once the covers stand still. |
 | 3D drawing | Apps and games that draw 3D pictures with Apple's GL need fewer CPU instructions for some kinds of surfaces. They look the same. |
 | Now Playing cover | A scrolling title on Now Playing takes much less work. The stock player draws the cover and its reflection again for every step of the title. |
 | Menu lists | Scrolling and opening menus takes fewer CPU instructions. |
@@ -32,6 +33,7 @@ Text pages needs API 2.44.
 Menu slide needs API 2.45.
 Memory search needs API 2.46.
 Cover drawing, 3D drawing, Now Playing cover, Menu lists, Font search, Filled areas, Opening files, Sorting and Game sounds need API 2.49.
+Cover edges needs API 2.52.
 Scrubbing knob needs API 2.53.
 
 | | |

@@ -1,7 +1,7 @@
 id = "firmware-fixes"
 name = "Firmware Fixes"
 description = "Fixes bugs and slowdowns in Apple's firmware. Long AAC and Apple Lossless files play to the end. Seeks in them are fast."
-version = "0.8.1"
+version = "0.9.0"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
@@ -12,3 +12,18 @@ category = "system"
 [[module]]
 name = "main"
 trigger = "always"
+
+# The calls of Apple's edge blending in CoverFlowCover_Draw.
+[[site]]
+name = "smooth_center"
+address = "SITE_CoverFlowCover_Draw_SmoothCenter_call"
+expected = 0x0b048905
+kind = "word"
+argc = 0
+
+[[site]]
+name = "smooth_side"
+address = "SITE_CoverFlowCover_Draw_SmoothSide_call"
+expected = 0x0b04891d
+kind = "word"
+argc = 0
