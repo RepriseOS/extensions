@@ -1,0 +1,3 @@
+failed = "Could Not Open Music Recap"
+failed_detail = "Restart your iPod and try again."
+dismiss = "OK"
