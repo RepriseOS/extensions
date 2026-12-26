@@ -163,9 +163,10 @@ enum rvt_accent_slot {
 
 #define RVT_FLAG_MENU_COVERS_OFF 1
 #define RVT_FLAG_FLAT_NOW_PLAYING 2
-#define RVT_FLAG_FLAT_ICONS 4 /* extension menu icons without their reflection */
+#define RVT_FLAG_FLAT_ICONS 4 /* Settings icons without art in the pack lose their reflection */
 #define RVT_FLAG_FULL_WIDTH_MENUS 8
-#define RVT_FLAGS_ALL 15
+#define RVT_FLAG_ICONS_ON_ACCENT 16 /* extension Settings icons take on_accent */
+#define RVT_FLAGS_ALL 31
 
 /* The largest corner radii of the three bytes after the flags. */
 #define RVT_SELECTION_RADIUS_MAX 11
@@ -245,6 +246,9 @@ enum rvt_glass_byte {
 #define RVT_TINT_ROLES (16 - RVT_TINT_ROLE)
 #define RVT_TINT_DARKNESS 0x80 /* coverage from darkness */
 #define RVT_TINT_SOLID 0x40    /* coverage at or above RVT_SOLID_FLOOR becomes full */
+/* Both bits: the greys of a pixels record become shades of the role. 128 is the role's
+ * colour. 255 is white. 0 is black. Paletted and BGRA8888 only. */
+#define RVT_TINT_SHADED 0xc0
 #define RVT_SOLID_FLOOR 150    /* of 255; a 4-bit mask level at or above 150 x 15 / 255 */
 
 /* Catalog bitmaps a pack can address: records and tint bytes index them. */

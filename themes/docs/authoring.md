@@ -85,10 +85,10 @@ Roles left out keep their Classic value, except `icon_tint`, which follows `acce
 | `text` | `#000000` | `#e8e8e8` | Native text; labels on dark art |
 | `accent_fill` | `#236cc5` | `#00a1ff` | Native accent fills; stock progress, dot, star and playback art the theme leaves stock |
 | `accent_text` | `#3185d0` | `#00a1ff` | Native accent text, the Search caret |
-| `on_accent` | `#ffffff` | `#ffffff` | Selected-row text and tinted icons on the selection bar, the highlighted Search key, the selected calendar day |
+| `on_accent` | `#ffffff` | `#ffffff` | Selected-row text and tinted icons on the selection bar, the Settings icons of extensions under `icons_on_accent`, the highlighted Search key, the selected calendar day |
 | `selection` | `#236cc5` | `#00a1ff` | The list selection bar; stock selection and focus art the theme leaves stock |
 | `cover_border` | `#7e8183` | `#383838` | Cover Flow border |
-| `icon_tint` | `#3185d0` | `#00a1ff` | Tinted icons: the Settings icons of extensions and the bitmaps `[tint]` lists under it |
+| `icon_tint` | `#3185d0` | `#00a1ff` | Tinted icons: the Settings icons of extensions, unless `icons_on_accent` is on, and the bitmaps `[tint]` lists under it |
 | `selection_start` | derived | derived | The top row of the selection bar's gradient |
 | `selection_end` | derived | derived | The bottom row of the selection bar's gradient |
 | `selection_top_line` | derived | derived | The line above the selection bar's gradient |
@@ -164,7 +164,8 @@ A role the theme sets keeps that colour. The zero line of an editor's plot is ha
 |---|---|---|
 | `flat_selection` | `false` | `true`: the derived selection bar roles are `selection`, so the bar is one colour. `false`: they are the gradient [Selection bar](#selection-bar) describes. Roles the theme sets keep their colour either way |
 | `flat_now_playing` | `false` | `true`: the cover face-on, no reflection; Cover Flow is unchanged. `false`: the tilted cover with its reflection. The flag holds until the listener changes Now Playing Cover |
-| `flat_icons` | `false` | `true`: the Settings icons of [extensions](#extension-bitmaps) the theme does not replace are drawn without their reflection. `false`: they keep it |
+| `flat_icons` | `false` | `true`: the Settings icons the theme does not replace are drawn without their reflection. This covers Apple's icons, those of [extensions](#extension-bitmaps) and the tiles behind them. Your own PNGs are drawn as they are. `false`: the icons keep their reflection |
+| `icons_on_accent` | `false` | `true`: the Settings icons of extensions take `on_accent`. Use it when the tile behind them has the accent colour. In Mono they take `background`. Small icons in rows keep `icon_tint`. `false`: the Settings icons of extensions take `icon_tint` |
 | `full_width_menus` | `false` | `true`: the menus are full width and show no preview. The [Appearance README](../../extensions/appearance/README.md) lists the menus that stay split. `false`: the menus are split. The flag holds until the listener changes Menu Layout |
 | `selection_bar_radius` | `0` | the corner radius of the selection bar in pixels, 0 to 11. `0`: Apple's square bar. Rounded in the Bar Corners row is `6`, Pill is `11`. With a radius the bar leaves a gap to the edges of the screen, and the text moves in for the larger ones. Applies until the listener changes Bar Corners |
 | `playback_bar_radius` | `0` | the corner radius in pixels, 0 to 14, of the bar in Now Playing and in the video player. It shows playback, scrubbing, volume and, for videos, brightness. The bar uses at most half its height, `7` with Apple's art. `0`: square. Rounded in the Bar Corners row is `5`, Pill is half the height. The reflection under the bar gets the same corners. It works without `selection_bar_radius`. Applies until the listener changes Bar Corners |
@@ -414,7 +415,18 @@ Coverage comes from the PNG if there is one (its alpha, else its gray level; col
 | BGRA8888 | No | Pixels rewritten, alpha kept |
 | RGB565 | Cannot be tinted | |
 
-`darkness_coverage` lists tinted bitmaps whose coverage is their darkness instead of their alpha, for stock glyphs drawn black on transparent. `solid_coverage` lists tinted bitmaps drawn flat: coverage levels from 150 of 255 up become full and lower levels stay, for stock masks with gloss in their levels, such as the Apple logo. A bitmap can be in only one of the two, and both apply to stock bitmaps only, not to a PNG. A tinted bitmap cannot also be derived.
+`darkness_coverage` lists tinted bitmaps whose coverage is their darkness instead of their alpha, for stock glyphs drawn black on transparent. `solid_coverage` lists tinted bitmaps drawn flat: coverage levels from 150 of 255 up become full and lower levels stay, for stock masks with gloss in their levels, such as the Apple logo. Both apply to stock bitmaps only. A bitmap can be in one list only. A tinted bitmap cannot also be derived.
+
+`keep_shading` lists tinted bitmaps whose PNG is drawn in shades of the role. Middle grey (`#808080`) becomes the colour itself. Lighter greys go toward white, darker ones toward black. The alpha stays. A tile keeps its bright rim and its shine this way, in every accent and in Mono. The PNG must be grey. Masks and extension bitmaps have one colour only. With an accent-coloured tile, set `icons_on_accent` so the icons of extensions stay readable on it.
+
+```toml
+[light.rendering]
+icons_on_accent = true
+
+[light.tint]
+icon_tint = ["Settings_BasePanel_Image"]
+keep_shading = ["Settings_BasePanel_Image"]
+```
 
 ### Derived art
 
@@ -492,7 +504,7 @@ A `[tint]` role can list a picture as `<id>/<asset>` (`reprise/<asset>` for the 
 
 An unknown (id, asset) compiles only as a Settings icon, from a 78 x 121 coverage PNG, with a warning. Any other size is an error asking for `--extension`. The iPod ignores bitmaps no installed extension uses.
 
-A Settings icon's art box is rows 12..62, centred on column 39. Stock icons hold their reflection from row 79 down. With `flat_icons` ([Rendering](#rendering)) off, an icon with nothing below row 78 is a warning, because the icons the theme leaves stock keep their reflection. Icons are coverage in both appearances, so one shape goes into both folders.
+A Settings icon's art box is rows 12..62, centred on column 39. Stock icons hold their reflection from row 79 down, the tiles behind them from row 78 down. With `flat_icons` ([Rendering](#rendering)) off, an icon with nothing below row 78 is a warning, because the icons the theme leaves stock keep their reflection. Icons are coverage in both appearances, so one shape goes into both folders.
 
 ## Limits
 

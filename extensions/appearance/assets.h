@@ -11,6 +11,10 @@
 #include "rv_api.h"
 #include <stdint.h>
 
+/* A Settings icon: the art in the upper rows, its mirrored reflection from
+ * ICON_ART_ROWS on. An extension's is a Mask8 of ICON_STRIDE bytes a row. */
+enum { ICON_WIDTH = 78, ICON_HEIGHT = 121, ICON_STRIDE = 80, ICON_ART_ROWS = 79 };
+
 /* One bitmap of the look: where it is in the look's file, the bytes stored
  * there (the whole BMap raw or as one lz stream), the bytes it decodes to and
  * the tint word of the pack's table: RVT_TINT_NONE, or RVT_TINT_ROLE plus the

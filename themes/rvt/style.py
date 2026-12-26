@@ -214,11 +214,12 @@ def contrast_report(colors: dict, palettes: dict) -> list[dict]:
     return report
 
 
-COVERAGES = ("alpha", "darkness", "solid")
+COVERAGES = ("alpha", "darkness", "solid", "shading")
 COVERAGE_BITS = {
     "alpha": 0,
     "darkness": rvtfile.TINT_DARKNESS,
     "solid": rvtfile.TINT_SOLID,
+    "shading": rvtfile.TINT_SHADED,
 }
 
 
@@ -302,9 +303,7 @@ def decode(data: bytes) -> dict:
             continue
         bits = value & (rvtfile.TINT_DARKNESS | rvtfile.TINT_SOLID)
         value &= ~bits
-        coverage = next((c for c, b in COVERAGE_BITS.items() if b == bits), None)
-        if coverage is None:
-            raise ValueError(f"tint byte of bitmap {index} names two coverages")
+        coverage = next(c for c, b in COVERAGE_BITS.items() if b == bits)
         if rvtfile.TINT_ROLE <= value < rvtfile.TINT_ROLE + len(TINT_ROLES):
             tinted[index] = (TINT_ROLES[value - rvtfile.TINT_ROLE], coverage)
         else:

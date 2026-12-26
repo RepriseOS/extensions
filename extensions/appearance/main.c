@@ -351,6 +351,7 @@ static const struct main_service service = {
     .style_set_dark = style_set_dark,
     .style_set_accent = style_set_accent,
     .tint_refresh = tint_refresh,
+    .tint_note_shades = tint_note_shades,
     .style_color = style_color,
     .style_dark = style_dark,
     .style_from_theme = style_from_theme,
