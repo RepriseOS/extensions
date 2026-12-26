@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 SDK ?= ../osos-lab/rvx-sdk
 OUT ?= build
-extensions := album-artists appearance balance bass-enhancement battery-percentage \
+extensions := album-artists album-glow appearance balance bass-enhancement battery-percentage \
               channels chapter-marks chapter-menu clicker-modes codec compressor \
               cover-grid crossfeed dsp equalizer eu-volume-limit extension-management \
               fatigue-reduction file-info firmware-fixes flac folder-sync hires-wav homebrew \
@@ -32,6 +32,7 @@ $(OUT)/assets.json: $(extensions)
 # file.
 check: check-credits
 	$(PYTHON) extensions/album-artists/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/album-glow/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/appearance/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/balance/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/bass-enhancement/tests/run.py "$(abspath $(SDK))"

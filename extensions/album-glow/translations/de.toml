@@ -1,0 +1,10 @@
+album_glow = "Albumleuchten"
+behind_the_cover = "Farbe hinter dem Cover"
+now_playing = "Sie hören"
+cover_flow = "Cover Flow"
+dark_only = "Nur dunkel"
+no_glow_in_light_mode = "Kein Leuchten im hellen Modus"
+
+["@manifest"]
+name = "Albumleuchten"
+description = "Ein Leuchten in der Farbe des Albums hinter den Covern in „Sie hören“ und Cover Flow."

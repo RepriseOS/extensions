@@ -1,3 +1,4 @@
+{"asset": "settings-album-glow", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "album-glow", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-accent", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "appearance", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-appearance", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "appearance", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-corners", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "appearance", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}

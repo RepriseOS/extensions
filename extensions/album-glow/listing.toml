@@ -1,0 +1,22 @@
+details = "Lights the background behind the covers in Now Playing and Cover Flow. The light has the main color of the album cover. In Cover Flow it changes with the covers as you turn the wheel. It follows Light Mode, Dark Mode and custom themes. Each screen has its own switch in Settings > Appearance > Album Glow. Dark Only turns the light off while the screen background is light."
+icon = "assets/settings-album-glow.png"
+
+[[screenshots]]
+file = "screenshots/cover-flow-dark.png"
+alt = "Cover Flow in Dark Mode. A black cover with a magenta circle has a dark magenta light behind it."
+
+[[screenshots]]
+file = "screenshots/now-playing-dark.png"
+alt = "Now Playing in Dark Mode. A teal cover has a teal light around it that fades towards the song text."
+
+[[screenshots]]
+file = "screenshots/cover-flow-light.png"
+alt = "Cover Flow in Light Mode. The background above the covers is pale magenta."
+
+[[screenshots]]
+file = "screenshots/now-playing-light.png"
+alt = "Now Playing in Light Mode. The background around a teal cover is pale teal."
+
+[[screenshots]]
+file = "screenshots/settings.png"
+alt = "The Album Glow screen with the rows Now Playing, Cover Flow and Dark Only, and its icon beside them."
