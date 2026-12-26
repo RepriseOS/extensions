@@ -2,7 +2,7 @@
 copyright = ["RepriseOS contributors"]
 contributors = ["paviro (Maintainer)", "lgreitis (Maintainer)", "MeowIce", "alexballvideos-netizen", "kayboll"]
 notice = """
-The ideas of full-width menus and of fonts from a folder are from RevisionOS Appearance by 0xAu (github.com/aurelian-th/ipod-things).
+The ideas of full-width menus, of fonts from a folder and of a selection bar with round corners are from RevisionOS Appearance by 0xAu (github.com/aurelian-th/ipod-things).
 """
 
 [[part]]

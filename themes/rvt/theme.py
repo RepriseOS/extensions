@@ -33,7 +33,7 @@ APPEARANCE_KEYS = {
     "tint",
     "derive",
 }
-# Rendering keys, each a boolean that is false by default, and the flag true
+# Rendering keys that are a boolean, false by default, and the flag true
 # sets. flat_selection makes the derived bar one colour; its value is None.
 FLAT_SELECTION = "flat_selection"
 RENDERING = {
@@ -41,6 +41,13 @@ RENDERING = {
     "flat_now_playing": "flat_now_playing",
     "flat_icons": "flat_icons",
     "full_width_menus": "full_width_menus",
+}
+# Rendering keys that are a corner radius in pixels, and the largest one.
+BAR_RADIUS = "selection_bar_radius"
+ARTWORK_RADIUS = "list_artwork_radius"
+RADII = {
+    BAR_RADIUS: rvtfile.SELECTION_RADIUS_MAX,
+    ARTWORK_RADIUS: rvtfile.ARTWORK_RADIUS_MAX,
 }
 # The Menu Covers setting a theme applies until the listener chooses one; off
 # sets the flag.
@@ -180,12 +187,20 @@ def resolve_style(appearance: str, table: dict) -> tuple[tuple, dict, list[str]]
         fail(f"{where}.rendering", "expected a table")
     for key in sorted(rendering):
         at = f"{where}.rendering.{key}"
+        if key in RADII:
+            if type(rendering[key]) is not int or not 0 <= rendering[key] <= RADII[key]:
+                fail(at, f"expected a whole number from 0 to {RADII[key]}")
+            continue
         if key not in RENDERING:
-            fail(at, f"unknown key; known: {', '.join(sorted(RENDERING))}")
+            known = ", ".join(sorted([*RENDERING, *RADII]))
+            fail(at, f"unknown key; known: {known}")
         if not isinstance(rendering[key], bool):
             fail(at, "expected true or false")
         if rendering[key] and RENDERING[key]:
             flags |= rvtfile.FLAGS[RENDERING[key]]
+    if ARTWORK_RADIUS in rendering and not rendering.get(BAR_RADIUS, 0):
+        fail(f"{where}.rendering.{ARTWORK_RADIUS}", f"needs {BAR_RADIUS} above 0")
+    flags |= style.radii(*(rendering.get(key) for key in RADII))
     flat = rendering.get(FLAT_SELECTION, False)
 
     colors = table.get("colors", {})
@@ -477,6 +492,10 @@ def template(identifier: str, name: str) -> str:
             "# flat_icons = false       # true: extension icons this theme does not",
             "#                          # replace lose their reflection",
             "# full_width_menus = false # true: menus without a preview",
+            "# selection_bar_radius = 0 # corners of the selection bar in pixels",
+            "# list_artwork_radius = 0  # corners of the pictures in tall list",
+            "#                          # rows, needs a round bar; left out,",
+            "#                          # they follow the bar",
             "",
             "# Bitmaps the iPod draws in one live colour, by role; globs allowed.",
             f"[{appearance}.tint]",

@@ -213,11 +213,25 @@ class ThemeTests(unittest.TestCase):
             "light.menu_covers_default: expected true or false": 'menu_covers_default = "off"\n',
             "light.rendering.flat_selection: expected true or false": "[light.rendering]\nflat_selection = 1\n",
             "light.rendering.covers: unknown key; known: flat_icons, flat_now_playing": "[light.rendering]\ncovers = true\n",
+            "light.rendering.selection_bar_radius: expected a whole number from 0 to 11": "[light.rendering]\nselection_bar_radius = 12\n",
+            "light.rendering.list_artwork_radius: expected a whole number from 0 to 12": "[light.rendering]\nlist_artwork_radius = true\n",
+            "light.rendering.list_artwork_radius: needs selection_bar_radius above 0": "[light.rendering]\nlist_artwork_radius = 4\n",
             "light.rendering.menu_covers: unknown key": "[light.rendering]\nmenu_covers = true\n",
         }
         for pattern, line in cases.items():
             with self.subTest(pattern):
                 self.rejects(pattern, "[light]\n" + line)
+
+    def test_corner_radii(self):
+        build = self.compile(
+            "[light.rendering]\nselection_bar_radius = 11\nlist_artwork_radius = 0\n"
+            "[dark.rendering]\nselection_bar_radius = 6\n"
+        )
+        self.assertEqual(self.pack(build)["radii"], {"selection": 11, "artwork": 0})
+        self.assertEqual(
+            self.pack(build, "dark")["radii"],
+            {"selection": 6, "artwork": None},
+        )
 
     # Tints
 

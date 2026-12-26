@@ -2,13 +2,14 @@
 
 Derives from the core's former Dark Mode (payload/dark_mode.c, 01c89f6) by lgreitis and Alex Ball (alexballvideos-netizen). The Classic theme's dark background is the core's former themes/dark/background-dark-image.png by lgreitis.
 
-Adds Settings > Appearance, after Brightness, with seven rows:
+Adds Settings > Appearance, after Brightness, with eight rows:
 
 | Row | Does |
 |---|---|
 | Theme | replaces colours and artwork |
 | Font | draws text in the theme's font, in Helvetica, in one of fourteen other fonts or in one of your own |
 | Accent | replaces the stock blue in the selection bar, the accent artwork and accent labels |
+| Selection Bar | sets the shape of the bar behind the highlighted row. Square is Apple's bar. Rounded and Pill have round corners and leave a gap to the edges of the screen. Its Theme value uses the theme's choice, Square for Classic |
 | Dark Mode | turns the look dark: Auto, On or Off |
 | Menu Layout | sets how wide the menus are. Split shows the list with a preview beside it. Full shows the list alone, across the screen. Its Theme value uses the theme's choice, Split for Classic |
 | Menu Covers | shows the highlighted row's cover in the Main and Music menus. Its Theme value uses the theme's choice, on for Classic. Off also frees the covers these menus keep in memory |
@@ -20,11 +21,13 @@ Full applies to the main menu, Music, Videos, Photos, Extras and the list of cal
 - Settings
 - the lists extensions add
 
+With Rounded and Pill, the pictures in lists are 44 pixels wide instead of 55 and have round corners. The scroll bar is 2 pixels wide on every page. In lists it sits in the gap beside the bar. The list of clocks keeps the square bar. Sound editors and the details page of Extension Management follow the setting.
+
 The Menu Covers row is hidden while the menus are full width. Its choice comes back with split menus.
 
 Turning Menu Covers back on offers a library reload. Changing Menu Layout back to Split offers one too if the library loaded while the menus were full width. Reload shows the covers right away. Later reloads once the main menu has sat a minute with nothing playing.
 
-Other extensions can add rows after any of these. Their ids are `theme`, `accent`, `dark-mode`, `menu-layout`, `menu-covers`, `now-playing-cover` and `font`. Night Shift's row follows Dark Mode.
+Other extensions can add rows after any of these. Their ids are `theme`, `accent`, `dark-mode`, `menu-layout`, `menu-covers`, `now-playing-cover`, `font` and `selection-bar`. Night Shift's row follows Dark Mode.
 
 ## Themes
 

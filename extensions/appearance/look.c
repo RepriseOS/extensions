@@ -7,6 +7,7 @@
 #include "dark_mode.h"
 #include "fonts.h"
 #include "latch.h"
+#include "list_rows.h"
 #include "menu_layout.h"
 #include "render.h"
 #include "rv_libc.h"
@@ -333,6 +334,7 @@ void look_follow(enum follow_cause cause)
         return;
     }
     menu_layout_follow();
+    list_rows_follow();
     menu_covers_follow(cause);
 }
 
@@ -455,6 +457,7 @@ void look_unload(void)
         rv_free(self, waiting);
         waiting = NULL;
     }
+    list_rows_restore();
     const struct switch_service *switcher = switcher_load();
     /* Apple's faces read the source's font through this extension's code. */
     if (fonts_streamed()) {

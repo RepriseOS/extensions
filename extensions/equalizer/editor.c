@@ -162,8 +162,8 @@ static void draw_bands(const struct rv_context *ctx, const struct rv_canvas *c)
 {
     rv_canvas_rect(c, BAND_LEFT, BAND_TOP, BAND_WIDTH * EQ_BANDS, 1, RV_CANVAS_FILL);
     rv_canvas_rect(c, BAND_LEFT, BAND_BOTTOM, BAND_WIDTH * EQ_BANDS, 1, RV_CANVAS_FILL);
-    rv_canvas_rect(c, BAND_LEFT + 2 + editor.band * BAND_WIDTH, 4, BAND_WIDTH - 4,
-                   INLINE_TOP - 7, RV_CANVAS_ACCENT_WASH);
+    rv_canvas_tile(c, BAND_LEFT + 2 + editor.band * BAND_WIDTH, 4, BAND_WIDTH - 4,
+                   INLINE_TOP - 7, RV_CELL_SELECTED);
     rv_canvas_rect(c, BAND_LEFT, BAND_ZERO, BAND_WIDTH * EQ_BANDS, 1, RV_CANVAS_ZERO);
     rv_canvas_text(c, 2, BAND_TOP - 9, 34, 18, "+12", 0, RV_ALIGN_CENTER,
                    RV_CANVAS_PARAGRAPH);

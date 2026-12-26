@@ -1,7 +1,7 @@
 id = "fatigue-reduction"
 name = "Fatigue Reduction"
 description = "Take the edge off the upper mids and treble with four fixed filters, in three strengths, for long listening."
-version = "0.2.0"
+version = "0.2.1"
 author = "RepriseOS contributors"
 note = "Ported from Rockbox"
 license = "GPL-3.0-only"

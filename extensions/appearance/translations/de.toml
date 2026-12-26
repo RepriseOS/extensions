@@ -77,6 +77,12 @@ flat = "Flach"
 tilted_with_reflection = "Geneigt mit Spiegelung"
 flat_cover = "Flaches Cover"
 
+[selection_bar]
+label = "Auswahlbalken"
+square = "Eckig"
+rounded = "Abgerundet"
+pill = "Pille"
+
 [problem]
 not_enough_memory = "Nicht genug Arbeitsspeicher"
 restore_artwork = "Grafik nicht wiederhergestellt"

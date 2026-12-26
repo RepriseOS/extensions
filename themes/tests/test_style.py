@@ -144,6 +144,14 @@ class StyleTests(unittest.TestCase):
             style.encode(colors, 0, palettes, {640: "text"})
         with self.assertRaisesRegex(ValueError, "rendering flags"):
             style.encode(colors, 16, palettes, {})
+        for radii in (
+            style.radii(12, None),
+            style.radii(6, 13),
+            style.radii(0, 4),
+            1 << 24,
+        ):
+            with self.subTest(radii), self.assertRaisesRegex(ValueError, "radii"):
+                style.encode(colors, radii, palettes, {})
         data = bytearray(style.encode(colors, 0, palettes, {}))
         data[3] = 0
         with self.assertRaisesRegex(ValueError, "opaque"):

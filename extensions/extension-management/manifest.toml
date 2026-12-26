@@ -1,7 +1,7 @@
 id = "extension-management"
 name = "Extensions"
 description = "Choose which extensions start with the iPod, check why an extension failed to start and see memory usage."
-version = "0.3.3"
+version = "0.3.4"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"

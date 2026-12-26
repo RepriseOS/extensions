@@ -39,6 +39,10 @@ int style_mono(void);
 int style_not_stock(void);
 /* RVT_FLAG_* of the pack, 0 for the stock look. */
 unsigned style_flags(void);
+/* The theme's corner radii: the selection bar in lists and the pictures in tall
+ * list rows (-1 follows the bar). */
+int style_selection_radius(void);
+int style_artwork_radius(void);
 /* Whether a catalog bitmap is tinted, and the colour of the role it is
  * tinted with; ask only for tinted ones. */
 int style_tinted(unsigned asset);
