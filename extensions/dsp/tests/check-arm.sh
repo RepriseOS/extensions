@@ -15,7 +15,11 @@ compile() {
 }
 compile -Ddsp_cascade_run=reference_run -Ddsp_cascade_rest=reference_rest \
     "$dsp/cascade.c" -o "$work/reference.o"
+compile -Ddsp_limiter_run=reference_limiter_run \
+    -Ddsp_fade_run_limited=reference_fade_run_limited \
+    "$dsp/limiter.c" -o "$work/reference-limiter.o"
 compile -DDSP_ARM_CASCADE "$dsp/cascade.c" -o "$work/cascade.o"
+compile -DDSP_ARM_CASCADE "$dsp/limiter.c" -o "$work/limiter.o"
 compile "$dsp/cascade_arm.S" -o "$work/channel.o"
 compile "$sdk/rv_libc.c" -o "$work/libc.o"
 compile "$dsp/tests/arm_cascade.c" -o "$work/test.o"
