@@ -14,4 +14,6 @@ libwavpack by Conifer Software, ported to Rockbox by Christian Gmeiner. Source: 
 
 Rockbox WavPack ARM routines by David Bryant. Source: github.com/Rockbox/rockbox, lib/rbcodec/codecs/libwavpack/arm.S and arml.S. Used for the decorrelation filters. GPL-2.0-or-later, used here under GPL-3.0-only.
 
+Native codec playback by morgenman. Source: github.com/RepriseOS/repriseos/pull/110. Used for reading WavPack files through Apple's player. GPL-3.0-only.
+
 The licence texts are in the LICENSE file.
