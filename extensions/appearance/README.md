@@ -9,7 +9,7 @@ Adds Settings > Appearance, after Brightness, with nine rows:
 | Theme | replaces colours and artwork |
 | Font | draws text in the theme's font, in Helvetica, in one of fourteen other fonts or in one of your own |
 | Accent | replaces the stock blue in the selection bar, the accent artwork and accent labels |
-| Bar Corners | sets the corners of the bar behind the highlighted row and of the playback, volume and scrubbing bar in Now Playing. Square is Apple's shape. With Rounded and Pill the bar behind the highlighted row also leaves a gap to the edges of the screen. Its Theme value uses the theme's choice, Square for Classic |
+| Bar Corners | sets the corners of the bar behind the highlighted row and of the bar in Now Playing and in the video player. Square is Apple's shape. With Rounded and Pill the bar behind the highlighted row also leaves a gap to the edges of the screen. Its Theme value uses the theme's choice, Square for Classic |
 | Dark Mode | turns the look dark: Auto, On or Off |
 | Menu Layout | sets how wide the menus are. Split shows the list with a preview beside it. Full shows the list alone, across the screen. Its Theme value uses the theme's choice, Split for Classic |
 | Menu Covers | shows the highlighted row's cover in the Main and Music menus. Its Theme value uses the theme's choice, on for Classic. Off also frees the covers these menus keep in memory |

@@ -1,18 +1,20 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* Round ends for Now Playing's bar. Apple draws it from one bitmap, repeated from
- * end to end, so artwork cannot round it. The bars with end caps of their own,
- * such as the video player's, keep them.
+/* Round ends for the bar of Now Playing and of the video player. Apple draws it
+ * from one bitmap, repeated from end to end, so artwork cannot round it. Bars with
+ * end caps of their own, such as the Brightness slider, keep them.
  *
- * The bar lies on a transparent part of its window. Once Apple has drawn it, the
- * pixels outside the curve get their alpha lowered. This comes after the chapter
- * marks and before the scrubbing knob, which stays whole. Apple draws marks last:
- * with a knob, the ends it does not touch are rounded a second time.
+ * The bar shares a bitmap with what lies under it: nothing in Now Playing, a dark
+ * strip in the video player. The pixels at both ends are kept before Apple draws the
+ * bar, and what is outside the curve is mixed back from them. This comes after the
+ * chapter marks and before the scrubbing knob, which stays whole. Apple draws marks
+ * last: with a knob, the ends it does not touch are cut a second time.
  *
- * A redraw may cover a part of the bar only. Each alpha is therefore set from the
- * row's alpha in the middle of the bar, and a second pass changes nothing. */
+ * A redraw may cover a part of the bar only. The pixels it leaves alone are the same
+ * before and after, and mixing them changes nothing. */
 
 #include "playback_bar.h"
+#include "catalog.h"
 #include "corner.h"
 #include "ext.h"
 #include "list_rows.h"
@@ -26,7 +28,7 @@
 enum {
     ROUNDED_RADIUS = 5,
     PILL_RADIUS = RVT_PLAYBACK_RADIUS_MAX, /* at most half the bar's height is used */
-    SOLID = 128, /* the bar's own rows; its reflection is fainter */
+    COLUMNS = RVT_PLAYBACK_RADIUS_MAX,
     ROWS = 32,
     LEFT_END = 1,
     RIGHT_END = 2,
@@ -35,6 +37,7 @@ enum {
 static int choice; /* the setting */
 static int radius; /* on the screen; 0 is Apple's bar */
 static int hooked;
+static const void *drawn_view;    /* the bar of this draw */
 static int knob_drawn, knob_ends; /* in this draw; the ends it touches */
 
 /* How much of each pixel of a corner is inside a curve of `curve_radius`. */
@@ -51,34 +54,115 @@ static void set_curve(int r)
     curve_radius = r;
 }
 
-/* The bar's rows: its own from `top` to `bottom`, then its reflection. */
-struct profile {
-    uint8_t alpha[ROWS];
-    int top, bottom, reflection;
+/* The part of a bitmap that shows the bar. */
+struct area {
+    uint8_t *pixels;
+    uint32_t stride;
+    int rows, width;
+    int left; /* in the bar's view */
 };
-static struct profile profile; /* of this draw, read before the knob covers it */
 
-static int measure(struct profile *p, const uint8_t *middle, uint32_t stride, int rows)
+/* The whole bar. The context's clip may be less: the part a redraw covers. */
+static int find_area(void *view, const void *context, struct area *a)
 {
-    for (int y = 0; y < rows; y++)
-        p->alpha[y] = middle[(uint32_t)y * stride + 3];
-    for (p->top = 0; p->top < rows && p->alpha[p->top] < SOLID;)
-        p->top++;
-    for (p->bottom = p->top; p->bottom < rows && p->alpha[p->bottom] >= SOLID;)
-        p->bottom++;
-    for (p->reflection = p->bottom; p->reflection < rows && !p->alpha[p->reflection];)
-        p->reflection++;
-    return p->bottom - p->top;
+    int32_t bar[4];
+    const uint8_t *bitmap = RV_FIELD(context, GraphicsContext_bitmap, const uint8_t *);
+    if (!bitmap)
+        return 0;
+    const int32_t *size = (const int32_t *)(bitmap + Bitmap_bounds);
+    View_GetLocalBounds(view, bar);
+    int top = bar[0] + RV_FIELD(context, GraphicsContext_origin_y, int32_t);
+    int left = bar[1] + RV_FIELD(context, GraphicsContext_origin_x, int32_t);
+    a->rows = bar[2] - bar[0];
+    a->width = bar[3] - bar[1];
+    a->left = bar[1];
+    a->stride = RV_FIELD(bitmap, Bitmap_stride, uint32_t);
+    a->pixels = RV_FIELD(bitmap, Bitmap_pixels, uint8_t *);
+    if (!a->pixels ||
+        RV_FIELD(bitmap, Bitmap_format, uint16_t) != BMapFormat_BGRA8888 ||
+        a->rows <= 0 || a->rows > ROWS || a->width < 2 * ROWS || top < size[0] ||
+        left < size[1] || top + a->rows > size[2] || left + a->width > size[3])
+        return 0;
+    a->pixels += (uint32_t)(top - size[0]) * a->stride + (uint32_t)(left - size[1]) * 4;
+    return 1;
 }
 
-/* How far row y is from the end of the curve it belongs to. The reflection begins
- * with the bar's lower edge. */
+/* Both ends as they were before this draw, from the outer column inwards. */
+struct ends {
+    uint32_t at[ROWS][2][COLUMNS];
+};
+static struct ends *under;
+static struct area drawn; /* no rows outside a draw to round */
+
+static uint32_t *end_pixel(const struct area *a, int y, int right, int x)
+{
+    return (uint32_t *)(a->pixels + (uint32_t)y * a->stride) +
+           (right ? a->width - 1 - x : x);
+}
+
+static void keep_ends(void *view)
+{
+    uint32_t context[GraphicsContext_bytes / 4];
+    GraphicsContext_ConstructDefault(context);
+    View_BindGraphicsContextToBounds(view, context);
+    if (!find_area(view, context, &drawn)) {
+        drawn.rows = 0;
+        return;
+    }
+    for (int y = 0; y < drawn.rows; y++)
+        for (int right = 0; right < 2; right++)
+            for (int x = 0; x < COLUMNS; x++)
+                under->at[y][right][x] = *end_pixel(&drawn, y, right, x);
+}
+
+/* The rows of the bar's art: the bar from `top` to `bottom`, then its reflection,
+ * which is less than half as opaque. */
+struct profile {
+    int top, bottom, reflection, rows;
+};
+static struct profile profile;
+
+static int measure(struct profile *p, const uint8_t *cache)
+{
+    uint8_t alpha[ROWS];
+    struct layout art;
+    uint32_t index;
+    unsigned most = 0;
+    if (!cache || !cache[BitmapCache_loaded] ||
+        !catalog_from_pixels(
+            RV_FIELD(cache + BitmapCache_bitmap, Bitmap_pixels, const uint8_t *),
+            &index) ||
+        !catalog_layout(index, &art) || art.height > ROWS ||
+        !(art.depth == 32 || (art.depth == 8 && art.colors)))
+        return 0;
+    const uint8_t *data = catalog_data(index), *row = data + art.pixels;
+    int rows = (int)art.height;
+    for (int y = 0; y < rows; y++, row += art.stride) {
+        if (art.depth == 32)
+            alpha[y] = row[3];
+        else
+            alpha[y] = *row < art.colors ? data[art.start + *row * 4u + 3] : 0;
+        if (alpha[y] > most)
+            most = alpha[y];
+    }
+    for (p->top = 0; p->top < rows && alpha[p->top] * 2u < most;)
+        p->top++;
+    for (p->bottom = p->top; p->bottom < rows && alpha[p->bottom] * 2u >= most;)
+        p->bottom++;
+    for (p->reflection = p->bottom; p->reflection < rows && !alpha[p->reflection];)
+        p->reflection++;
+    p->rows = rows;
+    return most ? p->bottom - p->top : 0;
+}
+
+/* How far row y is from the end of the curve it belongs to; COLUMNS for a row
+ * without one. The reflection begins with the bar's lower edge. */
 static int curve_row(const struct profile *p, int y)
 {
-    if (y >= p->bottom)
+    if (y < p->top || y >= p->rows || (y >= p->bottom && y < p->reflection))
+        return COLUMNS;
+    if (y >= p->reflection)
         return y - p->reflection;
-    if (y < p->top)
-        return 0;
     return y - p->top < p->bottom - 1 - y ? y - p->top : p->bottom - 1 - y;
 }
 
@@ -89,59 +173,74 @@ static unsigned share(unsigned a, unsigned b)
     return (product + (product >> 8)) >> 8;
 }
 
-static void lower(uint8_t *alpha, unsigned to)
+/* `inside` of 255 parts `bar`, the rest `below`. A colour counts by its alpha. */
+static uint32_t mix(uint32_t bar, uint32_t below, unsigned inside)
 {
-    if (*alpha > to)
-        *alpha = (uint8_t)to;
+    if (bar == below || !inside)
+        return below;
+    if (!(below >> 24))
+        return (bar & 0xffffff) | share(bar >> 24, inside) << 24;
+    unsigned a = (bar >> 24) * inside, b = (below >> 24) * (255 - inside);
+    uint32_t out = (a + b) / 255 << 24;
+    for (int shift = 0; shift < 24; shift += 8)
+        out |= ((bar >> shift & 255) * a + (below >> shift & 255) * b) / (a + b)
+               << shift;
+    return out;
 }
 
-static void round_ends(const void *context, int ends)
+/* Cuts the ends to the curve. `again` is the second time in a draw: the pixels on
+ * the curve are mixed already. */
+static void round_ends(const void *view, int ends, int again)
 {
-    const uint8_t *bitmap = RV_FIELD(context, GraphicsContext_bitmap, const uint8_t *);
-    const int32_t *size = (const int32_t *)(bitmap + Bitmap_bounds);
-    /* The clip is the view, in pixels of the bitmap. */
-    const int32_t *bar = &RV_FIELD(context, GraphicsContext_clip_top, int32_t);
-    int rows = bar[2] - bar[0], width = bar[3] - bar[1];
-    if (RV_FIELD(bitmap, Bitmap_format, uint16_t) != BMapFormat_BGRA8888 || rows <= 0 ||
-        rows > ROWS || width < 2 * ROWS || bar[0] < size[0] || bar[1] < size[1] ||
-        bar[2] > size[2] || bar[3] > size[3])
+    if (!drawn.rows)
         return;
-    uint32_t stride = RV_FIELD(bitmap, Bitmap_stride, uint32_t);
-    uint8_t *pixels = RV_FIELD(bitmap, Bitmap_pixels, uint8_t *);
-    if (!pixels)
-        return;
-    pixels += (uint32_t)(bar[0] - size[0]) * stride + (uint32_t)(bar[1] - size[1]) * 4;
-    struct profile *p = &profile;
-    if (!knob_drawn) {
-        int half = measure(p, pixels + width / 2 * 4, stride, rows) / 2;
+    if (!again) {
+        int half =
+            measure(&profile, RV_FIELD(view, ProgressBar_empty_left_cache, uint8_t *)) /
+            2;
         set_curve(radius < half ? radius : half);
     }
-    int r = curve_radius;
-    for (int y = 0; y < rows; y++, pixels += stride) {
-        int from_end = curve_row(p, y);
-        if (!p->alpha[y] || from_end >= r)
+    for (int y = 0; y < drawn.rows; y++) {
+        int from_end = curve_row(&profile, y);
+        if (from_end >= curve_radius)
             continue;
         const uint8_t *inside = curve[from_end];
-        for (int x = 0; x < r && inside[x] != 255; x++) {
-            unsigned alpha = share(p->alpha[y], inside[x]);
-            if (ends & LEFT_END)
-                lower(pixels + x * 4 + 3, alpha);
-            if (ends & RIGHT_END)
-                lower(pixels + (width - 1 - x) * 4 + 3, alpha);
+        for (int right = 0; right < 2; right++) {
+            if (!(ends & (right ? RIGHT_END : LEFT_END)))
+                continue;
+            for (int x = 0; x < curve_radius && inside[x] != 255; x++) {
+                uint32_t *pixel = end_pixel(&drawn, y, right, x);
+                if (!again || !inside[x])
+                    *pixel = mix(*pixel, under->at[y][right][x], inside[x]);
+            }
         }
     }
 }
 
-/* Playback, volume and scrubbing repeat one bitmap; only scrubbing has a knob. */
+/* Playback, volume and brightness repeat one bitmap, and so does scrubbing, the only
+ * one with a knob. */
+static uint32_t draw_bar(void *view, void *argument, const int32_t *clip,
+                         const void *next)
+{
+    uint32_t tile = RV_FIELD(view, ProgressBar_empty_middle_resource, uint32_t);
+    knob_drawn = 0;
+    if (tile == RV_FIELD(view, ProgressBar_empty_left_resource, uint32_t) &&
+        tile == RV_FIELD(view, ProgressBar_empty_right_resource, uint32_t))
+        keep_ends(view);
+    drawn_view = view;
+    uint32_t result =
+        rv_hook_next(next, (uint32_t)view, (uint32_t)argument, (uint32_t)clip, 0, 0, 0);
+    drawn.rows = 0;
+    return result;
+}
+
 static uint32_t draw_knob(const void *cache, const void *context, uint32_t source,
                           const int32_t *target, const void *next, uint32_t alpha)
 {
     if (RV_FIELD(cache, BitmapCache_resource_id, uint32_t) ==
         RES_NowPlaying_ProgressBar_Scrub_Image) {
-        int32_t origin = RV_FIELD(context, GraphicsContext_origin_x, int32_t);
-        int32_t left = RV_FIELD(context, GraphicsContext_clip_left, int32_t) - origin;
-        int32_t right = RV_FIELD(context, GraphicsContext_clip_right, int32_t) - origin;
-        round_ends(context, LEFT_END | RIGHT_END);
+        int left = drawn.left, right = left + drawn.width;
+        round_ends(drawn_view, LEFT_END | RIGHT_END, 0);
         knob_ends = (target[1] < left + curve_radius ? LEFT_END : 0) |
                     (target[3] > right - curve_radius ? RIGHT_END : 0);
         knob_drawn = 1;
@@ -156,19 +255,15 @@ static uint32_t draw_marks(const void *view, const void *context, uint32_t bar,
 {
     uint32_t result =
         rv_hook_next(next, (uint32_t)view, (uint32_t)context, bar, 0, 0, 0);
-    uint32_t tile = RV_FIELD(view, ProgressBar_empty_middle_resource, uint32_t);
-    int ends = LEFT_END | RIGHT_END;
-    if (knob_drawn)
-        ends =
-            RV_FIELD(view, ProgressBar_marker_count, uint32_t) ? ends & ~knob_ends : 0;
-    if (ends && tile == RV_FIELD(view, ProgressBar_empty_left_resource, uint32_t) &&
-        tile == RV_FIELD(view, ProgressBar_empty_right_resource, uint32_t))
-        round_ends(context, ends);
-    knob_drawn = 0;
+    if (!knob_drawn)
+        round_ends(view, LEFT_END | RIGHT_END, 0);
+    else if (RV_FIELD(view, ProgressBar_marker_count, uint32_t))
+        round_ends(view, (LEFT_END | RIGHT_END) & ~knob_ends, 1);
     return result;
 }
 
 static const struct rv_hook hooks[] = {
+    RV_HOOK_FILTER(RV_SITE_ProgressBar_Draw_slot, draw_bar),
     RV_HOOK_FILTER(RV_SITE_ProgressBar_Draw_Thumb_call, draw_knob),
     RV_HOOK_FILTER(RV_SITE_ProgressBar_DrawMarkers_slot, draw_marks),
 };
@@ -192,16 +287,22 @@ static int wanted_radius(void)
     }
 }
 
-/* Both hooks, or none. */
+/* All hooks, or none. */
 void playback_bar_follow(void)
 {
     radius = wanted_radius();
+    if (radius && !under)
+        under = rv_alloc(self, sizeof *under);
+    int wanted = radius && under;
     unsigned done = hooked ? RV_COUNT(hooks) : 0;
-    while (radius && done < RV_COUNT(hooks) &&
+    while (wanted && done < RV_COUNT(hooks) &&
            rv_hook_bind(self, &hooks[done]) == RV_OK)
         done++;
-    hooked = radius && done == RV_COUNT(hooks);
+    hooked = wanted && done == RV_COUNT(hooks);
     while (!hooked && done)
         rv_hook_unbind(self, &hooks[--done]);
-    knob_drawn = 0;
+    if (!hooked) {
+        rv_free(self, under);
+        under = NULL;
+    }
 }
