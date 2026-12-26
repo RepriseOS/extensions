@@ -33,6 +33,7 @@ Every effect except Balance and Channels uses the included [DSP library](extensi
 | [Playback Log](extensions/playback-log/) | Records listening history for scrobbling and optional detailed reports. |
 | [Playback Queue](extensions/playback-queue/) | Adds Play Next, Play Last and an Up Next screen to edit the queue. |
 | [Progress Indicator](extensions/progress-indicator/) | Shows a half-filled status circle for partially played podcasts and iTunes U items. |
+| [Resume on Restart](extensions/resume-on-restart/) | Brings the song and its queue back, paused, after a restart or an empty battery. |
 | [Sleep Timer](extensions/sleep-timer/) | Sets Apple's sleep timer from the Now Playing context menu and shows the minutes left in Now Playing. |
 
 ## Codecs

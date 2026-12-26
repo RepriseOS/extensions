@@ -7,7 +7,7 @@ extensions := album-artists appearance balance bass-enhancement battery-percenta
               fatigue-reduction file-info firmware-fixes flac folder-sync hires-wav homebrew \
               iap-auth-bypass iap2 languages library-sorting \
               music-recap night-shift opus playback-log playback-queue progress-indicator \
-              scripts sleep-timer sound-menu surround usb-audio-in usb-debug vorbis \
+              resume-on-restart scripts sleep-timer sound-menu surround usb-audio-in usb-debug vorbis \
               wavpack
 
 .PHONY: all $(extensions)
@@ -55,6 +55,7 @@ check: check-credits
 	$(PYTHON) extensions/scripts/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/surround/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/progress-indicator/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/resume-on-restart/tests/run.py "$(abspath $(SDK))"
 	@mkdir -p "$(OUT)"
 	$(CC) $(TEST_FLAGS) $(call text_flags,night-shift) -Iextensions/shared \
 	    extensions/night-shift/test.c -o "$(OUT)/test-night-shift"

@@ -1,0 +1,3 @@
+details = "Hold Menu and Center to restart the iPod, and the current song is waiting afterwards, paused where it was. The queue and its shuffled order come back as well, so Play continues them. The song is saved as soon as the buttons are held; then the music fades out and the screen darkens with a spinner until the iPod restarts. It is also saved when the iPod falls asleep and while the battery is almost empty, so a flat battery does not lose your place."
+
+icon = "assets/settings-resume-on-restart.png"

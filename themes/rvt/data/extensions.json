@@ -32,6 +32,7 @@
 {"asset": "games", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "reprise", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "repriseos", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "reprise", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "themes", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "reprise", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
+{"asset": "settings-resume-on-restart", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "resume-on-restart", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-emoji", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "scripts", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "moon", "bytes": 160, "depth": 8, "format": 8, "height": 11, "id": "sleep-timer", "menu": false, "palette_colors": 0, "preload": "always", "stride": 12, "width": 11}
 {"asset": "settings-sound", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "sound-menu", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}

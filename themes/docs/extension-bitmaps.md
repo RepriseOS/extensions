@@ -47,6 +47,7 @@ Regenerate this page with `python3 tools/extension_bitmaps_doc.py`.
 | `reprise` | `games` | 78x121 | mask8 | - | yes |
 | `reprise` | `repriseos` | 78x121 | mask8 | - | yes |
 | `reprise` | `themes` | 78x121 | mask8 | - | yes |
+| `resume-on-restart` | `settings-resume-on-restart` | 78x121 | mask8 | - | yes |
 | `scripts` | `settings-emoji` | 78x121 | mask8 | - | yes |
 | `sleep-timer` | `moon` | 11x11 | mask8 | - | no |
 | `sound-menu` | `settings-sound` | 78x121 | mask8 | - | yes |

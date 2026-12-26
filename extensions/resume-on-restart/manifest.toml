@@ -1,0 +1,37 @@
+id = "resume-on-restart"
+name = "Resume on Restart"
+description = "Brings the song and its queue back, paused, after a restart or an empty battery."
+version = "0.7.2"
+author = "RepriseOS contributors"
+license = "GPL-3.0-only"
+repository = "https://github.com/RepriseOS/extensions"
+api = "2.12"
+stability = "alpha"
+category = "media"
+
+[[module]]
+name = "main"
+trigger = "always"
+
+# The first call, MediaPlayer_GetInstance, in the handler of the power state that every
+# sleep goes through on its way to PowerState_IdleSleep. The music is paused after it.
+[[site]]
+name = "falling_asleep"
+address = "SITE_PowerController_HandleEnteringSleep_GetInstance_call"
+expected = 0xebff5be1
+kind = "call"
+argc = 0
+
+# In Input_HandleButton, the call that answers whether a button that goes down, or is let go,
+# counts. The OS ignores one that goes down within 100 ms after another one.
+[[site]]
+name = "button"
+address = "SITE_Input_HandleButton_Filter_call"
+expected = 0xeb01247b
+kind = "call"
+argc = 2
+
+[[asset]]
+name = "settings-resume-on-restart"
+file = "assets/settings-resume-on-restart.png"
+kind = "icon"
