@@ -65,38 +65,35 @@ static char title[40];
 /* Extension `index` as the core reports it at the call. */
 static int fetch(uint32_t index, struct reprise_extension *out)
 {
-    return reprise_extension && (reprise_extension)(index, out);
+    return reprise_extension(index, out);
 }
 
 static int is_library(const struct reprise_extension *e)
 {
-    return e->kind == REPRISE_KIND_LIBRARY;
+    return e->kind == REPRISE_EXTENSION_KIND_LIBRARY;
 }
 
 /* A file the core refused at boot: it has no manifest. */
 static int refused(const struct reprise_extension *e)
 {
-    return e->category == REPRISE_CATEGORY_NONE && !is_library(e);
+    return e->category == REPRISE_EXTENSION_CATEGORY_NONE && !is_library(e);
 }
 
-/* Older cores start every library and report failures in state. */
 static int running(uint32_t index)
 {
-    return RV_OPTIONAL(reprise_extension_loaded,
-                       listed[index].state == REPRISE_EXTENSION_RUNNING,
-                       core_index[index]);
+    return reprise_extension_loaded(core_index[index]);
 }
 
-/* Extension `index`'s Logging switch: NONE also on an older core. */
+/* Extension `index`'s Logging switch. */
 static int logging(uint32_t index)
 {
-    return RV_OPTIONAL(reprise_extension_logging, REPRISE_SWITCH_NONE, index);
+    return reprise_extension_logging(index);
 }
 
-/* Extension `index`'s Startup switch: NONE also on an older core. */
+/* Extension `index`'s Startup switch. */
 static int startup_switch(uint32_t index)
 {
-    return RV_OPTIONAL(reprise_extension_startup, REPRISE_SWITCH_NONE, index);
+    return reprise_extension_startup(index);
 }
 
 /* The state Select gives a switch that shows `state`. */
@@ -142,12 +139,12 @@ static int before(const struct reprise_extension *a, const struct reprise_extens
  * prefix, manifest category, label, screen and icon id, and its list's text
  * when empty; only Libraries is listed empty. */
 #define CATEGORY_ROWS(X)                                                               \
-    X(effects, REPRISE_CATEGORY_EFFECTS, RV_TEXT(effects), "effects", 0)               \
-    X(media, REPRISE_CATEGORY_MEDIA, RV_TEXT(media), "media", 0)                       \
-    X(codecs, REPRISE_CATEGORY_CODECS, RV_TEXT(codecs), "codecs", 0)                   \
-    X(system, REPRISE_CATEGORY_SYSTEM, RV_TEXT(system), "system", 0)                   \
-    X(other, REPRISE_CATEGORY_OTHER, RV_TEXT(other), "other", 0)                       \
-    X(libraries, REPRISE_CATEGORY_NONE, RV_TEXT(libraries), "libraries",               \
+    X(effects, REPRISE_EXTENSION_CATEGORY_EFFECTS, RV_TEXT(effects), "effects", 0)     \
+    X(media, REPRISE_EXTENSION_CATEGORY_MEDIA, RV_TEXT(media), "media", 0)             \
+    X(codecs, REPRISE_EXTENSION_CATEGORY_CODECS, RV_TEXT(codecs), "codecs", 0)         \
+    X(system, REPRISE_EXTENSION_CATEGORY_SYSTEM, RV_TEXT(system), "system", 0)         \
+    X(other, REPRISE_EXTENSION_CATEGORY_OTHER, RV_TEXT(other), "other", 0)             \
+    X(libraries, REPRISE_EXTENSION_CATEGORY_NONE, RV_TEXT(libraries), "libraries",     \
       RV_TEXT(no_libraries))
 
 enum {
@@ -189,7 +186,7 @@ static char meter[24]; /* the list's pane: "4 Installed" */
  * heap cannot hold it. */
 static void read_list(void)
 {
-    uint32_t count = reprise_extension_count ? (reprise_extension_count)() : 0;
+    uint32_t count = reprise_extension_count();
     if (count > UINT16_MAX)
         count = UINT16_MAX;
     if (count > listed_capacity) {
@@ -228,44 +225,44 @@ static const char *state_text(const struct reprise_extension *e, char *out,
 {
     rv_text_id text;
     switch (e->state) {
-    case REPRISE_EXTENSION_DISABLED:
+    case REPRISE_EXTENSION_STATE_DISABLED:
         text = RV_TEXT_STOCK(off);
         break;
-    case REPRISE_EXTENSION_RUNNING:
+    case REPRISE_EXTENSION_STATE_RUNNING:
         text = RV_TEXT_STOCK(on);
         break;
-    case REPRISE_EXTENSION_CONFLICT:
+    case REPRISE_EXTENSION_STATE_CONFLICT:
         text = RV_TEXT(conflict);
         break;
-    case REPRISE_EXTENSION_NO_LIBRARY:
+    case REPRISE_EXTENSION_STATE_NO_LIBRARY:
         if (!e->library)
             return rv_text(self, RV_TEXT(needs_a_library));
         put_template(out, end, RV_TEXT(needs), e->library, NULL);
         return out;
-    case REPRISE_EXTENSION_LIBRARY_SYMBOL:
+    case REPRISE_EXTENSION_STATE_LIBRARY_SYMBOL:
         if (!e->library)
             return rv_text(self, RV_TEXT(needs_a_newer_library));
         put_template(out, end, RV_TEXT(needs_newer), e->library, NULL);
         return out;
-    case REPRISE_EXTENSION_NO_MEMORY:
+    case REPRISE_EXTENSION_STATE_NO_MEMORY:
         text = RV_TEXT(no_memory);
         break;
-    case REPRISE_EXTENSION_SITE_MISMATCH:
+    case REPRISE_EXTENSION_STATE_SITE_MISMATCH:
         text = RV_TEXT(site_mismatch);
         break;
-    case REPRISE_EXTENSION_CRASHED:
+    case REPRISE_EXTENSION_STATE_CRASHED:
         text = RV_TEXT(off_after_crash);
         break;
-    case REPRISE_EXTENSION_INCOMPATIBLE:
+    case REPRISE_EXTENSION_STATE_INCOMPATIBLE:
         text = RV_TEXT(incompatible);
         break;
-    case REPRISE_EXTENSION_TOO_NEW:
+    case REPRISE_EXTENSION_STATE_TOO_NEW:
         text = RV_TEXT(needs_update);
         break;
-    case REPRISE_EXTENSION_UNREADABLE:
+    case REPRISE_EXTENSION_STATE_UNREADABLE:
         text = RV_TEXT(unreadable);
         break;
-    case REPRISE_EXTENSION_DUPLICATE:
+    case REPRISE_EXTENSION_STATE_DUPLICATE:
         text = RV_TEXT(duplicate);
         break;
     default:
@@ -294,13 +291,13 @@ static const char *entry_row(uint32_t index, const char **detail)
         e = listed[index];
     char state[40], size[16];
     int active = running(index);
-    if (RV_OPTIONAL(reprise_extension_pending, 0, core_index[index])) {
+    if (reprise_extension_pending(core_index[index])) {
         *detail = rv_text(self, startup_switch(core_index[index]) == REPRISE_SWITCH_ON
                                     ? RV_TEXT(pending_on)
                                     : RV_TEXT(pending_off));
         return label(&listed[index]);
     }
-    if (!active && e.state == REPRISE_EXTENSION_RUNNING)
+    if (!active && e.state == REPRISE_EXTENSION_STATE_RUNNING)
         put_text(state, state + sizeof state, rv_text(self, RV_TEXT_STOCK(off)));
     else
         state_text(&e, state, state + sizeof state);
@@ -333,8 +330,6 @@ static uint32_t list_row_count;
 static uint32_t list_count(const struct rv_context *ctx)
 {
     (void)ctx;
-    if (!reprise_extension_count || !reprise_extension || !reprise_extension_library)
-        return 0; /* the screen's empty text names what is missing */
     read_list();
     list_row_count = FIXED_ROWS;
     for (uint32_t c = 0; c < CATEGORIES; c++)
@@ -455,30 +450,30 @@ static const char *problem(const struct reprise_extension *e, char *out,
 {
     rv_text_id text;
     switch (e->state) {
-    case REPRISE_EXTENSION_DISABLED:
-    case REPRISE_EXTENSION_RUNNING:
+    case REPRISE_EXTENSION_STATE_DISABLED:
+    case REPRISE_EXTENSION_STATE_RUNNING:
         return NULL;
-    case REPRISE_EXTENSION_CONFLICT:
+    case REPRISE_EXTENSION_STATE_CONFLICT:
         put_template(out, end, RV_TEXT(conflicts_with),
                      e->holder ? e->holder : "RepriseOS", NULL);
         return out;
-    case REPRISE_EXTENSION_NO_LIBRARY:
+    case REPRISE_EXTENSION_STATE_NO_LIBRARY:
         if (!e->library)
             return rv_text(self, RV_TEXT(needs_a_library));
         put_template(out, end, RV_TEXT(needs_library), e->library, NULL);
         return out;
-    case REPRISE_EXTENSION_LIBRARY_SYMBOL:
+    case REPRISE_EXTENSION_STATE_LIBRARY_SYMBOL:
         if (!e->library)
             return rv_text(self, RV_TEXT(needs_a_newer_library));
         put_template(out, end, RV_TEXT(needs_newer_library), e->library, NULL);
         return out;
-    case REPRISE_EXTENSION_NO_MEMORY:
+    case REPRISE_EXTENSION_STATE_NO_MEMORY:
         text = RV_TEXT(not_enough_memory);
         break;
-    case REPRISE_EXTENSION_SITE_MISMATCH:
+    case REPRISE_EXTENSION_STATE_SITE_MISMATCH:
         text = RV_TEXT(not_for_this_firmware);
         break;
-    case REPRISE_EXTENSION_CRASHED:
+    case REPRISE_EXTENSION_STATE_CRASHED:
         text = RV_TEXT(turned_off_after_crash);
         break;
     default:
@@ -491,13 +486,13 @@ static const char *problem(const struct reprise_extension *e, char *out,
 static const char *refusal(const struct reprise_extension *e)
 {
     switch (e->state) {
-    case REPRISE_EXTENSION_INCOMPATIBLE:
+    case REPRISE_EXTENSION_STATE_INCOMPATIBLE:
         return rv_text(self, RV_TEXT(incompatible_help));
-    case REPRISE_EXTENSION_TOO_NEW:
+    case REPRISE_EXTENSION_STATE_TOO_NEW:
         return rv_text(self, RV_TEXT(too_new_help));
-    case REPRISE_EXTENSION_DUPLICATE:
+    case REPRISE_EXTENSION_STATE_DUPLICATE:
         return rv_text(self, RV_TEXT(duplicate_help));
-    case REPRISE_EXTENSION_NO_MEMORY:
+    case REPRISE_EXTENSION_STATE_NO_MEMORY:
         return rv_text(self, RV_TEXT(no_memory_help));
     default:
         return rv_text(self, RV_TEXT(unreadable_help));
@@ -522,7 +517,7 @@ static void uses_text(uint32_t index, char *out, const char *end, uint32_t *coun
     const char *id;
     int optional;
     *count = 0;
-    for (uint32_t n = 0; (id = (reprise_extension_library)(index, n, &optional)); n++) {
+    for (uint32_t n = 0; (id = reprise_extension_library(index, n, &optional)); n++) {
         if (same(id, "reprise") || (optional && !library_running(id)))
             continue;
         at = put_text(at, end, (*count)++ ? ", " : "");
@@ -541,7 +536,7 @@ static void users_text(const struct reprise_extension *library, char *out,
         if (is_library(&listed[i]) || !running(i))
             continue;
         const char *id;
-        for (uint32_t n = 0; (id = (reprise_extension_library)(core_index[i], n, NULL));
+        for (uint32_t n = 0; (id = reprise_extension_library(core_index[i], n, NULL));
              n++)
             if (same(id, library->id)) {
                 at = put_text(at, end, (*count)++ ? ", " : "");
@@ -581,19 +576,21 @@ static void draw_rule(int width, int y)
 {
     int inset = shape.radius ? text_left() : 0;
     struct rv_rect rule = {(int16_t)inset, (int16_t)y, (int16_t)(width - 2 * inset), 1};
-    rv_gfx_fill(&rule, rv_gfx_color(RV_COLOR_SEPARATOR));
+    rv_gfx_fill(&rule, rv_gfx_color(RV_COLOR_ROLE_SEPARATOR));
 }
 
 /* A cell, drawn as rv_gfx_row draws a row, across `width` from `x`. */
 static void draw_cell(int x, int y, int width, const struct page_row *cell,
                       int highlighted)
 {
-    rv_color ink = rv_gfx_color(RV_COLOR_TEXT), detail = rv_gfx_color(RV_COLOR_DIM);
+    rv_color ink = rv_gfx_color(RV_COLOR_ROLE_TEXT),
+             detail = rv_gfx_color(RV_COLOR_ROLE_DIM);
     if (highlighted) {
         if (!shape.radius)
             rv_gfx_bar(&(struct rv_rect){(int16_t)x, (int16_t)y, (int16_t)width,
-                                         RV_GFX_ROW_HEIGHT});
-        ink = detail = rv_gfx_color(RV_COLOR_HIGHLIGHT_TEXT);
+                                         RV_GFX_ROW_HEIGHT},
+                       0);
+        ink = detail = rv_gfx_color(RV_COLOR_ROLE_HIGHLIGHT_TEXT);
     }
     int top = y + (RV_GFX_ROW_HEIGHT - rv_gfx_line_height(RV_FONT_TITLE) + 2) / 2;
     rv_gfx_text(x + text_left(), top, RV_FONT_TITLE, ink, cell->label);
@@ -610,7 +607,7 @@ static void draw_switch(int left, int right, int y, const struct page_row *cell,
         struct rv_canvas canvas;
         rv_canvas_begin(&canvas, right, y);
         rv_canvas_tile(&canvas, left, y + 2, right - left, RV_GFX_ROW_HEIGHT - 2,
-                       highlighted ? RV_CELL_EDITING : RV_CELL_IDLE);
+                       highlighted ? RV_CELL_STATE_EDITING : RV_CELL_STATE_IDLE);
         left -= shape.margin; /* the text of the rows starts at the margin */
         right += shape.margin;
         y++;
@@ -643,7 +640,7 @@ static void draw_rows(int width, int y, const struct page_row *rows, int count)
         draw_cell(0, y, split, &rows[i], 0);
         if (right) {
             struct rv_rect divider = {(int16_t)split, (int16_t)y, 1, RV_GFX_ROW_HEIGHT};
-            rv_gfx_fill(&divider, rv_gfx_color(RV_COLOR_SEPARATOR));
+            rv_gfx_fill(&divider, rv_gfx_color(RV_COLOR_ROLE_SEPARATOR));
             draw_cell(split, y, width - split, right, 0);
         }
     }
@@ -706,10 +703,10 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
 {
     (void)ctx;
     struct rv_rect all = {0, 0, (int16_t)width, (int16_t)height};
-    rv_gfx_fill(&all, rv_gfx_color(RV_COLOR_BACKGROUND));
+    rv_gfx_fill(&all, rv_gfx_color(RV_COLOR_ROLE_BACKGROUND));
     if (page >= listed_count)
         return;
-    RV_OPTIONAL(rv_ui_selection_shape, (void)0, &shape);
+    rv_ui_selection_shape(&shape);
     int bottom = height - shape.margin;
     struct reprise_extension e;
     if (!fetch(core_index[page], &e))
@@ -761,12 +758,12 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
         draw_switches(width, bottom - ROWS_FROM_BOTTOM(1), startup, log_state);
 
     if (refused(&e)) {
-        rv_gfx_text(LEFT, TOP, RV_FONT_TITLE, rv_gfx_color(RV_COLOR_TEXT),
+        rv_gfx_text(LEFT, TOP, RV_FONT_TITLE, rv_gfx_color(RV_COLOR_ROLE_TEXT),
                     state_text(&e, text, text + sizeof text));
         int y = TOP + rv_gfx_line_height(RV_FONT_TITLE) + 10;
         int room = top - y - 10;
         rv_gfx_paragraph(LEFT, y, across, RV_FONT_TEXT,
-                         rv_gfx_color(RV_COLOR_PARAGRAPH), refusal(&e),
+                         rv_gfx_color(RV_COLOR_ROLE_PARAGRAPH), refusal(&e),
                          room > 0 ? (uint32_t)(room / step) : 0);
         return;
     }
@@ -779,12 +776,12 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
     int left;
     int pill = stability_pill(width, y, e.stability, &left);
     y = rv_gfx_paragraph(LEFT, y, left - LEFT, RV_FONT_TITLE,
-                         rv_gfx_color(RV_COLOR_TEXT), text, 2);
+                         rv_gfx_color(RV_COLOR_ROLE_TEXT), text, 2);
     if (y < pill)
         y = pill;
     if (*e.note)
-        y = rv_gfx_paragraph(LEFT, y, across, RV_FONT_TEXT, rv_gfx_color(RV_COLOR_DIM),
-                             e.note, 1);
+        y = rv_gfx_paragraph(LEFT, y, across, RV_FONT_TEXT,
+                             rv_gfx_color(RV_COLOR_ROLE_DIM), e.note, 1);
     y += 10;
 
     char reason[64];
@@ -793,7 +790,7 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
     if (why)
         room -= rv_gfx_line_height(RV_FONT_TITLE);
     y = rv_gfx_paragraph(LEFT, y, across, RV_FONT_TEXT,
-                         rv_gfx_color(RV_COLOR_PARAGRAPH), e.description,
+                         rv_gfx_color(RV_COLOR_ROLE_PARAGRAPH), e.description,
                          room > 0 ? (uint32_t)(room / step) : 0);
     if (why)
         rv_gfx_text(LEFT, y, RV_FONT_TITLE, PROBLEM, why);
@@ -806,7 +803,7 @@ static int page_input(const struct rv_context *ctx, const struct rv_input *input
     uint32_t index = core_index[page];
     int startup = startup_switch(index);
     int log_state = logging(index);
-    if (input->kind == RV_INPUT_WHEEL && startup != REPRISE_SWITCH_NONE &&
+    if (input->kind == RV_INPUT_KIND_WHEEL && startup != REPRISE_SWITCH_NONE &&
         log_state != REPRISE_SWITCH_NONE) {
         logging_selected = rv_canvas_step(logging_selected, input->delta, 1);
         rv_ui_invalidate(ctx->self, NULL);
@@ -814,21 +811,19 @@ static int page_input(const struct rv_context *ctx, const struct rv_input *input
     }
     if (input->button != RV_BUTTON_CENTER)
         return 0;
-    if (input->kind != RV_INPUT_RELEASE)
-        return input->kind == RV_INPUT_PRESS;
+    if (input->kind != RV_INPUT_KIND_RELEASE)
+        return input->kind == RV_INPUT_KIND_PRESS;
     if (startup != REPRISE_SWITCH_NONE && !logging_selected) {
-        if (RV_OPTIONAL(reprise_extension_set_startup, RV_NOT_FOUND, index,
-                        flipped(startup)) != RV_OK) {
+        if (reprise_extension_startup_set(index, flipped(startup)) != RV_OK) {
             rv_ui_push(self, "save-error", NULL);
             return 1;
         }
         rv_ui_invalidate(ctx->self, NULL);
         rv_ui_refresh(self, "extensions");
-        if (RV_OPTIONAL(reprise_restart_pending, 0))
+        if (reprise_restart_pending())
             rv_ui_push(self, "restart", NULL);
     } else if (log_state != REPRISE_SWITCH_NONE &&
-               RV_OPTIONAL(reprise_extension_set_logging, RV_NOT_FOUND, index,
-                           flipped(log_state)) == RV_OK)
+               reprise_extension_logging_set(index, flipped(log_state)) == RV_OK)
         rv_ui_invalidate(ctx->self, NULL);
     return 1;
 }
@@ -838,18 +833,12 @@ static int restart_chosen(const struct rv_context *ctx, uint32_t index)
     (void)ctx;
     if (index)
         return 1;
-    (void)RV_OPTIONAL(reprise_restart, RV_NOT_FOUND);
+    (void)reprise_restart();
     return rv_ui_push(self, "restart-error", NULL) != RV_OK;
 }
 
 static const rv_text_id restart_buttons[] = {RV_TEXT(restart_now), RV_TEXT_STOCK(later)};
 static const rv_text_id dismiss[] = {RV_TEXT(dismiss)};
-
-static void page_closed(const struct rv_context *ctx)
-{
-    (void)ctx;
-    page = NO_PAGE;
-}
 
 /* A category's screen, over its callbacks and meter. */
 #define CATEGORY_SCREEN(name, category_, label_, screen_, empty_)                      \
@@ -883,8 +872,7 @@ static const struct rv_screen screens[] = {
         .dynamic.select = list_select, .dynamic.detail = RV_DETAIL_BELOW_SUBMENU,
         .dynamic.empty = RV_TEXT(update_repriseos), .caption_text = meter_text,
         .bitmap = RV_BITMAP("extensions")),
-    RV_SCREEN_CANVAS("extension", 0, page_draw, page_input, .title_text = title_text,
-                     .closed = page_closed),
+    RV_SCREEN_CANVAS("extension", 0, page_draw, page_input, .title_text = title_text),
     RV_SCREEN_CANVAS("usage", RV_TEXT(memory_usage), usage_draw, usage_input,
                      .canvas.background = RV_BACKGROUND_ABOUT),
     CATEGORY_ROWS(CATEGORY_SCREEN)};
@@ -894,11 +882,7 @@ static void unload(void)
     rv_free(self, listed);
 }
 
-static const struct rv_descriptor module = {
-    .size = sizeof module,
-    RV_SCREENS(screens),
-    .unload = unload,
-};
+RV_DESCRIPTOR(module, RV_SCREENS(screens), .unload = unload);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

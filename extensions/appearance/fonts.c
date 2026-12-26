@@ -144,7 +144,7 @@ static void idle_wait(void *arg)
 {
     (void)arg;
     fallback_used = 0;
-    if (!rv_timer_start(self, FALLBACK_IDLE_MS, 0, idle_check, NULL))
+    if (!rv_timer_start(self, FALLBACK_IDLE_MS, idle_check, NULL))
         closing = 0;
 }
 
@@ -198,7 +198,7 @@ void fonts_use(const char *id)
 /* The source for the Font setting, `theme` while it is on Theme. */
 static const char *source(const char *theme)
 {
-    uint32_t value = (uint32_t)rv_setting_get_int(self, KEY_FONT);
+    uint32_t value = (uint32_t)rv_setting_int_get(self, KEY_FONT);
     if (value == FONT_THEME)
         return theme;
     if (value == FONT_OWN)
@@ -209,7 +209,7 @@ static const char *source(const char *theme)
 
 void fonts_chosen(void)
 {
-    int asked = rv_setting_get_int(self, KEY_FONT), value = asked;
+    int asked = rv_setting_int_get(self, KEY_FONT), value = asked;
     if (value > FONT_OWN)
         value = font_folder_choose((uint32_t)value) ? FONT_OWN : chosen;
     if (value == FONT_OWN && !font_own_source()[0])
@@ -218,7 +218,7 @@ void fonts_chosen(void)
         font_own_forget();
     chosen = value;
     if (value != asked)
-        rv_setting_set_int(self, KEY_FONT, value);
+        rv_setting_int_set(self, KEY_FONT, value);
 }
 
 const char *fonts_label(const struct rv_context *ctx, uint32_t value)
@@ -279,7 +279,7 @@ const char *fonts_caption(const struct rv_context *ctx, uint32_t value)
     if (problem)
         return problem;
     /* A choice that waits for its switch has opened no font yet. */
-    if (missing_font && value == (uint32_t)rv_setting_get_int(self, KEY_FONT) &&
+    if (missing_font && value == (uint32_t)rv_setting_int_get(self, KEY_FONT) &&
         !strcmp(source_id, fonts_wanted()))
         return rv_text(self, value == FONT_OWN ? RV_TEXT(problem, font_unavailable)
                                                : RV_TEXT(problem, load_font));

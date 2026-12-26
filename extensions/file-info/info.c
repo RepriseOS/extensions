@@ -157,7 +157,7 @@ static const char *text(const void *item, enum field field)
     };
     release_text();
     const char *data =
-        rv_item_text(item, slots[field], (struct NativeString *)info.text);
+        rv_media_item_text(item, slots[field], (struct NativeString *)info.text);
     info.text_live = 1;
     if (data)
         return data;
@@ -251,10 +251,10 @@ static const char *value(const void *item, enum field field)
     const uint8_t *r = record(item);
     switch (field) {
     case YEAR:
-        number(rv_item_value(item, MediaItem_year_method) & 0xffff, "");
+        number(rv_media_item_value(item, MediaItem_year_method) & 0xffff, "");
         break;
     case DURATION: {
-        uint32_t ms = rv_item_value(item, MediaItem_duration_method);
+        uint32_t ms = rv_media_item_value(item, MediaItem_duration_method);
         if (ms)
             rv_format_duration(info.value, sizeof info.value, ms / 1000);
         else
@@ -262,25 +262,25 @@ static const char *value(const void *item, enum field field)
         break;
     }
     case CHAPTERS:
-        number(rv_item_value(item, MediaItem_chapter_count_method), "");
+        number(rv_media_item_value(item, MediaItem_chapter_count_method), "");
         break;
     /* The record keeps the track and disc totals beside the ordinals. */
     case TRACK:
-        ordinal(rv_item_value(item, MediaItem_track_number_method) & 0xffff,
+        ordinal(rv_media_item_value(item, MediaItem_track_number_method) & 0xffff,
                 RV_FIELD(r, MediaRecord_track_total, uint16_t));
         break;
     case DISC:
-        ordinal(rv_item_value(item, MediaItem_disc_number_method) & 0xffff,
+        ordinal(rv_media_item_value(item, MediaItem_disc_number_method) & 0xffff,
                 RV_FIELD(r, MediaRecord_disc_total, uint16_t));
         break;
     case SAMPLE_RATE:
         sample_rate(RV_FIELD(r, MediaRecord_sample_rate, uint32_t));
         break;
     case BITRATE:
-        number(rv_item_value(item, MediaItem_bitrate_method) & 0xffff, " kbps");
+        number(rv_media_item_value(item, MediaItem_bitrate_method) & 0xffff, " kbps");
         break;
     case FILE_SIZE: {
-        uint32_t bytes = rv_item_value(item, MediaItem_file_size_method);
+        uint32_t bytes = rv_media_item_value(item, MediaItem_file_size_method);
         if (bytes)
             rv_format(info.value, sizeof info.value, "%lu.%lu MiB",
                       (unsigned long)(bytes >> 20),
@@ -290,7 +290,7 @@ static const char *value(const void *item, enum field field)
         break;
     }
     case RATING: {
-        int32_t rating = (int32_t)rv_item_value(item, MediaItem_rating_method);
+        int32_t rating = (int32_t)rv_media_item_value(item, MediaItem_rating_method);
         if (rating > 0 && rating <= 100)
             rv_format(info.value, sizeof info.value, "%d/5", (int)(rating / 20));
         else
@@ -321,12 +321,14 @@ static const char *value(const void *item, enum field field)
              RV_FIELD(r, MediaRecord_date_modified, uint32_t) != 0);
         break;
     case PLAY_COUNT:
-        rv_format(info.value, sizeof info.value, "%lu",
-                  (unsigned long)rv_item_value(item, MediaItem_play_count_method));
+        rv_format(
+            info.value, sizeof info.value, "%lu",
+            (unsigned long)rv_media_item_value(item, MediaItem_play_count_method));
         break;
     case SKIP_COUNT:
-        rv_format(info.value, sizeof info.value, "%lu",
-                  (unsigned long)rv_item_value(item, MediaItem_skip_count_method));
+        rv_format(
+            info.value, sizeof info.value, "%lu",
+            (unsigned long)rv_media_item_value(item, MediaItem_skip_count_method));
         break;
     case ALBUM_ARTIST:
         return album_artist(item);
@@ -359,7 +361,7 @@ uint32_t info_rows(const void *item)
         return info.count;
     memcpy(info.item, item, MediaItem_bytes);
     info.count = 0;
-    if (!rv_item_valid(item))
+    if (!rv_media_item_valid(item))
         return 0;
     uint32_t kind = RV_FIELD(record(item), MediaRecord_media_kind, uint32_t);
     for (const uint8_t *row = rows_for(kind); *row != FIELDS; row++) {
@@ -382,7 +384,7 @@ const char *info_row(const void *item, uint32_t index, const char **out)
     info.unknown = 0;
     info.value[0] = 0;
     /* The list can outlive the item when the library reloads. */
-    *out = rv_item_valid(item) ? value(item, field) : info.value;
+    *out = rv_media_item_valid(item) ? value(item, field) : info.value;
     return rv_text(self, labels[field]);
 }
 

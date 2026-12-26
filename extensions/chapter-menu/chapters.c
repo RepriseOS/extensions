@@ -28,7 +28,7 @@ static struct MediaItem *media(const void *item)
 
 uint32_t chapters_count(const void *item)
 {
-    if (!rv_item_valid(item) || MediaItem_HasKind8062(media(item)))
+    if (!rv_media_item_valid(item) || MediaItem_HasKind8062(media(item)))
         return 0;
     uint32_t count = MediaItem_GetChapterCount(media(item));
     return count <= INT32_MAX ? count : 0;
@@ -81,7 +81,7 @@ uint32_t chapters_current(const void *item)
     int index = 0;
     void *player = rv_player_lock();
     rv_player_current(player, media(current));
-    if (chapters_count(current) && rv_item_same(current, item))
+    if (chapters_count(current) && rv_media_item_same(current, item))
         index = MediaItem_GetChapterIndexAt(media(current),
                                             MediaPlayer_GetPosition(player));
     rv_player_unlock(player);
@@ -95,7 +95,7 @@ void chapters_seek(const void *item, uint32_t index)
     uint32_t ms;
     void *player = rv_player_lock();
     rv_player_current(player, media(current));
-    if (rv_item_same(current, item) && start_of(current, index, &ms))
+    if (rv_media_item_same(current, item) && start_of(current, index, &ms))
         MediaPlayer_Seek(player, ms);
     rv_player_unlock(player);
     MediaItem_Destroy(media(current));
@@ -107,9 +107,9 @@ void chapters_play(void *list, int32_t row, const void *item, uint32_t index)
     if (row < 0 || !model)
         return;
     uint32_t selected[MediaItem_bytes / 4];
-    rv_model_item(model, row, media(selected));
+    rv_media_model_item(model, row, media(selected));
     uint32_t ms;
-    int ok = rv_item_same(selected, item) && start_of(selected, index, &ms);
+    int ok = rv_media_item_same(selected, item) && start_of(selected, index, &ms);
     MediaItem_Destroy(media(selected));
     if (!ok)
         return;

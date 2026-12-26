@@ -11,12 +11,12 @@ const char *theme_picker_row(const struct rv_context *ctx, uint32_t index,
                              const char **detail);
 int theme_picker_select(const struct rv_context *ctx, uint32_t index);
 uint32_t theme_picker_initial(const struct rv_context *ctx);
-void theme_picker_closed(const struct rv_context *ctx);
+void theme_picker_released(const struct rv_context *ctx);
 #define THEME_PICKER_SCREEN                                                            \
     RV_SCREEN_DYNAMIC_LIST("theme", RV_TEXT(theme), theme_picker_rows,                 \
                            theme_picker_row, .dynamic.select = theme_picker_select,    \
                            .dynamic.initial = theme_picker_initial,                    \
-                           .closed = theme_picker_closed,                              \
+                           .released = theme_picker_released,                              \
                            .bitmap = RV_BITMAP("settings-theme"))
 
 #endif

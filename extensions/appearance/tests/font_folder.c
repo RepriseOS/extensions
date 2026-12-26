@@ -139,8 +139,8 @@ int(rv_setting_write)(rv_extension_handle s, uint16_t key, uint8_t type,
     return RV_OK;
 }
 
-struct rv_timer *rv_timer_start(rv_extension_handle s, uint32_t ms, int repeat,
-                                void (*cb)(void *), void *arg)
+static struct rv_timer *test_timer_start(rv_extension_handle s, uint32_t ms, int repeat,
+                                         void (*cb)(void *), void *arg)
 {
     (void)s, (void)arg;
     void (**timer)(void *) = ms == LIST_KEPT_MS ? &timed : &ticking;
@@ -150,11 +150,30 @@ struct rv_timer *rv_timer_start(rv_extension_handle s, uint32_t ms, int repeat,
     return (struct rv_timer *)timer;
 }
 
-void rv_timer_stop(rv_extension_handle s, struct rv_timer *timer)
+struct rv_timer *rv_timer_start(rv_extension_handle s, uint32_t ms,
+                                void (*callback)(void *arg), void *arg)
+{
+    return test_timer_start(s, ms, 0, callback, arg);
+}
+
+struct rv_timer *rv_timer_repeat(rv_extension_handle s, uint32_t ms,
+                                 void (*callback)(void *arg), void *arg)
+{
+    return test_timer_start(s, ms, 1, callback, arg);
+}
+
+static void test_timer_stop(rv_extension_handle s, struct rv_timer *timer)
 {
     (void)s;
     assert(*(void (**)(void *))timer);
     *(void (**)(void *))timer = NULL;
+}
+
+void rv_timer_stop(rv_extension_handle s, struct rv_timer **timer)
+{
+    if (*timer)
+        test_timer_stop(s, *timer);
+    *timer = NULL;
 }
 
 void look_font(void)
@@ -488,17 +507,17 @@ static void list_contracts(void)
     }
     assert(!ticking && refreshed == 1 && allocations == 1);
     assert(font_folder_has(FONT_FOUND + FONTS_LISTED - 1));
-    font_folder_closed(NULL);
+    font_folder_released(NULL);
     font_folder_opened(NULL);
     assert(!timed && !ticking && font_folder_has(FONT_FOUND));
-    font_folder_closed(NULL);
+    font_folder_released(NULL);
     fire(&timed);
     assert(!allocations && !timed && !font_folder_has(FONT_FOUND));
     /* The screen closes before all are read. */
     font_folder_opened(NULL);
     fire(&ticking);
     fire(&ticking);
-    font_folder_closed(NULL);
+    font_folder_released(NULL);
     fire(&timed);
     assert(!allocations && !ticking);
     /* Without memory there is no list. */

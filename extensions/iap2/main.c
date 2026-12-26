@@ -194,9 +194,9 @@ static void act(uint32_t actions, uint8_t before)
     if (actions & ACT_MEDIA)
         media_disconnect();
     if (actions & ACT_RELEASE_TX)
-        rv_accessory_claim_tx(self, accessory, 0);
+        rv_accessory_tx_claim(self, accessory, 0);
     if (actions & ACT_CLAIM_TX) {
-        rv_accessory_claim_tx(self, accessory, 1);
+        rv_accessory_tx_claim(self, accessory, 1);
         opening = OPENING_DUE; /* the next tick stamps it */
     }
     uint32_t irq = rv_irq_save();
@@ -244,7 +244,7 @@ static void on_event(void *arg, enum rv_accessory_event event, uint32_t value)
 {
     (void)arg;
     /* The clock is read under the lock: poll moves the state's times on. */
-    if (event == RV_ACCESSORY_ACTIVE) {
+    if (event == RV_ACCESSORY_EVENT_ACTIVE) {
         uint32_t passed = passed_messages();
         uint32_t irq = rv_irq_save();
         uint32_t actions = route_active(&state, clock_us(), passed);
@@ -392,9 +392,9 @@ static const struct rv_accessory_callbacks callbacks = {
  * the disk configuration, and takes the HID one only when no disk is offered. */
 static const struct rv_accessory_config config = {
     .struct_size = sizeof config,
-    .transport = RV_ACCESSORY_USB_HID,
+    .transport = RV_ACCESSORY_TRANSPORT_USB_HID,
     .identity = RV_ACCESSORY_IDENTITY_IPOD,
-    .flags = RV_ACCESSORY_USB_210 | RV_ACCESSORY_SWITCH_ON_VENDOR,
+    .flags = RV_ACCESSORY_FLAG_USB_210 | RV_ACCESSORY_FLAG_SWITCH_ON_VENDOR,
     .vendor_count = 1,
     .claims =
         {
@@ -665,7 +665,7 @@ static void follow_audio(uint32_t announced)
     /* Apple's player sets the rate of each track's playback once audio is on;
      * the rate here only starts it. */
     rate = rate == 48000 ? 48000 : 44100;
-    if (rv_accessory_audio(self, accessory, on, rate) == RV_OK || !on)
+    if (rv_accessory_audio_set(self, accessory, on, rate) == RV_OK || !on)
         audio_on = (uint8_t)on;
 }
 
@@ -747,8 +747,15 @@ static void poll(void *arg)
         logged_connection = c;
     }
     follow_requests(route);
-    if (show && !rv_setting_get_int(self, KEY_QUIET))
-        rv_ui_push(self, "failed", NULL);
+    /* The notice waits for a lock screen, a game or a video to end. */
+    static uint8_t notice;
+    if (show && !rv_setting_int_get(self, KEY_QUIET))
+        notice = 1;
+    if (route != ROUTE_FAILED)
+        notice = 0;
+    if (notice && !rv_ui_popup_should_wait() &&
+        rv_ui_push(self, "failed", NULL) == RV_OK)
+        notice = 0;
 
     uint32_t now = clock_us();
     if (woken)
@@ -764,7 +771,7 @@ static void poll(void *arg)
         awake = 0;
     rv_irq_restore(irq);
     if (idle)
-        rv_timer_cancel(self, &poll_timer);
+        rv_timer_stop(self, &poll_timer);
 }
 
 /* UI task, posted by wake: the first poll at once, the next ones on the timer. */
@@ -774,7 +781,7 @@ static void drain(void *arg)
     if (!accessory)
         return;
     if (!poll_timer)
-        poll_timer = rv_timer_start(self, POLL_MS, 1, poll, NULL);
+        poll_timer = rv_timer_repeat(self, POLL_MS, poll, NULL);
     poll(NULL);
 }
 
@@ -797,21 +804,22 @@ static uint32_t on_usb_no_data(void *usb, const void *next)
 static void setting_changed(uint16_t key)
 {
     if (key == RV_SETTING_KEY_LOGGING || key == RV_SETTING_KEY_ALL)
-        requests_record(rv_setting_get_int(self, RV_SETTING_KEY_LOGGING) != 0);
+        requests_record(rv_setting_int_get(self, RV_SETTING_KEY_LOGGING) != 0);
 }
 
 static const char *failed_detail(const struct rv_context *ctx)
 {
     (void)ctx;
-    return rv_setting_get_int(self, RV_SETTING_KEY_LOGGING) ? rv_text(self, RV_TEXT(failed, log))
-                                                          : NULL;
+    return rv_setting_int_get(self, RV_SETTING_KEY_LOGGING)
+               ? rv_text(self, RV_TEXT(failed, log))
+               : NULL;
 }
 
 static int failed_chosen(const struct rv_context *ctx, uint32_t index)
 {
     (void)ctx;
     if (index == 1)
-        rv_setting_set_int(self, KEY_QUIET, 1);
+        rv_setting_int_set(self, KEY_QUIET, 1);
     return 1;
 }
 
@@ -860,13 +868,13 @@ static void retry_open(void *arg)
         log_open();
     }
     if (open_result != RV_NO_MEMORY && open_result != RV_CONFLICT)
-        rv_timer_cancel(self, &open_timer);
+        rv_timer_stop(self, &open_timer);
 }
 
 static void unload(void)
 {
-    rv_timer_cancel(self, &open_timer);
-    rv_timer_cancel(self, &poll_timer);
+    rv_timer_stop(self, &open_timer);
+    rv_timer_stop(self, &poll_timer);
     if (accessory)
         rv_accessory_close(self, accessory);
     accessory = NULL;
@@ -882,14 +890,8 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_RAW_SITE(2), set_output_route),
 };
 
-static const struct rv_descriptor descriptor = {
-    .size = sizeof descriptor,
-    RV_HOOKS(hooks),
-    RV_SETTINGS(settings),
-    RV_SCREENS(screens),
-    .unload = unload,
-    .setting_changed = setting_changed,
-};
+RV_DESCRIPTOR(descriptor, RV_HOOKS(hooks), RV_SETTINGS(settings), RV_SCREENS(screens),
+              .unload = unload, .setting_changed = setting_changed);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
@@ -901,6 +903,6 @@ const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
     iap2_session_init(&session, &link, media_ops());
     open_session();
     if (open_result != RV_OK)
-        open_timer = rv_timer_start(self, OPEN_RETRY_MS, 1, retry_open, NULL);
+        open_timer = rv_timer_repeat(self, OPEN_RETRY_MS, retry_open, NULL);
     return &descriptor;
 }

@@ -154,10 +154,7 @@ static const struct codec_module service = {
     .decoder = {start, decode, reset, stop},
 };
 
-static const struct rv_descriptor module = {
-    .size = sizeof module,
-    .service = &service,
-};
+RV_DESCRIPTOR(module, .service = &service);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

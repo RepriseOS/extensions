@@ -53,16 +53,35 @@ void(rv_ui_redraw)(rv_extension_handle owner)
     redraws++;
 }
 
-struct rv_timer *(rv_timer_start)(rv_extension_handle owner, uint32_t ms, int repeat,
-                                  void (*fn)(void *), void *arg)
+static struct rv_timer *test_timer_start(rv_extension_handle owner, uint32_t ms,
+                                         int repeat, void (*fn)(void *), void *arg)
 {
     assert((fn == fill || fn == list_batch) && !repeat);
     return fail_timer ? NULL : fn == fill ? (void *)&reads : (void *)&redraws;
 }
 
-void(rv_timer_stop)(rv_extension_handle owner, struct rv_timer *t)
+struct rv_timer *rv_timer_start(rv_extension_handle s, uint32_t ms,
+                                void (*callback)(void *arg), void *arg)
+{
+    return test_timer_start(s, ms, 0, callback, arg);
+}
+
+struct rv_timer *rv_timer_repeat(rv_extension_handle s, uint32_t ms,
+                                 void (*callback)(void *arg), void *arg)
+{
+    return test_timer_start(s, ms, 1, callback, arg);
+}
+
+static void test_timer_stop(rv_extension_handle owner, struct rv_timer *t)
 {
     assert(t == timer || t == preload.timer);
+}
+
+void rv_timer_stop(rv_extension_handle s, struct rv_timer **timer)
+{
+    if (*timer)
+        test_timer_stop(s, *timer);
+    *timer = NULL;
 }
 
 int(rv_asset_open)(rv_extension_handle owner, const char *name, struct rv_file **file)

@@ -135,7 +135,7 @@ static void switch_restore_all(void)
 static const struct switch_service service = {switch_apply, switch_accent,
                                               switch_restore_all, fonts_reopen};
 
-static const struct rv_descriptor module = {.size = sizeof module, .service = &service};
+RV_DESCRIPTOR(module, .service = &service);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

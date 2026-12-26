@@ -1,11 +1,11 @@
 id = "eu-volume-limit"
 name = "EU Volume Limit"
 description = "Turns off the EU volume cap: 15% more volume with the limit switch off, no high-volume warning and no automatic lowering of the volume."
-version = "0.2.0"
+version = "0.3.0"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.12"
+api = "3.0"
 stability = "beta"
 category = "media"
 

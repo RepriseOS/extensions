@@ -81,6 +81,9 @@ void look_accent(unsigned accent);
 void look_font(void);
 /* A switch is writing settings; their change callbacks are its own. */
 int look_busy(void);
+/* The bar shape of the pages extensions draw, set with their colours. Square and
+ * not RV_OK while another extension holds the look. */
+int look_bar_set(uint8_t radius, uint8_t margin);
 /* A restore failed this session: theming stays off until the next boot. */
 int look_theming_off(void);
 /* Disk mode may have replaced the firmware file and the theme file: the first

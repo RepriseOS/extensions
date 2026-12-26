@@ -89,8 +89,8 @@ static int load_bidi(void)
         return 0;
     bidi_link(rv_module_service(self, BIDI_MODULE));
     unordered = bidi_wanted();
-    if (!rv_setting_get_int(self, KEY_RTL))
-        rv_setting_set_int(self, KEY_RTL, 1);
+    if (!rv_setting_int_get(self, KEY_RTL))
+        rv_setting_int_set(self, KEY_RTL, 1);
     return bidi_loaded();
 }
 
@@ -128,7 +128,7 @@ static void load_wanted(void *arg);
 static int arm(uint32_t ms)
 {
     if (!timer_armed)
-        timer_armed = rv_timer_start(self, ms, 0, load_wanted, NULL) != NULL;
+        timer_armed = rv_timer_start(self, ms, load_wanted, NULL) != NULL;
     return timer_armed;
 }
 
@@ -199,7 +199,7 @@ static void show_text(void)
 /* What the shown text and the settings ask for, 0 when a read failed. */
 static int read_wanted(void)
 {
-    if ((bidi_wanted() || rv_setting_get_int(self, KEY_RTL)) && !load_bidi())
+    if ((bidi_wanted() || rv_setting_int_get(self, KEY_RTL)) && !load_bidi())
         return 0;
     for (int s = 0; s < SCRIPT_COUNT; s++)
         if (wanted[s] && !load(s))
@@ -216,7 +216,7 @@ static void load_wanted(void *arg)
     static int initialised;
     if (!initialised) {
         initialised = 1;
-        emoji_mode(self, rv_setting_get_int(self, KEY_EMOJI));
+        emoji_mode(self, rv_setting_int_get(self, KEY_EMOJI));
     }
     want_ui_script();
     int rebuild = 0;
@@ -673,18 +673,12 @@ static void change_style(uint16_t key)
     if (key == KEY_RTL)
         return;
     list_forget(self, NULL);
-    emoji_mode(self, rv_setting_get_int(self, KEY_EMOJI));
+    emoji_mode(self, rv_setting_int_get(self, KEY_EMOJI));
     rv_ui_redraw(self);
 }
 
-static const struct rv_descriptor descriptor = {
-    .size = sizeof descriptor,
-    RV_HOOKS(hooks),
-    RV_SETTINGS(settings),
-    RV_ENTRIES(entries),
-    .setting_changed = change_style,
-    .service = &service,
-};
+RV_DESCRIPTOR(descriptor, RV_HOOKS(hooks), RV_SETTINGS(settings), RV_ENTRIES(entries),
+              .setting_changed = change_style, .service = &service);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

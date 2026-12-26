@@ -17,7 +17,6 @@
  * Reading a theme file, deriving art and restoring stock bitmaps are in the
  * switch module. */
 
-#include "../shared/legacy.h"
 #include "catalog.h"
 #include "cover_corners.h"
 #include "crc.h"
@@ -89,7 +88,7 @@ static void dark_follow(const struct schedule *s)
         return;
     memset(id, 0, sizeof id);
     rv_setting_read(self, KEY_THEME, id, sizeof id - 1);
-    look_switch(id, night, (unsigned)rv_setting_get_int(self, KEY_ACCENT), PANE_DARK);
+    look_switch(id, night, (unsigned)rv_setting_int_get(self, KEY_ACCENT), PANE_DARK);
     look_follow(FOLLOW_SCHEDULE);
 }
 
@@ -113,14 +112,14 @@ static void watch(int on)
 {
     struct schedule s;
     if (on && !timer) {
-        timer = rv_timer_start(self, 60 * 1000, 1, tick, NULL);
+        timer = rv_timer_repeat(self, 60 * 1000, tick, NULL);
         schedule_read(&s);
         zone_known = s.state != SCHEDULE_NO_ZONE;
         if (!zone_known)
-            rv_timer_start(self, 1000, 0, tick, NULL);
+            rv_timer_start(self, 1000, tick, NULL);
     }
     if (!on)
-        rv_timer_cancel(self, &timer);
+        rv_timer_stop(self, &timer);
 }
 
 /* The stored theme in appearance `dark` with `accent` is what the screen shows. */
@@ -131,22 +130,18 @@ static int on_screen(const char *id, int dark, unsigned accent)
            accent == active->accent;
 }
 
-/* The core's former Dark Mode switch, store record DARK = DRK1, comes in once on
- * the first load as Dark Mode On; the write it makes is not a change of its own. */
-static int first_load = 1, importing;
+static int first_load = 1, loading;
 
 static void setting_changed(uint16_t key)
 {
     char id[RVT_ID_BYTES];
-    if (importing || key == KEY_FONT_FILES)
+    if (loading || key == KEY_FONT_FILES)
         return;
     if (key == RV_SETTING_KEY_ALL) {
-        importing = 1;
-        migrate_switch(self, first_load, KEY_DARK, 0x4b524144, 0x314b5244, DARK_ON,
-                       DARK_OFF, RV_SETTING_TYPE_INT);
+        loading = 1;
         font_own_load();
         fonts_chosen();
-        importing = 0;
+        loading = 0;
         if (first_load) {
             memset(id, 0, sizeof id);
             rv_setting_read(self, KEY_THEME, id, sizeof id - 1);
@@ -157,23 +152,23 @@ static void setting_changed(uint16_t key)
     if (key == KEY_FONT)
         fonts_chosen();
     if (key == RV_SETTING_KEY_ALL || key == KEY_DARK)
-        dark_mode_set(rv_setting_get_int(self, KEY_DARK));
+        dark_mode_set(rv_setting_int_get(self, KEY_DARK));
     watch(dark_mode_auto());
     if (look_busy())
         return;
     int dark = dark_mode_wanted();
-    unsigned accent = (unsigned)rv_setting_get_int(self, KEY_ACCENT);
+    unsigned accent = (unsigned)rv_setting_int_get(self, KEY_ACCENT);
     switch (key) {
     case RV_SETTING_KEY_ALL:
         /* At load, and after Reset All Settings emptied the store. */
-        if (!rv_setting_get_int(self, KEY_AVAILABLE) && !look_theming_off())
-            rv_setting_set_int(self, KEY_AVAILABLE, 1);
-        list_rows_set(rv_setting_get_int(self, KEY_SELECTION_BAR));
-        playback_bar_set(rv_setting_get_int(self, KEY_SELECTION_BAR));
-        menu_layout_set(rv_setting_get_int(self, KEY_MENU_LAYOUT));
-        menu_covers_set(rv_setting_get_int(self, KEY_MENU_COVERS));
-        cover_corners_set(rv_setting_get_int(self, KEY_COVER_CORNERS));
-        flat_cover_set(rv_setting_get_int(self, KEY_NOW_PLAYING_COVER));
+        if (!rv_setting_int_get(self, KEY_AVAILABLE) && !look_theming_off())
+            rv_setting_int_set(self, KEY_AVAILABLE, 1);
+        list_rows_set(rv_setting_int_get(self, KEY_SELECTION_BAR));
+        playback_bar_set(rv_setting_int_get(self, KEY_SELECTION_BAR));
+        menu_layout_set(rv_setting_int_get(self, KEY_MENU_LAYOUT));
+        menu_covers_set(rv_setting_int_get(self, KEY_MENU_COVERS));
+        cover_corners_set(rv_setting_int_get(self, KEY_COVER_CORNERS));
+        flat_cover_set(rv_setting_int_get(self, KEY_NOW_PLAYING_COVER));
         memset(id, 0, sizeof id);
         rv_setting_read(self, KEY_THEME, id, sizeof id - 1);
         if (!on_screen(id, dark, accent))
@@ -193,20 +188,20 @@ static void setting_changed(uint16_t key)
         look_accent(accent);
         break;
     case KEY_SELECTION_BAR:
-        list_rows_set(rv_setting_get_int(self, KEY_SELECTION_BAR));
-        playback_bar_set(rv_setting_get_int(self, KEY_SELECTION_BAR));
+        list_rows_set(rv_setting_int_get(self, KEY_SELECTION_BAR));
+        playback_bar_set(rv_setting_int_get(self, KEY_SELECTION_BAR));
         break;
     case KEY_MENU_LAYOUT:
-        menu_layout_set(rv_setting_get_int(self, KEY_MENU_LAYOUT));
+        menu_layout_set(rv_setting_int_get(self, KEY_MENU_LAYOUT));
         break;
     case KEY_MENU_COVERS:
-        menu_covers_set(rv_setting_get_int(self, KEY_MENU_COVERS));
+        menu_covers_set(rv_setting_int_get(self, KEY_MENU_COVERS));
         break;
     case KEY_NOW_PLAYING_COVER:
-        flat_cover_set(rv_setting_get_int(self, KEY_NOW_PLAYING_COVER));
+        flat_cover_set(rv_setting_int_get(self, KEY_NOW_PLAYING_COVER));
         break;
     case KEY_COVER_CORNERS:
-        cover_corners_set(rv_setting_get_int(self, KEY_COVER_CORNERS));
+        cover_corners_set(rv_setting_int_get(self, KEY_COVER_CORNERS));
         break;
     case KEY_FONT:
         look_font();
@@ -287,7 +282,7 @@ static const struct rv_screen screens[] = {
     THEME_PICKER_SCREEN,
     RV_SCREEN_CHOICE("font", RV_TEXT(font, label), KEY_FONT, font_labels,
                      .bitmap = RV_BITMAP("settings-font"), .opened = font_folder_opened,
-                     .closed = font_folder_closed),
+                     .released = font_folder_released),
 };
 
 static const struct rv_menu_entry entries[] = {
@@ -355,16 +350,9 @@ static const struct main_service service = {
     .fonts_file = fonts_file,
 };
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_HOOKS(hooks),
-    RV_SETTINGS(settings),
-    .unload = unload,
-    .setting_changed = setting_changed,
-    RV_SCREENS(screens),
-    RV_ENTRIES(entries),
-    .service = &service,
-};
+RV_DESCRIPTOR(extension, RV_HOOKS(hooks), RV_SETTINGS(settings), .unload = unload,
+              .setting_changed = setting_changed, RV_SCREENS(screens),
+              RV_ENTRIES(entries), .service = &service);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

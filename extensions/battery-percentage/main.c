@@ -364,8 +364,8 @@ static rv_color resolve_text_color(void *view)
     if (id == RES_NowPlaying_Battery_ImageView) {
         const uint8_t *bar = ResourceService_GetBitmap(UI_GetResourceService(),
                                                        RES_NowPlaying_StatusBar_Image);
-        return battery_percent_dark_bar_color(bar, rv_gfx_color(RV_COLOR_TEXT),
-                                              rv_gfx_color(RV_COLOR_BACKGROUND));
+        return battery_percent_dark_bar_color(bar, rv_gfx_color(RV_COLOR_ROLE_TEXT),
+                                              rv_gfx_color(RV_COLOR_ROLE_BACKGROUND));
     }
     return BATTERY_DARK_BAR_STOCK_TEXT;
 }
@@ -462,12 +462,12 @@ static void setting_changed(uint16_t key)
     if (key != RV_SETTING_KEY_ALL && key != KEY_SHOW_ICON && key != KEY_SHOW_SYMBOL)
         return;
 
-    show_icon = rv_setting_get_int(self, KEY_SHOW_ICON);
-    show_symbol = rv_setting_get_int(self, KEY_SHOW_SYMBOL);
+    show_icon = rv_setting_int_get(self, KEY_SHOW_ICON);
+    show_symbol = rv_setting_int_get(self, KEY_SHOW_SYMBOL);
     cached_text_w = 0;
 
     if (!poll_timer)
-        poll_timer = rv_timer_start(self, POLL_MS, 1, poll_tick, NULL);
+        poll_timer = rv_timer_repeat(self, POLL_MS, poll_tick, NULL);
     int32_t count = RV_FIELD(PowerStatusView_Instances, Array_count, int32_t);
     if (count > 0) {
         update_cached_percent(NULL, key == RV_SETTING_KEY_ALL);
@@ -478,7 +478,7 @@ static void setting_changed(uint16_t key)
 static void unload(void)
 {
     stopping = 1;
-    rv_timer_cancel(self, &poll_timer);
+    rv_timer_stop(self, &poll_timer);
     refresh_all_views();
 }
 
@@ -489,15 +489,9 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_PowerStatusView_OnNotify_slot, on_notify_hook),
 };
 
-static const struct rv_descriptor descriptor = {
-    .size = sizeof descriptor,
-    RV_HOOKS(hooks),
-    RV_SETTINGS(settings),
-    RV_SCREENS(screens),
-    RV_ENTRIES(entries),
-    .setting_changed = setting_changed,
-    .unload = unload,
-};
+RV_DESCRIPTOR(descriptor, RV_HOOKS(hooks), RV_SETTINGS(settings), RV_SCREENS(screens),
+              RV_ENTRIES(entries), .setting_changed = setting_changed,
+              .unload = unload);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

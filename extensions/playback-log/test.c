@@ -169,8 +169,6 @@ static int mock_delete(const struct osos_path *p)
 }
 
 #define osos_file_delete mock_delete
-/* Weak like the optional.h of the build, so the tests against NULL stay. */
-#pragma weak reprise_legacy_preference
 #include "main.c"
 
 /* The header and the file name a row under the staged settings goes with. */
@@ -220,7 +218,6 @@ uint32_t rv_hook_next(const void *next, uint32_t a, uint32_t b, uint32_t c, uint
 static int32_t stored[KEY_FILE_TYPE + 1];
 static uint8_t has[KEY_FILE_TYPE + 1];
 static uint8_t stored_order[PLAYBACK_LOG_COLUMN_COUNT];
-static uint32_t legacy_switch;
 
 static void store_clear(void)
 {
@@ -236,7 +233,7 @@ static void put(uint16_t key, int32_t value)
     has[key] = 1;
 }
 
-int32_t rv_setting_get_int(rv_extension_handle ext, uint16_t key)
+int32_t rv_setting_int_get(rv_extension_handle ext, uint16_t key)
 {
     (void)ext;
     assert(key && key <= KEY_FILE_TYPE && key != KEY_ORDER);
@@ -286,8 +283,9 @@ int rv_setting_write(rv_extension_handle ext, uint16_t key, uint8_t type,
     return 0;
 }
 
-void rv_setting_flush(void)
+void rv_setting_flush(rv_extension_handle self)
 {
+    (void)self;
     event('F');
 }
 
@@ -311,13 +309,6 @@ uint32_t rv_format(char *out, uint32_t capacity, const char *format, ...)
     int size = vsnprintf(out, capacity, format, args);
     va_end(args);
     return (uint32_t)size;
-}
-
-uint32_t(reprise_legacy_preference)(uint32_t key, void *data, uint32_t capacity)
-{
-    assert(key == 0x474f4c50 && capacity == sizeof legacy_switch);
-    memcpy(data, &legacy_switch, sizeof legacy_switch);
-    return legacy_switch ? sizeof legacy_switch : 0;
 }
 
 const void *rv_extension_service(const char *id)
@@ -546,7 +537,7 @@ static void test_import(void)
              "format=both\ninclude_podcasts=1\ninclude_audiobooks=0\n"
              "columns=start_utc,artist,album,title,listened_ms,length_ms,ended\n");
     first_load();
-    assert(!strcmp(events, "156342FD") && file_index("/Reprise/playback-log.cfg") < 0);
+    assert(!strcmp(events, "56342FD") && file_index("/Reprise/playback-log.cfg") < 0);
     assert(stored[KEY_FORMAT] == FORMAT_BOTH && stored[KEY_PODCASTS] == 1 &&
            stored[KEY_AUDIOBOOKS] == 0 && stored[KEY_ENABLED] == 0);
     uint32_t mask = 0;
@@ -563,7 +554,7 @@ static void test_import(void)
     cfg_file(2, config_paths[1], "format=detailed");
     cfg_file(3, "/Reprise/playback-log.cfg", "format=both");
     first_load();
-    assert(!strcmp(events, "1562FDD") && stored[KEY_FORMAT] == FORMAT_BOTH);
+    assert(!strcmp(events, "562FDD") && stored[KEY_FORMAT] == FORMAT_BOTH);
     assert(file_index(config_paths[0]) < 0 && file_index(config_paths[1]) < 0);
     store_clear();
     cfg_file(3, "/Reprise/playback-log.cfg",
@@ -583,7 +574,7 @@ static void test_import(void)
     filenames[3][0] = 0;
     cfg_file(2, config_paths[1], "format=detailed");
     first_load();
-    assert(!strcmp(events, "1562FD") && file_index(config_paths[1]) < 0);
+    assert(!strcmp(events, "562FD") && file_index(config_paths[1]) < 0);
     assert(stored[KEY_FORMAT] == FORMAT_DETAILED && !has[KEY_COLUMNS] &&
            !has[KEY_ORDER]);
     assert(!strcmp(report_name(), "playback-v3.tsv"));
@@ -597,7 +588,7 @@ static void test_import(void)
     }
     cfg_file(3, "/Reprise/playback-log.cfg", all);
     first_load();
-    assert(!strcmp(events, "15642FD") && !has[KEY_COLUMNS] && has[KEY_ORDER]);
+    assert(!strcmp(events, "5642FD") && !has[KEY_COLUMNS] && has[KEY_ORDER]);
     assert(stored_order[0] == PLAYBACK_LOG_COLUMN_SESSION &&
            stored_order[1] == PLAYBACK_LOG_COLUMN_VERSION &&
            stored_order[2] == PLAYBACK_LOG_COLUMN_END_UTC);
@@ -607,7 +598,7 @@ static void test_import(void)
     /* No cfg: only the marker. */
     store_clear();
     first_load();
-    assert(!strcmp(events, "12F") && stored[KEY_FORMAT] == FORMAT_SCROBBLER);
+    assert(!strcmp(events, "2F") && stored[KEY_FORMAT] == FORMAT_SCROBBLER);
 
     /* A cfg that fails to read stays, and the next load tries again. */
     store_clear();
@@ -615,17 +606,17 @@ static void test_import(void)
     read_error = -1;
     first_load();
     read_error = 0;
-    assert(!strcmp(events, "1") && !has[KEY_FORMAT]);
+    assert(!strcmp(events, "") && !has[KEY_FORMAT]);
     assert(file_index("/Reprise/playback-log.cfg") == 3);
     first_load();
-    assert(!strcmp(events, "1562FD") && stored[KEY_FORMAT] == FORMAT_BOTH);
+    assert(!strcmp(events, "562FD") && stored[KEY_FORMAT] == FORMAT_BOTH);
     assert(file_index("/Reprise/playback-log.cfg") < 0);
 
     /* An empty cfg imports the defaults and goes. */
     store_clear();
     cfg_file(3, "/Reprise/playback-log.cfg", "");
     first_load();
-    assert(!strcmp(events, "1562FD") && stored[KEY_FORMAT] == FORMAT_SCROBBLER);
+    assert(!strcmp(events, "562FD") && stored[KEY_FORMAT] == FORMAT_SCROBBLER);
     assert(file_index("/Reprise/playback-log.cfg") < 0);
 
     /* A cfg over 1 KiB gives the defaults and stays, as before. */
@@ -636,7 +627,7 @@ static void test_import(void)
     memcpy(big, "format=both\n", 12);
     cfg_file(3, "/Reprise/playback-log.cfg", big);
     first_load();
-    assert(!strcmp(events, "12F") && stored[KEY_FORMAT] == FORMAT_SCROBBLER);
+    assert(!strcmp(events, "2F") && stored[KEY_FORMAT] == FORMAT_SCROBBLER);
     assert(file_index("/Reprise/playback-log.cfg") == 3);
 
     /* A cfg that fails to open stays, and the next load tries again; the old path's
@@ -647,7 +638,7 @@ static void test_import(void)
     read_failure = 1;
     first_load();
     read_failure = 0;
-    assert(!strcmp(events, "1") && !has[KEY_FORMAT]);
+    assert(!strcmp(events, "") && !has[KEY_FORMAT]);
     assert(file_index(config_paths[0]) == 3 && file_index(config_paths[1]) == 2);
     filenames[2][0] = 0;
 
@@ -655,21 +646,20 @@ static void test_import(void)
     store_clear();
     settings_ready = 1;
     changed(RV_SETTING_KEY_ALL);
-    assert(!strcmp(events, "12F") && stored[KEY_FORMAT] == FORMAT_SCROBBLER);
+    assert(!strcmp(events, "2F") && stored[KEY_FORMAT] == FORMAT_SCROBBLER);
     assert(file_index("/Reprise/playback-log.cfg") == 3);
 
-    /* The old firmware switch moves to Enabled on the first load only. */
+    /* The row buffers come with the first switch to on. */
     store_clear();
     filenames[3][0] = 0;
-    legacy_switch = 1;
-    assert(!buffers); /* off takes no memory */
+    assert(!buffers);
+    put(KEY_ENABLED, 1);
     first_load();
-    assert(stored[KEY_ENABLED] == 1 && enabled && buffers);
+    assert(enabled && buffers);
     store_clear();
     settings_ready = 1;
     changed(RV_SETTING_KEY_ALL);
-    assert(has[KEY_ENABLED] && stored[KEY_ENABLED] == 0 && !enabled);
-    legacy_switch = 0;
+    assert(!stored[KEY_ENABLED] && !enabled);
     store_clear();
 }
 

@@ -4,7 +4,6 @@
  * Dark Mode while that extension runs, after Brightness otherwise. While it is
  * on Auto a minute timer reads the schedule and the warmth follows it. */
 
-#include "../shared/legacy.h"
 #include "ext.h"
 #include "night_shift.h"
 #include "rv_api.h"
@@ -33,7 +32,6 @@ static const struct rv_setting settings[] = {
 
 static struct rv_timer *timer; /* the minute tick while on Auto */
 static int zone_known;
-static int first_load = 1;
 
 static void tick(void *arg)
 {
@@ -55,27 +53,21 @@ static void watch(int on)
 {
     struct schedule s;
     if (on && !timer) {
-        timer = rv_timer_start(self, 60 * 1000, 1, tick, NULL);
+        timer = rv_timer_repeat(self, 60 * 1000, tick, NULL);
         schedule_read(&s);
         zone_known = s.state != SCHEDULE_NO_ZONE;
         if (!zone_known)
-            rv_timer_start(self, 1000, 0, tick, NULL);
+            rv_timer_start(self, 1000, tick, NULL);
     }
     if (!on)
-        rv_timer_cancel(self, &timer);
+        rv_timer_stop(self, &timer);
 }
 
 static void setting_changed(uint16_t key)
 {
-    if (key == RV_SETTING_KEY_ALL) {
-        int import = first_load;
-        first_load = 0;
-        migrate_switch(self, import, MODE, 0x5448474e, 0x31544e53, NIGHT_SHIFT_ON,
-                       NIGHT_SHIFT_OFF, RV_SETTING_TYPE_INT);
-    } else if (key != MODE) {
+    if (key != RV_SETTING_KEY_ALL && key != MODE)
         return;
-    }
-    int mode = rv_setting_get_int(self, MODE);
+    int mode = rv_setting_int_get(self, MODE);
     night_shift_set(mode);
     watch(mode == NIGHT_SHIFT_AUTO);
 }
@@ -107,14 +99,8 @@ static void unload(void)
     night_shift_stop();
 }
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_HOOKS(hooks),
-    RV_SETTINGS(settings),
-    .unload = unload,
-    .setting_changed = setting_changed,
-    RV_ENTRIES(entries),
-};
+RV_DESCRIPTOR(extension, RV_HOOKS(hooks), RV_SETTINGS(settings), .unload = unload,
+              .setting_changed = setting_changed, RV_ENTRIES(entries));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

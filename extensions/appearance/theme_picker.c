@@ -66,7 +66,7 @@ static void scan(void)
         insert_active(capacity);
 }
 
-void theme_picker_closed(const struct rv_context *ctx)
+void theme_picker_released(const struct rv_context *ctx)
 {
     (void)ctx;
     if (entries)

@@ -1,16 +1,14 @@
 id = "playback-queue"
 name = "Playback Queue"
 description = "Queue songs, albums, artists or podcast episodes with Play Next or Play Last. View and edit queued items at any time."
-version = "0.2.1"
+version = "0.3.0"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.12"
+api = "3.0"
 stability = "beta"
 category = "media"
-
-[libraries]
-optional = ["reprise"]
+capabilities = ["player"]
 
 [[module]]
 name = "main"

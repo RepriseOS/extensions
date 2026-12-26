@@ -61,9 +61,12 @@ void rv_free(rv_extension_handle self, void *block)
     free(block);
 }
 
-void rv_log(const char *message)
+uint32_t rv_log_write(rv_extension_handle self, uint32_t level, const char *format, ...)
 {
-    (void)message;
+    (void)self;
+    (void)level;
+    (void)format;
+    return 0;
 }
 
 uint32_t rv_irq_save(void)

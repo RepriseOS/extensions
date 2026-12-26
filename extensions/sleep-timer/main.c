@@ -40,7 +40,7 @@ static void tick(void *arg)
         rv_ui_refresh(self, NULL);
     }
     if (!active_choice())
-        rv_timer_cancel(self, &poll);
+        rv_timer_stop(self, &poll);
 }
 
 static int running(const struct rv_context *ctx)
@@ -51,7 +51,7 @@ static int running(const struct rv_context *ctx)
         return 0;
     }
     if (!poll)
-        poll = rv_timer_start(self, POLL_MS, 1, tick, NULL);
+        poll = rv_timer_repeat(self, POLL_MS, tick, NULL);
     return 1;
 }
 
@@ -88,7 +88,7 @@ static const char *row(const struct rv_context *ctx, uint32_t index,
 static int choose(const struct rv_context *ctx, uint32_t index)
 {
     (void)ctx;
-    rv_sleep_timer_set((int)index);
+    rv_sleep_timer_set(self, (int)index);
     rv_ui_refresh(self, NULL);
     return 1;
 }
@@ -114,12 +114,8 @@ static const struct rv_indicator indicators[] = {
     {.text = minutes_left, .icon = RV_BITMAP("moon"), .available = running},
 };
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_SCREENS(screens),
-    RV_ENTRIES(entries),
-    RV_INDICATORS(indicators),
-};
+RV_DESCRIPTOR(extension, RV_SCREENS(screens), RV_ENTRIES(entries),
+              RV_INDICATORS(indicators));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

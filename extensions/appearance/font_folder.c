@@ -473,7 +473,7 @@ static void read_next(void *arg)
     if (read_count < file_count)
         file_read(&files[read_count++], buffer);
     if (read_count < file_count)
-        reading = rv_timer_start(self, NEXT_FILE_MS, 0, read_next, NULL);
+        reading = rv_timer_start(self, NEXT_FILE_MS, read_next, NULL);
     if (!reading)
         families_list();
 }
@@ -538,8 +538,8 @@ int font_folder_choose(uint32_t value)
 
 void font_folder_drop(void)
 {
-    rv_timer_cancel(self, &going);
-    rv_timer_cancel(self, &reading);
+    rv_timer_stop(self, &going);
+    rv_timer_stop(self, &reading);
     if (files)
         rv_free(self, files);
     files = NULL;
@@ -558,15 +558,15 @@ static void idle(void *arg)
 void font_folder_opened(const struct rv_context *ctx)
 {
     (void)ctx;
-    rv_timer_cancel(self, &going);
+    rv_timer_stop(self, &going);
     if (!listing)
-        reading = rv_timer_start(self, FOLDER_MS, 0, folder_read, NULL);
+        reading = rv_timer_start(self, FOLDER_MS, folder_read, NULL);
     listing = 1;
 }
 
-void font_folder_closed(const struct rv_context *ctx)
+void font_folder_released(const struct rv_context *ctx)
 {
     (void)ctx;
     if (!going)
-        going = rv_timer_start(self, LIST_KEPT_MS, 0, idle, NULL);
+        going = rv_timer_start(self, LIST_KEPT_MS, idle, NULL);
 }

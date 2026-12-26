@@ -19,12 +19,12 @@ static void refresh(void *arg)
 
 static void opened(const struct rv_context *ctx)
 {
-    timer = rv_timer_start(ctx->self, 250, 1, refresh, NULL);
+    timer = rv_timer_repeat(ctx->self, 250, refresh, NULL);
 }
 
 static void closed(const struct rv_context *ctx)
 {
-    rv_timer_cancel(ctx->self, &timer);
+    rv_timer_stop(ctx->self, &timer);
 }
 
 static void set_progress(int count, int maximum, int is_artwork)
@@ -102,13 +102,8 @@ static const struct rv_setting settings[] = {
     RV_SETTING_LOGGING(1),
 };
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_SETTINGS(settings),
-    RV_SCREENS(screens),
-    RV_ENTRIES(entries),
-    .service = &service,
-};
+RV_DESCRIPTOR(extension, RV_SETTINGS(settings), RV_SCREENS(screens), RV_ENTRIES(entries),
+              .service = &service);
 
 static const struct rv_library_step step = {
     .size = sizeof step,
@@ -120,7 +115,8 @@ static const struct rv_library_step step = {
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     sync_self = handle;
-    if (rv_media_library_step(handle, &step) != RV_OK)
+    if (rv_media_library_step_set(handle, &step) != RV_OK) {
         return NULL;
+    }
     return &extension;
 }

@@ -13,7 +13,6 @@
 #include "fields.h"
 #include "service.h"
 #include "shared.h"
-#include "../shared/menu_visibility.h"
 #include "osos-2.0.5.h"
 #include "rv_api.h"
 #include "rv_menus.h"
@@ -107,30 +106,8 @@ static const struct rv_setting settings[] = {
 static const struct album_artists_service service = {fields_read, browser_album_key,
                                                      browser_artist_sort_text};
 
-/* The old core's built-in Album Artists row in its menu visibility record. */
-#define OLD_MENU_KEY 0xdf951f53
-
-static int first_load = 1;
-
-static void changed(uint16_t key)
-{
-    if (key == RV_SETTING_KEY_ALL) {
-        int import = first_load;
-        first_load = 0;
-        migrate_menu_visibility(self, import, OLD_MENU_KEY, KEY_IN_MUSIC, 1,
-                                KEY_IN_MAIN, 0);
-    }
-}
-
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_HOOKS(hooks),
-    .unload = unload,
-    RV_SETTINGS(settings),
-    .setting_changed = changed,
-    RV_ENTRIES(entries),
-    .service = &service,
-};
+RV_DESCRIPTOR(extension, RV_HOOKS(hooks), .unload = unload, RV_SETTINGS(settings),
+              RV_ENTRIES(entries), .service = &service);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

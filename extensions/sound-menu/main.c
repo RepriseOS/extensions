@@ -27,11 +27,7 @@ static const struct rv_menu_entry entries[] = {
                                   .bitmap = RV_BITMAP("settings-sound"))),
 };
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_SCREENS(screens),
-    RV_ENTRIES(entries),
-};
+RV_DESCRIPTOR(extension, RV_SCREENS(screens), RV_ENTRIES(entries));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

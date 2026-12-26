@@ -65,10 +65,10 @@ static int rows_of(const void *bmap)
 /* The heap every installed extension holds. */
 static uint32_t extension_bytes(void)
 {
-    uint32_t total = 0, count = RV_OPTIONAL(reprise_extension_count, 0);
+    uint32_t total = 0, count = reprise_extension_count();
     for (uint32_t i = 0; i < count; i++) {
         struct reprise_extension e = {0};
-        if ((reprise_extension)(i, &e))
+        if (reprise_extension(i, &e))
             total += e.live;
     }
     return total;
@@ -77,8 +77,8 @@ static uint32_t extension_bytes(void)
 static void measure_parts(uint32_t *bytes)
 {
     uint32_t used = heap_word(MainHeap_used_bytes);
-    bytes[CORE] = RV_OPTIONAL(reprise_core_bytes, 0);
-    bytes[EXTENSIONS] = reprise_extension ? extension_bytes() : 0;
+    bytes[CORE] = reprise_core_bytes();
+    bytes[EXTENSIONS] = extension_bytes();
     /* Each block also has a 16-byte list node. */
     bytes[PLAYBACK] = BlockCache_GetTotalBlocks() * (BlockCache_GetBlockBytes() + 16);
     uint32_t ours = bytes[EXTENSIONS] + bytes[PLAYBACK] + bytes[CORE];
@@ -166,8 +166,7 @@ static char *put_used(char *out, const char *end, const uint32_t *bytes)
 
 char *usage_used(char *out, const char *end)
 {
-    return put_sized(out, end, RV_TEXT(used),
-                     reprise_extension ? extension_bytes() : 0);
+    return put_sized(out, end, RV_TEXT(used), extension_bytes());
 }
 
 void usage_draw(const struct rv_context *ctx, int width, int height)
@@ -192,5 +191,5 @@ int usage_input(const struct rv_context *ctx, const struct rv_input *in)
 {
     (void)ctx;
     return in->button == RV_BUTTON_CENTER &&
-           (in->kind == RV_INPUT_PRESS || in->kind == RV_INPUT_RELEASE);
+           (in->kind == RV_INPUT_KIND_PRESS || in->kind == RV_INPUT_KIND_RELEASE);
 }

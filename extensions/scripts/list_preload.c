@@ -29,7 +29,7 @@ void list_forget(rv_extension_handle owner, void *model)
 {
     if (model && model != preload.model)
         return;
-    rv_timer_cancel(owner, &preload.timer);
+    rv_timer_stop(owner, &preload.timer);
     preload.model = NULL;
 }
 
@@ -78,7 +78,7 @@ static void list_batch(void *arg)
             list_string(model, preload.detail, row);
     }
     if (preload.cursor < preload.limit) {
-        preload.timer = rv_timer_start(owner, 12, 0, list_batch, owner);
+        preload.timer = rv_timer_start(owner, 12, list_batch, owner);
         if (!preload.timer)
             preload.model = NULL;
     }
@@ -127,7 +127,7 @@ void list_observe(rv_extension_handle owner, void *model, uint32_t property,
     preload.start = start;
     preload.end = preload.start + WINDOW;
     preload.rows = 0;
-    preload.timer = rv_timer_start(owner, 1, 0, list_batch, owner);
+    preload.timer = rv_timer_start(owner, 1, list_batch, owner);
     if (!preload.timer)
         preload.model = NULL;
 }

@@ -397,13 +397,17 @@ static int corrupt_asset = -1; /* this asset's last byte reads back wrong */
 
 static int shape_radius, shape_margin, shape_held;
 
-int rv_ui_set_selection_shape(rv_extension_handle s, uint8_t radius, uint8_t margin)
+static const rv_color *canvas_colors;
+
+int rv_ui_look_set(rv_extension_handle s, const struct rv_look *look)
 {
     (void)s;
-    if (shape_held)
+    assert(look->size == sizeof *look && !look->reserved);
+    if (shape_held && look->radius)
         return RV_ALREADY_BOUND;
-    shape_radius = radius;
-    shape_margin = margin;
+    canvas_colors = look->colors;
+    shape_radius = look->radius;
+    shape_margin = look->margin;
     return RV_OK;
 }
 
@@ -703,13 +707,13 @@ int rv_content_list(rv_extension_handle s, const char *name,
 static int32_t setting_ints[8];
 static char theme_id_setting[RVT_ID_BYTES];
 
-int32_t rv_setting_get_int(rv_extension_handle s, uint16_t key)
+int32_t rv_setting_int_get(rv_extension_handle s, uint16_t key)
 {
     (void)s;
     return setting_ints[key];
 }
 
-int rv_setting_set_int(rv_extension_handle s, uint16_t key, int32_t value)
+int rv_setting_int_set(rv_extension_handle s, uint16_t key, int32_t value)
 {
     (void)s;
     setting_ints[key] = value;
@@ -780,15 +784,7 @@ int rv_asset_open(rv_extension_handle s, const char *name, struct rv_file **file
     return RV_OK;
 }
 
-static const rv_color *canvas_colors;
 static int redraws;
-
-int rv_ui_set_colors(rv_extension_handle s, const rv_color *colors)
-{
-    (void)s;
-    canvas_colors = colors;
-    return RV_OK;
-}
 
 static int menu_refreshes;
 
@@ -810,7 +806,7 @@ void rv_ui_redraw(rv_extension_handle s)
 static const struct rv_asset_provider *core_provider;
 static int provider_held; /* another extension has it */
 
-int rv_asset_set_provider(rv_extension_handle s, const struct rv_asset_provider *p)
+int rv_asset_provider_set(rv_extension_handle s, const struct rv_asset_provider *p)
 {
     (void)s;
     if (provider_held)
@@ -856,18 +852,37 @@ const void *rv_module_service(rv_extension_handle s, uint32_t module)
 
 static int timers;
 
-struct rv_timer *rv_timer_start(rv_extension_handle s, uint32_t ms, int repeat,
-                                void (*callback)(void *arg), void *arg)
+static struct rv_timer *test_timer_start(rv_extension_handle s, uint32_t ms, int repeat,
+                                         void (*callback)(void *arg), void *arg)
 {
     (void)s, (void)ms, (void)repeat, (void)callback, (void)arg;
     timers++;
     return (struct rv_timer *)&timers;
 }
 
-void rv_timer_stop(rv_extension_handle s, struct rv_timer *timer)
+struct rv_timer *rv_timer_start(rv_extension_handle s, uint32_t ms,
+                                void (*callback)(void *arg), void *arg)
+{
+    return test_timer_start(s, ms, 0, callback, arg);
+}
+
+struct rv_timer *rv_timer_repeat(rv_extension_handle s, uint32_t ms,
+                                 void (*callback)(void *arg), void *arg)
+{
+    return test_timer_start(s, ms, 1, callback, arg);
+}
+
+static void test_timer_stop(rv_extension_handle s, struct rv_timer *timer)
 {
     (void)s, (void)timer;
     timers--;
+}
+
+void rv_timer_stop(rv_extension_handle s, struct rv_timer **timer)
+{
+    if (*timer)
+        test_timer_stop(s, *timer);
+    *timer = NULL;
 }
 
 static int reload_offers, reloads;
@@ -3910,37 +3925,37 @@ static void picker_contracts(void)
     assert(!strcmp(theme_picker_row(NULL, 65, &detail), "64 shown, more on the iPod"));
     assert(theme_picker_initial(NULL) == 64 && !theme_picker_select(NULL, 65) &&
            !module_loaded);
-    theme_picker_closed(NULL);
+    theme_picker_released(NULL);
     assert(!allocations && !count && !overflow && !scanned);
     /* Sorting inside the list: inserted in place, the last entry dropped. */
     strcpy(look_state.active.id, "t005");
     assert(theme_picker_rows(NULL) == 66 && !strcmp(entries[1].id, "t005") &&
            !strcmp(entries[2].id, "t01"));
     assert(!strcmp(entries[63].id, "t62") && theme_picker_initial(NULL) == 2);
-    theme_picker_closed(NULL);
+    theme_picker_released(NULL);
     /* Listed already: nothing moves. */
     strcpy(look_state.active.id, "t10");
     assert(theme_picker_rows(NULL) == 66 && !strcmp(entries[10].id, "t10") &&
            !strcmp(entries[63].id, "t63"));
     assert(theme_picker_initial(NULL) == 11);
-    theme_picker_closed(NULL);
+    theme_picker_released(NULL);
     /* Room for every theme: the active one is among them or it is Classic's turn. */
     folder_count = 5;
     strcpy(look_state.active.id, "zzz");
     assert(theme_picker_rows(NULL) == 6 && theme_picker_initial(NULL) == 0);
-    theme_picker_closed(NULL);
+    theme_picker_released(NULL);
     strcpy(look_state.active.id, "t03");
     assert(theme_picker_rows(NULL) == 6 && theme_picker_initial(NULL) == 4);
-    theme_picker_closed(NULL);
+    theme_picker_released(NULL);
     /* An empty folder lists Classic alone; no memory for the list says so. */
     folder_count = 0;
     assert(theme_picker_rows(NULL) == 1 && !allocations);
-    theme_picker_closed(NULL);
+    theme_picker_released(NULL);
     folder_count = 5;
     alloc_fails = 1;
     assert(theme_picker_rows(NULL) == 2 &&
            !strcmp(theme_picker_row(NULL, 1, &detail), "Not enough memory"));
-    theme_picker_closed(NULL);
+    theme_picker_released(NULL);
     assert(!allocations);
     folder_count = 0;
     memset(&look_state.active, 0, sizeof look_state.active);
@@ -4007,7 +4022,7 @@ static void look_contracts(void)
     set_dark(0);
     style_set_accent(ACCENT_DEFAULT);
     strcpy(theme_id_setting, "example");
-    rv_setting_set_int(NULL, KEY_DARK, DARK_ON);
+    rv_setting_int_set(NULL, KEY_DARK, DARK_ON);
     setting_ints[KEY_ACCENT] = ACCENT_DEFAULT;
     setting_ints[KEY_AVAILABLE] = 1;
     folder_count = 0;
@@ -4026,11 +4041,11 @@ static void look_contracts(void)
     assert(canvas_colors && redraws == 1 && !module_loaded && !open_files &&
            !look_theming_off());
     /* The canvases take Classic dark's roles, the derived ones included. */
-    assert(canvas_colors[RV_COLOR_DIM] == 0xff8f8f8f &&
-           canvas_colors[RV_COLOR_PARAGRAPH] == 0xffaeaeae &&
-           canvas_colors[RV_COLOR_FILL] == 0xff2f2f2f &&
-           canvas_colors[RV_COLOR_SEPARATOR] == 0xff3e3e3e &&
-           canvas_colors[RV_COLOR_ACCENT_WASH] == 0xff123a52);
+    assert(canvas_colors[RV_COLOR_ROLE_DIM] == 0xff8f8f8f &&
+           canvas_colors[RV_COLOR_ROLE_PARAGRAPH] == 0xffaeaeae &&
+           canvas_colors[RV_COLOR_ROLE_FILL] == 0xff2f2f2f &&
+           canvas_colors[RV_COLOR_ROLE_SEPARATOR] == 0xff3e3e3e &&
+           canvas_colors[RV_COLOR_ROLE_ACCENT_WASH] == 0xff123a52);
     /* A second press while the latch holds changes nothing. */
     look_switch(id, 0, ACCENT_DEFAULT, PANE_DARK);
     assert(look_state.active.dark && setting_ints[KEY_DARK] == DARK_ON && redraws == 1);
@@ -4046,13 +4061,13 @@ static void look_contracts(void)
     assert(bank_is_stock() && binds == 0 && !canvas_colors && !look_state.active.dark);
     /* Classic light shows without a pack; the first accent loads Classic's,
      * so the derived roles follow the accent too. */
-    rv_setting_set_int(NULL, KEY_DARK, DARK_OFF);
+    rv_setting_int_set(NULL, KEY_DARK, DARK_OFF);
     assert(!style_loaded());
     look_accent(ACCENT_FIRST + 6);
     assert(style_loaded() && !style_from_theme() &&
            style_accent() == ACCENT_FIRST + 6 && !look_problem(PANE_ACCENT));
-    assert(canvas_colors && canvas_colors[RV_COLOR_ACCENT_TEXT] == 0xffc41e56 &&
-           canvas_colors[RV_COLOR_ACCENT_WASH] == 0xfff6dce4);
+    assert(canvas_colors && canvas_colors[RV_COLOR_ROLE_ACCENT_TEXT] == 0xffc41e56 &&
+           canvas_colors[RV_COLOR_ROLE_ACCENT_WASH] == 0xfff6dce4);
     latch_unload();
     look_unload();
 
@@ -4073,7 +4088,7 @@ static void look_contracts(void)
            !look_problem(PANE_DARK) && !look_problem(PANE_THEME) &&
            !strcmp(look_appearance_note(), "Theme only supports light mode"));
     latch_unload();
-    rv_setting_set_int(NULL, KEY_DARK,
+    rv_setting_int_set(NULL, KEY_DARK,
                        DARK_ON); /* the press, as the store sees it first */
     look_switch(id, 1, ACCENT_DEFAULT, PANE_DARK);
     assert(!look_state.active.dark && setting_ints[KEY_DARK] == DARK_OFF &&
@@ -4087,7 +4102,7 @@ static void look_contracts(void)
            setting_ints[KEY_DARK] == DARK_ON &&
            !strcmp(look_appearance_note(), "Theme only supports dark mode"));
     latch_unload();
-    rv_setting_set_int(NULL, KEY_DARK, DARK_OFF);
+    rv_setting_int_set(NULL, KEY_DARK, DARK_OFF);
     look_switch(id, 0, ACCENT_DEFAULT, PANE_DARK);
     assert(look_state.active.dark && setting_ints[KEY_DARK] == DARK_ON &&
            !look_problem(PANE_DARK) &&
@@ -4317,7 +4332,7 @@ static void waiting_contracts(void)
     set_dark(0);
     style_set_accent(ACCENT_DEFAULT);
     strcpy(theme_id_setting, "");
-    rv_setting_set_int(NULL, KEY_DARK, DARK_OFF);
+    rv_setting_int_set(NULL, KEY_DARK, DARK_OFF);
     setting_ints[KEY_ACCENT] = ACCENT_DEFAULT;
     setting_ints[KEY_AVAILABLE] = 1;
     unreadable = NULL;
@@ -4366,13 +4381,13 @@ static void waiting_contracts(void)
     latch_unload();
     /* Dark Mode back to Off and an accent while Dark Mode On waits: the
      * settings follow the dark look once it is on the screen. */
-    rv_setting_set_int(NULL, KEY_DARK, DARK_OFF);
+    rv_setting_int_set(NULL, KEY_DARK, DARK_OFF);
     look_switch(id, 0, ACCENT_DEFAULT, PANE_DARK);
     read_deliver(RV_OK);
     latch_unload();
-    rv_setting_set_int(NULL, KEY_DARK, DARK_ON);
+    rv_setting_int_set(NULL, KEY_DARK, DARK_ON);
     look_switch(id, 1, ACCENT_DEFAULT, PANE_DARK);
-    rv_setting_set_int(NULL, KEY_DARK, DARK_OFF);
+    rv_setting_int_set(NULL, KEY_DARK, DARK_OFF);
     look_switch(id, 0, ACCENT_DEFAULT, PANE_DARK);
     setting_ints[KEY_ACCENT] = ACCENT_FIRST;
     look_accent(ACCENT_FIRST);
@@ -4457,11 +4472,11 @@ static void dark_mode_contracts(void)
 {
     struct built light_only;
     char id[RVT_ID_BYTES];
-    rv_setting_set_int(NULL, KEY_DARK, DARK_ON);
+    rv_setting_int_set(NULL, KEY_DARK, DARK_ON);
     assert(dark_mode_wanted() && !dark_mode_auto());
-    rv_setting_set_int(NULL, KEY_DARK, DARK_OFF);
+    rv_setting_int_set(NULL, KEY_DARK, DARK_OFF);
     assert(!dark_mode_wanted());
-    rv_setting_set_int(NULL, KEY_DARK, DARK_AUTO);
+    rv_setting_int_set(NULL, KEY_DARK, DARK_AUTO);
     assert(dark_mode_auto() && dark_mode_wanted()); /* Berlin, 23:00 */
     clock_now[DateTime_hour] = 13;
     assert(!dark_mode_wanted());

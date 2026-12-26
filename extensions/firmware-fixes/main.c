@@ -56,9 +56,7 @@ static void bind(rv_extension_handle self, const struct fix *fix)
         fix->end(bound);
 }
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-};
+RV_DESCRIPTOR(extension);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "../album-artists/service.h"
-#include "../shared/legacy.h"
 #include "../shared/utf8.h"
 #include "columns.h"
 #include "native.h"
@@ -689,7 +688,7 @@ static void on_complete(struct track_session *object, const void *next)
 static uint32_t chosen_mask(void)
 {
     return playback_log_mask_from_setting(
-        (uint32_t)rv_setting_get_int(self, KEY_COLUMNS));
+        (uint32_t)rv_setting_int_get(self, KEY_COLUMNS));
 }
 
 static void load_order(void)
@@ -703,14 +702,14 @@ static void configure(void)
 {
     staging_sequence++;
     BARRIER();
-    staging.outputs = (uint8_t)(rv_setting_get_int(self, KEY_FORMAT) + 1);
-    staging.podcasts = (uint8_t)rv_setting_get_int(self, KEY_PODCASTS);
-    staging.audiobooks = (uint8_t)rv_setting_get_int(self, KEY_AUDIOBOOKS);
-    staging.csv = rv_setting_get_int(self, KEY_FILE_TYPE) == FILE_CSV;
+    staging.outputs = (uint8_t)(rv_setting_int_get(self, KEY_FORMAT) + 1);
+    staging.podcasts = (uint8_t)rv_setting_int_get(self, KEY_PODCASTS);
+    staging.audiobooks = (uint8_t)rv_setting_int_get(self, KEY_AUDIOBOOKS);
+    staging.csv = rv_setting_int_get(self, KEY_FILE_TYPE) == FILE_CSV;
     playback_log_layout_build(&staging.layout, chosen_mask(), order);
     BARRIER();
     staging_sequence++;
-    int on = rv_setting_get_int(self, KEY_ENABLED);
+    int on = rv_setting_int_get(self, KEY_ENABLED);
     if (on && !buffers)
         buffers = rv_alloc(self, sizeof *buffers);
     BARRIER();
@@ -776,7 +775,7 @@ static void import_config(int first_load)
     }
     store_int(KEY_FORMAT, RV_SETTING_TYPE_INT, config.format - 1);
     /* Asks the store to save the marker and the imported settings first. */
-    rv_setting_flush();
+    rv_setting_flush(self);
     /* The /Reprise file wins over the old path's, which goes with it. */
     for (unsigned i = 0; imported && i < 2; i++) {
         osos_path_init(&path, config_paths[i]);
@@ -788,13 +787,11 @@ static int settings_ready, loading;
 
 static void changed(uint16_t key)
 {
-    /* The writes of the migration and the import are read by this load. */
+    /* The writes of the import are read by this load. */
     if (loading)
         return;
     if (key == RV_SETTING_KEY_ALL) {
         loading = 1;
-        migrate_switch(self, !settings_ready, KEY_ENABLED, 0x474f4c50, 1, 1, 0,
-                       RV_SETTING_TYPE_BOOL);
         import_config(!settings_ready);
         loading = 0;
         load_order();
@@ -885,7 +882,7 @@ static int order_select(const struct rv_context *ctx, uint32_t index)
     return 0;
 }
 
-static void order_closed(const struct rv_context *ctx)
+static void order_released(const struct rv_context *ctx)
 {
     (void)ctx;
     picked = NO_ROW;
@@ -957,7 +954,7 @@ enum {
 static int row_available(const struct rv_context *ctx, uint32_t row)
 {
     (void)ctx;
-    int detailed = rv_setting_get_int(self, KEY_FORMAT) != FORMAT_SCROBBLER;
+    int detailed = rv_setting_int_get(self, KEY_FORMAT) != FORMAT_SCROBBLER;
     if (row == ROW_FILE_TYPE || row == ROW_COLUMNS)
         return detailed;
     if (row == ROW_ORDER) {
@@ -1027,7 +1024,7 @@ static const struct rv_screen screens[] = {
                          .list.available = row_available),
     RV_SCREEN_DYNAMIC_LIST("order", RV_TEXT(column_order), order_count, order_row,
                            .dynamic.select = order_select, .layout = RV_LAYOUT_FULL,
-                           RV_SCREEN_CONTEXT(order_menu), .closed = order_closed),
+                           RV_SCREEN_CONTEXT(order_menu), .released = order_released),
 };
 
 static const struct rv_menu_entry entries[] = {
@@ -1045,14 +1042,8 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_MediaPlayer_Notify_entry, on_notify),
     RV_HOOK_FILTER(RV_SITE_MediaPlayer_Event_entry, on_event),
 };
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_HOOKS(hooks),
-    RV_SETTINGS(settings),
-    .setting_changed = changed,
-    RV_SCREENS(screens),
-    RV_ENTRIES(entries),
-};
+RV_DESCRIPTOR(extension, RV_HOOKS(hooks), RV_SETTINGS(settings),
+              .setting_changed = changed, RV_SCREENS(screens), RV_ENTRIES(entries));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

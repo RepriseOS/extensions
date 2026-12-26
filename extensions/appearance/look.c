@@ -32,6 +32,8 @@ static int
 
 /* The canvas roles handed to the core. */
 static rv_color canvas_roles[RV_COLOR_ROLE_COUNT];
+/* What the pages extensions draw look like: the colours and the bar. */
+static struct rv_look pages = {.size = sizeof pages};
 
 const struct look *look_active(void)
 {
@@ -92,35 +94,49 @@ static void apply_roles(void)
 {
     uint8_t bar[3][4];
     if (!style_not_stock()) {
-        rv_ui_set_colors(self, NULL);
+        pages.colors = NULL;
+        rv_ui_look_set(self, &pages);
         return;
     }
-    canvas_roles[RV_COLOR_BACKGROUND] = argb(style_color(RVT_ROLE_BACKGROUND));
-    canvas_roles[RV_COLOR_TEXT] = argb(style_color(RVT_ROLE_TEXT));
-    canvas_roles[RV_COLOR_HIGHLIGHT] = argb(style_color(RVT_ROLE_SELECTION));
-    canvas_roles[RV_COLOR_HIGHLIGHT_TEXT] = argb(style_color(RVT_ROLE_ON_ACCENT));
-    canvas_roles[RV_COLOR_DIM] = argb(style_color(RVT_ROLE_DIM));
-    canvas_roles[RV_COLOR_PARAGRAPH] = argb(style_color(RVT_ROLE_PARAGRAPH));
-    canvas_roles[RV_COLOR_ACCENT_TEXT] = argb(style_color(RVT_ROLE_ACCENT_TEXT));
-    canvas_roles[RV_COLOR_FILL] = argb(style_color(RVT_ROLE_FILL));
-    canvas_roles[RV_COLOR_SEPARATOR] = argb(style_color(RVT_ROLE_SEPARATOR));
-    canvas_roles[RV_COLOR_ACCENT_WASH] = argb(style_color(RVT_ROLE_ACCENT_WASH));
+    canvas_roles[RV_COLOR_ROLE_BACKGROUND] = argb(style_color(RVT_ROLE_BACKGROUND));
+    canvas_roles[RV_COLOR_ROLE_TEXT] = argb(style_color(RVT_ROLE_TEXT));
+    canvas_roles[RV_COLOR_ROLE_HIGHLIGHT] = argb(style_color(RVT_ROLE_SELECTION));
+    canvas_roles[RV_COLOR_ROLE_HIGHLIGHT_TEXT] = argb(style_color(RVT_ROLE_ON_ACCENT));
+    canvas_roles[RV_COLOR_ROLE_DIM] = argb(style_color(RVT_ROLE_DIM));
+    canvas_roles[RV_COLOR_ROLE_PARAGRAPH] = argb(style_color(RVT_ROLE_PARAGRAPH));
+    canvas_roles[RV_COLOR_ROLE_ACCENT_TEXT] = argb(style_color(RVT_ROLE_ACCENT_TEXT));
+    canvas_roles[RV_COLOR_ROLE_FILL] = argb(style_color(RVT_ROLE_FILL));
+    canvas_roles[RV_COLOR_ROLE_SEPARATOR] = argb(style_color(RVT_ROLE_SEPARATOR));
+    canvas_roles[RV_COLOR_ROLE_ACCENT_WASH] = argb(style_color(RVT_ROLE_ACCENT_WASH));
     /* The bar the lists get: the look's stops, or the stock ones when the
      * stock bar stays. The RAM renderer draws no bottom line. */
     if (style_selection_bar(bar)) {
-        canvas_roles[RV_COLOR_SELECTION_TOP_LINE] = argb(bar[2]);
-        canvas_roles[RV_COLOR_SELECTION_START] = argb(bar[0]);
-        canvas_roles[RV_COLOR_SELECTION_END] =
-            canvas_roles[RV_COLOR_SELECTION_BOTTOM_LINE] = argb(bar[1]);
+        canvas_roles[RV_COLOR_ROLE_SELECTION_TOP_LINE] = argb(bar[2]);
+        canvas_roles[RV_COLOR_ROLE_SELECTION_START] = argb(bar[0]);
+        canvas_roles[RV_COLOR_ROLE_SELECTION_END] =
+            canvas_roles[RV_COLOR_ROLE_SELECTION_BOTTOM_LINE] = argb(bar[1]);
     } else {
-        canvas_roles[RV_COLOR_SELECTION_TOP_LINE] = OPAQUE | SelectionBarColor_TopLine;
-        canvas_roles[RV_COLOR_SELECTION_START] =
+        canvas_roles[RV_COLOR_ROLE_SELECTION_TOP_LINE] =
+            OPAQUE | SelectionBarColor_TopLine;
+        canvas_roles[RV_COLOR_ROLE_SELECTION_START] =
             OPAQUE | SelectionBarColor_GradientStart;
-        canvas_roles[RV_COLOR_SELECTION_END] = OPAQUE | SelectionBarColor_GradientEnd;
-        canvas_roles[RV_COLOR_SELECTION_BOTTOM_LINE] =
+        canvas_roles[RV_COLOR_ROLE_SELECTION_END] =
+            OPAQUE | SelectionBarColor_GradientEnd;
+        canvas_roles[RV_COLOR_ROLE_SELECTION_BOTTOM_LINE] =
             OPAQUE | SelectionBarColor_BottomLine;
     }
-    rv_ui_set_colors(self, canvas_roles);
+    pages.colors = canvas_roles;
+    rv_ui_look_set(self, &pages);
+}
+
+int look_bar_set(uint8_t radius, uint8_t margin)
+{
+    pages.radius = radius;
+    pages.margin = margin;
+    int result = rv_ui_look_set(self, &pages);
+    if (result != RV_OK)
+        pages.radius = 0;
+    return result;
 }
 
 static uint32_t theme_setting(char id[RVT_ID_BYTES])
@@ -134,7 +150,7 @@ static uint32_t theme_setting(char id[RVT_ID_BYTES])
 static void settings_write_back(int asked)
 {
     char id[RVT_ID_BYTES];
-    int32_t stored = rv_setting_get_int(self, KEY_DARK);
+    int32_t stored = rv_setting_int_get(self, KEY_DARK);
     busy = 1;
     theme_setting(id);
     if (!standing_in && memcmp(id, look_state.active.id, RVT_ID_BYTES))
@@ -142,10 +158,9 @@ static void settings_write_back(int asked)
                            look_state.active.id,
                            (uint32_t)strlen(look_state.active.id));
     if ((stored == DARK_AUTO ? asked : stored == DARK_ON) != look_state.active.dark)
-        rv_setting_set_int(self, KEY_DARK,
-                             look_state.active.dark ? DARK_ON : DARK_OFF);
-    if ((unsigned)rv_setting_get_int(self, KEY_ACCENT) != look_state.active.accent)
-        rv_setting_set_int(self, KEY_ACCENT, (int32_t)look_state.active.accent);
+        rv_setting_int_set(self, KEY_DARK, look_state.active.dark ? DARK_ON : DARK_OFF);
+    if ((unsigned)rv_setting_int_get(self, KEY_ACCENT) != look_state.active.accent)
+        rv_setting_int_set(self, KEY_ACCENT, (int32_t)look_state.active.accent);
     busy = 0;
 }
 
@@ -176,7 +191,7 @@ static void font_retry(void *arg)
 static void font_later(void)
 {
     if (!font_timer)
-        font_timer = rv_timer_start(self, FONT_POLL_MS, 0, font_retry, NULL);
+        font_timer = rv_timer_start(self, FONT_POLL_MS, font_retry, NULL);
     font_failed = !font_timer;
 }
 
@@ -218,7 +233,7 @@ static void finish(enum switch_result result, int asked, int accent,
     if (result == SWITCH_RESTORE_FAILED) {
         theming_off = 1;
         busy = 1;
-        rv_setting_set_int(self, KEY_AVAILABLE, 0);
+        rv_setting_int_set(self, KEY_AVAILABLE, 0);
         busy = 0;
     }
     if (!accent && font_due())
@@ -403,8 +418,8 @@ void look_switch_at_load(const char *id, int dark, unsigned accent)
 
 void look_select(const char *id)
 {
-    look_switch(id, dark_mode_wanted(),
-                (unsigned)rv_setting_get_int(self, KEY_ACCENT), PANE_THEME);
+    look_switch(id, dark_mode_wanted(), (unsigned)rv_setting_int_get(self, KEY_ACCENT),
+                PANE_THEME);
 }
 
 void look_accent(unsigned accent)
@@ -485,6 +500,7 @@ void look_unload(void)
     latch_unload();
     render_bind(0);
     selection_bar_restore();
-    rv_ui_set_colors(self, NULL);
+    pages.colors = NULL;
+    rv_ui_look_set(self, &pages);
     rv_ui_redraw(self);
 }

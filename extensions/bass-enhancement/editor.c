@@ -45,7 +45,7 @@ static struct {
 
 static int strength(void)
 {
-    return rv_clamp(rv_setting_get_int(self, KEY_STRENGTH), BASS_OFF, BASS_100);
+    return rv_clamp(rv_setting_int_get(self, KEY_STRENGTH), BASS_OFF, BASS_100);
 }
 
 /* The chosen strength's curve with its precut, drawn for 44.1 kHz, the rate
@@ -71,7 +71,7 @@ static void draw_plot(const struct rv_canvas *c, const struct rv_plot *plot)
     rv_plot_ticks(c, plot, ticks, 4, plot->bottom + TICK_GAP, TICK_HEIGHT);
     rv_plot_grid(c, plot, scale, 4);
     rv_canvas_header(c, rv_text(self, RV_TEXT(response)), NULL, 0);
-    rv_plot_curve(c, plot, editor.curve, 2, RV_CANVAS_ACCENT);
+    rv_plot_curve(c, plot, editor.curve, 2, RV_CANVAS_COLOR_ACCENT);
 }
 
 /* Strength edits; the precut beside it only reads, muted, so the level under
@@ -83,7 +83,8 @@ static void draw_fields(const struct rv_canvas *c, int height)
     char precut[PRECUT_BYTES];
     rv_format_tenths(precut, sizeof precut, -(int)editor.precut, 0, " dB");
     const char *values[] = {strength_label(self, (uint32_t)strength()), precut};
-    uint8_t states[] = {RV_CELL_EDITING, RV_CELL_IDLE | RV_CELL_MUTED};
+    uint8_t states[] = {RV_CELL_STATE_EDITING,
+                        RV_CELL_STATE_IDLE | RV_CELL_STATE_MUTED};
     rv_canvas_fields(c, height - FIELD_HEIGHT, FIELD_HEIGHT, titles, values, states, 2);
 }
 
@@ -102,7 +103,7 @@ static void set_strength(int next)
 {
     if (next == strength())
         return;
-    rv_setting_set_int(self, KEY_STRENGTH, next);
+    rv_setting_int_set(self, KEY_STRENGTH, next);
     compute_curve();
 }
 
@@ -110,14 +111,14 @@ static int input(const struct rv_context *ctx, const struct rv_input *input)
 {
     (void)ctx;
     switch (rv_editor_input(&editor.input, input)) {
-    case RV_EDITOR_IGNORED:
+    case RV_EDITOR_EVENT_IGNORED:
         return 0;
-    case RV_EDITOR_CONSUMED:
+    case RV_EDITOR_EVENT_CONSUMED:
         return 1;
-    case RV_EDITOR_WHEEL:
+    case RV_EDITOR_EVENT_WHEEL:
         set_strength(rv_canvas_step(strength(), input->delta, BASS_100));
         break;
-    case RV_EDITOR_RESET:
+    case RV_EDITOR_EVENT_RESET:
         set_strength(STRENGTH_DEFAULT);
         break;
     default:
@@ -140,10 +141,7 @@ static const struct rv_screen screens[] = {
                      .transition = RV_TRANSITION_FROM_PANE, .opened = opened),
 };
 
-static const struct rv_descriptor module = {
-    .size = sizeof module,
-    RV_SCREENS(screens),
-};
+RV_DESCRIPTOR(module, RV_SCREENS(screens));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

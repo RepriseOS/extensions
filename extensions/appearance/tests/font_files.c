@@ -215,13 +215,25 @@ int rv_ui_post(rv_extension_handle s, void (*cb)(void *), void *arg)
     return RV_OK;
 }
 
-struct rv_timer *rv_timer_start(rv_extension_handle s, uint32_t ms, int repeat,
-                                void (*cb)(void *), void *arg)
+static struct rv_timer *test_timer_start(rv_extension_handle s, uint32_t ms, int repeat,
+                                         void (*cb)(void *), void *arg)
 {
     (void)s, (void)arg;
     assert(ms == FALLBACK_IDLE_MS && !repeat && !timed);
     timed = cb;
     return (struct rv_timer *)&timed;
+}
+
+struct rv_timer *rv_timer_start(rv_extension_handle s, uint32_t ms,
+                                void (*callback)(void *arg), void *arg)
+{
+    return test_timer_start(s, ms, 0, callback, arg);
+}
+
+struct rv_timer *rv_timer_repeat(rv_extension_handle s, uint32_t ms,
+                                 void (*callback)(void *arg), void *arg)
+{
+    return test_timer_start(s, ms, 1, callback, arg);
 }
 
 static void run(void (**callback)(void *))
@@ -258,7 +270,7 @@ void rv_file_close(rv_extension_handle s, struct rv_file *f)
     files_open--;
 }
 
-int32_t rv_setting_get_int(rv_extension_handle s, uint16_t key)
+int32_t rv_setting_int_get(rv_extension_handle s, uint16_t key)
 {
     (void)s, (void)key;
     return font_setting;
@@ -291,7 +303,7 @@ int rv_content_open(rv_extension_handle s, const char *path, struct rv_file **fi
     return RV_NOT_FOUND;
 }
 
-int rv_setting_set_int(rv_extension_handle s, uint16_t key, int32_t value)
+int rv_setting_int_set(rv_extension_handle s, uint16_t key, int32_t value)
 {
     (void)s, (void)key;
     font_setting = value;
@@ -506,11 +518,11 @@ static void folder_contracts(void)
     font_setting = FONT_HELVETICA;
     fonts_chosen();
     assert(!strcmp(source("test"), "") && !fonts_available(NULL, FONT_OWN));
-    rv_setting_set_int(self, KEY_FONT, FONT_FOUND + 1);
+    rv_setting_int_set(self, KEY_FONT, FONT_FOUND + 1);
     assert(font_setting == FONT_HELVETICA && !own_chosen);
-    rv_setting_set_int(self, KEY_FONT, FONT_FOUND);
+    rv_setting_int_set(self, KEY_FONT, FONT_FOUND);
     assert(font_setting == FONT_OWN && !strcmp(source("test"), "/own.ttf/"));
-    rv_setting_set_int(self, KEY_FONT, FONT_FOUND + 1);
+    rv_setting_int_set(self, KEY_FONT, FONT_FOUND + 1);
     assert(font_setting == FONT_OWN && own_chosen);
     assert(!fonts_label(NULL, FONT_HELVETICA) &&
            !strcmp(fonts_label(NULL, FONT_OWN), "Own"));
@@ -524,8 +536,8 @@ static void folder_contracts(void)
     own_chosen = 0;
     fonts_chosen();
     assert(font_setting == FONT_THEME);
-    rv_setting_set_int(self, KEY_FONT, FONT_FOUND);
-    rv_setting_set_int(self, KEY_FONT, FONT_THEME);
+    rv_setting_int_set(self, KEY_FONT, FONT_FOUND);
+    rv_setting_int_set(self, KEY_FONT, FONT_THEME);
     assert(font_setting == FONT_THEME && !own_chosen &&
            !strcmp(source("test"), "test"));
     fonts_use("test");

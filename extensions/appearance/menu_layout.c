@@ -135,11 +135,11 @@ static void layout_changes(uint32_t screen, uint32_t layout)
     shown_screen = screen;
     shown_layout = layout;
     if (widening) {
-        rv_timer_cancel(self, &widening);
+        rv_timer_stop(self, &widening);
         settle();
     }
     if (widens)
-        widening = rv_timer_start(self, SETTLE_MS, 0, widened, NULL);
+        widening = rv_timer_start(self, SETTLE_MS, widened, NULL);
 }
 
 static uint32_t full_width_layout(uint32_t id)
@@ -281,7 +281,7 @@ static void unhook(unsigned hooks)
     hooked = 0;
     while (hooks--)
         rv_hook_unbind(self, &layout_hooks[hooks]);
-    rv_timer_cancel(self, &widening);
+    rv_timer_stop(self, &widening);
     for (int i = 0; i < PANES; i++)
         if (parked[i].view)
             park(parked[i].view, 0);

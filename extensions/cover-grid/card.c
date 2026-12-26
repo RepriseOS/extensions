@@ -99,14 +99,14 @@ static void invalidate(int x, int y, int width, int height)
 
 static void stop_marquee(void)
 {
-    rv_timer_cancel(card.self, &card.marquee_timer);
+    rv_timer_stop(card.self, &card.marquee_timer);
     card.marquee_offset = 0;
     card.marquee_hold = MARQUEE_HOLD_TICKS;
 }
 
 static void stop_scrollbar(void)
 {
-    rv_timer_cancel(card.self, &card.scrollbar_timer);
+    rv_timer_stop(card.self, &card.scrollbar_timer);
     card.scrollbar_ms = SCROLLBAR_HOLD_MS + SCROLLBAR_FADE_MS;
 }
 
@@ -130,7 +130,7 @@ static void show_scrollbar(void)
     card.scrollbar_ms = 0;
     if (card.tracks > CARD_ROWS && !card.scrollbar_timer)
         card.scrollbar_timer =
-            rv_timer_start(card.self, SCROLLBAR_TICK_MS, 1, scrollbar_tick, NULL);
+            rv_timer_repeat(card.self, SCROLLBAR_TICK_MS, scrollbar_tick, NULL);
 }
 
 /* The grid's dimming. */
@@ -204,9 +204,9 @@ static void read_track(int index, char *time, uint32_t time_bytes)
     struct NativeString *string = (struct NativeString *)text;
     card.long_index = index;
     card.long_title[0] = 0;
-    rv_model_item(card.model, index, rv_media_item(item));
-    if (rv_item_valid(item)) {
-        const char *title = rv_item_text(item, MediaItem_title_method, string);
+    rv_media_model_item(card.model, index, rv_media_item(item));
+    if (rv_media_item_valid(item)) {
+        const char *title = rv_media_item_text(item, MediaItem_title_method, string);
         rv_copy_utf8(card.long_title, sizeof card.long_title, title);
         NativeString_Destroy(string);
         if (time)
@@ -303,7 +303,7 @@ static void start(int direction)
 {
     card.direction = (int8_t)direction;
     stop_marquee();
-    rv_timer_cancel(card.self, &card.scrollbar_timer);
+    rv_timer_stop(card.self, &card.scrollbar_timer);
     if (direction > 0)
         card.scrollbar_ms = 0;
     if (!card.cover) {
@@ -537,13 +537,13 @@ static void draw_title(const struct rv_rect *clip, const struct track *row, int 
     }
     if (!card.marquee_timer && !card.covered && !card.direction)
         card.marquee_timer =
-            rv_timer_start(card.self, MARQUEE_TICK_MS, 1, marquee_tick, NULL);
+            rv_timer_repeat(card.self, MARQUEE_TICK_MS, marquee_tick, NULL);
 }
 
 static rv_color row_color(int index, rv_color background)
 {
     return index & 1 ? background
-                     : rv_gfx_mix(background, rv_gfx_color(RV_COLOR_TEXT), STRIPE);
+                     : rv_gfx_mix(background, rv_gfx_color(RV_COLOR_ROLE_TEXT), STRIPE);
 }
 
 static void draw_row(const struct rv_rect *clip, int index, int x, int y,
@@ -557,11 +557,12 @@ static void draw_row(const struct rv_rect *clip, int index, int x, int y,
     int selected = index == card.selected;
     if (selected) {
         struct rv_rect bar = {(int16_t)x, (int16_t)y, CARD_WIDTH, CARD_ROW};
-        rv_gfx_bar(&bar);
+        rv_gfx_bar(&bar, 0);
     } else {
         fill(x, y, CARD_WIDTH, CARD_ROW, row_color(index, background));
     }
-    rv_color color = rv_gfx_color(selected ? RV_COLOR_HIGHLIGHT_TEXT : RV_COLOR_TEXT);
+    rv_color color =
+        rv_gfx_color(selected ? RV_COLOR_ROLE_HIGHLIGHT_TEXT : RV_COLOR_ROLE_TEXT);
     int right =
         x + CARD_WIDTH - INSET - (card.tracks > CARD_ROWS ? SCROLLBAR_WIDTH : 0);
     draw_title(clip, row, x + INSET, y + ROW_TEXT_Y, color, selected);
@@ -619,7 +620,7 @@ void card_prepare(const struct rv_rect *clip)
               rv_alloc(card.self, CARD_WIDTH * CARD_HEIGHT * sizeof *card.page)))
         return;
     struct rv_rect rect = {(int16_t)b.x, (int16_t)b.y, CARD_WIDTH, CARD_HEIGHT};
-    rv_color background = rv_gfx_color(RV_COLOR_BACKGROUND);
+    rv_color background = rv_gfx_color(RV_COLOR_ROLE_BACKGROUND);
     draw_tracks(clip, b.x, b.y, background);
     if (!rv_gfx_read(&rect, card.page))
         free_page();
@@ -634,11 +635,11 @@ static void draw_card(const struct rv_rect *clip)
         return;
     if (e)
         frame(b.x - e, b.y - e, b.width + 2 * e, b.height + 2 * e, e,
-              rv_gfx_color(RV_COLOR_HIGHLIGHT));
+              rv_gfx_color(RV_COLOR_ROLE_HIGHLIGHT));
     if (card.direction)
         draw_art(clip, &b);
     else
-        draw_tracks(clip, b.x, b.y, rv_gfx_color(RV_COLOR_BACKGROUND));
+        draw_tracks(clip, b.x, b.y, rv_gfx_color(RV_COLOR_ROLE_BACKGROUND));
 }
 
 void card_draw(const struct rv_rect *clip)
@@ -661,11 +662,11 @@ static void invalidate_row(int index)
 
 enum card_result card_input(const struct rv_input *in)
 {
-    int button = in->kind != RV_INPUT_WHEEL && in->kind != RV_INPUT_HOLD;
+    int button = in->kind != RV_INPUT_KIND_WHEEL && in->kind != RV_INPUT_KIND_HOLD;
     int center = in->button == RV_BUTTON_CENTER, menu = in->button == RV_BUTTON_MENU;
     if (button && !center && !menu)
         return CARD_IGNORED;
-    if (in->kind == RV_INPUT_PRESS && menu) {
+    if (in->kind == RV_INPUT_KIND_PRESS && menu) {
         /* Turns an opening card around, and lets a closing one go on. */
         if (card.direction >= 0) {
             /* The cover may have loaded since the card opened. */
@@ -675,11 +676,11 @@ enum card_result card_input(const struct rv_input *in)
         }
         return CARD_CONSUMED;
     }
-    if (center && in->kind == RV_INPUT_PRESS)
+    if (center && in->kind == RV_INPUT_KIND_PRESS)
         card.pressed = !card.direction;
     if (card.direction)
         return CARD_CONSUMED;
-    if (in->kind == RV_INPUT_WHEEL) {
+    if (in->kind == RV_INPUT_KIND_WHEEL) {
         int next = rv_canvas_step(card.selected, in->delta, card.tracks - 1);
         if (next == card.selected)
             return CARD_CONSUMED;
@@ -698,9 +699,9 @@ enum card_result card_input(const struct rv_input *in)
         return CARD_CONSUMED;
     }
     if (center && card.pressed &&
-        (in->kind == RV_INPUT_RELEASE || in->kind == RV_INPUT_LONG_PRESS)) {
+        (in->kind == RV_INPUT_KIND_RELEASE || in->kind == RV_INPUT_KIND_LONG_PRESS)) {
         card.pressed = 0; /* one press plays or opens the menu */
-        return in->kind == RV_INPUT_RELEASE ? CARD_PLAY : CARD_MENU;
+        return in->kind == RV_INPUT_KIND_RELEASE ? CARD_PLAY : CARD_MENU;
     }
     return CARD_CONSUMED;
 }

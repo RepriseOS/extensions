@@ -17,6 +17,7 @@
 #include "list_rows.h"
 #include "corner.h"
 #include "ext.h"
+#include "look.h"
 #include "osos-2.0.5.h"
 #include "picture_row.h"
 #include "rv_libc.h"
@@ -734,8 +735,7 @@ static void shape(int radius, int pictures)
     if (radius == bar_radius && pictures == picture_radius)
         return;
     /* Square while another extension holds the shape. */
-    if (!bind(radius != 0) ||
-        rv_ui_set_selection_shape(self, (uint8_t)radius, SIDE_GAP) != RV_OK) {
+    if (!bind(radius != 0) || look_bar_set((uint8_t)radius, SIDE_GAP) != RV_OK) {
         bind(0);
         radius = pictures = 0;
     }

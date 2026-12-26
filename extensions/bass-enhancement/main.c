@@ -32,7 +32,7 @@ static const struct rv_setting settings[] = {
  * the pump task. */
 static void publish(void)
 {
-    unsigned int strength = (unsigned int)rv_setting_get_int(self, KEY_STRENGTH);
+    unsigned int strength = (unsigned int)rv_setting_int_get(self, KEY_STRENGTH);
     struct bank_set set = {.on = strength != BASS_OFF};
     for (unsigned int b = 0; b < BANKS; b++) {
         unsigned int precut;
@@ -73,13 +73,8 @@ static const struct rv_menu_entry entries[] = {
                   .host_after = "sound-check"),
 };
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_HOOKS(hooks),
-    RV_SETTINGS(settings),
-    .setting_changed = setting_changed,
-    RV_ENTRIES(entries),
-};
+RV_DESCRIPTOR(extension, RV_HOOKS(hooks), RV_SETTINGS(settings),
+              .setting_changed = setting_changed, RV_ENTRIES(entries));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

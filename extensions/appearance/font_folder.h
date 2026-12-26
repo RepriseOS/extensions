@@ -45,7 +45,7 @@ int font_family_read(struct rv_file *file, uint32_t offset, uint8_t *buffer, cha
  * refreshes the screen, and closed. A closed screen reads its rows once more as
  * it slides out: the list goes a while after. */
 void font_folder_opened(const struct rv_context *ctx);
-void font_folder_closed(const struct rv_context *ctx);
+void font_folder_released(const struct rv_context *ctx);
 /* The list goes now: the files may have changed. */
 void font_folder_drop(void);
 

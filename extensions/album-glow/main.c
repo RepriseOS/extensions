@@ -249,9 +249,9 @@ static const struct rv_setting settings[] = {
 static void setting_changed(uint16_t key)
 {
     (void)key;
-    only_dark = rv_setting_get_int(self, KEY_ONLY_DARK);
-    follow_settings(rv_setting_get_int(self, KEY_NOW_PLAYING),
-                    rv_setting_get_int(self, KEY_COVER_FLOW));
+    only_dark = rv_setting_int_get(self, KEY_ONLY_DARK);
+    follow_settings(rv_setting_int_get(self, KEY_NOW_PLAYING),
+                    rv_setting_int_get(self, KEY_COVER_FLOW));
 }
 
 static const struct rv_row rows[] = {
@@ -284,14 +284,9 @@ static void unload(void)
     follow_settings(0, 0);
 }
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_SETTINGS(settings),
-    .unload = unload,
-    .setting_changed = setting_changed,
-    RV_SCREENS(screens),
-    RV_ENTRIES(entries),
-};
+RV_DESCRIPTOR(extension, RV_SETTINGS(settings), .unload = unload,
+              .setting_changed = setting_changed, RV_SCREENS(screens),
+              RV_ENTRIES(entries));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

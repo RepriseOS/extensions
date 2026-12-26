@@ -140,10 +140,7 @@ static void run(enum rv_library_load reason)
 
 static const struct rv_library_work work = {run};
 
-static const struct rv_descriptor module = {
-    .size = sizeof module,
-    .service = &work,
-};
+RV_DESCRIPTOR(module, .service = &work);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

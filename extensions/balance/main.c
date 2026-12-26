@@ -27,7 +27,7 @@ static const struct rv_setting settings[] = {
 static void setting_changed(uint16_t key)
 {
     (void)key;
-    balance_publish((unsigned int)rv_setting_get_int(self, KEY_BALANCE));
+    balance_publish((unsigned int)rv_setting_int_get(self, KEY_BALANCE));
 }
 
 /* The processed output before Apple submits it: (samples, frames, context).
@@ -55,13 +55,8 @@ static const struct rv_menu_entry entries[] = {
                   .host_after = "volume-limit"),
 };
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_HOOKS(hooks),
-    RV_SETTINGS(settings),
-    .setting_changed = setting_changed,
-    RV_ENTRIES(entries),
-};
+RV_DESCRIPTOR(extension, RV_HOOKS(hooks), RV_SETTINGS(settings),
+              .setting_changed = setting_changed, RV_ENTRIES(entries));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

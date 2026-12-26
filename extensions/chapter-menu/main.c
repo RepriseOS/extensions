@@ -9,37 +9,43 @@
 #include "rv_ui.h"
 #include <stddef.h>
 
+/* NULL when nothing plays. */
+static const void *item_of(const struct rv_context *ctx)
+{
+    return ctx->selection ? ctx->selection->item : NULL;
+}
+
 static int has_chapters(const struct rv_context *ctx)
 {
-    return chapters_count(ctx->item) != 0;
+    return chapters_count(item_of(ctx)) != 0;
 }
 
 static uint32_t count(const struct rv_context *ctx)
 {
-    return chapters_count(ctx->item);
+    return chapters_count(item_of(ctx));
 }
 
 static const char *row(const struct rv_context *ctx, uint32_t index,
                        const char **detail)
 {
-    return chapters_row(ctx->item, index, detail);
+    return chapters_row(item_of(ctx), index, detail);
 }
 
 static int select(const struct rv_context *ctx, uint32_t index)
 {
     if (ctx->list)
-        chapters_play(ctx->list, ctx->row, ctx->item, index);
+        chapters_play(ctx->list, ctx->row, item_of(ctx), index);
     else
-        chapters_seek(ctx->item, index);
+        chapters_seek(item_of(ctx), index);
     return 1;
 }
 
 static uint32_t initial(const struct rv_context *ctx)
 {
-    return ctx->list ? 0 : chapters_current(ctx->item);
+    return ctx->list ? 0 : chapters_current(item_of(ctx));
 }
 
-static void closed(const struct rv_context *ctx)
+static void released(const struct rv_context *ctx)
 {
     (void)ctx;
     chapters_release();
@@ -49,7 +55,7 @@ static const struct rv_screen screens[] = {
     RV_SCREEN_DYNAMIC_LIST("chapters", RV_TEXT(chapters), count, row,
                            .dynamic.select = select, .layout = RV_LAYOUT_FULL,
                            .dynamic.detail = RV_DETAIL_BESIDE,
-                           .dynamic.initial = initial, .closed = closed),
+                           .dynamic.initial = initial, .released = released),
 };
 
 /* The context menus of an item that can have chapters. */
@@ -63,11 +69,7 @@ static const struct rv_menu_entry entries[] = {
                    .available = has_chapters),
 };
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_SCREENS(screens),
-    RV_ENTRIES(entries),
-};
+RV_DESCRIPTOR(extension, RV_SCREENS(screens), RV_ENTRIES(entries));
 
 rv_extension_handle self;
 

@@ -454,13 +454,8 @@ static const struct rv_menu_entry entries[] = {
         .pane = RV_PANE(.caption_text = apps_caption, .bitmap = RV_BITMAP("apps"))),
 };
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_HOOKS(hooks),
-    RV_SCREENS(screens),
-    RV_ENTRIES(entries),
-    .unload = unload,
-};
+RV_DESCRIPTOR(extension, RV_HOOKS(hooks), RV_SCREENS(screens), RV_ENTRIES(entries),
+              .unload = unload);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

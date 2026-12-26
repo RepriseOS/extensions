@@ -182,11 +182,7 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_SysInfo_AIFFMaximumBitDepth_call, on_bits),
 };
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_HOOKS(hooks),
-    .unload = unload,
-};
+RV_DESCRIPTOR(extension, RV_HOOKS(hooks), .unload = unload);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

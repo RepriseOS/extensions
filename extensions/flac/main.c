@@ -44,11 +44,7 @@ static void unload(void)
     dma = (struct flac_dma){0};
 }
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    .service = &dma,
-    .unload = unload,
-};
+RV_DESCRIPTOR(extension, .service = &dma, .unload = unload);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

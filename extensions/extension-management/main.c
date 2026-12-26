@@ -17,9 +17,7 @@ static const char *installed(const struct rv_context *ctx)
     (void)ctx;
     static char caption[32];
     char number[16];
-    if (!reprise_extension_count)
-        return "";
-    rv_format_number(number, sizeof number, (reprise_extension_count)());
+    rv_format_number(number, sizeof number, reprise_extension_count());
     rv_format(caption, sizeof caption, rv_text(self, RV_TEXT(installed)), number);
     return caption;
 }
@@ -31,10 +29,7 @@ static const struct rv_menu_entry entries[] = {
         .pane = RV_PANE(.caption_text = installed, .bitmap = RV_BITMAP("extensions"))),
 };
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_ENTRIES(entries),
-};
+RV_DESCRIPTOR(extension, RV_ENTRIES(entries));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

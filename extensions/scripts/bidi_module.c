@@ -22,7 +22,7 @@ void bidi_free(void *block)
 static const struct bidi_service service = {bidi_visual, bidi_starts_rtl,
                                             bidi_skip_cluster};
 
-static const struct rv_descriptor module = {.size = sizeof module, .service = &service};
+RV_DESCRIPTOR(module, .service = &service);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

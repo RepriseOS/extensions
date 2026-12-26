@@ -51,7 +51,7 @@ static void discard(struct tile **link)
 void emoji_mode(rv_extension_handle owner, int mode)
 {
     self = owner;
-    rv_timer_cancel(self, &timer);
+    rv_timer_stop(self, &timer);
     speculative = 0;
     while (head)
         discard(&head);
@@ -183,7 +183,7 @@ static struct tile *request(const uint8_t *key, unsigned n, int prefetch)
         (t->state == DEFERRED && distance < CACHE))
         t->state = PENDING;
     if ((t->state == PENDING || t->state == PREFETCH) && !timer) {
-        timer = rv_timer_start(self, 1, 0, fill, NULL);
+        timer = rv_timer_start(self, 1, fill, NULL);
         if (!timer) {
             discard(insert);
             return NULL;

@@ -10,7 +10,6 @@
 #include "engine.h"
 #include "presets.h"
 #include "osos-2.0.5.h"
-#include "reprise.h"
 #include "rv_libc.h"
 #include "rv_menus.h"
 #include "rv_sites.h"
@@ -97,36 +96,10 @@ static void save(void)
 static const struct eq_link link = {values, defaults, change,
                                     set,    save,     eq_custom_response};
 
-/* The Custom EQ record of the earlier core: the EQ_VALUES choices as words in
- * the slot order of shared.h, then a layout word from the Auto precut on. */
-enum { LEGACY_KEY = 0x20514543 /* "CEQ " */, LEGACY_LAYOUT_AUTO_PRECUT = 1 };
-
-/* Only the first start imports the old core's Custom EQ record. Whatever it
- * holds, KEY_VALUES is written, so a later boot cannot import it; on a core
- * without the reprise library nothing is imported. The row flag takes its
- * first value from Apple's EQ preference: Custom was the preset selected
- * when that is the row after Apple's last. */
-static void import_legacy(void)
+/* The row flag takes its first value from Apple's EQ preference: Custom is the
+ * preset selected when that is the row after Apple's last. */
+static void first_shown(void)
 {
-    uint8_t stored[EQ_VALUES];
-    if (reprise_legacy_preference &&
-        rv_setting_read(self, KEY_VALUES, stored, sizeof stored) != sizeof stored) {
-        uint32_t record[EQ_VALUES + 1];
-        uint32_t bytes = (reprise_legacy_preference)(LEGACY_KEY, record, sizeof record);
-        int usable = bytes == sizeof record || bytes == sizeof record - 4;
-        /* Auto took precut choice 0; earlier layouts start at 0 dB. */
-        if (usable &&
-            (bytes < sizeof record || record[EQ_VALUES] < LEGACY_LAYOUT_AUTO_PRECUT)) {
-            usable = record[EQ_PRECUT] < eq_choices[EQ_PRECUT] - 1u;
-            record[EQ_PRECUT]++;
-        }
-        for (unsigned int i = 0; usable && i < EQ_VALUES; i++) {
-            usable = record[i] <= 0xff;
-            stored[i] = (uint8_t)record[i];
-        }
-        rv_setting_write(self, KEY_VALUES, RV_SETTING_TYPE_BLOB,
-                           usable && valid(stored) ? stored : defaults, EQ_VALUES);
-    }
     int32_t shown;
     void *preferences = PreferencesService_Get();
     if (preferences && rv_setting_read(self, KEY_CUSTOM_SHOWN, &shown,
@@ -153,8 +126,8 @@ static uint32_t eq_apply(uintptr_t player, uint32_t settings_id, const void *nex
 {
     uint32_t result = rv_hook_next(next, player, settings_id, 0, 0, 0, 0);
     int custom = MediaPlayer_GetEQSettingsId((void *)player) == EQ_CUSTOM_SETTINGS_ID;
-    if (rv_setting_get_int(self, KEY_CUSTOM_SHOWN) != custom)
-        rv_setting_set_int(self, KEY_CUSTOM_SHOWN, custom);
+    if (rv_setting_int_get(self, KEY_CUSTOM_SHOWN) != custom)
+        rv_setting_int_set(self, KEY_CUSTOM_SHOWN, custom);
     return result;
 }
 
@@ -208,14 +181,8 @@ static const struct rv_menu_entry entries[] = {
                   .host_screen = "sound", .host_after = "eq"),
 };
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_HOOKS(hooks),
-    RV_SETTINGS(settings),
-    .unload = unload,
-    .setting_changed = setting_changed,
-    RV_ENTRIES(entries),
-};
+RV_DESCRIPTOR(extension, RV_HOOKS(hooks), RV_SETTINGS(settings), .unload = unload,
+              .setting_changed = setting_changed, RV_ENTRIES(entries));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
@@ -224,7 +191,7 @@ const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
     if (!name)
         return NULL;
     eq_presets_start(name);
-    import_legacy();
+    first_shown();
     load();
     return &extension;
 }
