@@ -71,8 +71,6 @@ If a file doesn't work, the list shows its file name and "Can't Use This Font". 
 
 If you delete the files of the font you use, the iPod shows Helvetica and "Font unavailable". Copy them back to get the font back.
 
-Fonts from a folder are based on [RevisionOS Appearance](https://github.com/aurelian-th/ipod-things/tree/30bf79b/source/firmware/extensions/appearance) by 0xAu.
-
 ## Auto
 
 Auto turns dark at sunset and light at sunrise in the city set under Settings > Date & Time > Time Zone. Without a time zone, Auto stays light and says "Set a Time Zone". With a theme that has one appearance, Auto shows that appearance.
