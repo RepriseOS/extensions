@@ -10,7 +10,7 @@ The grid shows four columns, two full rows and part of a third. The selected cov
 | Select | opens the album |
 | Menu | leaves the grid |
 
-An album opens as a card. Its cover grows out of the grid. It then fades to the track list. The grid stays dimmed around the card. The playing track has a speaker mark. A long title scrolls while its track is selected.
+An album opens as a card. Its cover grows out of the grid. It then fades to the track list. The list reaches the bottom of the screen. The grid stays dimmed around the card. The playing track has a speaker mark. A long title scrolls while its track is selected.
 
 | Action in the card | Result |
 |---|---|
@@ -24,5 +24,5 @@ Colours follow the theme.
 | | |
 |---|---|
 | Default | off |
-| Memory | image, plus about 160 KB while the grid is on screen, 32 KB more while an album is open and another 94 KB while its card moves |
+| Memory | image, plus about 160 KB while the grid is on screen, 32 KB more while an album is open and another 106 KB while its card moves |
 | Settings | the two menu visibility flags |
