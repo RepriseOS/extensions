@@ -33,4 +33,17 @@ static inline int grid_album_count(void *model)
     return begin ? (int)((end - begin) / AlbumGroup_bytes) : 0;
 }
 
+/* The album's name, as the stock Albums list shows it. */
+static inline void grid_album_name(void *browser, int index, struct NativeString *out)
+{
+    struct {
+        uint16_t units;
+        uint16_t text[255];
+    } name;
+
+    name.units = 0;
+    MediaBrowser_ReadAlbumName(browser, index, &name.units);
+    NativeString_AssignUtf16(out, name.text, name.units < 255 ? name.units : 255);
+}
+
 #endif
