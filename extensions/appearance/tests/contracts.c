@@ -80,6 +80,7 @@ uint8_t Palette_White[4] = {255, 255, 255, 255};
 #include "../cover_background.c"
 #include "../cover_corners.c"
 #include "../flat_cover.c"
+#include "../cover_lines.c"
 #include "../font_source.c"
 #include "../assets.c"
 #include "../latch.c"
