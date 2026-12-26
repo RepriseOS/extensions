@@ -28,6 +28,7 @@ bidi = [
     str(vendor / "Headers"),
     str(vendor / "Source" / "SheenBidi.c"),
     str(root / "bidi.c"),
+    str(root / "rtl.c"),
 ]
 tests = {
     "test_marquee": [],

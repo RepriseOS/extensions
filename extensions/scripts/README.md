@@ -6,7 +6,7 @@ Hebrew and emoji appear in menus, song lists, Cover Flow and File Info. You can 
 |---|---|
 | Default | On |
 | Settings | Settings > Appearance > Emoji, below Font. Settings > Emoji when Appearance is off, missing or has no Font row |
-| Memory | 38,620 bytes for the module image. Up to 32 emoji stay in memory, 675 bytes each in colour and 225 bytes in Monochrome. Each emoji seen recently also keeps a record of up to 44 bytes, at most 96 records. Once Hebrew is selected or displayed, 4,871 bytes for outlines and up to 784 bytes for reordered labels. Allocator overhead is not included. |
+| Memory | 14,360 bytes for the module image. Up to 32 emoji stay in memory, 675 bytes each in colour and 225 bytes in Monochrome. Each emoji seen recently also keeps a record of up to 44 bytes, at most 96 records. Once right-to-left text is displayed, 25,800 bytes for the module that orders it. From then on it loads at every start. Once Hebrew is selected or displayed, 4,871 bytes for outlines and up to 784 bytes for reordered labels. Allocator overhead is not included. |
 | Storage | 6.1 MB, mostly the three emoji files. Scripts reads them from disk while emoji show. |
 
 ## Emoji
