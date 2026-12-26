@@ -87,7 +87,7 @@ tiles:  push    {r3-r11, lr}
         mov     color, color, lsl r0
         mov     depth, depth, lsl r1
         ldr     r3, =gl_bilinear_loop
-        ldr     r12, =gl_nearest_loop
+        ldr     r12, =gl_near_loop
         cmp     r2, r3
         cmpne   r2, r12
         moveq   first, #4

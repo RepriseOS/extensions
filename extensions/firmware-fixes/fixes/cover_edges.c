@@ -2,15 +2,19 @@
 
 /* Cover Flow draws the slanted edges of its covers in steps. Apple blends them
  * only once the covers stand still, at fixed places on the screen. This blends
- * them in each frame where the covers are. Apple's two passes stay out. */
+ * them in each frame where the covers are. Apple's two passes stay out.
+ *
+ * It also marks the turned covers, whose pictures gl_soft_texture.S draws. */
 
 #include "cover_edges.h"
+#include "gl_texture_loops.h"
 #include "../fix.h"
 #include "osos-2.0.5.h"
 
 enum {
     NO_OPERATION = 0xe1a00000,
     DEPTH_FAR = 32767,
+    FACING = 1 << 13, /* the sides an eighth apart: the edges rise by 1/8 pixel */
     DEPTH_16_BIT = 0, /* GameSurface_depth_mode */
 };
 
@@ -56,7 +60,9 @@ static uint32_t draw_list(uint32_t list, const void *next)
     return result;
 }
 
-/* The corners: both upper ones, then both lower ones, x, y and z each. */
+/* The corners: both upper ones, then both lower ones, x, y and z each. The texels of
+ * a cover that faces the viewer fit the pixels. Those of a turned one do not: it gets
+ * a soft picture. A cover can come to rest at a very small angle. */
 static uint32_t draw_cover(uint32_t mesh, const void *next)
 {
     if (drawing && count < EDGE_COVERS) {
@@ -70,8 +76,12 @@ static uint32_t draw_cover(uint32_t mesh, const void *next)
             cover->z[i] = points[2];
             cover->lower[i] = points[6 + 1];
         }
+        int32_t apart = cover->z[0] - cover->z[1];
+        gl_soft_textures = apart > FACING || apart < -FACING;
     }
-    return rv_hook_next(next, mesh, 0, 0, 0, 0, 0);
+    uint32_t result = rv_hook_next(next, mesh, 0, 0, 0, 0, 0);
+    gl_soft_textures = 0;
+    return result;
 }
 
 static const struct rv_hook hooks[] = {

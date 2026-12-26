@@ -11,5 +11,5 @@ main_ARM_SOURCES := fixes/bitmap_blits.c fixes/frame_copy.c fixes/heap_index.c \
                     fixes/gl_lit_texture.S fixes/array_get.S \
                     fixes/fill_rows.c fixes/sort_compare.c fixes/voice_mix.S \
                     fixes/gl_blended_textures.S fixes/copy_rows.c \
-                    fixes/cover_edges_smooth.c
+                    fixes/cover_edges_smooth.c fixes/gl_soft_texture.S
 include $(SDK)/rv.mk
