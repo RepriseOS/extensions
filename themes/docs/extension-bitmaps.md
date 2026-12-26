@@ -17,6 +17,7 @@ Regenerate this page with `python3 tools/extension_bitmaps_doc.py`.
 | `appearance` | `settings-appearance` | 78x121 | mask8 | - | yes |
 | `appearance` | `settings-cover` | 78x121 | mask8 | - | yes |
 | `appearance` | `settings-covers` | 78x121 | mask8 | - | yes |
+| `appearance` | `settings-font` | 78x121 | mask8 | - | yes |
 | `appearance` | `settings-moon` | 78x121 | mask8 | - | yes |
 | `appearance` | `settings-theme` | 78x121 | mask8 | - | yes |
 | `balance` | `settings-balance` | 78x121 | mask8 | - | yes |
@@ -40,9 +41,15 @@ Regenerate this page with `python3 tools/extension_bitmaps_doc.py`.
 | `music-recap` | `settings-music-recap` | 78x121 | mask8 | - | yes |
 | `night-shift` | `settings-night-shift` | 78x121 | mask8 | - | yes |
 | `playback-log` | `settings-playback-log` | 78x121 | mask8 | - | yes |
-| `reprise` | `settings-info` | 78x121 | mask8 | - | yes |
+| `reprise` | `apps` | 78x121 | mask8 | - | yes |
+| `reprise` | `extensions` | 78x121 | mask8 | - | yes |
+| `reprise` | `games` | 78x121 | mask8 | - | yes |
+| `reprise` | `repriseos` | 78x121 | mask8 | - | yes |
+| `reprise` | `themes` | 78x121 | mask8 | - | yes |
 | `scripts` | `settings-emoji` | 78x121 | mask8 | - | yes |
 | `sleep-timer` | `moon` | 11x11 | mask8 | - | no |
 | `sound-menu` | `settings-sound` | 78x121 | mask8 | - | yes |
 | `surround` | `settings-surround` | 78x121 | mask8 | - | yes |
+| `usb-audio-in` | `settings-computer` | 78x121 | mask8 | - | yes |
+| `usb-audio-in` | `status-headphones` | 94x101 | bgra8888 | - | no |
 | `usb-debug` | `settings-usb-debug` | 78x121 | mask8 | - | yes |

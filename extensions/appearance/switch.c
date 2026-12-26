@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* The switch module: reads a theme file, derives artwork and restores stock
- * bitmaps from the firmware file. Loaded for a switch, an accent change or
- * unload. */
+/* The switch module: reads a theme file, derives artwork, restores stock
+ * bitmaps from the firmware file and reopens the fonts on another file.
+ * Loaded for a switch, an accent or font change, or unload. */
 
 #include "switch.h"
 #include "ext.h"
@@ -63,7 +63,7 @@ static enum switch_result recover(struct look_state *s, const uint32_t *touched)
 }
 
 static enum switch_result switch_apply(struct rv_file *file, const struct look *look,
-                                       const struct pack_place *place)
+                                       const struct section *place)
 {
     struct look_state *s = main_module->state;
     uint32_t target[BITMAP_WORDS], restore[BITMAP_WORDS];
@@ -132,7 +132,7 @@ static void switch_restore_all(void)
 }
 
 static const struct switch_service service = {switch_apply, switch_accent,
-                                              switch_restore_all};
+                                              switch_restore_all, fonts_reopen};
 
 static const struct rv_descriptor module = {.size = sizeof module, .service = &service};
 

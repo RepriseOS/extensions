@@ -31,6 +31,8 @@ Warnings cover:
 - a tint glob that matches nothing
 - a Settings icon with nothing below its art box while `flat_icons` is off
 - an extension bitmap not in the catalog (compiled as a Settings icon)
+- a font that lacks any of Basic Latin
+- a fixed-width font whose widest letter is wider than the rest, which spaces its text wider
 
 `report.json` has the theme's id, name, version, author, licence and repository and, per appearance:
 
@@ -43,13 +45,13 @@ Warnings cover:
 | `extension_tinted` | Tinted extension bitmaps and their roles |
 | `palette_reduced` | Palette reductions |
 
-It also has each appearance's size in bytes. The output is deterministic, with sorted keys.
+It also has each appearance's size in bytes, and `fonts`: per font of `[fonts]` its file, family, outlines (`glyf` or `cff`), whether it is variable, its bytes, the bytes of its `hdmx` table, for a fixed-width font its widest and its usual letter width, and how many characters of Apple's languages it lacks by script. For a theme with `family`, `fonts` is empty. The output is deterministic, with sorted keys.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
-| `rvt/rvtfile.py` | The `.rvt` header and packs; every constant parsed from `rvt/data/rvt.h` |
+| `rvt/rvtfile.py` | The `.rvt` header, section table and packs; every constant parsed from `rvt/data/rvt.h` |
 | `rvt/data/` | The vendored contracts: the format header, the two catalogs and the SDK's bitmap encoder |
 | `rvt/data/rvt.h` | The file format; the Appearance extension compiles against this header |
 | `rvt/data/osos-2.0.5.json` | The [catalog](catalog.md) of Apple's bitmaps |
@@ -58,6 +60,7 @@ It also has each appearance's size in bytes. The output is deterministic, with s
 | `rvt/credits.py`, `rvt/licences/` | `credits.toml`: its checks, the Notice and Licence pages and the licence texts, byte copies of the SDK's `credits.py` and `licences/` |
 | `rvt/catalog.py` | Catalog loading, lookup, the fingerprint |
 | `rvt/theme.py` | `theme.toml`: validation and the resolution of colours, accents, tints and rules |
+| `rvt/fonts.py` | Font files: the checks, the family and the characters a font lacks |
 | `rvt/bitmaps.py` | PNG reading, palette fitting, the native pixel formats |
 | `rvt/style.py` | The colours, rendering, accent palettes and tint bytes of an appearance; the Classic colours and the built-in accents |
 | `rvt/derive.py` | Derivation rules, record payloads and the reference arithmetic of the iPod's derivations |

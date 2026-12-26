@@ -4,11 +4,13 @@
  * code: every offered session echoed, one PowerUpdate. */
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "control.h"
 #include "link.h"
 #include "protocol.h"
+#include "rates.h"
 #include "session.h"
 
 struct host_capture {
@@ -30,6 +32,8 @@ struct host_capture {
     unsigned action_count;
     uint32_t last_seek_ms;
     unsigned seek_count;
+    uint32_t jump, jump_ms;
+    unsigned jump_count;
 
     unsigned artwork_done_calls;
     uint64_t last_artwork_key;
@@ -53,6 +57,7 @@ struct host_capture {
     uint64_t play_items[8];
     size_t play_items_cnt;
     uint32_t play_items_start;
+    uint64_t play_items_last;
     unsigned play_coll_calls;
     uint64_t play_coll_id;
     uint8_t play_coll_type;
@@ -161,15 +166,32 @@ static void on_q_done(void *ctx, bool completed)
     cap->last_q_done_ok = completed;
 }
 
-static void on_play_items(void *ctx, const uint64_t *ids, size_t count, uint32_t start_idx)
+static void on_play_items(void *ctx, const uint8_t *ids, size_t count, uint32_t start_idx)
 {
     struct host_capture *cap = ctx;
     cap->play_items_calls++;
     cap->play_items_cnt = count;
     cap->play_items_start = start_idx;
     for (size_t i = 0U; i < count && i < 8U; i++) {
-        cap->play_items[i] = ids[i];
+        cap->play_items[i] = rd_be64(ids + i * 8U);
     }
+    cap->play_items_last = count ? rd_be64(ids + (count - 1U) * 8U) : 0U;
+}
+
+static unsigned host_allocs, host_frees;
+
+static void *host_alloc(void *ctx, size_t bytes)
+{
+    (void)ctx;
+    host_allocs++;
+    return malloc(bytes);
+}
+
+static void host_free(void *ctx, void *block)
+{
+    (void)ctx;
+    host_frees++;
+    free(block);
 }
 
 static void on_play_coll(void *ctx, uint64_t coll_id, uint8_t coll_type, uint32_t start_idx)
@@ -200,6 +222,14 @@ static void on_hid(void *ctx, iap2_remote_action_t action)
     struct host_capture *cap = ctx;
     assert(cap->action_count < 16U);
     cap->actions[cap->action_count++] = action;
+}
+
+static void on_jump(void *ctx, uint32_t index, uint32_t ms)
+{
+    struct host_capture *cap = ctx;
+    cap->jump = index;
+    cap->jump_ms = ms;
+    cap->jump_count++;
 }
 
 static void on_seek(void *ctx, uint32_t ms)
@@ -305,6 +335,17 @@ static void host_send_ctrl(struct iap2_link *link, struct iap2_session *session,
     iap2_session_rx_payload(session, rx.session, rx.payload, rx.payload_len, now_ms);
 }
 
+/* A control message over several link packets of at most 1000 bytes. */
+static void host_send_ctrl_long(struct iap2_link *link, struct iap2_session *session,
+                                const uint8_t *ctrl_msg, size_t ctrl_len,
+                                uint8_t *host_seq, uint32_t now_ms)
+{
+    for (size_t off = 0U; off < ctrl_len; off += 1000U) {
+        size_t n = ctrl_len - off < 1000U ? ctrl_len - off : 1000U;
+        host_send_ctrl(link, session, ctrl_msg + off, n, host_seq, now_ms);
+    }
+}
+
 static void host_send_file(struct iap2_link *link, struct iap2_session *session,
                            const uint8_t *file_msg, size_t file_len,
                            uint8_t *host_seq, uint32_t now_ms)
@@ -346,6 +387,7 @@ static void test_mib3_full_flow(void)
         .on_usb_audio = on_audio,
         .on_hid_action = on_hid,
         .on_seek_ms = on_seek,
+        .on_queue_jump = on_jump,
         .on_artwork_done = on_artwork_done,
     };
     static struct iap2_session session;
@@ -569,6 +611,16 @@ static void test_mib3_full_flow(void)
     assert(iap2_control_append(msg_buf, sizeof(msg_buf), &msg_len, 0U, seek_45s, 4U) == IAP2_STATUS_OK);
     host_send_ctrl(&link, &session, msg_buf, msg_len, &host_seq, now_ms);
     assert(cap.seek_count == 1U && cap.last_seek_ms == 45000U);
+    assert(cap.jump_count == 0U);
+    static const uint8_t pick_13[4] = { 0x00, 0x00, 0x00, 0x0C };
+    assert(iap2_control_start(msg_buf, sizeof(msg_buf), 0x5003U, &msg_len) == IAP2_STATUS_OK);
+    assert(iap2_control_append(msg_buf, sizeof(msg_buf), &msg_len, 1U, pick_13, 4U) == IAP2_STATUS_OK);
+    host_send_ctrl(&link, &session, msg_buf, msg_len, &host_seq, now_ms);
+    assert(cap.jump_count == 1U && cap.jump == 12U && cap.jump_ms == 0U && cap.seek_count == 1U);
+    /* Both: one jump that starts at the elapsed time, no seek in the old song. */
+    assert(iap2_control_append(msg_buf, sizeof(msg_buf), &msg_len, 0U, seek_45s, 4U) == IAP2_STATUS_OK);
+    host_send_ctrl(&link, &session, msg_buf, msg_len, &host_seq, now_ms);
+    assert(cap.jump_count == 2U && cap.jump == 12U && cap.jump_ms == 45000U && cap.seek_count == 1U);
 
     /* 8. Stop USB Audio + Session reset clears audio cleanly */
     assert(iap2_control_start(msg_buf, sizeof(msg_buf), 0xDA02U, &msg_len) == IAP2_STATUS_OK);
@@ -576,6 +628,10 @@ static void test_mib3_full_flow(void)
     assert(!cap.audio_active);
     (void)rd_be16;
 }
+
+/* USBDeviceTransportComponent of setup_identified_session; none when empty. */
+static const uint8_t *ident_usb;
+static size_t ident_usb_len;
 
 static void setup_identified_session(struct iap2_link *link,
                                      struct iap2_session *session,
@@ -596,6 +652,7 @@ static void setup_identified_session(struct iap2_link *link,
         .on_usb_audio = on_audio,
         .on_hid_action = on_hid,
         .on_seek_ms = on_seek,
+        .on_queue_jump = on_jump,
         .on_artwork_done = on_artwork_done,
     };
     iap2_session_init(session, link, &ops);
@@ -629,10 +686,35 @@ static void setup_identified_session(struct iap2_link *link,
     drain_device_to_host(link, session, host_ctrl, cap, now_ms, host_seq);
 
     assert(iap2_control_start(msg, sizeof(msg), 0x1D01U, &mlen) == IAP2_STATUS_OK);
+    if (ident_usb_len != 0U)
+        assert(iap2_control_append(msg, sizeof(msg), &mlen, 15U, ident_usb, ident_usb_len) == IAP2_STATUS_OK);
     host_send_ctrl(link, session, msg, mlen, host_seq, *now_ms);
     *now_ms += 35U;
     drain_device_to_host(link, session, host_ctrl, cap, now_ms, host_seq);
     assert(cap->ident_seen);
+}
+
+static void test_car_rates(const uint8_t *usb, size_t usb_len, uint8_t set, uint32_t announced)
+{
+    struct iap2_link link;
+    static struct iap2_session session;
+    uint8_t host_rx_buf[4096];
+    struct iap2_control_stream host_ctrl;
+    static struct host_capture cap;
+    uint32_t now_ms = 1000U;
+    uint8_t host_seq = 50U;
+    ident_usb = usb;
+    ident_usb_len = usb_len;
+    setup_identified_session(&link, &session, &host_ctrl, host_rx_buf, sizeof(host_rx_buf),
+                             &cap, &now_ms, &host_seq);
+    ident_usb_len = 0U;
+    assert(session.summary.car_rates == set);
+    uint8_t msg[16];
+    size_t mlen = 0U;
+    assert(iap2_control_start(msg, sizeof(msg), 0xDA00U, &mlen) == IAP2_STATUS_OK);
+    host_send_ctrl(&link, &session, msg, mlen, &host_seq, now_ms);
+    drain_device_to_host(&link, &session, &host_ctrl, &cap, &now_ms, &host_seq);
+    assert(session.summary.audio_rate == announced);
 }
 
 static void test_artwork_transfers(void)
@@ -1066,7 +1148,7 @@ static void test_queue_and_play_commands_and_reset(void)
     cap.ctrl_count = 0U;
     cap.file_count = 0U;
     static const uint64_t qkeys[3] = { 0x11ULL, 0x22ULL, 0x33ULL };
-    assert(iap2_session_set_queue(&session, 1U, qkeys, 3U, false));
+    assert(iap2_session_set_queue(&session, 1U, qkeys, 3U));
     drain_device_to_host(&link, &session, &host_ctrl, &cap, &now_ms, &host_seq);
     assert(cap.ctrl_count == 1U && cap.ctrl_ids[0] == 0x5001U);
     assert(cap.file_count == 1U && cap.file_pkts[0][1] == 0x04U);
@@ -1081,10 +1163,10 @@ static void test_queue_and_play_commands_and_reset(void)
     assert(rd_be64(cap.file_pkts[1] + 18U) == 0x33ULL);
     assert(cap.q_done_calls == 1U && cap.last_q_done_ok);
 
-    /* from_car queue notifies without file transfer */
+    /* A queue without a list notifies without a file transfer. */
     cap.ctrl_count = 0U;
     cap.file_count = 0U;
-    assert(iap2_session_set_queue(&session, 2U, NULL, 0U, true));
+    assert(iap2_session_set_queue(&session, 2U, NULL, 0U));
     drain_device_to_host(&link, &session, &host_ctrl, &cap, &now_ms, &host_seq);
     assert(cap.ctrl_count == 1U && cap.ctrl_ids[0] == 0x5001U);
     assert(cap.file_count == 0U);
@@ -1122,6 +1204,50 @@ static void test_queue_and_play_commands_and_reset(void)
     assert(cap.play_items_calls == 1U);
     assert(session.summary.play_cmd_suppressed == 2U);
 
+    /* 1000 ids, start 700, and a library id after them: longer than the
+     * receive buffer. With a block all arrive; without one the ids are cut
+     * and the start index stays. */
+    {
+        static uint8_t ids[1000U * 8U];
+        static uint8_t big[sizeof(ids) + 64U];
+        for (size_t i = 0U; i < 1000U; i++) {
+            memset(ids + i * 8U, 0, 8U);
+            ids[i * 8U + 6U] = (uint8_t)((0x2000U + i) >> 8);
+            ids[i * 8U + 7U] = (uint8_t)(0x2000U + i);
+        }
+        static const uint8_t start700[4] = { 0x00, 0x00, 0x02, 0xBC };
+        static const uint8_t uid[] = "LIB";
+        size_t blen = 0U;
+        assert(iap2_control_start(big, sizeof(big), 0x4C07U, &blen) == IAP2_STATUS_OK);
+        assert(iap2_control_append(big, sizeof(big), &blen, 0U, ids, sizeof(ids)) == IAP2_STATUS_OK);
+        assert(iap2_control_append(big, sizeof(big), &blen, 1U, start700, 4U) == IAP2_STATUS_OK);
+        assert(iap2_control_append(big, sizeof(big), &blen, 2U, uid, sizeof(uid)) == IAP2_STATUS_OK);
+
+        session.ops.alloc = host_alloc;
+        session.ops.free = host_free;
+        now_ms += 2000U;
+        host_send_ctrl_long(&link, &session, big, blen, &host_seq, now_ms);
+        assert(cap.play_items_calls == 2U && cap.play_items_cnt == 1000U);
+        assert(cap.play_items_start == 700U && cap.play_items_last == 0x2000U + 999U);
+        assert(host_allocs == 1U && host_frees == 1U);
+
+        session.ops.alloc = NULL;
+        session.ops.free = NULL;
+        now_ms += 2000U;
+        ids[7] ^= 1U; /* another first id, past the debounce */
+        blen = 0U;
+        assert(iap2_control_start(big, sizeof(big), 0x4C07U, &blen) == IAP2_STATUS_OK);
+        assert(iap2_control_append(big, sizeof(big), &blen, 0U, ids, sizeof(ids)) == IAP2_STATUS_OK);
+        assert(iap2_control_append(big, sizeof(big), &blen, 1U, start700, 4U) == IAP2_STATUS_OK);
+        assert(iap2_control_append(big, sizeof(big), &blen, 2U, uid, sizeof(uid)) == IAP2_STATUS_OK);
+        host_send_ctrl_long(&link, &session, big, blen, &host_seq, now_ms);
+        size_t kept = (IAP2_SESSION_RX_CAPACITY - IAP2_CONTROL_CUT_TAIL - 6U - 4U) / 8U;
+        assert(cap.play_items_calls == 3U && cap.play_items_cnt == kept);
+        assert(cap.play_items_start == 700U);
+        assert(cap.play_items_last == 0x2000U + kept - 1U);
+        now_ms += 2000U;
+    }
+
     static const uint8_t coll_id[8] = { 0x00, 0x00, 0x00, 0x00, 0xDE, 0xAD, 0xBE, 0xEF };
     static const uint8_t coll_type2[1] = { 2U };
     static const uint8_t start0[4] = { 0x00, 0x00, 0x00, 0x00 };
@@ -1140,7 +1266,7 @@ static void test_queue_and_play_commands_and_reset(void)
     host_send_ctrl(&link, &session, msg, mlen, &host_seq, now_ms);
     assert(cap.play_special_calls == 1U && cap.play_special_type == 1U);
     assert(cap.play_special_start_id == 0x55ULL);
-    assert(session.summary.play_cmd_count == 6U);
+    assert(session.summary.play_cmd_count == 8U);
     assert(session.summary.last_play_cmd_id == 0x4C09U);
     assert(session.summary.rx_head_count == 8U);
     assert(session.summary.rx_tail_count == 4U);
@@ -1156,7 +1282,7 @@ static void test_queue_and_play_commands_and_reset(void)
         { .persistent_id = 2ULL, .title = "B" },
     };
     assert(iap2_session_library_supply_batch(&session, 99U, b_hold, 2U, true));
-    assert(iap2_session_set_queue(&session, 3U, qkeys, 3U, false));
+    assert(iap2_session_set_queue(&session, 3U, qkeys, 3U));
     unsigned prev_b = cap.lib_batch_done_calls;
     unsigned prev_q = cap.q_done_calls;
     unsigned prev_s = cap.lib_stop_calls;
@@ -1283,6 +1409,16 @@ static void test_power_now_playing_and_new_link(void)
     drain_device_to_host(&link, &session, &host_ctrl, &cap, &now_ms, &host_seq);
     assert(count_msgs(&cap, 0x5001U) == 2U);
 
+    /* A start after a stop counts, a repeated one does not. */
+    assert(session.summary.now_playing_starts == 1U);
+    size_t stop_len = 0U;
+    uint8_t stop[16];
+    assert(iap2_control_start(stop, sizeof(stop), 0x5002U, &stop_len) == IAP2_STATUS_OK);
+    host_send_ctrl(&link, &session, stop, stop_len, &host_seq, now_ms);
+    host_send_ctrl(&link, &session, msg, mlen, &host_seq, now_ms);
+    assert(session.summary.now_playing_starts == 2U);
+    drain_device_to_host(&link, &session, &host_ctrl, &cap, &now_ms, &host_seq);
+
     /* The car starts the link again without a detect. */
     static const uint8_t syn_payload[] = {
         0x01, 0x04, 0x04, 0x00, 0x03, 0xE8, 0x00, 0x14, 0x03, 0x03,
@@ -1303,6 +1439,47 @@ static void test_power_now_playing_and_new_link(void)
     assert(count_msgs(&cap, 0xAA00U) == 1U);
 
     printf("ok   power, repeated Now Playing requests and a new link\n");
+}
+
+/* The requests a 2021 Nissan Rogue sends in one go once it is identified
+ * (aurelian-th/ipod-things issue 31). Each gets its answer. */
+static void test_rogue_requests(void)
+{
+    struct iap2_link link;
+    struct iap2_session session;
+    struct iap2_control_stream host_ctrl;
+    uint8_t host_rx_buf[IAP2_SESSION_TX_CAPACITY];
+    static struct host_capture cap;
+    uint32_t now_ms = 1000U;
+    uint8_t host_seq = 0x40U;
+    setup_identified_session(&link, &session, &host_ctrl, host_rx_buf, sizeof(host_rx_buf),
+                             &cap, &now_ms, &host_seq);
+    struct iap2_media_state media = {.has_track = true, .track_id = 1U, .title = "Song"};
+    iap2_session_set_media(&session, &media);
+
+    static const uint16_t requests[] = {0xAE03U, 0xAE00U, 0x4C00U, 0x5000U, 0x4E03U};
+    static const uint8_t component[] = {0U, 7U};
+    cap.ctrl_count = 0U;
+    for (size_t i = 0U; i < sizeof(requests) / sizeof(requests[0]); i++) {
+        uint8_t msg[64];
+        size_t mlen = 0U;
+        assert(iap2_control_start(msg, sizeof(msg), requests[i], &mlen) == IAP2_STATUS_OK);
+        if (requests[i] == 0xAE00U) {
+            assert(iap2_control_append(msg, sizeof(msg), &mlen, 4U, NULL, 0U) == IAP2_STATUS_OK);
+            assert(iap2_control_append(msg, sizeof(msg), &mlen, 5U, NULL, 0U) == IAP2_STATUS_OK);
+        }
+        if (requests[i] == 0x4E03U) {
+            assert(iap2_control_append(msg, sizeof(msg), &mlen, 0U, component,
+                                       sizeof(component)) == IAP2_STATUS_OK);
+        }
+        host_send_ctrl(&link, &session, msg, mlen, &host_seq, now_ms);
+    }
+    drain_device_to_host(&link, &session, &host_ctrl, &cap, &now_ms, &host_seq);
+    assert(count_msgs(&cap, 0xAE01U) == 1U);
+    assert(count_msgs(&cap, 0x4C01U) == 1U);
+    assert(count_msgs(&cap, 0x5001U) >= 1U);
+    assert(count_msgs(&cap, 0x4E04U) == 1U);
+    printf("ok   five requests in one go\n");
 }
 
 static void link_up_session(struct iap2_link *link, struct iap2_session *session,
@@ -1392,11 +1569,19 @@ static void test_challenge_length_and_serial(void)
 int main(void)
 {
     test_mib3_full_flow();
+    static const uint8_t two[] = {0, 5, 0, 3, 7, 0, 5, 0, 3, 8};
+    static const uint8_t only48[] = {0, 5, 0, 3, 8};
+    static const uint8_t bad[] = {0, 5, 0, 3, 9, 0, 6, 0, 3, 7, 7, 0, 9, 0, 3, 7};
+    test_car_rates(NULL, 0U, 0U, 44100U);
+    test_car_rates(two, sizeof(two), RATE_44100 | RATE_48000, 44100U);
+    test_car_rates(only48, sizeof(only48), RATE_48000, 48000U);
+    test_car_rates(bad, sizeof(bad), 0U, 44100U);
     test_artwork_transfers();
     test_library_streaming_and_playlists();
     test_queue_and_play_commands_and_reset();
     test_power_now_playing_and_new_link();
     test_challenge_length_and_serial();
+    test_rogue_requests();
     printf("iAP2 session flow tests passed\n");
     return 0;
 }

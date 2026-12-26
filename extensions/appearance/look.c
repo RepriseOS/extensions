@@ -5,6 +5,7 @@
 #include "osos-2.0.5.h"
 #include "assets.h"
 #include "dark_mode.h"
+#include "fonts.h"
 #include "latch.h"
 #include "render.h"
 #include "rv_libc.h"
@@ -20,6 +21,7 @@ static int busy;            /* a switch is writing settings */
 static int theming_off;     /* a restore failed: no theming until the next boot */
 static rv_text_id problem;  /* what the last switch could not do; 0 for nothing */
 static enum look_pane problem_at; /* the pane that shows it */
+static int font_failed; /* the last font change; the Font pane says so */
 static int
     standing_in; /* Classic is on screen for a stored theme whose file is missing */
 
@@ -49,6 +51,8 @@ const char *look_appearance_note(void)
 
 const char *look_problem(enum look_pane pane)
 {
+    if (pane == PANE_FONT)
+        return font_failed ? rv_text(self, RV_TEXT(problem, not_enough_memory)) : NULL;
     return problem && problem_at == pane ? rv_text(self, problem) : NULL;
 }
 
@@ -153,6 +157,46 @@ static void switcher_unload(void)
     switcher_loaded = 0;
 }
 
+/* A font change tries again after this long while it has to wait. */
+#define FONT_POLL_MS 500
+static struct rv_timer *font_timer;
+
+static void font_retry(void *arg)
+{
+    (void)arg;
+    font_timer = NULL;
+    look_font();
+}
+
+static void font_later(void)
+{
+    if (!font_timer)
+        font_timer = rv_timer_start(self, FONT_POLL_MS, 0, font_retry, NULL);
+    font_failed = !font_timer;
+}
+
+/* Whether the fonts the Font setting and the look ask for are to be switched
+ * to now: 0 when they are on the screen or wait for a glyph pass. */
+static int font_due(void)
+{
+    font_failed = 0;
+    if (fonts_drawn(fonts_wanted()))
+        return 0;
+    if (fonts_settled())
+        return 1;
+    font_later();
+    return 0;
+}
+
+/* Those fonts from the switch module, held or loaded here; the caller lets
+ * it go. */
+static void font_switch(void)
+{
+    const struct switch_service *switcher =
+        switcher_loaded ? rv_module_service(self, SWITCH_MODULE) : switcher_load();
+    font_failed = !switcher || !switcher->fonts(fonts_wanted());
+}
+
 /* After a switch or an accent change, `accent` saying which: the settings,
  * the canvas colours, the draw hooks, the cached drawings and the screens
  * follow what is there; the switch module is let go. */
@@ -172,6 +216,8 @@ static void finish(enum switch_result result, int asked, int accent,
         rv_setting_set_int(self, KEY_AVAILABLE, 0);
         busy = 0;
     }
+    if (!accent && font_due())
+        font_switch();
     switcher_unload();
     settings_write_back(asked);
     apply_roles();
@@ -197,7 +243,7 @@ static void switch_run(const char *id, int dark, unsigned accent, enum look_pane
                        struct rv_file *file, const uint8_t *header)
 {
     struct look look;
-    struct pack_place pack = {0, 0};
+    struct section pack = {0, 0, 0};
     const struct switch_service *switcher;
     enum switch_result result = SWITCH_LOAD_FAILED;
     enum look_pane at = pane;
@@ -258,7 +304,7 @@ struct waiting {
     int dark;
     unsigned accent;
     enum look_pane pane;
-    uint8_t header[RVT_HEADER_BYTES];
+    uint8_t header[RVT_HEADER_MAX_BYTES];
 };
 static struct waiting *waiting;
 
@@ -266,7 +312,7 @@ static void header_in(void *arg, int result, uint32_t got)
 {
     struct waiting *w = arg;
     waiting = NULL;
-    if (result == RV_OK && got == RVT_HEADER_BYTES) {
+    if (result == RV_OK && got == RVT_HEADER_MAX_BYTES) {
         switch_run(w->id, w->dark, w->accent, w->pane, w->file, w->header);
     } else {
         rv_file_close(self, w->file);
@@ -294,8 +340,8 @@ static int switch_wait(const char *id, int dark, unsigned accent, enum look_pane
         w->accent = accent;
         w->pane = pane;
         waiting = w;
-        if (rv_file_read_async(self, w->file, w->header, RVT_HEADER_BYTES, header_in,
-                               w) == RV_OK)
+        if (rv_file_read_async(self, w->file, w->header, RVT_HEADER_MAX_BYTES,
+                               header_in, w) == RV_OK)
             return 1;
         waiting = NULL;
         rv_file_close(self, w->file);
@@ -368,6 +414,23 @@ void look_accent(unsigned accent)
     finish(switcher->accent(accent), asked, 1, PANE_ACCENT);
 }
 
+void look_font(void)
+{
+    if (waiting || !font_due())
+        return;
+    /* Presses queued behind a switch end in one more switch, to the last font
+     * they chose. */
+    if (!latch_begin()) {
+        font_later();
+        return;
+    }
+    font_switch();
+    switcher_unload();
+    rv_ui_refresh(self, NULL);
+    rv_ui_redraw(self);
+    latch_finish();
+}
+
 void look_unload(void)
 {
     if (waiting) {
@@ -377,6 +440,17 @@ void look_unload(void)
         waiting = NULL;
     }
     const struct switch_service *switcher = switcher_load();
+    /* Apple's faces read the source's font through this extension's code. */
+    if (fonts_streamed()) {
+        if (switcher) {
+            switcher->fonts(NULL);
+        } else {
+            /* Without memory for the module Apple's faces close as in disk
+             * mode. Letters stay wrong until a restart. */
+            FontCache_CloseAll();
+            fonts_use("");
+        }
+    }
     if (switcher)
         switcher->restore_all();
     switcher_unload();

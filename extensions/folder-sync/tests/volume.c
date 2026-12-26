@@ -127,10 +127,49 @@ void FatVolume_ToDrivePath(void *disk, struct NativeString *path)
     assert(disk == volume && path && locks);
 }
 
-static int playlist_entry;
+static int playlist_entry, fat_attributes;
+/* Where a FAT listing stops: the iterator, and the disk below it. */
+static _Alignas(8) uint8_t iterator[FatIterator_bytes + 4];
+static int sector_error, table_error, no_cluster, no_entry, no_folder;
+static uint8_t end_mark;
+static uint32_t next_cluster;
+
+static void stop_at(uint32_t sector, uint32_t index)
+{
+    RV_FIELD(iterator, FatIterator_volume, void *) = volume;
+    RV_FIELD(iterator, FatIterator_sector, uint32_t) = sector;
+    RV_FIELD(iterator, FatIterator_index, uint32_t) = index;
+}
+
+static int drive_locks;
+void Fat_LockDrive(uint32_t drive) { assert(!drive && !drive_locks++); }
+void Fat_UnlockDrive(uint32_t drive) { assert(!drive && !--drive_locks); }
+
+int Fat_ReadSectors(uint32_t drive, uint32_t sector, void *buffer, uint32_t count, uint32_t flags)
+{
+    assert(drive_locks && !drive && sector == 77 && count == 1 && !flags);
+    memset(buffer, 0xff, 512);
+    ((uint8_t *)buffer)[5 * 32] = ((uint8_t *)buffer)[15 * 32] = end_mark;
+    return !sector_error;
+}
+
+uint32_t Fat_SectorToCluster(void *disk, uint32_t sector)
+{
+    assert(drive_locks && disk == volume && sector == 77);
+    return no_cluster ? 0 : 9;
+}
+
+int Fat_GetFatEntry(void *disk, uint32_t cluster, uint32_t *entry)
+{
+    assert(drive_locks && disk == volume && (cluster == 9 || no_cluster));
+    *entry = next_cluster;
+    return !table_error;
+}
+
 int Fat_FindFirst(void *out, const char *pattern)
 {
     uint8_t *record = out;
+    if (no_folder) return 0;
     assert(!strcmp(pattern, "Music\\Album\\*.*"));
     memset(record, 0, FatSearch_bytes);
     if (playlist_entry) {
@@ -139,6 +178,8 @@ int Fat_FindFirst(void *out, const char *pattern)
     } else memcpy(record + 13, "Test.wav", 9);
     record[0x124] = 123;
     record[0x120] = 0x21; /* 1980-01-01 */
+    record[FatSearch_attributes] = fat_attributes;
+    RV_FIELD(record, FatSearch_entry, void *) = no_entry ? NULL : iterator;
     return 1;
 }
 
@@ -156,35 +197,8 @@ void Fat_CloseSearch(void *record)
 
 #include "../port.c"
 
-static char lfn[256];
-
-uint32_t rv_hook_next(const void *next, uint32_t dst, uint32_t capacity,
-                      uint32_t entries, uint32_t slots, uint32_t e, uint32_t f)
-{
-    assert(next == lfn && dst == (uint32_t)(uintptr_t)(lfn + strlen(lfn)));
-    assert(capacity == sizeof lfn - strlen(lfn));
-    assert(entries == 123 && slots == 2 && !e && !f);
-    return 17;
-}
-
-static void check_split_name(const char *prefix, unsigned slots)
-{
-    strcpy(lfn, prefix);
-    unsigned offset = slots * 13;
-    assert(sync_fat_lfn_continue(lfn + offset, sizeof lfn - offset, 123, 2, lfn) == 17);
-}
-
 int main(void)
 {
-    check_split_name("Cafe-piano-mi", 1);
-    check_split_name("Café-piano-mi", 1);
-    check_split_name("東京音楽-Piano-Te", 1);
-    check_split_name("01 - Demo Mix" " Café Étude -" " Orchestra Li", 3);
-    memset(lfn, 'x', sizeof lfn);
-    lfn[252] = 0;
-    assert(sync_fat_lfn_continue(lfn + 208, 48, 123, 2, lfn) ==
-           (uint32_t)(uintptr_t)(lfn + 252));
-
     struct ls_dirent e;
     const char *path = "/Music/Album";
     assert(!sync_mount() && !ls_opendir(path) && sync_flush() && !flushes);
@@ -236,12 +250,57 @@ int main(void)
     flush_error = 0;
     assert(sync_mount() && !sync_flush() && flushes == 3);
     assert(!strcmp(sync_filesystem(), "FAT32"));
+    stop_at(77, 5);
     dir = ls_opendir(path);
     assert(dir && ls_readdir(dir, &e) == 1 && !strcmp(e.name, "Test.wav"));
     assert(e.size == 123 && e.mtime == 315532800 && !e.is_dir);
     assert(ls_readdir(dir, &e) == 0);
     ls_closedir(dir);
-    assert(fat_closed == 1 && !records && !locks && !path_text);
+    /* A failed read ends a listing like the last entry does. */
+    static const struct { uint32_t index; int sector_error, table_error; uint8_t mark; uint32_t next; int end; }
+    ends[] = {
+        {5, 1, 0, 0, 0, -1}, {5, 0, 0, 'A', 0, -1}, {5, 0, 0, 0, 0, 0}, {15, 0, 0, 0, 0, 0},
+        {15, 0, 0, 'A', 0x0fffffff, -1},
+        {16, 0, 0, 0, 0x0fffffff, 0}, {16, 0, 0, 0, 0xfffffff8, 0},
+        {16, 0, 1, 0, 0x0fffffff, -1}, {16, 0, 0, 0, 10, -1},
+    };
+    for (unsigned i = 0; i < sizeof ends / sizeof *ends; i++) {
+        stop_at(77, ends[i].index);
+        sector_error = ends[i].sector_error;
+        table_error = ends[i].table_error;
+        end_mark = ends[i].mark;
+        next_cluster = ends[i].next;
+        dir = ls_opendir(path);
+        assert(dir && ls_readdir(dir, &e) == 1 && ls_readdir(dir, &e) == ends[i].end);
+        ls_closedir(dir);
+        assert(!ls_absent("/Music/Album/test.WAV"));
+        assert(ls_absent("/Music/Album/Other.wav") == !ends[i].end);
+    }
+    /* No place to look at, and a sector outside the clusters. */
+    for (int i = 0; i < 2; i++) {
+        no_entry = !i;
+        no_cluster = i;
+        stop_at(77, 16);
+        next_cluster = 0x0fffffff;
+        assert(!ls_absent("/Music/Album/Other.wav"));
+    }
+    no_entry = no_cluster = 0;
+    /* Folders that do not open confirm nothing. */
+    no_folder = 1;
+    assert(!ls_absent("/Music/Album/Other.wav"));
+    no_folder = 0;
+    stop_at(77, 5);
+    end_mark = 0;
+    /* A hidden file is not listed, and not absent either. */
+    fat_attributes = 0x02;
+    dir = ls_opendir(path);
+    assert(dir && !ls_readdir(dir, &e));
+    ls_closedir(dir);
+    assert(!ls_absent("/Music/Album/Test.wav"));
+    fat_attributes = 0;
+    assert(!ls_absent("/Music") && !drive_locks);
+    fat_closed = 1;
+    assert(!records && !locks && !path_text);
     playlist_entry = 1;
     char playlist[64] = "/Music/Album/ Zabriskie Point.m3u";
     assert(!sync_playlist_alias(playlist, sizeof playlist, 124));

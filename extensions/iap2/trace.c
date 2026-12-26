@@ -74,55 +74,64 @@ static const char *const routes[] = {"no interface", "waiting", "iAP2", "iAP2 up
 /* The trace clock: Clock_GetMicroseconds / 1000, which wraps after this. */
 #define CLOCK_WRAP_MS 4294967u
 #define DAY_MS 86400000u
+/* The longest a log takes to write. */
+#define LATE_MS 60000u
+
+void trace_stamp(uint32_t ms, char *out, uint32_t capacity, uint32_t now_ms, uint32_t now_day_ms)
+{
+    uint32_t ago = (now_ms + CLOCK_WRAP_MS - ms) % CLOCK_WRAP_MS;
+    /* An event that came in after the clock was read. */
+    if (ago > CLOCK_WRAP_MS - LATE_MS)
+        ago = 0;
+    uint32_t at = (now_day_ms + DAY_MS - ago) % DAY_MS;
+    rv_format(out, capacity, "%02lu:%02lu:%02lu.%03lu", (unsigned long)(at / 3600000),
+              (unsigned long)(at / 60000 % 60), (unsigned long)(at / 1000 % 60),
+              (unsigned long)(at % 1000));
+}
 
 void trace_format(const struct trace_entry *e, char *out, uint32_t capacity, uint32_t now_ms,
                   uint32_t now_day_ms)
 {
-    uint32_t ago = (now_ms + CLOCK_WRAP_MS - e->ms) % CLOCK_WRAP_MS;
-    uint32_t at = (now_day_ms + DAY_MS - ago % DAY_MS) % DAY_MS;
-    unsigned long h = at / 3600000, m = at / 60000 % 60, sec = at / 1000 % 60;
-    char stamp[16];
-    rv_format(stamp, sizeof stamp, "%02lu:%02lu:%02lu", h, m, sec);
-    const char *s = stamp;
-    unsigned long ms = at % 1000;
+    char s[16];
+    trace_stamp(e->ms, s, sizeof s, now_ms, now_day_ms);
     const uint8_t *d = e->data;
     switch (e->kind) {
     case TRACE_ACTIVE:
-        rv_format(out, capacity, "%s.%03lu USB active%s", s, ms, e->a ? ", high speed" : "");
+        rv_format(out, capacity, "%s USB active%s", s, e->a ? ", high speed" : "");
         break;
     case TRACE_INACTIVE:
-        rv_format(out, capacity, "%s.%03lu USB inactive", s, ms);
+        rv_format(out, capacity, "%s USB inactive", s);
         break;
     case TRACE_DETECT:
-        rv_format(out, capacity, "%s.%03lu iAP2 detect %s", s, ms,
+        rv_format(out, capacity, "%s iAP2 detect %s", s,
                   e->a ? "answered" : "left for iAP1");
         break;
     case TRACE_RX:
     case TRACE_TX:
-        rv_format(out, capacity, "%s.%03lu %s ctl %02x seq %u ack %u session %u, %u bytes", s,
-                  ms, e->kind == TRACE_RX ? "car" : "iPod", d[0], d[1], d[2], d[3], e->a);
+        rv_format(out, capacity, "%s %s ctl %02x seq %u ack %u session %u, %u bytes", s,
+                  e->kind == TRACE_RX ? "car" : "iPod", d[0], d[1], d[2], d[3], e->a);
         break;
     case TRACE_MESSAGE_RX:
     case TRACE_MESSAGE_TX:
-        rv_format(out, capacity, "%s.%03lu %s message %04x", s, ms,
+        rv_format(out, capacity, "%s %s message %04x", s,
                   e->kind == TRACE_MESSAGE_RX ? "car" : "iPod", e->a);
         break;
     case TRACE_BAD:
-        rv_format(out, capacity, "%s.%03lu unreadable packet, %u bytes: %02x %02x %02x %02x", s,
-                  ms, e->a, d[0], d[1], d[2], d[3]);
+        rv_format(out, capacity, "%s unreadable packet, %u bytes: %02x %02x %02x %02x", s,
+                  e->a, d[0], d[1], d[2], d[3]);
         break;
     case TRACE_ROUTE:
-        rv_format(out, capacity, "%s.%03lu %s", s, ms, e->a < 6 ? routes[e->a] : "?");
+        rv_format(out, capacity, "%s %s", s, e->a < 6 ? routes[e->a] : "?");
         break;
     case TRACE_STALL:
-        rv_format(out, capacity, "%s.%03lu iAP2 stalled: %s, reconnecting for iAP1", s, ms,
-                  route_why_text((uint8_t)e->a));
+        rv_format(out, capacity, "%s iAP2 stalled: %s, reconnecting for %s", s,
+                  route_why_text((uint8_t)e->a), d[0] ? "iAP2" : "iAP1");
         break;
     case TRACE_SKIPPED:
-        rv_format(out, capacity, "%s.%03lu [%u events left out]", s, ms, e->a);
+        rv_format(out, capacity, "%s [%u events left out]", s, e->a);
         break;
     default:
-        rv_format(out, capacity, "%s.%03lu failed: %s", s, ms, route_why_text((uint8_t)e->a));
+        rv_format(out, capacity, "%s failed: %s", s, route_why_text((uint8_t)e->a));
         break;
     }
 }

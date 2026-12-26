@@ -212,7 +212,7 @@ class ThemeTests(unittest.TestCase):
         cases = {
             "light.menu_covers_default: expected true or false": 'menu_covers_default = "off"\n',
             "light.rendering.flat_selection: expected true or false": "[light.rendering]\nflat_selection = 1\n",
-            "light.rendering.covers: unknown key": "[light.rendering]\ncovers = true\n",
+            "light.rendering.covers: unknown key; known: flat_icons, flat_now_playing": "[light.rendering]\ncovers = true\n",
             "light.rendering.menu_covers: unknown key": "[light.rendering]\nmenu_covers = true\n",
         }
         for pattern, line in cases.items():

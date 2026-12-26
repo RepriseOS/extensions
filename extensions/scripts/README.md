@@ -5,7 +5,7 @@ Hebrew and emoji appear in menus, song lists, Cover Flow and File Info. You can 
 | | |
 |---|---|
 | Default | On |
-| Settings | Settings > Appearance > Emoji, or Settings > Emoji when Appearance is off or missing |
+| Settings | Settings > Appearance > Emoji, below Font. Settings > Emoji when Appearance is off, missing or has no Font row |
 | Memory | 38,620 bytes for the module image. Up to 32 emoji stay in memory, 675 bytes each in colour and 225 bytes in Monochrome. Each emoji seen recently also keeps a record of up to 44 bytes, at most 96 records. Once Hebrew is selected or displayed, 4,871 bytes for outlines and up to 784 bytes for reordered labels. Allocator overhead is not included. |
 | Storage | 6.1 MB, mostly the three emoji files. Scripts reads them from disk while emoji show. |
 
@@ -35,7 +35,7 @@ Run `python3 tools/make_emoji.py DIRECTORY` from this folder. See the [converter
 Set the RTL flag for right-to-left scripts. Scripts with letters that change shape depending on their neighbours need separate shaping support.
 
 1. List the script's characters under its lowercase code in `REPERTOIRES` in `tools/make_outlines.py`.
-2. With fontTools installed, run `python3 tools/make_outlines.py FONT glyphs/<code>.outlines --script <code>` from this directory. Hebrew uses Noto Sans Hebrew Regular 3.001. Record the font in `NOTICE` and include its licence in `assets/`.
+2. With fontTools installed, run `python3 tools/make_outlines.py FONT glyphs/<code>.outlines --script <code>` from this directory. Hebrew uses Noto Sans Hebrew Regular 3.001. Add the font to `credits.toml` with its licence and copyright line, reserved font name included. A licence without a text in the SDK needs its file in `assets/`. Run `python3 <SDK>/credits.py write credits.toml --kind extension` to update `NOTICE` and `LICENSE`.
 3. Add the file to `manifest.toml` as an `[[asset]]` named `outlines-<code>` with the same preload and compression settings as `outlines-hebr`.
 4. Add a row to `scripts[]` in `script_table.c`. Give the ISO 15924 code, inclusive codepoint range, first unused glyph index, right-to-left flag and asset name. Reserve one index per codepoint in the range. Raise `SCRIPT_COUNT` and ensure `SCRIPT_MAX_SPAN` covers the widest range rounded up to a multiple of eight.
 5. Set the script code in the [Languages](../languages/README.md#rules) file, for example `script = "Hebr"`.

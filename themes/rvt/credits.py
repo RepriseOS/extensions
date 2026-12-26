@@ -125,6 +125,7 @@ BUNDLED = {
     "BSD-3-Clause": "bsd-3-clause",
     "0BSD": "0bsd",
     "Zlib": "zlib",
+    "OFL-1.1": "ofl-1.1",
     "CC-BY-3.0": "cc-by-3.0",
     "CC-BY-4.0": "cc-by-4.0",
     "CC-BY-SA-4.0": "cc-by-sa-4.0",
@@ -141,6 +142,7 @@ TITLED = {
     "apache-2.0",
     "mpl-2.0",
     "zlib",
+    "ofl-1.1",
     "cc-by-4.0",
     "cc-by-sa-4.0",
 }
@@ -157,6 +159,7 @@ TEXT_NAMES = {
     "bsd-3-clause": 'BSD 3-Clause "New" or "Revised" License',
     "0bsd": "BSD Zero Clause License",
     "zlib": "zlib License",
+    "ofl-1.1": "SIL Open Font License 1.1",
     "cc-by-3.0": "Creative Commons Attribution 3.0 Unported",
     "cc-by-4.0": "Creative Commons Attribution 4.0 International",
     "cc-by-sa-4.0": "Creative Commons Attribution Share Alike 4.0 International",

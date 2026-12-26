@@ -26,11 +26,9 @@ Every effect except Balance and Channels uses the included [DSP library](extensi
 | [Chapter Menu](extensions/chapter-menu/) | Lists the chapters of a podcast or iTunes U episode, or of the playing track, in its context menu and jumps to one. |
 | [Cover Grid](extensions/cover-grid/) | Shows albums as a grid of covers, from a row in Music after Cover Flow and on the main menu. |
 | [EU Volume Limit](extensions/eu-volume-limit/) | Gives an EU iPod the full volume of other iPods when its limit switch is off. |
-| [Fast Seek](extensions/fast-seek/) | Makes seeks in long AAC and Apple Lossless files jump close to the target. |
 | [File Info](extensions/file-info/) | Shows an item's tags and file properties from its context menu. |
 | [Folder Sync](extensions/folder-sync/) | Imports songs, TV episodes and M3U playlists from `/Music`, `/TV Shows` and `/Playlists` on FAT32 and HFS+ iPods. It needs firmware that plays files outside `iPod_Control`. |
 | [Library Sorting](extensions/library-sorting/) | Adds Settings > Sorting to order Cover Flow, the album lists, Songs, Audiobooks, Movies and Music Videos by name, artist, album, year or last added. |
-| [Long Audio Fix](extensions/long-audio-fix/) | Plays AAC and Apple Lossless files longer than 13.5 hours to the end. |
 | [Music Recap](extensions/music-recap/) | Appears on the main menu in December and plays songs from your library as you browse your listening stats. |
 | [Playback Log](extensions/playback-log/) | Records listening history for scrobbling and optional detailed reports. |
 | [Playback Queue](extensions/playback-queue/) | Adds Play Next, Play Last and an Up Next screen to edit the queue. |
@@ -58,6 +56,7 @@ Every codec uses the included [Codec library](extensions/codec/).
 | [Battery Percentage](extensions/battery-percentage/) | Shows the battery charge percentage beside the status bar battery icon. |
 | [Clicker Modes](extensions/clicker-modes/) | Lets Settings > Clicker choose the speaker, the headphones, both or off. |
 | [Extensions](extensions/extension-management/) | Lists the installed extensions in Settings > Extensions with their state and memory. Turns them on or off for the next boot. It also shows how the iPod's memory is used. |
+| [Firmware Fixes](extensions/firmware-fixes/) | Fixes bugs and slowdowns in Apple's firmware. Long AAC and Apple Lossless files play to the end. Seeks in them are fast. Waking from the idle clock lights the screen once Now Playing is back. |
 | [Homebrew](extensions/homebrew/) | Lists apps and games from `/Reprise/Apps` and `/Reprise/Games` under Extras and starts them without an Apple signature. |
 | [iAP2 Accessories](extensions/iap2/) | Connects to car stereos, receivers and docks that speak iAP2 over USB, with digital audio, Now Playing, cover art, remote buttons and library browsing. Accessories that speak iAP1 get Apple's iAP1. |
 | [iAP Auth Bypass](extensions/iap-auth-bypass/) | Lets accessories use authentication-gated iAP commands without an Apple authentication chip. |
@@ -65,6 +64,7 @@ Every codec uses the included [Codec library](extensions/codec/).
 | [Night Shift](extensions/night-shift/) | Warms the display, by hand or from sunset to sunrise. Its row sits in the Appearance menu when that extension runs. |
 | [Scripts](extensions/scripts/) | Shows Hebrew and emoji in menus and song titles. Choose 3D, 2D or monochrome emoji. [Languages](extensions/languages/) adds Hebrew to Settings > Language. |
 | [Sound Menu](extensions/sound-menu/) | Adds Settings > Sound with Apple's Volume Limit, EQ and Sound Check rows and the audio extensions' rows after them. |
+| [USB Audio In](extensions/usb-audio-in/) | Plays a computer's audio through the headphone jack over USB. Settings > Computer picks Ask, Disk or USB Audio for a plugged-in computer. |
 | [USB Debug](extensions/usb-debug/) | Lets a computer inspect and control the iPod over USB with `reprise debug`, for developers. Its Debugging row in Settings turns it on. Its Disk Mode row lets the iPod sync while Debugging is on. |
 
 ## Libraries
@@ -77,3 +77,7 @@ Every codec uses the included [Codec library](extensions/codec/).
 To add your extension to the catalog, open a PR following the [submission guide](catalog/README.md). Later releases are picked up automatically.
 
 Each extension's `NOTICE` and `LICENSE` come from its `credits.toml` through `make credits`.
+
+## Licence
+
+GPL-3.0-only, see [COPYING](COPYING). Outside work is credited in the `NOTICE` of each extension and in [themes/NOTICE](themes/NOTICE).

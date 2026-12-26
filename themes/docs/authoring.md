@@ -1,6 +1,6 @@
 # Authoring a theme
 
-A theme is a folder compiled into one `.rvt` file. It sets colours, a palette per accent and a few rendering options, and replaces Apple's bitmaps with same-size art or with rules that derive them. Keys in `theme.toml` and the rule files use American spelling (`colors`, `recolor`).
+A theme is a folder compiled into one `.rvt` file. It sets colours, a palette per accent, the font and a few rendering options, and replaces Apple's bitmaps with same-size art or with rules that derive them. Keys in `theme.toml` and the rule files use American spelling (`colors`, `recolor`).
 
 ## Quickstart
 
@@ -16,6 +16,7 @@ The iPod derives the theme's art from `/Reprise/Firmware/reprise.bin`, so that f
 mytheme/
   theme.toml
   credits.toml      the copyright lines, the licence and the outside work the theme contains
+  fonts/            optional: the theme's font files, see Fonts
   light/
     apple/          art for the light appearance: a PNG per replaced Apple bitmap, a TOML per derived one
     extensions/     one folder per extension id, with a PNG per bitmap asset it replaces
@@ -34,6 +35,10 @@ name = "My Theme"       # shown in Settings
 version = "1.0"         # up to 31 printable ASCII characters
 author = "Your Name"      # up to 63 UTF-8 bytes
 repository = "https://github.com/you/themes"  # an https:// URL of up to 167 characters
+
+[fonts]                 # optional, for light and dark; see Fonts
+regular = "fonts/Inter-Regular.ttf"
+bold = "fonts/Inter-Bold.ttf"
 
 [light]
 menu_covers_default = true  # the Menu Covers setting until the listener chooses one
@@ -64,7 +69,7 @@ solid_coverage = ["Settings_AppleLogo_Image"]
 
 `version`, `author` and `repository` are required. The compiler writes them into the file's header. One repository can hold several themes.
 
-Declare `[light]`, `[dark]` or both. For a missing appearance the iPod keeps Classic, and turning Dark Mode on with a light-only theme says the theme has no dark appearance. Unknown keys are rejected. `fonts`, `layouts`, `metrics`, `animations`, `sounds`, `strings` and `wallpapers` are rejected as unsupported.
+Declare `[light]`, `[dark]` or both. For a missing appearance the iPod keeps Classic, and turning Dark Mode on with a light-only theme says the theme has no dark appearance. Unknown keys are rejected. `layouts`, `metrics`, `animations`, `sounds`, `strings` and `wallpapers` are rejected as unsupported.
 
 ### Colour roles
 
@@ -163,6 +168,75 @@ Stock white art of highlighted rows that the theme leaves stock and untinted tak
 
 Screens RepriseOS draws itself use `dim`, `paragraph`, `fill`, `separator` and `accent_wash` for their greys and the selected cell. They draw the highlighted row or the cell being edited on the lists' selection bar with `on_accent` text, and use `accent_text` for accent text.
 
+### Fonts
+
+`[fonts]` gives the theme a font for both appearances. `regular` draws the text the iPod draws in Helvetica. `bold`, which needs `regular`, draws the text in Helvetica Bold. Without `bold`, bold text stays Helvetica Bold. Each is a `.ttf` or `.otf` file inside the theme folder: TrueType, or OpenType with CFF outlines, one font per file. Collections, WOFF, CFF2 and fonts with embedded bitmaps are refused. A variable font draws its default weight. [Preparing a font](#preparing-a-font) shows how to pick another.
+
+`family` uses a font that ships with the Appearance extension, regular and bold. The theme file then holds no font and `credits.toml` needs no entry for it. `family` goes without `regular` and `bold`:
+
+```toml
+[fonts]
+family = "inter"
+```
+
+| `family` | Font | Greek | Cyrillic | Vietnamese |
+|---|---|---|---|---|
+| `inter` | Inter | yes | yes | yes |
+| `roboto` | Roboto | yes | yes | yes |
+| `opensans` | Open Sans | yes | yes | yes |
+| `figtree` | Figtree | no | no | no |
+| `lexend` | Lexend | no | no | yes |
+| `atkinson` | Atkinson Hyperlegible Next | no | no | no |
+| `nunito` | Nunito | no | yes | yes |
+| `varelaround` | Varela Round, without a bold weight | no | no | yes |
+| `comfortaa` | Comfortaa | yes | yes | yes |
+| `baloo2` | Baloo 2 | no | no | yes |
+| `orbitron` | Orbitron | no | no | no |
+| `literata` | Literata | yes | yes | yes |
+| `gelasio` | Gelasio, with the proportions of Georgia | no | no | yes |
+| `comicneue` | Comic Neue, a handwritten font | no | no | no |
+
+Varela Round's regular font draws bold text too. Orbitron lacks `ø`, most accented letters of central and eastern European languages and signs such as `« » ^ „ ™ ©`. Comic Neue lacks some Turkish, Romanian and Baltic letters, such as `ğ`, `ș` and `ē`. Those characters draw in Helvetica.
+
+An Appearance version without the named font draws Helvetica.
+
+Characters a font lacks draw in Helvetica. The compiler warns when a font lacks any of Basic Latin. It notes the Latin-1, Latin Extended-A, Greek, Cyrillic and punctuation characters of Apple's languages it lacks. Chinese, Japanese and Korean characters it lacks draw in Apple's CJK fonts.
+
+Text in the font sits where Helvetica's would: the font takes Helvetica's ascent, descent and line height at every size. Glyphs taller than Helvetica's line lose their top.
+
+The iPod reads the font from the theme file while it builds glyphs, and the file stays on disk. Settings > Appearance > Font on Theme draws the theme's font. Its other values draw Helvetica, a font of the extension or one the listener copied to `/Reprise/Fonts/`. Credit a font in the theme folder as a `[[part]]` of `credits.toml` with its licence, such as `OFL-1.1`, and the copyright line of its `OFL.txt`, reserved font name included.
+
+#### Preparing a font
+
+[fonttools](https://github.com/fonttools/fonttools) makes the files. Install it with `pip install fonttools`, and create the `fonts` folder in the theme folder. Run the commands in the theme folder.
+
+1. Make a file per weight from a variable font. Its default weight is Light or ExtraLight in some families. Set every axis of the font. `fonttools varLib.instancer Font.ttf --help` explains the axes:
+
+```sh
+fonttools varLib.instancer Figtree.ttf wght=400 -o Figtree-Regular.ttf
+fonttools varLib.instancer Figtree.ttf wght=700 -o Figtree-Bold.ttf
+```
+
+2. Reduce each weight to the characters the theme needs:
+
+```sh
+pyftsubset Figtree-Regular.ttf --no-hinting --recalc-bounds --layout-features='' --drop-tables+=kern --unicodes="U+0020-007E,U+00A0-017F,U+0218-021B,U+0386-03CE,U+0400-045F,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+20AC,U+2122" --output-file=fonts/Figtree-Regular.ttf
+pyftsubset Figtree-Bold.ttf --no-hinting --recalc-bounds --layout-features='' --drop-tables+=kern --unicodes="U+0020-007E,U+00A0-017F,U+0218-021B,U+0386-03CE,U+0400-045F,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+20AC,U+2122" --output-file=fonts/Figtree-Bold.ttf
+```
+
+The list covers Apple's languages outside Chinese, Japanese and Korean. `U+0218-021B` is for Romanian. Add `U+01A0-01A1,U+01AF-01B0,U+1EA0-1EF9` for Vietnamese. The font can lack characters of the list.
+
+| Option | Why |
+|---|---|
+| `--no-hinting` | Removes the hinting tables and `hdmx`. The iPod draws without hinting. A font's `hdmx` table would stay in memory |
+| `--recalc-bounds` | Updates the font's widest letter. The iPod spaces every letter of a fixed-width font by it |
+| `--layout-features=''` | Removes ligatures and alternate letters. The iPod does not draw them |
+| `--drop-tables+=kern` | Removes the `kern` table. The iPod does not apply kerning. The table would stay in memory |
+
+The iPod keeps the font's character map and letter widths in memory while the font is in use. Fewer characters use less memory.
+
+Some fonts under the OFL reserve their name. The first lines of `OFL.txt` say so. A subset is a changed font. A changed font cannot use the reserved name. `pyftsubset --obfuscate-names` takes the name out of the file. Leave it out of the theme's name too.
+
 ## credits.toml
 
 `credits.toml` sits beside `theme.toml` and is required. It names who holds the theme's own work, the theme's licence and each outside work the theme contains. The compiler writes two pages from it into the file: the Notice page and the Licence page. Settings > RepriseOS Info shows both. `[package] license` is the licence in the file's header.
@@ -187,7 +261,7 @@ license_file = "LICENSE.example-icons"   # optional: the upstream licence file
 The SDK's `docs/credits.md` is the full reference: every key, the rules and the layout of both pages. Extensions and eApps use the same file. In short:
 
 - A copyright value is the text after "Copyright (C)", which the compiler writes.
-- The compiler has the texts of the GPL and LGPL family, MPL-2.0, Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, 0BSD, Zlib, CC-BY-3.0, CC-BY-4.0, CC-BY-SA-4.0 and CC0-1.0. Any other licence and every `LicenseRef-<Name>` need `license_file`, a file in the theme folder. Set `license_file` too when the upstream wording differs from the template, such as a named organisation in BSD-3-Clause.
+- The compiler has the texts of the GPL and LGPL family, MPL-2.0, Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, 0BSD, Zlib, OFL-1.1, CC-BY-3.0, CC-BY-4.0, CC-BY-SA-4.0 and CC0-1.0. Any other licence and every `LicenseRef-<Name>` need `license_file`, a file in the theme folder. Set `license_file` too when the upstream wording differs from the template, such as a named organisation in BSD-3-Clause.
 - The header's licence field holds 31 characters. A `WITH` exception does not fit: write the licence's id and put the exception in its `license_file`.
 - The Notice page starts with the copyright lines, the licence and the repository. The package's `notice` follows, then one paragraph per part and a pointer to the Licence page.
 - The Licence page starts with the package licence. Other licence texts follow from smallest to largest. Each section shows the text's title, the names it covers with their copyright lines, then the text.
@@ -317,7 +391,8 @@ A Settings icon's art box is rows 12..62, centred on column 39. Stock icons hold
 | Aliases of stock art | at most 16 per appearance; an alias between differing layouts is re-encoded on the iPod and allowed for bitmaps of at most 3,840 pixels |
 | Relight | bitmaps of at most 3,840 pixels; the bounds above |
 | Colours | opaque `#rrggbb`; translucent roles are not supported |
+| Fonts | at most 4 MiB each; TrueType or CFF OpenType, one font per file; at most 16,384 glyphs |
 
 ## Unsupported
 
-Fonts, layouts, metrics, animations, sounds, strings, wallpapers, new bitmaps, bitmaps of another size, translucent colours and appearances other than light and dark.
+Layouts, metrics, animations, sounds, strings, wallpapers, italic fonts, new bitmaps, bitmaps of another size, translucent colours and appearances other than light and dark.

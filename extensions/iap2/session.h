@@ -21,8 +21,9 @@
 #define IAP2_SESSION_MAX_HID_REPORT_LEN 16U
 
 #define IAP2_LIB_REVISION_MAX   32U
-#define IAP2_LIB_MAX_PLAYLISTS  32U
-#define IAP2_LIB_MAX_PLAY_ITEMS 256U
+/* Each playlist holds a file transfer id (0x80 to 0xFF) until its songs
+ * are sent; 32 stay for covers and the queue. */
+#define IAP2_LIB_MAX_PLAYLISTS  96U
 #define IAP2_RX_LOG_HEAD           8U
 #define IAP2_RX_LOG_TAIL           4U
 #define IAP2_CONNECT_PLAY_GUARD_MS  6000U
@@ -143,8 +144,10 @@ struct iap2_session_summary {
     bool identified;
     bool audio_active;
     bool now_playing_active;
+    uint8_t now_playing_starts; /* each start asks for the queue anew */
     bool hid_active;
     uint32_t audio_rate;
+    uint8_t car_rates; /* RATE_ bits the car lists; 0 without a list */
     uint32_t rx_messages;
     uint32_t tx_messages;
     uint16_t last_rx_msg_id;
@@ -178,21 +181,30 @@ struct iap2_session_summary {
 
 struct iap2_session_ops {
     void *context;
+    /* Blocks for car messages longer than IAP2_SESSION_RX_CAPACITY. */
+    void *(*alloc)(void *context, size_t bytes);
+    void (*free)(void *context, void *block);
     uint32_t (*random32)(void *context);
     void (*on_authenticated)(void *context, bool ok);
     void (*on_identified)(void *context, const char *device_name, uint16_t car_current_ma);
     void (*on_usb_audio)(void *context, bool active, uint32_t sample_rate);
     void (*on_hid_action)(void *context, iap2_remote_action_t action);
     void (*on_seek_ms)(void *context, uint32_t position_ms);
+    /* The place in the queue the listener picked, and where its song starts. */
+    void (*on_queue_jump)(void *context, uint32_t queue_index, uint32_t position_ms);
     void (*on_artwork_done)(void *context, uint64_t track_key, bool completed);
     void (*on_library_start)(void *context, uint32_t mask, const char *car_revision);
     void (*on_library_stop)(void *context);
     void (*on_library_batch_done)(void *context, uint32_t batch_id);
     void (*on_playlist_keys_request)(void *context, size_t playlist_index, uint64_t playlist_id);
     void (*on_playlist_keys_done)(void *context, size_t playlist_index, bool completed);
+    /* The session lets go of the lists iap2_session_library_set_playlists
+     * gave it. */
+    void (*on_playlists_done)(void *context, const struct iap2_library_playlist *lists);
     void (*on_queue_keys_done)(void *context, bool completed);
     void (*on_play_library_current)(void *context);
-    void (*on_play_library_items)(void *context, const uint64_t *ids, size_t count, uint32_t start_index);
+    /* `ids` holds `count` big-endian 8-byte ids, valid during the call. */
+    void (*on_play_library_items)(void *context, const uint8_t *ids, size_t count, uint32_t start_index);
     void (*on_play_library_collection)(void *context, uint64_t collection_id, uint8_t collection_type, uint32_t start_index);
     void (*on_play_library_special)(void *context, uint8_t special_type, uint64_t start_item_id);
 };
@@ -267,7 +279,7 @@ struct iap2_session {
     uint32_t lib_batch_id;
     bool lib_batch_eof;
 
-    struct iap2_library_playlist lib_playlists[IAP2_LIB_MAX_PLAYLISTS];
+    const struct iap2_library_playlist *lib_playlists;
     uint8_t lib_playlist_xfer_ids[IAP2_LIB_MAX_PLAYLISTS];
     size_t lib_playlist_count;
     size_t lib_playlist_rec;
@@ -281,7 +293,6 @@ struct iap2_session {
     bool pl_keys_ready;
 
     bool queue_pending;
-    bool queue_from_car;
     uint32_t queue_sig;
     const uint64_t *queue_keys;
     size_t queue_count;
@@ -296,8 +307,6 @@ struct iap2_session {
     size_t lx_count;
     size_t lx_sent;
     uint32_t lx_started_ms;
-
-    uint64_t play_items_scratch[IAP2_LIB_MAX_PLAY_ITEMS];
 
     bool audio_on;
     bool rate_pending;
@@ -360,6 +369,8 @@ bool iap2_session_library_supply_batch(struct iap2_session *session,
                                        const struct iap2_library_item *items,
                                        size_t count,
                                        bool eof);
+/* The session keeps `lists` until on_playlists_done; each name ends in a
+ * NUL. */
 void iap2_session_library_set_playlists(struct iap2_session *session,
                                         const struct iap2_library_playlist *lists,
                                         size_t count);
@@ -367,11 +378,12 @@ bool iap2_session_library_supply_playlist_keys(struct iap2_session *session,
                                                size_t playlist_index,
                                                const uint64_t *keys,
                                                size_t count);
+/* The songs the iPod plays next, in order. A count of 0 tells the car that the
+ * queue has no list. */
 bool iap2_session_set_queue(struct iap2_session *session,
                             uint32_t sig,
                             const uint64_t *keys,
-                            size_t count,
-                            bool from_car);
+                            size_t count);
 void iap2_session_rx_payload(struct iap2_session *session,
                              uint8_t link_session,
                              const uint8_t *payload,

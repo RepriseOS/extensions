@@ -51,7 +51,7 @@ The SDK's `apple_strings.py` reads Apple's strings from your own `osos.bin`. App
 | 5. See what else the language needs | `translations.py status uk_UA --extensions ..` |
 | 6. Build and try it | `make SDK=<sdk> INPUTS=<osos.bin>`, then the emulator |
 
-Step 5 lists the core's and each extension's texts. Those are translated in `payload/rvx/translations/<tag>.toml` of the RepriseOS repository and in each extension's `translations/<tag>.toml`.
+Step 5 lists the core's and each extension's texts. Those are translated in `core/runtime/translations/<tag>.toml` of the RepriseOS repository and in each extension's `translations/<tag>.toml`.
 
 ## Rules
 

@@ -51,13 +51,14 @@ static int same(const char *a, const char *b)
     return *a == *b;
 }
 
-/* The installed extensions, by category, then by label. */
-#define MAX_LISTED 64
-static struct reprise_extension listed[MAX_LISTED];
-static uint8_t core_index[MAX_LISTED]; /* each one's index for reprise_extension */
-static uint32_t listed_count;
+/* The installed extensions, by category, then by label: one heap block for
+ * as many as the core counts, freed when the module unloads. */
+#define NO_PAGE UINT32_MAX
+static struct reprise_extension *listed;
+static uint16_t *core_index; /* each one's index for reprise_extension */
+static uint32_t listed_count, listed_capacity;
 static int logging_selected;
-static uint32_t page = MAX_LISTED; /* the entry the page shows */
+static uint32_t page = NO_PAGE; /* the entry the page shows */
 static char title[40];
 
 /* Extension `index` as the core reports it at the call. */
@@ -85,10 +86,22 @@ static int running(uint32_t index)
                        core_index[index]);
 }
 
-/* Extension `index`'s Logging switch: 0 for none or an older core, 1 off, 2 on. */
+/* Extension `index`'s Logging switch: NONE also on an older core. */
 static int logging(uint32_t index)
 {
-    return reprise_extension_logging ? (reprise_extension_logging)(index) : 0;
+    return RV_OPTIONAL(reprise_extension_logging, REPRISE_SWITCH_NONE, index);
+}
+
+/* Extension `index`'s Startup switch: NONE also on an older core. */
+static int startup_switch(uint32_t index)
+{
+    return RV_OPTIONAL(reprise_extension_startup, REPRISE_SWITCH_NONE, index);
+}
+
+/* The state Select gives a switch that shows `state`. */
+static int flipped(int state)
+{
+    return state == REPRISE_SWITCH_ON ? REPRISE_SWITCH_OFF : REPRISE_SWITCH_ON;
 }
 
 /* The file name of an entry's path. */
@@ -171,12 +184,21 @@ static char line[48];  /* a row's second line, formatted when asked */
 static char meter[24]; /* the list's pane: "4 Installed" */
 
 /* Reads the list from the core and sorts it in place, by insertion: a few
- * dozen at most. Then marks each category's run. */
+ * dozen at most. Then marks each category's run. The list is empty when the
+ * heap cannot hold it. */
 static void read_list(void)
 {
     uint32_t count = reprise_extension_count ? (reprise_extension_count)() : 0;
+    if (count > UINT16_MAX)
+        count = UINT16_MAX;
+    if (count > listed_capacity) {
+        rv_free(self, listed);
+        listed = rv_alloc(self, count * (sizeof *listed + sizeof *core_index));
+        core_index = (uint16_t *)(listed + count);
+        listed_capacity = listed ? count : 0;
+    }
     listed_count = 0;
-    for (uint32_t i = 0; i < count && listed_count < MAX_LISTED; i++) {
+    for (uint32_t i = 0; i < count && listed_count < listed_capacity; i++) {
         struct reprise_extension e;
         if (!fetch(i, &e))
             continue;
@@ -186,7 +208,7 @@ static void read_list(void)
             core_index[j] = core_index[j - 1];
         }
         listed[j] = e;
-        core_index[j] = (uint8_t)i;
+        core_index[j] = (uint16_t)i;
     }
     for (uint32_t c = 0; c < CATEGORIES; c++)
         categories[c].first = categories[c].count = 0;
@@ -272,10 +294,9 @@ static const char *entry_row(uint32_t index, const char **detail)
     char state[40], size[16];
     int active = running(index);
     if (RV_OPTIONAL(reprise_extension_pending, 0, core_index[index])) {
-        *detail = rv_text(
-            self, RV_OPTIONAL(reprise_extension_startup, 0, core_index[index]) == 2
-                      ? RV_TEXT(pending_on)
-                      : RV_TEXT(pending_off));
+        *detail = rv_text(self, startup_switch(core_index[index]) == REPRISE_SWITCH_ON
+                                    ? RV_TEXT(pending_on)
+                                    : RV_TEXT(pending_off));
         return label(&listed[index]);
     }
     if (!active && e.state == REPRISE_EXTENSION_RUNNING)
@@ -402,11 +423,12 @@ CATEGORY_ROWS(CATEGORY_LIST)
  * author with the stability unless stable, the manifest's note when it has
  * one, the description and what keeps it from running. Rows close the page,
  * as on Settings > About: the libraries it uses or the extensions using it,
- * its file and, while it runs, its memory and its Logging switch when it
- * declares one. A refused file's page says why the core refused it above its
- * File row. The Enabled row is highlighted first and the wheel moves to the
- * Logging row. Releasing Select turns the highlighted switch on or off.
- * Menu goes back. */
+ * its file and, while it runs, its memory. The libraries it uses share the
+ * file's row when both fit. The last row holds its Enabled and Logging
+ * switches, those it has. A refused file's page says why the core refused it
+ * above its File row. The Enabled switch is highlighted first and the wheel
+ * moves to the Logging switch. Releasing Select turns the highlighted switch on
+ * or off. Menu goes back. */
 
 /* The rows end at the bottom of the canvas. */
 #define TOP 10
@@ -414,6 +436,7 @@ CATEGORY_ROWS(CATEGORY_LIST)
 #define ROWS_FROM_BOTTOM(count) ((count) * RV_GFX_ROW_HEIGHT)
 #define PARAGRAPH_SPACING 3 /* between the lines of rv_gfx.paragraph */
 #define ROW_TEXT_LEFT 8     /* where rv_gfx.row starts a label and ends a value */
+#define CELL_GAP 6          /* least space between a cell's label and value */
 #define PROBLEM 0xffc0392bu
 
 /* What keeps an extension from running, or NULL. */
@@ -531,21 +554,89 @@ static const char *fitting(int width, const char *label, const char *names,
     return out;
 }
 
+static const char *switch_text(int state)
+{
+    return rv_text(self,
+                   state == REPRISE_SWITCH_ON ? RV_TEXT_STOCK(on) : RV_TEXT_STOCK(off));
+}
+
+/* A row, or its left cell with the right cell in `right`. */
 struct page_row {
     const char *label, *value;
+    const struct page_row *right;
 };
 
-/* `count` rows from `y` down, each under a line in the separator colour,
- * row `highlighted` on the stock highlight (-1 for none). */
-static void draw_rows(int width, int y, const struct page_row *rows, int count,
+/* A row's line in the separator colour. */
+static void draw_rule(int width, int y)
+{
+    struct rv_rect rule = {0, (int16_t)y, (int16_t)width, 1};
+    rv_gfx_fill(&rule, rv_gfx_color(RV_COLOR_SEPARATOR));
+}
+
+/* A cell, drawn as rv_gfx_row draws a row, across `width` from `x`. */
+static void draw_cell(int x, int y, int width, const struct page_row *cell,
                       int highlighted)
 {
-    rv_color line = rv_gfx_color(RV_COLOR_SEPARATOR);
-    for (int i = 0; i < count; i++, y += RV_GFX_ROW_HEIGHT) {
-        struct rv_rect rule = {0, (int16_t)y, (int16_t)width, 1};
-        rv_gfx_fill(&rule, line);
-        rv_gfx_row(y, width, rows[i].label, rows[i].value, i == highlighted);
+    rv_color ink = rv_gfx_color(RV_COLOR_TEXT), detail = rv_gfx_color(RV_COLOR_DIM);
+    if (highlighted) {
+        struct rv_rect bar = {(int16_t)x, (int16_t)y, (int16_t)width,
+                              RV_GFX_ROW_HEIGHT};
+        rv_gfx_bar(&bar);
+        ink = detail = rv_gfx_color(RV_COLOR_HIGHLIGHT_TEXT);
     }
+    int top = y + (RV_GFX_ROW_HEIGHT - rv_gfx_line_height(RV_FONT_TITLE) + 2) / 2;
+    rv_gfx_text(x + ROW_TEXT_LEFT, top, RV_FONT_TITLE, ink, cell->label);
+    rv_gfx_text(x + width - ROW_TEXT_LEFT - rv_gfx_measure(RV_FONT_TITLE, cell->value),
+                top, RV_FONT_TITLE, detail, cell->value);
+}
+
+/* The width `cell` needs. */
+static int cell_width(const struct page_row *cell)
+{
+    return 2 * ROW_TEXT_LEFT + CELL_GAP + rv_gfx_measure(RV_FONT_TITLE, cell->label) +
+           rv_gfx_measure(RV_FONT_TITLE, cell->value);
+}
+
+/* Where the right cell of a shared row starts: the middle, or further left when
+ * the cell needs more than half. */
+static int cell_split(int width, const struct page_row *right)
+{
+    int split = width - cell_width(right);
+    return split > width / 2 ? width / 2 : split;
+}
+
+/* `count` rows from `y` down, each under its line. */
+static void draw_rows(int width, int y, const struct page_row *rows, int count)
+{
+    for (int i = 0; i < count; i++, y += RV_GFX_ROW_HEIGHT) {
+        const struct page_row *right = rows[i].right;
+        int split = right ? cell_split(width, right) : width;
+        draw_rule(width, y);
+        draw_cell(0, y, split, &rows[i], 0);
+        if (right) {
+            struct rv_rect divider = {(int16_t)split, (int16_t)y, 1, RV_GFX_ROW_HEIGHT};
+            rv_gfx_fill(&divider, rv_gfx_color(RV_COLOR_SEPARATOR));
+            draw_cell(split, y, width - split, right, 0);
+        }
+    }
+}
+
+/* The bottom row: Enabled in its left cell and Logging in its right cell, or
+ * the only one of them across it. */
+static void draw_switches(int width, int y, int startup, int log_state)
+{
+    draw_rule(width, y);
+    struct page_row enabled = {rv_text(self, RV_TEXT(enabled)), switch_text(startup),
+                               NULL};
+    struct page_row log = {rv_text(self, RV_TEXT(logging)), switch_text(log_state),
+                           NULL};
+    if (log_state == REPRISE_SWITCH_NONE || startup == REPRISE_SWITCH_NONE) {
+        draw_cell(0, y, width, startup == REPRISE_SWITCH_NONE ? &log : &enabled, 1);
+        return;
+    }
+    int split = cell_split(width, &log);
+    draw_cell(0, y, split, &enabled, !logging_selected);
+    draw_cell(split, y, width - split, &log, logging_selected);
 }
 
 /* Alpha and beta as a pill in the stock highlight blue or the capacity bar's
@@ -593,8 +684,10 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
     char text[72], names[128], counted[24], memory[40];
     int step = rv_gfx_line_height(RV_FONT_TEXT) + PARAGRAPH_SPACING;
     int across = width - 2 * LEFT;
-    struct page_row rows[5];
+    struct page_row rows[3];
     int count = 0;
+    struct page_row file = {rv_text(self, RV_TEXT(file)), file_name(&e), NULL};
+    struct page_row uses = {NULL, NULL, &file}; /* beside the file when they fit */
 
     if (!refused(&e)) {
         uint32_t n;
@@ -604,7 +697,10 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
         else
             uses_text(core_index[page], names, names + sizeof names, &n);
         const char *label = rv_text(self, library ? RV_TEXT(used_by) : RV_TEXT(uses));
-        if (library || n)
+        struct page_row left = {label, names, &file};
+        if (!library && n && cell_width(&left) <= cell_split(width, &file))
+            uses = left;
+        else if (library || n)
             rows[count++] = (struct page_row){
                 label,
                 n ? fitting(width, label, names, n,
@@ -612,34 +708,24 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
                                     : RV_TEXT(library_count_one),
                             library ? RV_TEXT(extension_count) : RV_TEXT(library_count),
                             counted, counted + sizeof counted)
-                  : rv_text(self, RV_TEXT_STOCK(none))};
+                  : rv_text(self, RV_TEXT_STOCK(none)),
+                NULL};
     }
-    rows[count++] = (struct page_row){rv_text(self, RV_TEXT(file)), file_name(&e)};
+    rows[count++] = uses.label ? uses : file;
     if (running(page)) {
         char live[16], peak[16];
         put_size(live, live + sizeof live, e.live);
         put_size(peak, peak + sizeof peak, e.peak);
         put_template(memory, memory + sizeof memory, RV_TEXT(peak), live, peak);
-        rows[count++] = (struct page_row){rv_text(self, RV_TEXT(memory)), memory};
+        rows[count++] = (struct page_row){rv_text(self, RV_TEXT(memory)), memory, NULL};
     }
-    int highlighted = -1;
-    int switch_state = logging(core_index[page]);
-    int startup = RV_OPTIONAL(reprise_extension_startup, 0, core_index[page]);
-    if (startup) {
-        highlighted = count;
-        rows[count++] = (struct page_row){
-            rv_text(self, RV_TEXT(enabled)),
-            rv_text(self, startup == 2 ? RV_TEXT_STOCK(on) : RV_TEXT_STOCK(off))};
-    }
-    if (switch_state) {
-        if (!startup || logging_selected)
-            highlighted = count;
-        rows[count++] = (struct page_row){
-            rv_text(self, RV_TEXT(logging)),
-            rv_text(self, switch_state == 2 ? RV_TEXT_STOCK(on) : RV_TEXT_STOCK(off))};
-    }
-    int top = height - ROWS_FROM_BOTTOM(count);
-    draw_rows(width, top, rows, count, highlighted);
+    int log_state = logging(core_index[page]);
+    int startup = startup_switch(core_index[page]);
+    int switches = log_state != REPRISE_SWITCH_NONE || startup != REPRISE_SWITCH_NONE;
+    int top = height - ROWS_FROM_BOTTOM(count + switches);
+    draw_rows(width, top, rows, count);
+    if (switches)
+        draw_switches(width, height - ROWS_FROM_BOTTOM(1), startup, log_state);
 
     if (refused(&e)) {
         rv_gfx_text(LEFT, TOP, RV_FONT_TITLE, rv_gfx_color(RV_COLOR_TEXT),
@@ -685,9 +771,10 @@ static int page_input(const struct rv_context *ctx, const struct rv_input *input
     if (page >= listed_count)
         return 0;
     uint32_t index = core_index[page];
-    int startup = RV_OPTIONAL(reprise_extension_startup, 0, index);
+    int startup = startup_switch(index);
     int log_state = logging(index);
-    if (input->kind == RV_INPUT_WHEEL && startup && log_state) {
+    if (input->kind == RV_INPUT_WHEEL && startup != REPRISE_SWITCH_NONE &&
+        log_state != REPRISE_SWITCH_NONE) {
         logging_selected = input->delta > 0;
         rv_ui_invalidate(ctx->self, NULL);
         return 1;
@@ -696,9 +783,9 @@ static int page_input(const struct rv_context *ctx, const struct rv_input *input
         return 0;
     if (input->kind != RV_INPUT_RELEASE)
         return input->kind == RV_INPUT_PRESS;
-    if (startup && !logging_selected) {
+    if (startup != REPRISE_SWITCH_NONE && !logging_selected) {
         if (RV_OPTIONAL(reprise_extension_set_startup, RV_NOT_FOUND, index,
-                        startup != 2) != RV_OK) {
+                        flipped(startup)) != RV_OK) {
             rv_ui_push(self, "save-error", NULL);
             return 1;
         }
@@ -706,8 +793,9 @@ static int page_input(const struct rv_context *ctx, const struct rv_input *input
         rv_ui_refresh(self, "extensions");
         if (RV_OPTIONAL(reprise_restart_pending, 0))
             rv_ui_push(self, "restart", NULL);
-    } else if (log_state && RV_OPTIONAL(reprise_extension_set_logging, RV_NOT_FOUND,
-                                        index, log_state != 2) == RV_OK)
+    } else if (log_state != REPRISE_SWITCH_NONE &&
+               RV_OPTIONAL(reprise_extension_set_logging, RV_NOT_FOUND, index,
+                           flipped(log_state)) == RV_OK)
         rv_ui_invalidate(ctx->self, NULL);
     return 1;
 }
@@ -727,7 +815,7 @@ static const rv_text_id dismiss[] = {RV_TEXT(dismiss)};
 static void page_closed(const struct rv_context *ctx)
 {
     (void)ctx;
-    page = MAX_LISTED;
+    page = NO_PAGE;
 }
 
 /* A category's screen, over its callbacks and meter. */
@@ -768,9 +856,15 @@ static const struct rv_screen screens[] = {
                      .canvas.background = RV_BACKGROUND_ABOUT),
     CATEGORY_ROWS(CATEGORY_SCREEN)};
 
+static void unload(void)
+{
+    rv_free(self, listed);
+}
+
 static const struct rv_descriptor module = {
     .size = sizeof module,
     RV_SCREENS(screens),
+    .unload = unload,
 };
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)

@@ -20,11 +20,12 @@ const struct iap2_session_ops *media_ops(void);
  * left. `connection` counts the HID connections. */
 void media_feed(struct iap2_session *session, uint32_t connection);
 
-/* UI task, every 50 ms. `active` while an iAP2 car is identified on
- * `connection`; `ready` the session summary the accessory task left;
- * `playback` the rate of the digital audio playback, 0 while it is off. */
+/* UI task, every 50 ms while the poll of main.c runs. `active` while an iAP2
+ * car is identified on `connection`; `ready` the session summary the
+ * accessory task left; `playback` the rate of the digital audio playback, 0
+ * while it is off; `rates` the set (rates.h) the playback keeps to. */
 void media_poll(int active, uint32_t connection, const struct iap2_session_summary *summary,
-                uint32_t playback);
+                uint32_t playback, uint8_t rates);
 
 /* Any task: drops the requests and results of a connection that ended. */
 void media_disconnect(void);

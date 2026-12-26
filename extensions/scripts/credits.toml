@@ -17,7 +17,7 @@ by = "The Noto Project Authors"
 source = "github.com/notofonts/hebrew, NotoSansHebrew-v3.001"
 used_for = "the Hebrew outlines in glyphs/hebr.outlines, converted from the Regular font"
 license = "OFL-1.1"
-license_file = "assets/LICENSE.noto-sans-hebrew"
+copyright = ["2022 The Noto Project Authors (https://github.com/notofonts/hebrew)"]
 
 [[part]]
 name = "Noto 3D"
@@ -25,7 +25,7 @@ by = "Google Inc."
 source = "github.com/googlefonts/noto-emoji, commit 3f09871, 3D/fonts/Noto-3D-watch.ttf"
 used_for = "the 3D emoji in glyphs/emoji-colour.bin, converted to 15-pixel tiles"
 license = "OFL-1.1"
-license_file = "assets/LICENSE.emoji-colour"
+copyright = ["2022 Google Inc."]
 
 [[part]]
 name = "Noto Color Emoji"
@@ -33,7 +33,7 @@ by = "Google Inc."
 source = "github.com/googlefonts/noto-emoji, commit 3f09871, 2D/fonts/NotoColorEmoji.ttf"
 used_for = "the 2D emoji in glyphs/emoji-flat.bin, converted to 15-pixel tiles"
 license = "OFL-1.1"
-license_file = "assets/LICENSE.emoji-colour"
+copyright = ["2022 Google Inc."]
 
 [[part]]
 name = "Noto Emoji"
@@ -41,7 +41,7 @@ by = "Google LLC"
 source = "github.com/google/fonts, commit 99c71a0, ofl/notoemoji/NotoEmoji[wght].ttf"
 used_for = "the monochrome emoji in glyphs/emoji-mono.bin, converted to 15-pixel masks"
 license = "OFL-1.1"
-license_file = "assets/LICENSE.emoji-mono"
+copyright = ["2013 Google LLC"]
 
 [[part]]
 name = "FreeType"

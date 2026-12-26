@@ -17,7 +17,7 @@ An extension's page shows its version, author, stability, note and description. 
 
 Select **Enabled** to change whether an extension starts at the next boot. Choose **Restart Now** to apply all changes, or **Later** to keep using the current session. Until the iPod restarts, the extension's row shows On after restart or Off after restart. Extensions itself and the libraries have no startup switch.
 
-When Logging is available, use the wheel to select a switch. Logging changes immediately.
+An extension with a Logging switch shows it beside Enabled. Use the wheel to select a switch. Logging changes immediately.
 
 Files RepriseOS refused at boot are listed under Other by file name:
 

@@ -7,7 +7,7 @@ Keep your extension in your own public GitHub repository. Open one PR adding its
 repo = "your-name/my-extension"
 ```
 
-Use the SDK's names for every Apple function, data address, offset and resource id, as [Firmware symbols](https://github.com/RepriseOS/repriseos/blob/main/rvx-sdk/docs/firmware-symbols.md) describes. Add a missing name to RepriseOS/reversing first. From this repository, `SDK=/path/to/rvx-sdk python3 tests/test_firmware_bindings.py /path/to/extension` lists numeric addresses that have an SDK name. It also checks the manifest sites.
+The SDK names Apple's functions, data addresses, offsets and resource ids, as [Firmware symbols](https://github.com/RepriseOS/repriseos/blob/main/rvx-sdk/docs/firmware-symbols.md) describes. Use the names where they exist. A missing name can be added to [RepriseOS/reversing](https://github.com/RepriseOS/reversing). Raw addresses and raw sites also work. `python3 /path/to/rvx-sdk/names.py --header /path/to/rvx-sdk/osos-2.0.5.h /path/to/extension` lists the values your source writes as numbers. The submission check shows the first 30 as notices. From this repository, `SDK=/path/to/rvx-sdk python3 tests/test_firmware_bindings.py /path/to/extension` checks the manifest sites against the SDK.
 
 In the PR, briefly describe the extension and link the source and release. The submission check validates the registry format, the tagged manifests, the package, its dependencies and its images.
 

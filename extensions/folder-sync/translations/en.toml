@@ -1,0 +1,26 @@
+[progress]
+songs = "%u / %u songs read"
+artwork = "Artwork %u / %u"
+scanning_music = "Scanning Music"
+scanning_shows = "Scanning TV Shows"
+checking_moves = "Checking for moved songs"
+preparing_artwork = "Preparing artwork"
+saving_artwork = "Saving artwork"
+writing_library = "Writing library"
+
+[result]
+added = "%u added"
+added_skipped = "%u added, %u skipped"
+added_see_log = "%u added, see Reprise/Logs"
+moved_removed = "%u moved, %u removed"
+updated = "Library updated"
+up_to_date = "Library up to date"
+artwork_incomplete = "Some artwork is missing"
+
+[error]
+failed = "Import failed, library unchanged"
+library_not_saved = "Library could not be saved"
+no_memory = "Not enough memory to import"
+no_music = "No music found, library unchanged"
+other_ipod = "Library belongs to another iPod"
+stopped = "Import stopped"

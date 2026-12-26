@@ -8,7 +8,7 @@ alt = "Settings > Extensions with Usage and the Effects, Media, System and Libra
 
 [[screenshots]]
 file = "screenshots/extension.png"
-alt = "The Equalizer page: its version and author, description, and rows for the dsp library it uses, its file and its memory."
+alt = "The iAP2 Accessories page: its version and author, description, rows for its file and its memory, and the Enabled and Logging switches."
 
 [[screenshots]]
 file = "screenshots/usage.png"

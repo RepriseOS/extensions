@@ -4,7 +4,7 @@ A test in a car, a home receiver or a dock shows which accessories work. A parke
 
 ## What you need
 
-- An iPod classic with RepriseOS and RVX API 2.33 or later.
+- An iPod classic with RepriseOS and RVX API 2.38 or later.
 - Two copies of one song, one at a sample rate of 22.05 kHz and one at 32 kHz. [FFmpeg](https://ffmpeg.org) makes them:
   - `ffmpeg -i song.mp3 -ar 22050 -metadata title="Song 22.05 kHz" song-22.mp3`
   - `ffmpeg -i song.mp3 -ar 32000 -metadata title="Song 32 kHz" song-32.mp3`
@@ -49,6 +49,10 @@ During the tests, note the time on the iPod's clock whenever something goes wron
 | 16 | Connect the iPod to a computer. | It mounts and syncs as usual. |
 
 When the iPod shows "Accessory Not Connected", choose Close and note the time. Then try the remaining tests.
+
+When the iPod shows "Connected" or "OK to Disconnect" in the car, the car opened it as a disk. Wait 30 seconds and unplug the iPod. When the main menu is back, wait 10 seconds. The log then holds the car's USB requests.
+
+When the car does not connect and the iPod shows nothing, wait 30 seconds and unplug it. Wait 10 seconds before you plug it in again.
 
 ## What to send
 

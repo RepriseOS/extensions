@@ -1,11 +1,11 @@
 id = "folder-sync"
 name = "Folder Sync"
 description = "Import music, TV episodes and playlists."
-version = "0.1.10"
+version = "0.1.12"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.25"
+api = "2.39"
 stability = "alpha"
 category = "media"
 
@@ -16,40 +16,10 @@ optional = ["codec"]
 name = "main"
 trigger = "always"
 
-[[site]]
-name = "show_loading"
-address = "SITE_DiskModeController_ShowLoading_call"
-expected = 0xeb0119f6
-kind = "call"
-argc = 0
-
-[[site]]
-name = "load_music"
-address = "SITE_MusicLoadingTask_Run_slot"
-expected = "ADDR_MusicLoadingTask_Run"
-kind = "vtable"
-argc = 1
-
-[[site]]
-name = "prepare_disk_mode"
-address = "SITE_App_PrepareDiskMode_call"
-expected = 0xeb000ecf
-kind = "call"
-argc = 1
-
-[[site]]
-name = "preload_sync_text"
-address = "SITE_UI_PreloadScreenGlyphs_BuildPermanent_call"
-expected = 0xebffff9c
-kind = "call"
-argc = 3
-
-[[site]]
-name = "fat_lfn_continue"
-address = "SITE_Fat_LongNameContinue_call"
-expected = 0xebffcd3a
-kind = "call"
-argc = 4
+[[module]]
+name = "import"
+trigger = "manual"
+preload = "never"
 
 [[asset]]
 name = "settings-folder-sync"

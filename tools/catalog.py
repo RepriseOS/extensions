@@ -2,12 +2,14 @@
 
 import argparse
 import hashlib
+import io
 import json
 import os
 import re
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import tomllib
 from functools import cache, partial
@@ -26,13 +28,13 @@ import manifest
 import rvx
 from catalog_v2 import VERSION, version_key
 
+RAW_VALUE_NOTICES = 30
 REPO = re.compile(r"[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+")
 FIRST_PARTY = "RepriseOS/repriseos-extensions"
 CORE = "RepriseOS/repriseos"
-CORE_API = re.compile(
-    r"RVX_API_MAJOR = (\d+),.*?RVX_API = \(RVX_API_MAJOR << 16\) \| (\d+)", re.DOTALL
-)
+CORE_API = re.compile(r"^RV_API := (\d+)\.(\d+)$", re.MULTILINE)
 MIB = 1024 * 1024
+RAW_VALUE_SOURCE_BYTES = 256 * MIB
 
 
 def required_libraries(doc):
@@ -138,15 +140,15 @@ def core_releases():
         tag = release["tag_name"]
         if not tag.startswith("v") or not VERSION.fullmatch(tag[1:]):
             continue
-        # The core declares its API here; releases before RVX lack the file.
-        url = f"https://raw.githubusercontent.com/{CORE}/{quote(tag, safe='')}/payload/rvx/internal.h"
+        # The SDK declares the core's API here; releases before RVX lack the file.
+        url = f"https://raw.githubusercontent.com/{CORE}/{quote(tag, safe='')}/rvx-sdk/rv_firmware.mk"
         try:
-            header = read_url(url, MIB).decode()
+            config = read_url(url, MIB).decode()
         except HTTPError as exc:
             if exc.code == 404:
                 continue
             raise
-        match = CORE_API.search(header)
+        match = CORE_API.search(config)
         if not match:
             raise ValueError(f"RepriseOS {tag} declares no recognizable RVX API")
         result.append((tag[1:], int(match[1]) << 16 | int(match[2])))
@@ -649,6 +651,77 @@ def local_manifest(identifier, source):
     return {"category": catalog_category(doc), "requires": required_libraries(doc)}
 
 
+def raw_values(entry):
+    """Apple values the tagged source of a submission writes as numbers.
+
+    Read with the SDK's names.py, which lists values the header names and
+    unnamed addresses inside the firmware; an SDK without it lists nothing.
+    Only source files under the registered path are unpacked, up to
+    RAW_VALUE_SOURCE_BYTES, and the submission's own names.allow applies.
+    """
+    try:
+        import names
+    except ImportError:
+        return []
+    archive = read_url(
+        f"https://codeload.github.com/{entry['repo']}/tar.gz/{entry['release']['commit']}",
+        64 * MIB,
+    )
+    header = Path(names.__file__).with_name("osos-2.0.5.h")
+    with tempfile.TemporaryDirectory() as temporary:
+        with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+            members = tar.getmembers()
+            if not members:
+                return []
+            top = members[0].name.split("/", 1)[0]
+            prefix = f"{top}/{entry['source_path']}/".replace("//", "/")
+            wanted = [
+                m
+                for m in members
+                if m.isfile()
+                and m.name.startswith(prefix)
+                and (
+                    Path(m.name).suffix in names.SUFFIXES
+                    or Path(m.name).name in ("Makefile", "names.allow")
+                )
+            ]
+            if sum(m.size for m in wanted) > RAW_VALUE_SOURCE_BYTES:
+                raise ValueError("source too large to read")
+            tar.extractall(temporary, members=wanted, filter="data")
+        source = Path(temporary) / prefix
+        if not source.is_dir():
+            return []
+        allow = source / "names.allow"
+        return [
+            finding.removeprefix(f"{temporary}/{top}/")
+            for finding in names.check(
+                [source], header, allow if allow.is_file() else None
+            )
+        ]
+
+
+def workflow_text(text, title=False):
+    """`text` escaped for a GitHub workflow command."""
+    text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    return text.replace(":", "%3A").replace(",", "%2C") if title else text
+
+
+def report_raw_values(identifier, entry):
+    title = workflow_text(f"{identifier} firmware value", title=True)
+    try:
+        findings = raw_values(entry)
+    except (OSError, ValueError, tarfile.TarError) as exc:
+        print(f"::notice title={title}::{workflow_text(f'source unread: {exc}')}")
+        return
+    for finding in findings[:RAW_VALUE_NOTICES]:
+        print(f"::notice title={title}::{workflow_text(finding)}")
+    if findings:
+        print(
+            f"{identifier}: firmware values written as numbers: {len(findings)}."
+            " A missing name can be added to https://github.com/RepriseOS/reversing."
+        )
+
+
 def review(sources, previous, body=None, index=None):
     entries = published_entries(sources, index)
     proposed = {}
@@ -672,6 +745,8 @@ def review(sources, previous, body=None, index=None):
                 f"{identifier}: publish a stable release before submitting"
             )
         entry, _ = release
+        if entry.get("release"):
+            report_raw_values(identifier, entry)
         if (
             entries.get(identifier, {}).get("category") == "library"
             and entry["category"] != "library"

@@ -2,6 +2,7 @@
 {"asset": "settings-appearance", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "appearance", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-cover", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "appearance", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-covers", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "appearance", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
+{"asset": "settings-font", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "appearance", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-moon", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "appearance", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-theme", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "appearance", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-balance", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "balance", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
@@ -25,9 +26,15 @@
 {"asset": "settings-music-recap", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "music-recap", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-night-shift", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "night-shift", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-playback-log", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "playback-log", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
-{"asset": "settings-info", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "reprise", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
+{"asset": "apps", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "reprise", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
+{"asset": "extensions", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "reprise", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
+{"asset": "games", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "reprise", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
+{"asset": "repriseos", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "reprise", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
+{"asset": "themes", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "reprise", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-emoji", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "scripts", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "moon", "bytes": 160, "depth": 8, "format": 8, "height": 11, "id": "sleep-timer", "menu": false, "palette_colors": 0, "preload": "always", "stride": 12, "width": 11}
 {"asset": "settings-sound", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "sound-menu", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-surround", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "surround", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
+{"asset": "settings-computer", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "usb-audio-in", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
+{"asset": "status-headphones", "bytes": 38004, "depth": 32, "format": 6280, "height": 101, "id": "usb-audio-in", "menu": false, "palette_colors": 0, "preload": "optional", "stride": 376, "width": 94}
 {"asset": "settings-usb-debug", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "usb-debug", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}

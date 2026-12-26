@@ -46,7 +46,7 @@ enum {
      * 90 ms in three steps. */
     RISE_TICK_MS = 30,
     RISE_STEPS = 3,
-    IDLE_MS = 1000,
+    IDLE_MS = 2000,
     /* After the session starts or the grid scrolls, cells still showing the
      * placeholder are checked this often, this many times, for a cover the
      * session holds without having reported it. */
@@ -77,8 +77,8 @@ static struct {
     int width, height; /* the canvas, and the covers' area above the caption */
     uint16_t late;     /* visible cells whose cover loaded beyond a draw's budget */
     uint16_t waiting; /* visible cells drawn with the placeholder for want of a cover */
-    uint8_t placeholder_ready, drawn, poll_ticks;
-    uint8_t covered, idle_ticks; /* an album's songs are above the grid */
+    uint8_t placeholder_ready, poll_ticks;
+    uint8_t covered; /* another screen is above the grid */
     struct rv_timer *start_timer, *late_timer, *scrollbar_timer, *marquee_timer,
         *idle_timer, *poll_timer, *rise_timer;
     uint8_t rise; /* steps left: the caption sits rise / RISE_STEPS of its height low */
@@ -436,29 +436,15 @@ static void marquee_tick(void *arg)
     invalidate(0, grid.height, grid.width, GRID_CAPTION);
 }
 
-/* While an album's songs cover the grid, its covers are worth keeping for a
- * moment in case the list is left at once, and not worth keeping after that.
- * The core tells a screen when it is pushed and when it closed, but not when
- * another screen covers or uncovers it, so a draw stands in for the latter:
- * the first tick absorbs the frames of the push transition, and a draw in any
- * tick after it means the grid is on top again. Input means the same and is
- * the surer signal, since a grid nobody touches never draws. */
-static void idle_tick(void *arg)
+/* While another screen covers the grid, its covers are worth keeping for a
+ * moment in case that screen is left at once, and not worth keeping after
+ * that. */
+static void idle_fired(void *arg)
 {
     (void)arg;
-    if (!grid.covered || !grid.idle_ticks++) {
-        grid.drawn = 0;
-        return;
-    }
-    if (grid.drawn) {
-        grid.covered = 0;
-        stop_timer(&grid.idle_timer);
-        return;
-    }
+    grid.idle_timer = NULL;
     release_cache();
     release_session();
-    stop_timer(&grid.poll_timer);
-    stop_timer(&grid.idle_timer);
 }
 
 /* Caption */
@@ -665,7 +651,7 @@ static void draw_caption(const struct rv_rect *clip, rv_color background)
     if (x + grid.caption_width + MARQUEE_GAP < width)
         rv_gfx_text(x + grid.caption_width + MARQUEE_GAP, text_y, RV_FONT_TITLE,
                     CAPTION_INK, grid.caption);
-    if (!grid.marquee_timer)
+    if (!grid.marquee_timer && !grid.covered)
         grid.marquee_timer =
             rv_timer_start(self, MARQUEE_TICK_MS, 1, marquee_tick, NULL);
 }
@@ -678,12 +664,11 @@ static void draw(const struct rv_context *ctx, int width, int height)
     rv_color tile = rv_gfx_color(RV_COLOR_FILL); /* an empty tile */
     grid.width = width;
     grid.height = height - GRID_CAPTION;
-    grid.drawn = 1;
     /* A theme that changed the text colour changes the baked hairlines. */
     if (grid.cache && grid.hairline != text)
         empty_cache();
     grid.hairline = text;
-    if (!grid.cache &&
+    if (!grid.cache && !grid.covered &&
         (grid.cache = rv_alloc(self, (CACHE_SLOTS + 1) * sizeof *grid.cache)))
         empty_cache();
 
@@ -738,7 +723,8 @@ static void draw(const struct rv_context *ctx, int width, int height)
 
     /* Paint placeholders before starting the artwork worker. A departing
      * canvas can draw once more with its controller already cleared. */
-    if (albums && ctx->controller && !grid.session && !grid.start_timer) {
+    if (albums && ctx->controller && !grid.covered && !grid.session &&
+        !grid.start_timer) {
         grid.start_timer = rv_timer_start(self, 1, 0, start_session, NULL);
         if (!grid.start_timer)
             start_session(NULL);
@@ -772,24 +758,12 @@ static void open_album(const struct rv_context *ctx)
         return;
     LibraryModelRef_Assign((uint8_t *)screen + MediaListController_model,
                            &grid.reference);
-    stop_timer(&grid.scrollbar_timer);
-    stop_timer(&grid.marquee_timer);
-    grid.drawn = 0;
-    grid.covered = 1;
-    grid.idle_ticks = 0;
-    if (!grid.idle_timer)
-        grid.idle_timer = rv_timer_start(self, IDLE_MS, 1, idle_tick, NULL);
     rv_controller_push(ctx->controller, screen);
 }
 
 static int input(const struct rv_context *ctx, const struct rv_input *in)
 {
     struct grid_link *link = grid.link;
-    /* Only the top screen is given input, so the grid is not covered. */
-    if (grid.covered) {
-        grid.covered = 0;
-        stop_timer(&grid.idle_timer);
-    }
     if (in->kind == RV_INPUT_WHEEL) {
         int albums = count();
         if (!albums)
@@ -852,6 +826,33 @@ static void settled(const struct rv_context *ctx)
         grid.rise_timer = rv_timer_start(self, RISE_TICK_MS, 1, rise_tick, NULL);
 }
 
+/* The animations and a pending session start stop, with the caption risen. A
+ * draw starts none of them until the grid shows again. */
+static void covered(const struct rv_context *ctx)
+{
+    (void)ctx;
+    grid.covered = 1;
+    grid.rise = 0;
+    stop_timer(&grid.start_timer);
+    stop_timer(&grid.scrollbar_timer);
+    stop_timer(&grid.marquee_timer);
+    stop_timer(&grid.rise_timer);
+    stop_timer(&grid.poll_timer);
+    if (!grid.idle_timer)
+        grid.idle_timer = rv_timer_start(self, IDLE_MS, 0, idle_fired, NULL);
+}
+
+/* The draw that follows starts the session again when it was released. */
+static void uncovered(const struct rv_context *ctx)
+{
+    (void)ctx;
+    grid.covered = 0;
+    stop_timer(&grid.idle_timer);
+    if (grid.session)
+        poll_start();
+    rv_ui_invalidate(self, NULL);
+}
+
 static void release_grid(void)
 {
     stop_timer(&grid.late_timer);
@@ -877,7 +878,8 @@ static void closed(const struct rv_context *ctx)
 static const struct rv_screen screens[] = {
     RV_SCREEN_CANVAS("grid", RV_TEXT(cover_grid), draw, input,
                      .transition = RV_TRANSITION_REVEAL, .opened = opened,
-                     .settled = settled, .closed = closed),
+                     .settled = settled, .closed = closed,
+                     .canvas.covered = covered, .canvas.uncovered = uncovered),
 };
 
 /* An unload while the grid is open, as after disk mode, gets no closed: the

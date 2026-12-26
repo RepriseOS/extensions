@@ -1,7 +1,7 @@
 id = "scripts"
 name = "Scripts"
 description = "Shows Hebrew and emoji in menus, song lists, Cover Flow, Now Playing and File Info."
-version = "0.2.0"
+version = "0.2.2"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"

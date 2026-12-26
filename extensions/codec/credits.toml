@@ -1,13 +1,9 @@
 [package]
 copyright = ["RepriseOS contributors"]
 contributors = ["lgreitis (Maintainer)", "paviro (Maintainer)"]
-
-[[part]]
-name = "Native codec playback"
-by = "morgenman"
-source = "github.com/RepriseOS/repriseos/pull/110"
-used_for = "the parser, decoder and PCM conversion through Apple's player"
-license = "GPL-3.0-only"
+notice = """
+The parser, decoder and PCM conversion are based on native codec playback by morgenman (RepriseOS pull request #110).
+"""
 
 [[part]]
 name = "Bootstrap Icons"

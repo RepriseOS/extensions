@@ -1,7 +1,7 @@
 id = "flac"
 name = "FLAC"
 description = "Play FLAC files: lossless, mono and stereo, up to 32-bit at 96 kHz, with seeking."
-version = "0.1.0"
+version = "0.1.1"
 author = "RepriseOS contributors"
 note = "Ported from Rockbox"
 license = "GPL-3.0-only"

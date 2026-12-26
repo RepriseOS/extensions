@@ -1,6 +1,9 @@
 [package]
 copyright = ["RepriseOS contributors"]
 contributors = ["mooseses"]
+notice = """
+Playback through Apple's player is based on native codec playback by morgenman (RepriseOS pull request #110).
+"""
 
 [[part]]
 name = "ALAC decoder"

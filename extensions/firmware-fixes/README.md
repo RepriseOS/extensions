@@ -1,0 +1,19 @@
+# Firmware Fixes
+
+Fixes bugs and slowdowns that Apple's firmware has on its own. Each fix is a file in [fixes/](fixes/). [Fixes to Apple's firmware](https://github.com/RepriseOS/repriseos/blob/main/docs/fixes.md) describes which fixes go here and which stay in the core.
+
+| Fix | What changes |
+|---|---|
+| Long audio | AAC and Apple Lossless files (M4A, M4B) longer than 13.5 hours play to the end. The stock player ends them at 13:31:35 at 44.1 kHz, or 12:25:39 at 48 kHz. A seek past that point ends the track too. The fix covers files with an edit list. iTunes, ffmpeg and most audiobook tools write one. |
+| Fast seek | Seeks in AAC and Apple Lossless files jump close to the target. The stock player steps through every sample on the way. A jump of several hours takes it seconds and many disk reads. Files with more than one edit list entry, or with changing frame lengths before the target, seek the stock way. |
+| Now Playing events | Volume, rating and shuffle changes on Now Playing take less work. The stock player reloads the screen's button actions for each change. |
+| Idle clock backlight | Waking from the Now Playing idle clock, the screen lights up once Now Playing is back. The stock player lights the clock's white page first. |
+| Artwork reflection | Cover Flow and Now Playing reflections draw faster. They look the same. |
+
+RepriseOS releases before API 2.42 run only Long audio and Fast seek. Those releases speed up reflections themselves.
+
+| | |
+|---|---|
+| Default | on |
+| Memory | image only |
+| Settings | none; Settings > Extensions turns all fixes off from the next restart |

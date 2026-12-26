@@ -1,27 +1,21 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "reader.h"
 #include "recap.h"
-#include "osos-2.0.5.h"
 
-int reader_open(struct reader *r, int buffered, char *detail)
+int reader_open(struct reader *r, rv_extension_handle self, int buffered, char *detail)
 {
-    struct {
-        uint16_t volume;
-        char name[258];
-    } path = {0, "iPod_Control\\iTunes\\iTunesDB"};
-
-    void *file = NULL;
-    int rc = File_OpenLegacyPath(&path, FileFork_Data, FileOpenMode_Read, &file);
-    if (rc || !file || file == (void *)(uintptr_t)-1) {
+    int rc = rv_file_open_path(self, "/iPod_Control/iTunes/iTunesDB", &r->file);
+    if (rc != RV_OK) {
+        r->file = NULL;
         rv_format(detail, DETAIL_BYTES, "Open failed (%d)", rc);
         return 0;
     }
-    r->file = file;
+    r->self = self;
     r->detail = detail;
     r->buffered = buffered;
     uint32_t length = 0;
-    rc = File_GetLegacyHandleSize(file, &length);
-    if (rc) {
+    rc = rv_file_size(self, r->file, &length);
+    if (rc != RV_OK) {
         rv_format(detail, DETAIL_BYTES, "Size failed (%d)", rc);
         return 0;
     }
@@ -32,7 +26,7 @@ int reader_open(struct reader *r, int buffered, char *detail)
 void reader_close(struct reader *r)
 {
     if (r->file)
-        File_CloseLegacyHandle(r->file);
+        rv_file_close(r->self, r->file);
     r->file = NULL;
 }
 
@@ -43,8 +37,8 @@ static int fill(struct reader *r, unsigned base, uint8_t *dest, unsigned bytes)
     unsigned next = r->base + r->valid;
     r->valid = 0;
     if (base != next) {
-        int rc = File_SeekLegacyHandle64(r->file, base, 0);
-        if (rc) {
+        int rc = rv_file_seek(r->self, r->file, base);
+        if (rc != RV_OK) {
             rv_format(r->detail, DETAIL_BYTES, "Seek %u (%d)", base, rc);
             return 0;
         }
@@ -60,9 +54,8 @@ static int fill(struct reader *r, unsigned base, uint8_t *dest, unsigned bytes)
         if (tail && want > ALIGNMENT - tail)
             want = ALIGNMENT - tail;
         uint32_t got = 0;
-        int rc = File_ReadLegacyHandle(r->file, dest + done, want, 0, &got);
-        if (!got || got > want || (rc && rc != -39) ||
-            (rc == -39 && got < bytes - done)) {
+        int rc = rv_file_read(r->self, r->file, dest + done, want, &got);
+        if (rc != RV_OK || !got || got > want) {
             rv_format(r->detail, DETAIL_BYTES, "Read %u (%d, %u/%u)", base + done, rc,
                       (unsigned)got, want);
             return 0;

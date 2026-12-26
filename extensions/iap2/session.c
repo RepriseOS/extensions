@@ -12,6 +12,7 @@
  */
 
 #include "session.h"
+#include "rates.h"
 
 #define IAP2_MSG_REQUEST_CERTIFICATE        0xAA00U
 #define IAP2_MSG_CERTIFICATE                0xAA01U
@@ -509,14 +510,75 @@ static const char *effective_device_name(const struct iap2_session *s)
     return (s->media.device_name[0] != '\0') ? s->media.device_name : IAP2_DEFAULT_DEVNAME;
 }
 
+/* An id a cover, a list or a playlist waiting for its transfer holds. */
+static bool transfer_id_held(const struct iap2_session *s, uint8_t id)
+{
+    if (id == s->lx_id || id == s->art_id || id == s->art_blank_id ||
+        id == s->art_blank_end_id) {
+        return true;
+    }
+    for (size_t i = s->lib_playlist_xfer; i < s->lib_playlist_count; i++) {
+        if (s->lib_playlist_xfer_ids[i] == id) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* The next id from 0x80 to 0xFF that nothing holds; the next in turn when
+ * all are held. */
 static uint8_t next_transfer_id(struct iap2_session *s)
 {
-    uint8_t id = s->next_transfer_id;
-    if (id < 0x80U) {
-        id = 0x80U;
+    uint8_t first = s->next_transfer_id < 0x80U ? 0x80U : s->next_transfer_id;
+    uint8_t id = first;
+    for (unsigned tries = 0U; tries < 0x80U; tries++) {
+        uint8_t candidate = (uint8_t)(0x80U + ((first - 0x80U + tries) & 0x7FU));
+        if (!transfer_id_held(s, candidate)) {
+            id = candidate;
+            break;
+        }
     }
     s->next_transfer_id = (id == 0xFFU) ? 0x80U : (uint8_t)(id + 1U);
     return id;
+}
+
+static void drop_playlists(struct iap2_session *s)
+{
+    const struct iap2_library_playlist *lists = s->lib_playlists;
+    s->lib_playlists = NULL;
+    s->lib_playlist_count = 0U;
+    if (lists != NULL && s->ops.on_playlists_done != NULL) {
+        s->ops.on_playlists_done(s->ops.context, lists);
+    }
+}
+
+static uint8_t *grow_rx(void *context, size_t bytes)
+{
+    struct iap2_session *s = context;
+    return (s->ops.alloc != NULL) ? s->ops.alloc(s->ops.context, bytes) : NULL;
+}
+
+static void release_rx(void *context, uint8_t *block)
+{
+    struct iap2_session *s = context;
+    if (s->ops.free != NULL) {
+        s->ops.free(s->ops.context, block);
+    }
+}
+
+/* Without a block, a list of songs to play arrives cut to the ones that
+ * fit. */
+static int can_cut_rx(void *context, uint16_t message_id)
+{
+    (void)context;
+    return message_id == IAP2_MSG_PLAY_LIBRARY_ITEMS;
+}
+
+static void init_control_stream(struct iap2_session *s)
+{
+    const struct iap2_control_growth growth = {s, grow_rx, release_rx, can_cut_rx};
+    iap2_control_stream_init(&s->control_stream, s->control_rx_buf, sizeof(s->control_rx_buf));
+    iap2_control_stream_set_growth(&s->control_stream, &growth);
 }
 
 static void release_lib_batch(struct iap2_session *s)
@@ -615,19 +677,28 @@ static void cancel_library_sync(struct iap2_session *s, bool notify_stop)
     }
 }
 
+/* USBDeviceModeAudioSampleRate. */
+static const uint32_t usb_rates[9] = {
+    8000U, 11025U, 12000U, 16000U, 22050U, 24000U, 32000U, 44100U, 48000U
+};
+
 static uint8_t usb_rate_index(uint32_t *rate_io)
 {
-    static const uint32_t rates[9] = {
-        8000U, 11025U, 12000U, 16000U, 22050U, 24000U, 32000U, 44100U, 48000U
-    };
     uint32_t rate = *rate_io;
     for (size_t i = 0; i < 9U; i++) {
-        if (rates[i] == rate) {
+        if (usb_rates[i] == rate) {
             return (uint8_t)i;
         }
     }
     *rate_io = 44100U;
     return 7U;
+}
+
+/* The rate to announce. Without a track it is one of the rates the car lists. */
+static uint32_t wanted_rate(const struct iap2_session *s)
+{
+    uint32_t rate = (s->media.sample_rate != 0U) ? s->media.sample_rate : 44100U;
+    return s->media.has_track ? rate : rates_pick(s->summary.car_rates, rate);
 }
 
 static bool send_usb_audio_rate(struct iap2_session *s, uint32_t rate)
@@ -749,6 +820,19 @@ static void take_identification(struct iap2_session *s,
                         s->car_receives_count < IAP2_SESSION_MAX_CAR_MSGS;
          i += 2U) {
         s->car_receives[s->car_receives_count++] = be16(list + i);
+    }
+
+    /* USBDeviceTransportComponent: a USBDeviceSupportedAudioSampleRate for
+     * each rate. */
+    size_t usb_len = 0U;
+    const uint8_t *usb = find_param(params, len, 15U, &usb_len);
+    struct iap2_control_param rate;
+    s->summary.car_rates = 0U;
+    while (usb != NULL &&
+           iap2_control_next_param(&usb, &usb_len, &rate) == IAP2_STATUS_OK) {
+        if (rate.id == 3U && rate.len == 1U && rate.data[0] < 9U) {
+            s->summary.car_rates |= rates_bit(usb_rates[rate.data[0]]);
+        }
     }
 
     size_t bt_len = 0U;
@@ -1418,7 +1502,7 @@ static void flush_list_file(struct iap2_session *s, uint32_t now_ms)
             (s->playback_mask & (1U << IAP2_PB_QUEUE_LIST)) != 0U &&
             s->link->count + 1U < IAP2_LINK_MAX_SLOTS &&
             link_can_queue(s->link)) {
-            bool whole = (!s->queue_from_car && s->queue_keys != NULL && s->queue_count > 0U);
+            bool whole = s->queue_keys != NULL && s->queue_count > 0U;
             struct ctrl_tx_builder b;
             if (builder_begin(&b, s->link, IAP2_MSG_NOW_PLAYING_UPDATE)) {
                 size_t g1 = builder_group_begin(&b, 1U);
@@ -2102,7 +2186,7 @@ static void on_control_message(void *ctx_ptr, const struct iap2_control_message 
         s->lib_want_playlists = (find_param(p, plen, 3U, &n) != NULL) || (v == NULL);
         s->lib_tracks_sent = 0U;
         s->lib_tracks_total = 0U;
-        s->lib_playlist_count = 0U;
+        drop_playlists(s);
         s->lib_playlist_rec = 0U;
         s->lib_playlist_xfer = 0U;
         s->lib_playlists_sent = 0U;
@@ -2145,20 +2229,13 @@ static void on_control_message(void *ctx_ptr, const struct iap2_control_message 
         v = find_param(p, plen, 0U, &n);
         if (v != NULL && n >= 8U) {
             size_t cnt = n / 8U;
-            if (cnt > IAP2_LIB_MAX_PLAY_ITEMS) {
-                cnt = IAP2_LIB_MAX_PLAY_ITEMS;
-            }
-            for (size_t i = 0U; i < cnt; i++) {
-                s->play_items_scratch[i] = be64(v + i * 8U);
-            }
             size_t sn = 0U;
             const uint8_t *sv = find_param(p, plen, 1U, &sn);
             uint32_t start_idx = (sv != NULL && sn == 4U) ? be32(sv) : 0U;
             if (suppress_connect_play_cmd(s, now_ms)) {
                 break;
             }
-            uint64_t target_id =
-                s->play_items_scratch[(start_idx < cnt) ? start_idx : 0U];
+            uint64_t target_id = be64(v + ((start_idx < cnt) ? start_idx : 0U) * 8U);
             if (s->last_play_items_valid &&
                 (uint32_t)(now_ms - s->last_play_items_ms) < IAP2_PLAY_ITEMS_DEDUP_MS &&
                 s->last_play_items_target_id == target_id &&
@@ -2172,8 +2249,7 @@ static void on_control_message(void *ctx_ptr, const struct iap2_control_message 
             s->last_play_items_count = cnt;
             s->last_play_items_valid = true;
             if (s->ops.on_play_library_items != NULL) {
-                s->ops.on_play_library_items(s->ops.context, s->play_items_scratch,
-                                             cnt, start_idx);
+                s->ops.on_play_library_items(s->ops.context, v, cnt, start_idx);
             }
         }
         break;
@@ -2225,7 +2301,7 @@ static void on_control_message(void *ctx_ptr, const struct iap2_control_message 
     case IAP2_MSG_START_USB_AUDIO: {
         s->audio_on = true;
         s->summary.audio_active = true;
-        uint32_t rate = (s->media.sample_rate != 0U) ? s->media.sample_rate : 44100U;
+        uint32_t rate = wanted_rate(s);
         if (!send_usb_audio_rate(s, rate)) {
             s->rate_pending = true;
             if (s->ops.on_usb_audio != NULL) {
@@ -2251,6 +2327,9 @@ static void on_control_message(void *ctx_ptr, const struct iap2_control_message 
         s->playback_mask = wanted_mask(v, n, IAP2_DEFAULT_PLAYBACK_MASK);
         s->summary.media_mask = s->media_mask;
         s->summary.playback_mask = s->playback_mask;
+        if (!s->now_playing) {
+            s->summary.now_playing_starts++;
+        }
         s->now_playing = true;
         if (s->np_full < 4U) {
             s->np_full++;
@@ -2269,12 +2348,19 @@ static void on_control_message(void *ctx_ptr, const struct iap2_control_message 
         }
         iap2_session_clear_artwork(s);
         break;
-    case IAP2_MSG_SET_NOW_PLAYING:
+    case IAP2_MSG_SET_NOW_PLAYING: {
+        /* The elapsed time, the place in the queue, or both. */
+        size_t index_len;
         v = find_param(p, plen, 0U, &n);
-        if (v != NULL && n == 4U && s->ops.on_seek_ms != NULL) {
-            s->ops.on_seek_ms(s->ops.context, be32(v));
+        const uint8_t *index = find_param(p, plen, 1U, &index_len);
+        uint32_t ms = v != NULL && n == 4U ? be32(v) : 0U;
+        if (index != NULL && index_len == 4U && s->ops.on_queue_jump != NULL) {
+            s->ops.on_queue_jump(s->ops.context, be32(index), ms);
+        } else if (v != NULL && n == 4U && s->ops.on_seek_ms != NULL) {
+            s->ops.on_seek_ms(s->ops.context, ms);
         }
         break;
+    }
     case IAP2_MSG_START_HID:
         v = find_param(p, plen, 0U, &n);
         s->hid_component = (v != NULL && n == 2U) ? be16(v) : 0U;
@@ -2349,9 +2435,7 @@ void iap2_session_init(struct iap2_session *session,
     session->bt_component = -1;
     session->next_transfer_id = 0x80U;
     session->media_synced = true;
-    iap2_control_stream_init(&session->control_stream,
-                             session->control_rx_buf,
-                             sizeof(session->control_rx_buf));
+    init_control_stream(session);
 }
 
 void iap2_session_reset(struct iap2_session *session)
@@ -2370,6 +2454,8 @@ void iap2_session_reset(struct iap2_session *session)
     size_t pl_idx = session->pl_keys_index;
     bool had_q_keys = (session->queue_keys != NULL);
     bool was_lib = session->lib_subscribed;
+    iap2_control_stream_reset(&session->control_stream);
+    drop_playlists(session);
 
     struct iap2_link *link = session->link;
     struct iap2_session_ops ops = session->ops;
@@ -2384,9 +2470,7 @@ void iap2_session_reset(struct iap2_session *session)
     session->bt_component = -1;
     session->next_transfer_id = 0x80U;
     session->media_synced = true;
-    iap2_control_stream_init(&session->control_stream,
-                             session->control_rx_buf,
-                             sizeof(session->control_rx_buf));
+    init_control_stream(session);
 
     if (had_art && ops.on_artwork_done != NULL) {
         ops.on_artwork_done(ops.context, art_key, false);
@@ -2516,8 +2600,9 @@ void iap2_session_library_set_playlists(struct iap2_session *session,
     if (session == NULL) {
         return;
     }
+    drop_playlists(session);
+    session->lib_playlists = lists;
     if (lists == NULL || count == 0U) {
-        session->lib_playlist_count = 0U;
         session->summary.lib_playlists_total = 0U;
         return;
     }
@@ -2525,8 +2610,6 @@ void iap2_session_library_set_playlists(struct iap2_session *session,
         count = IAP2_LIB_MAX_PLAYLISTS;
     }
     for (size_t i = 0U; i < count; i++) {
-        session->lib_playlists[i] = lists[i];
-        session->lib_playlists[i].name[sizeof(session->lib_playlists[i].name) - 1U] = '\0';
         session->lib_playlist_xfer_ids[i] = 0U;
     }
     session->lib_playlist_count = count;
@@ -2613,8 +2696,7 @@ bool iap2_session_library_supply_playlist_keys(struct iap2_session *session,
 bool iap2_session_set_queue(struct iap2_session *session,
                             uint32_t sig,
                             const uint64_t *keys,
-                            size_t count,
-                            bool from_car)
+                            size_t count)
 {
     if (session == NULL || session->link == NULL ||
         !session->link->link_up || session->link->tx_stale ||
@@ -2622,7 +2704,7 @@ bool iap2_session_set_queue(struct iap2_session *session,
         (session->playback_mask & (1U << IAP2_PB_QUEUE_LIST)) == 0U) {
         return false;
     }
-    if (!from_car && count > 0U && keys == NULL) {
+    if (count > 0U && keys == NULL) {
         return false;
     }
     if (session->lx_phase != IAP2_LX_IDLE && session->lx_is_queue) {
@@ -2632,9 +2714,8 @@ bool iap2_session_set_queue(struct iap2_session *session,
     }
 
     session->queue_sig = sig;
-    session->queue_from_car = from_car;
-    session->queue_keys = (!from_car && count > 0U) ? keys : NULL;
-    session->queue_count = (!from_car && count > 0U) ? count : 0U;
+    session->queue_keys = (count > 0U) ? keys : NULL;
+    session->queue_count = count;
     session->queue_pending = true;
     return true;
 }
@@ -2752,8 +2833,7 @@ void iap2_session_tick(struct iap2_session *session, uint32_t now_ms)
     }
 
     if (session->audio_on) {
-        uint32_t wanted = (session->media.sample_rate != 0U)
-            ? session->media.sample_rate : 44100U;
+        uint32_t wanted = wanted_rate(session);
         if (session->rate_pending || wanted != session->rate_sent) {
             (void)send_usb_audio_rate(session, wanted);
         }

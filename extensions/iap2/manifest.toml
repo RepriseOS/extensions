@@ -1,11 +1,11 @@
 id = "iap2"
 name = "iAP2 Accessories"
 description = "Connect to car stereos, receivers and docks that speak iAP2 over USB, with digital audio, Now Playing, remote buttons, library browsing and cover art."
-version = "0.1.1"
+version = "0.3.4"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.33"
+api = "2.38"
 stability = "beta"
 category = "system"
 note = "Adapted from RevisionOS Car Audio"
@@ -13,3 +13,27 @@ note = "Adapted from RevisionOS Car Audio"
 [[module]]
 name = "main"
 trigger = "always"
+
+# The rate Apple's digital audio plays a track at.
+[[site]]
+name = "digital_audio_rate"
+address = "SITE_DigitalAudio_ChooseRate_slot"
+expected = "ADDR_DigitalAudio_ChooseRate"
+kind = "vtable"
+argc = 2
+
+# The restart of the output at a track's rate.
+[[site]]
+name = "output_rate"
+address = "SITE_AudioMixer_SetOutputRate_literal"
+expected = "ADDR_AudioMixer_SetOutputRate"
+kind = "vtable"
+argc = 2
+
+# The change between the headphone and the digital output.
+[[site]]
+name = "output_route"
+address = "SITE_AudioMixer_SetOutputRoute_literal"
+expected = "ADDR_AudioMixer_SetOutputRoute"
+kind = "vtable"
+argc = 2

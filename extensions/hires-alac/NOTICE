@@ -7,6 +7,8 @@ Source: github.com/RepriseOS/extensions
 Contributors:
 mooseses
 
+Playback through Apple's player is based on native codec playback by morgenman (RepriseOS pull request #110).
+
 ALAC decoder by David Hammerton. Source: github.com/Rockbox/rockbox, lib/rbcodec/codecs/libalac. MIT.
 
 Rockbox ALAC changes and ARM routines by Rockbox contributors and Michael Giacomelli. Source: github.com/Rockbox/rockbox, lib/rbcodec/codecs/libalac. GPL-2.0-or-later, used here under GPL-3.0-only.

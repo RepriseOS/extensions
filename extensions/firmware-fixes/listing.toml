@@ -1,0 +1,3 @@
+details = "Fixes bugs and slowdowns that Apple's firmware has on its own. AAC and Apple Lossless files longer than 13.5 hours play to the end. Seeks in long AAC and Apple Lossless files jump close to the target. Volume, rating and shuffle changes on Now Playing take less work. Waking from the idle clock lights the screen once Now Playing is back. Cover Flow reflections draw faster. Nothing is added to the menus."
+
+icon = "assets/settings-firmware-fixes.png"
