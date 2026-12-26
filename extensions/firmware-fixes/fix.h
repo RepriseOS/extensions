@@ -36,6 +36,7 @@ extern const struct fix fill_rows;
 extern const struct fix extent_map;
 extern const struct fix sort_compare;
 extern const struct fix voice_mix;
+extern const struct fix scrub_knob;
 
 /* Notes the UI task. Call it there before text_width binds. */
 void text_width_start(void);
