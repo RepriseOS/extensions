@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 /* Album Glow: light in the main colour of a cover on the background behind it, in
- * Cover Flow and in Now Playing. The firmware clears its picture and draws the covers
- * into it; the glow is painted in between. In Cover Flow the colour is a mix of the
- * covers near the middle by their distance to it, so it moves with the covers.
+ * Cover Flow and in Now Playing. A light background gets an even tint. The firmware
+ * clears its picture and draws the covers into it; the glow is painted in between. In
+ * Cover Flow the colour is a mix of the covers near the middle by their distance to it,
+ * so it moves with the covers.
  *
  * Based on RevisionOS Ambient Art by 0xAu (github.com/aurelian-th/ipod-things). */
 
@@ -31,44 +32,32 @@ static struct glow_ramp ramp;
 static struct glow_shape shape;
 static const struct glow_light *shape_of; /* what `shape` was made from */
 
-/* By screen, then for a dark and a light background. On a dark one the light fades
- * above the covers. On a light one that looks like a second light under the status bar,
- * so the colour stays the same up to it. The light on the floor of Cover Flow starts
- * behind the cover, so that it is weaker. */
-static const struct glow_light lights[2][2] = {
-    {{.left = 10,
-      .top = 36,
-      .right = 146,
-      .bottom = 150,
-      .side = 120,
-      .above = 80,
-      .below = 80,
-      .full = 175},
-     {.left = 10,
-      .top = 36,
-      .right = 146,
-      .bottom = 150,
-      .side = 140,
-      .above = 400,
-      .below = 80,
-      .full = 165}},
-    {{.left = 96,
-      .top = 40,
-      .right = 224,
-      .bottom = 130,
-      .side = 240,
-      .above = 70,
-      .below = 96,
-      .full = 190},
-     {.left = 96,
-      .top = 40,
-      .right = 224,
-      .bottom = 130,
-      .side = 400,
-      .above = 400,
-      .below = 96,
-      .full = 170}},
+/* By screen: Now Playing, Cover Flow. The light on the floor of Cover Flow starts behind
+ * the cover, so that it is weaker. */
+static const struct glow_light lights[2] = {
+    {.left = 10,
+     .top = 36,
+     .right = 146,
+     .bottom = 150,
+     .side = 120,
+     .above = 80,
+     .below = 80,
+     .full = 175},
+    {.left = 96,
+     .top = 40,
+     .right = 224,
+     .bottom = 130,
+     .side = 240,
+     .above = 70,
+     .below = 96,
+     .full = 190},
 };
+
+/* By screen: how much of the colour a light background gets, of 256. These are 10 % and
+ * 20 %. The covers hide most of the background in Cover Flow. */
+static const uint8_t tints[2] = {26, 51};
+static const struct glow_light everywhere = {
+    .right = GLOW_WIDTH, .bottom = GLOW_HEIGHT, .full = 255};
 
 static int only_dark; /* the setting */
 
@@ -79,7 +68,7 @@ static void paint(uint16_t *picture, int in_cover_flow, const uint8_t rgb[3])
     static int ramp_made;
     uint16_t background = picture[0];
     int dark = glow_is_dark(background);
-    const struct glow_light *light = &lights[in_cover_flow][!dark];
+    const struct glow_light *light = dark ? &lights[in_cover_flow] : &everywhere;
     if (only_dark && !dark)
         return;
     uint8_t peak[3];
@@ -88,7 +77,13 @@ static void paint(uint16_t *picture, int in_cover_flow, const uint8_t rgb[3])
         shape_of = light;
         ramp_made = 0;
     }
-    glow_peak(rgb, background, peak);
+    if (!dark) {
+        glow_tint(rgb, background, tints[in_cover_flow], peak);
+        glow_fill(picture, peak);
+        reflection_begin(picture, &shape, background, peak);
+        return;
+    }
+    glow_peak(rgb, peak);
     if (!ramp_made || ramp_background != background ||
         memcmp(peak, ramp_peak, sizeof peak)) {
         glow_make_ramp(&ramp, background, peak, (shape.most * 255 >> 10) + 1);

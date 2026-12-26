@@ -17,8 +17,8 @@ enum {
     ENOUGH = 2500,    /* the least weight of a hue, of all samples */
     DARK_PEAK = 168,  /* the strongest channel on a dark background */
     DARK_LUMA = 92,   /* keeps white text readable */
-    LIGHT_PEAK = 236, /* the strongest channel on a light background */
-    LIGHT_PART = 150, /* of 256, of the colour in the glow on a light background */
+    TINT_LEAST = 150, /* the range of the strongest channel of a tint's colour */
+    TINT_MOST = 210,
 };
 
 static int luma(int red, int green, int blue)
@@ -115,26 +115,42 @@ int glow_is_dark(uint16_t background)
 
 /* A colour keeps its hue at any brightness. A grey keeps its brightness too, so that
  * a black cover glows less than a white one. */
-void glow_peak(const uint8_t rgb[3], uint16_t background, uint8_t peak[3])
+void glow_peak(const uint8_t rgb[3], uint8_t peak[3])
 {
-    int color[3] = {rgb[0], rgb[1], rgb[2]}, behind[3];
-    unpack(background, behind);
+    int color[3] = {rgb[0], rgb[1], rgb[2]};
     int most = largest(color), range = most - smallest(color);
-    int dark = glow_is_dark(background);
-    int wanted = dark ? DARK_PEAK : LIGHT_PEAK;
-    if (range < COLORFUL / 2)
-        wanted = dark ? 44 + most * 3 / 16 : 150 + most / 4;
+    int wanted = range < COLORFUL / 2 ? 44 + most * 3 / 16 : DARK_PEAK;
     if (!most)
         color[0] = color[1] = color[2] = most = 1;
     for (int c = 0; c < 3; c++)
         color[c] = color[c] * wanted / most;
     int bright = luma(color[0], color[1], color[2]);
     for (int c = 0; c < 3; c++) {
-        if (dark && bright > DARK_LUMA)
+        if (bright > DARK_LUMA)
             color[c] = color[c] * DARK_LUMA / bright;
-        if (!dark)
-            color[c] = (behind[c] * (256 - LIGHT_PART) + color[c] * LIGHT_PART) >> 8;
         peak[c] = (uint8_t)color[c];
+    }
+}
+
+/* A quarter of the colour is its grey, so that the tint is soft. Green takes the steps
+ * of red and blue, as its finer ones give a grey a green cast. */
+void glow_tint(const uint8_t rgb[3], uint16_t background, int part, uint8_t tint[3])
+{
+    int color[3] = {rgb[0], rgb[1], rgb[2]}, behind[3];
+    unpack(background & ~(1 << 5), behind);
+    behind[1] = behind[1] >> 3 << 3 | behind[1] >> 5;
+    int most = largest(color);
+    int wanted = most < TINT_LEAST ? TINT_LEAST : most > TINT_MOST ? TINT_MOST : most;
+    if (!most)
+        color[0] = color[1] = color[2] = most = 1;
+    for (int c = 0; c < 3; c++)
+        color[c] = color[c] * wanted / most;
+    int grey = luma(color[0], color[1], color[2]);
+    for (int c = 0; c < 3; c++) {
+        int soft = (color[c] * 3 + grey) / 4;
+        int value = (behind[c] * (256 - part) + soft * part + 128) >> 8;
+        int step = (value * 31 + 127) / 255;
+        tint[c] = (uint8_t)(step << 3 | step >> 2);
     }
 }
 
@@ -256,6 +272,35 @@ FAST void glow_make_share(struct glow_share *share, uint16_t background,
 }
 
 typedef uint32_t __attribute__((may_alias)) word;
+
+FAST void glow_fill(uint16_t *picture, const uint8_t rgb[3])
+{
+    uint32_t pixel = (uint32_t)(rgb[0] >> 3 << 11 | rgb[1] >> 2 << 5 | rgb[2] >> 3);
+    word two = pixel | pixel << 16;
+    word *end = (word *)(picture + GLOW_WIDTH * GLOW_HEIGHT);
+    word *to = (word *)picture;
+#ifdef __arm__
+    __asm__ volatile("mov r3, %[two]\n"
+                     "mov r4, r3\n"
+                     "mov r5, r3\n"
+                     "mov r6, r3\n"
+                     "mov r8, r3\n"
+                     "mov r9, r3\n"
+                     "mov r10, r3\n"
+                     "mov r12, r3\n"
+                     "1: stm %[to]!, {r3, r4, r5, r6, r8, r9, r10, r12}\n"
+                     "stm %[to]!, {r3, r4, r5, r6, r8, r9, r10, r12}\n"
+                     "cmp %[to], %[end]\n"
+                     "bcc 1b"
+                     : [to] "+&r"(to)
+                     : [two] "r"(two), [end] "r"(end)
+                     : "r3", "r4", "r5", "r6", "r8", "r9", "r10", "r12", "cc",
+                       "memory");
+#else
+    while (to < end)
+        *to++ = two;
+#endif
+}
 
 /* Two rows from `to` on, two cells at a time. `ramp` has two rows for each strength. */
 FAST static void paint_rows(word *to, const uint8_t *across, const uint8_t *end,

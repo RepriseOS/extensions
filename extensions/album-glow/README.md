@@ -1,6 +1,6 @@
 # Album Glow
 
-Album Glow lights the background behind the covers in **Now Playing** and **Cover Flow**. The light has the main color of the album cover.
+Album Glow lights the background behind the covers in **Now Playing** and **Cover Flow**. The light has the main color of the album cover. On a light background the whole screen gets a pale tint of that color.
 
 In Cover Flow the color changes with the covers as you turn the wheel. Black and white covers get a gray light. The light follows Light Mode, Dark Mode and custom themes.
 

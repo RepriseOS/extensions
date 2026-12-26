@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { SIDE = 128, DARK = 0x18e3, LIGHT = 0xffff };
+enum { SIDE = 128, DARK = 0x18e3, LIGHT = 0xffff, TINT = 51, LOW_TINT = 26 };
 
 static const int FULL[3] = {31, 63, 31}, SHIFT[3] = {11, 5, 0};
 
@@ -59,13 +59,11 @@ static void test_peak(void)
     static const uint8_t red[3] = {200, 0, 0}, white[3] = {255, 255, 255},
                          black[3] = {0, 0, 0};
     uint8_t peak[3], low[3];
-    glow_peak(red, DARK, peak);
+    glow_peak(red, peak);
     assert(peak[0] > 150 && !peak[1] && !peak[2]);
-    for (int i = 0; i < 2; i++) {
-        glow_peak(white, i ? LIGHT : DARK, peak);
-        glow_peak(black, i ? LIGHT : DARK, low);
-        assert(peak[0] > low[0] + 20);
-    }
+    glow_peak(white, peak);
+    glow_peak(black, low);
+    assert(peak[0] > low[0] + 20);
 }
 
 static double linear(int value)
@@ -86,16 +84,16 @@ static void test_contrast(void)
         uint8_t rgb[3] = {(uint8_t)(i / 256 * 17), (uint8_t)(i / 16 % 16 * 17),
                           (uint8_t)(i % 16 * 17)};
         uint8_t peak[3];
-        glow_peak(rgb, DARK, peak);
+        glow_peak(rgb, peak);
         assert(1.05 / (brightness(peak) + 0.05) >= 4.5);
         /* The strongest channel of a colour stays the strongest. */
         for (int a = 0; a < 3; a++)
             for (int b = 0; b < 3; b++)
                 assert(rgb[a] < rgb[b] + 120 || peak[a] > peak[b] + 20);
-        glow_peak(rgb, LIGHT, peak);
+        glow_tint(rgb, LIGHT, TINT, peak);
         for (int a = 0; a < 3; a++)
             for (int b = 0; b < 3; b++)
-                assert(rgb[a] < rgb[b] + 120 || peak[a] > peak[b] + 20);
+                assert(rgb[a] < rgb[b] + 120 || peak[a] > peak[b]);
         assert((brightness(peak) + 0.05) / 0.05 >= 4.5);
     }
 }
@@ -178,6 +176,35 @@ static void test_paint(void)
     }
 }
 
+/* A grey stays grey, and the picture gets the tint in each pixel and nothing outside. */
+static void test_tint(void)
+{
+    enum { BORDER = 2 * GLOW_WIDTH, ALL = GLOW_WIDTH * GLOW_HEIGHT };
+
+    static _Alignas(uint32_t) uint16_t all[ALL + 2 * BORDER];
+    uint8_t tint[3];
+    for (int grey = 0; grey < 256; grey++) {
+        uint8_t rgb[3] = {(uint8_t)grey, (uint8_t)grey, (uint8_t)grey};
+        for (int step = 16; step < 32; step++)
+            for (int i = 0; i < 4; i++) {
+                /* Both greens that a grey background can have. */
+                int green = step * 2 + i % 2;
+                glow_tint(rgb, (uint16_t)(step << 11 | green << 5 | step),
+                          i < 2 ? TINT : LOW_TINT, tint);
+                assert(tint[0] == tint[1] && tint[1] == tint[2]);
+                assert(step < 31 || tint[0] > 220);
+            }
+    }
+    static const uint8_t red[3] = {200, 0, 0};
+    glow_tint(red, LIGHT, TINT, tint);
+    glow_fill(all + BORDER, tint);
+    for (int i = 0; i < BORDER; i++)
+        assert(!all[i] && !all[BORDER + ALL + i]);
+    for (int i = 0; i < ALL; i++)
+        for (int c = 0; c < 3; c++)
+            assert(channel(all[BORDER + i], c) == tint[c] * (FULL[c] + 1) / 256);
+}
+
 /* A reflection is cover * (1 - part) + background * part. With the share added no
  * channel leaves its range, so that both pixels of a word stay right. */
 static void test_share(void)
@@ -191,7 +218,10 @@ static void test_share(void)
         uint8_t rgb[3] = {(uint8_t)rand(), (uint8_t)rand(), (uint8_t)rand()}, peak[3];
         if (i % 3 == 0)
             rgb[i % 5 % 3] = 0;
-        glow_peak(rgb, background, peak);
+        if (glow_is_dark(background))
+            glow_peak(rgb, peak);
+        else
+            glow_tint(rgb, background, i % 2 ? TINT : LOW_TINT, peak);
         int part = 16 + i % 17;
         /* The part of a row is not exact. */
         double real = fmin(1, (part + (rand() % 100 - 50) / 100.0) / GLOW_PARTS);
@@ -238,6 +268,7 @@ int main(void)
     test_shape();
     test_ramp();
     test_paint();
+    test_tint();
     test_share();
     return 0;
 }
