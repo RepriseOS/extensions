@@ -19,9 +19,10 @@
 #define PALETTED_BYTES (HEADER + 4 + 2 * 4 + 4 * 2) /* 2 colours, 4 by 2 at 8 bits */
 #define RGB_BYTES (HEADER + 2 * 3)   /* 1 by 3 RGB565, stride 2: padded in the bank */
 #define ARGB_BYTES (HEADER + 16 * 2) /* 4 by 2 BGRA, stride 16 */
-#define WIDE_BYTES (HEADER + 4 + 4 * 4 + 4 * 2) /* 4 colours, 4 by 2 at 8 bits */
-#define CELL_BYTES (HEADER + 24 * 6)            /* 6 by 6 BGRA, stride 24 */
-#define HUE_BYTES (HEADER + 8)                  /* 2 by 1 BGRA, stride 8 */
+#define WIDE_BYTES (HEADER + 4 + 4 * 4 + 4 * 2)     /* 4 colours, 4 by 2 at 8 bits */
+#define CELL_BYTES (HEADER + 24 * 6)                /* 6 by 6 BGRA, stride 24 */
+#define HUE_BYTES (HEADER + 8)                      /* 2 by 1 BGRA, stride 8 */
+#define TILE_BYTES (HEADER + 4 + 2 * 4 + 156 * 121) /* 2 colours, 78 by 121 at 16 */
 #define ALIGNED(n) (((n) + 3) & ~3u)
 #define PAD(n) (ALIGNED(n) - (n))
 
@@ -35,7 +36,8 @@ enum {
     AT_CELL = AT_WIDE + ALIGNED(WIDE_BYTES),
     AT_HUE = AT_CELL + ALIGNED(CELL_BYTES),
     AT_MARK = AT_HUE + ALIGNED(HUE_BYTES),
-    BANK_END = AT_MARK + PALETTED_BYTES,
+    AT_TILE = AT_MARK + ALIGNED(PALETTED_BYTES),
+    BANK_END = AT_TILE + TILE_BYTES,
 };
 
 enum {
@@ -47,7 +49,8 @@ enum {
     WIDE = 5,
     CELL = 6,
     HUE = 7,
-    MARK = 8
+    MARK = 8,
+    ICON_TILE = 9
 };
 
 static uint8_t host_bank[BANK_END];
@@ -881,6 +884,7 @@ static const struct main_service host_service = {
     .style_set_dark = style_set_dark,
     .style_set_accent = style_set_accent,
     .tint_refresh = tint_refresh,
+    .tint_note_shades = tint_note_shades,
     .style_color = style_color,
     .style_dark = style_dark,
     .style_from_theme = style_from_theme,
@@ -966,7 +970,8 @@ static void bmap(uint8_t *p, uint32_t format, uint32_t stride, uint32_t depth,
  * pixel, as a relight expects; bitmap 3 is black and white; bitmap 5 holds
  * the stock accent blue. Bitmap 6 is a selected calendar cell made up for the
  * tests: blue, with white corners and the pixels beside them halfway to white.
- * Bitmap 7 holds a bluish pixel and a grey one. Bitmap 8 is a black checkmark. */
+ * Bitmap 7 holds a bluish pixel and a grey one. Bitmap 8 is a black checkmark.
+ * Bitmap 9 is black in all rows; its second colour is clear. */
 static const uint8_t LIGHT[4] = {247, 244, 240, 255}, ICON[4] = {216, 208, 200, 255};
 static const uint8_t BLACK[4] = {0, 0, 0, 255}, WHITE[4] = {255, 255, 255, 255};
 static const uint8_t BLUE[4] = {197, 108, 35, 255}, GREY[4] = {128, 128, 128, 255};
@@ -1033,6 +1038,10 @@ static void build_bank(void)
     memcpy(p + HEADER + 4, BLACK, 4);
     memcpy(p + HEADER + 8, (uint8_t[]){0, 0, 0, 128}, 4);
     memcpy(p + HEADER + 12, (uint8_t[]){0, 1, 0, 1, 1, 0, 1, 0}, 8);
+    p = host_bank + AT_TILE;
+    bmap(p, BMapFormat_Indexed16, 156, 16, 78, 121, TILE_BYTES);
+    put32(p + HEADER, 2);
+    memcpy(p + HEADER + 4, BLACK, 4);
     memcpy(stock_bank, host_bank, sizeof host_bank);
     for (uint32_t i = 0; i < CATALOG_COUNT; i++)
         catalog_crcs[i] =
@@ -1659,7 +1668,7 @@ static void reader_contracts(void)
 
     /* Solid coverage rewrites a mask's stock levels: full from the floor up,
      * the rest kept; on a palette it rounds the alpha the same way. Both
-     * coverage bits together are invalid. */
+     * coverage bits together keep the shading of a record's art, and need one. */
     tint[MASK] = (RVT_TINT_ROLE + RVT_ROLE_TEXT) | RVT_TINT_SOLID;
     build(&b, NULL, 0, tint);
     assert(apply(&b, assets) && bit_test(assets, MASK));
@@ -1675,6 +1684,12 @@ static void reader_contracts(void)
     assert(apply(&b, assets) && bit_test(assets, PALETTED));
     assert(catalog_data(PALETTED)[at_data(PALETTED) + 3] == 255 &&
            catalog_data(PALETTED)[at_data(PALETTED) + 7] == 255);
+    reset_bank();
+    tint[PALETTED] = (RVT_TINT_ROLE + RVT_ROLE_TEXT) | RVT_TINT_SHADED;
+    build(&b, NULL, 0, tint);
+    assert(!apply(&b, assets));
+    build(&b, two, 2, tint);
+    assert(apply(&b, assets) && bit_test(assets, PALETTED));
     reset_bank();
     tint[PALETTED] = 0;
 
@@ -3238,6 +3253,64 @@ static void retint_contracts(void)
     assert(cell[0] == cell[1] && cell[1] == cell[2] && cell[3] == 255);
 }
 
+/* The tile loses its reflection, unless the theme has art for it. */
+static void flat_icon_contracts(void)
+{
+    static struct built b;
+    static uint8_t art[TILE_BYTES - HEADER - 4];
+    uint8_t prefix[RVT_STYLE_BYTES];
+    uint32_t assets[BITMAP_WORDS];
+    const uint8_t *row = catalog_data(ICON_TILE) + HEADER + 12;
+    prefix_plain(prefix);
+    build_file_at(&b, "test", "Test", NULL, 0, NULL, 0, NULL, prefix);
+    assert(apply(&b, assets) && !bit_test(assets, ICON_TILE) && bank_is_stock());
+    prefix[RVT_STYLE_FLAGS] = RVT_FLAG_FLAT_ICONS;
+    build_file_at(&b, "test", "Test", NULL, 0, NULL, 0, NULL, prefix);
+    assert(apply(&b, assets) && bit_test(assets, ICON_TILE) && !bit_test(assets, MASK));
+    for (unsigned y = 0; y < 121; y++, row += 156)
+        for (unsigned x = 0; x < 78; x++)
+            assert(le16(row + x * 2) == (y >= 78));
+    reset_bank();
+    memcpy(art, stock_bank + AT_TILE + HEADER + 4, sizeof art);
+    struct rec own = pixels(ICON_TILE, art);
+    build_file_at(&b, "test", "Test", NULL, 0, &own, 1, NULL, prefix);
+    assert(apply(&b, assets) && bit_test(assets, ICON_TILE) && bank_is_stock());
+}
+
+/* Greys stay as shades of the role, also after another accent and a highlight. */
+static void shade_contracts(void)
+{
+    uint8_t prefix[RVT_STYLE_BYTES], *tint = prefix + RVT_STYLE_TINTS;
+    static const uint8_t roles[RVT_ROLES][3] = {[RVT_ROLE_ON_ACCENT] = {200, 0, 100},
+                                                [RVT_ROLE_ICON_TINT] = {100, 20, 0}};
+    static const uint8_t icon[4] = {0, 20, 100, 77}, light[4] = {255, 255, 255, 255};
+    uint8_t *entry = catalog_data(SECOND) + at_data(SECOND);
+    uint8_t *pixel = catalog_data(ARGB) + HEADER;
+    prefix_custom(prefix, roles, 0, 0, NULL);
+    tint[SECOND] = (RVT_TINT_ROLE + RVT_ROLE_ICON_TINT) | RVT_TINT_SHADED;
+    tint[ARGB] = (RVT_TINT_ROLE + RVT_ROLE_ICON_TINT) | RVT_TINT_SHADED;
+    memcpy(entry, (uint8_t[]){128, 128, 128, 77, 255, 255, 255, 255}, 8);
+    memcpy(pixel, (uint8_t[]){0, 0, 0, 255, 64, 64, 64, 9}, 8);
+    style_set(prefix, 1);
+    tint_note_shades(tint);
+    for (int i = 0; i < 2; i++) {
+        tint_refresh();
+        assert(!memcmp(entry, icon, 4) && !memcmp(entry + 4, light, 4));
+        assert(!memcmp(pixel, (uint8_t[]){0, 0, 0, 255}, 4));
+        assert(abs(pixel[6] - 50) <= 1 && abs(pixel[5] - 10) <= 1 && !pixel[4] &&
+               pixel[7] == 9);
+    }
+    paint(SECOND, style_color(RVT_ROLE_ON_ACCENT));
+    assert(!memcmp(entry, (uint8_t[]){100, 0, 200, 77}, 4) &&
+           !memcmp(entry + 4, light, 4));
+    /* Without the greys the role covers all of it. */
+    tint_note_shades(NULL);
+    tint_refresh();
+    assert(!shades && !memcmp(entry, icon, 4) && !memcmp(entry + 4, icon, 3));
+    style_reset();
+    reset_bank();
+}
+
 /* Tinted art: a highlighted view draws a tinted paletted bitmap in on_accent
  * and puts the tint back; tinted ARGB art keeps its tint; masks are coloured
  * while drawing; an unknown bitmap takes the icon tint role under a theme. */
@@ -3263,7 +3336,7 @@ static void tint_contracts(void)
     assert(!memcmp(catalog_data(ARGB) + HEADER, (uint8_t[]){13, 12, 11, 255}, 4) &&
            catalog_data(ARGB)[HEADER + 31] == 0);
     /* Views and contexts as the hooks see them. */
-    static uint8_t view[0x200], context[0x40], bitmap[0x20], foreign[0x20],
+    static uint8_t view[0x200], context[0x40], bitmap[0x100], foreign[0x20],
         other_context[0x40];
     const uint8_t *pixels = catalog_data(SECOND) + HEADER;
     memcpy(bitmap + Bitmap_pixels, &pixels, sizeof pixels);
@@ -3308,6 +3381,17 @@ static void tint_contracts(void)
     assert(tint_mask_color(view)[0] == 88);
     *(uint32_t *)(view + View_flags) = 0;
     assert(tint_mask_color(view)[0] == 10);
+    /* On an accent-coloured tile the Settings icons take on_accent. */
+    int32_t *size = (int32_t *)(bitmap + Bitmap_bounds);
+    size[2] = ICON_HEIGHT, size[3] = ICON_WIDTH;
+    assert(tint_mask_color(view)[0] == 10);
+    prefix[RVT_STYLE_FLAGS] = RVT_FLAG_ICONS_ON_ACCENT;
+    style_set(prefix, 1);
+    assert(tint_mask_color(view)[0] == 88);
+    size[2] = size[3] = 12;
+    assert(tint_mask_color(view)[0] == 10);
+    prefix[RVT_STYLE_FLAGS] = 0;
+    style_set(prefix, 1);
     pixels = catalog_data(PALETTED) + HEADER;
     memcpy(bitmap + Bitmap_pixels, &pixels, sizeof pixels);
     assert(!tint_mask_color(view));
@@ -5471,6 +5555,8 @@ int main(void)
     bar_mapping();
     puts("PASS: colour mapping");
     tint_contracts();
+    shade_contracts();
+    flat_icon_contracts();
     retint_contracts();
     cover_contracts();
     cover_background_contracts();

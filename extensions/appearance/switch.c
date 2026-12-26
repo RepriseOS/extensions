@@ -60,6 +60,7 @@ static enum switch_result recover(struct look_state *s, const uint32_t *touched)
     }
     main_module->assets_drop();
     main_module->style_reset();
+    main_module->tint_note_shades(NULL);
     main_module->glass_set(NULL);
     main_module->tint_refresh();
     return restored ? SWITCH_RECOVERED : SWITCH_RESTORE_FAILED;
@@ -153,6 +154,7 @@ static enum switch_result switch_apply(struct rv_file *file, const struct look *
     memcpy(s->assets, target, sizeof s->assets);
     main_module->assets_commit();
     main_module->style_set((const uint8_t *)pack.style, look->id[0] != 0);
+    main_module->tint_note_shades((const uint8_t *)pack.style + RVT_STYLE_TINTS);
     main_module->style_set_dark(look->dark);
     main_module->glass_set(look->glass.bytes ? glass : NULL);
     main_module->style_set_accent(look->accent);
@@ -188,6 +190,7 @@ static void switch_restore_all(void)
     memset(&s->active, 0, sizeof s->active);
     main_module->assets_drop();
     main_module->style_reset();
+    main_module->tint_note_shades(NULL);
     main_module->glass_set(NULL);
 }
 

@@ -31,6 +31,7 @@ struct main_service {
     void (*style_set_dark)(int dark);
     void (*style_set_accent)(unsigned accent);
     void (*tint_refresh)(void);
+    void (*tint_note_shades)(const uint8_t *tints);
     const uint8_t *(*style_color)(enum rvt_role role);
     int (*style_dark)(void);
     int (*style_from_theme)(void);

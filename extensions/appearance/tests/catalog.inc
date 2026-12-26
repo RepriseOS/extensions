@@ -2,8 +2,8 @@
  * a nine-bitmap catalog over a host array: a mask, two paletted bitmaps of one
  * layout, an RGB565 one with padding after it, an ARGB one, a paletted one
  * with a wider palette, two ARGB ones for the calendar cell and the accent hue,
- * and a paletted checkmark. */
-#define CATALOG_COUNT 9
+ * a paletted checkmark and a tile of a Settings icon. */
+#define CATALOG_COUNT 10
 #define CATALOG_BASE ((uintptr_t)host_bank)
 #define CATALOG_BANK_BYTES sizeof host_bank
 static const uint8_t fingerprint[RVT_FINGERPRINT_BYTES] = {1, 2, 3, 4, 5, 6, 7, 8};
@@ -12,7 +12,8 @@ static const uint32_t catalog_offsets[CATALOG_COUNT + 1] = {
     AT_RGB | PAD(RGB_BYTES),       AT_SECOND | PAD(PALETTED_BYTES),
     AT_ARGB | PAD(ARGB_BYTES),     AT_WIDE | PAD(WIDE_BYTES),
     AT_CELL | PAD(CELL_BYTES),     AT_HUE | PAD(HUE_BYTES),
-    AT_MARK | PAD(PALETTED_BYTES), BANK_END,
+    AT_MARK | PAD(PALETTED_BYTES), AT_TILE | PAD(TILE_BYTES),
+    BANK_END,
 };
 static const uint16_t well_centers[3] = {1, 1, 1};
 static const uint16_t field_center = 1;

@@ -112,6 +112,7 @@ class HeaderTests(unittest.TestCase):
                 "flat_now_playing": 2,
                 "flat_icons": 4,
                 "full_width_menus": 8,
+                "icons_on_accent": 16,
             },
         )
         self.assertEqual((format.TINT_NONE, format.TINT_ROLE), (0, 1))
