@@ -237,14 +237,14 @@ static void draw(const struct rv_context *ctx, int width, int height)
 static void wheel(const struct rv_context *ctx, int delta)
 {
     if (editor.input.depth == DEPTH_BAND) {
-        editor.band = rv_clamp(editor.band + delta, 0, EQ_BANDS - 1);
+        editor.band = rv_canvas_step(editor.band, delta, EQ_BANDS - 1);
     } else if (editor.input.depth == DEPTH_PARAMETER) {
-        editor.parameter = rv_clamp(editor.parameter + delta, 0, last_parameter(ctx));
+        editor.parameter = rv_canvas_step(editor.parameter, delta, last_parameter(ctx));
     } else {
         unsigned int at = slot(editor.band, editor.parameter);
         int previous = link(ctx)->values[at];
-        int value =
-            rv_clamp(previous + delta, 0, eq_choices[parameters[editor.parameter]] - 1);
+        int value = rv_canvas_step(previous, delta,
+                                   eq_choices[parameters[editor.parameter]] - 1);
         if (value != previous) {
             link(ctx)->change(at, (unsigned int)value);
             editor.dirty = 1;
