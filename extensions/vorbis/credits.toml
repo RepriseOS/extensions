@@ -1,6 +1,9 @@
 [package]
 copyright = ["RepriseOS contributors"]
 contributors = ["lgreitis (Maintainer)", "paviro (Maintainer)"]
+notice = """
+Playback through Apple's player is based on native codec playback by morgenman (RepriseOS pull request #110). The sort in qsort.c is adapted from it.
+"""
 
 [[part]]
 name = "Tremor"
@@ -43,13 +46,6 @@ by = "Dave Hooper and Michael Giacomelli"
 source = "github.com/Rockbox/rockbox, lib/rbcodec/codecs/lib/fft-ffmpeg_arm.h and mdct_lookup.c"
 used_for = "the inverse MDCT"
 license = "GPL-2.0-or-later"
-
-[[part]]
-name = "Native codec playback"
-by = "morgenman"
-source = "github.com/RepriseOS/repriseos/pull/110"
-used_for = "reading Ogg Vorbis files through Apple's player and the sort in qsort.c"
-license = "GPL-3.0-only"
 
 [[part]]
 name = "Vorbis logo"
