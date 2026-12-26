@@ -14,6 +14,7 @@ static const struct fix *const fixes[] = {
     &frame_copy,
     &frame_clean,
     &bitmap_blits,
+    &text_width,
     NULL,
 };
 
@@ -34,6 +35,7 @@ static const struct rv_descriptor extension = {
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
+    text_width_start();
     for (const struct fix *const *fix = fixes; *fix; fix++)
         bind(handle, *fix);
     return &extension;

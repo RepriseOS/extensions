@@ -21,3 +21,7 @@ extern const struct fix artwork_reflection;
 extern const struct fix frame_copy;
 extern const struct fix frame_clean;
 extern const struct fix bitmap_blits;
+extern const struct fix text_width;
+
+/* Notes the UI task. Call it there before text_width binds. */
+void text_width_start(void);
