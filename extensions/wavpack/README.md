@@ -22,8 +22,10 @@ A sync tool puts the files on the iPod. The [codec library](../codec/README.md) 
 
 While it is on, the iPod reports WavPack up to 96 kHz and 32 bits in the codec list sync tools read.
 
+Restart the iPod after you replace the extension over USB. Its WavPack files play again after the restart. If you copied new songs together with the extension, choose Settings > Folder Sync after the restart to add them.
+
 | | |
 |---|---|
 | Default | off |
-| Memory | a few hundred bytes per open WavPack file, none without one. While one plays, about 14 KB plus a copy of the track's largest block, which holds up to a second of audio: around 100 KB for 16-bit 44.1 kHz, 200 KB for 24-bit 48 kHz, 125 KB for 24-bit 96 kHz and 155 KB for 32-bit float 96 kHz from the wavpack encoder |
+| Memory | about 1 KB before the first WavPack file plays. A few hundred bytes per open WavPack file. While one plays, the 21 KB decoder and about 14 KB plus a copy of the track's largest block, which holds up to a second of audio: around 100 KB for 16-bit 44.1 kHz, 200 KB for 24-bit 48 kHz, 125 KB for 24-bit 96 kHz and 155 KB for 32-bit float 96 kHz from the wavpack encoder. The decoder loads with the first WavPack file. The decoder leaves memory once the player no longer holds a WavPack song. After playback ends, the last song stays held until another one starts |
 | Settings | none |

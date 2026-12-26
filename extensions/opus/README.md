@@ -8,8 +8,10 @@ A sync tool puts the files on the iPod. The [codec library](../codec/README.md) 
 
 While it is on, the iPod reports Opus up to 48 kHz in the codec list sync tools read.
 
+Restart the iPod after you replace the extension over USB. Its Opus files play again after the restart. If you copied new songs together with the extension, choose Settings > Folder Sync after the restart to add them.
+
 | | |
 |---|---|
 | Default | off |
-| Memory | none while no Opus file plays. About 40 KB while an Opus file plays |
+| Memory | about 1 KB before the first Opus file plays. About 160 KB while an Opus file plays. 119 KB of that is the decoder, which loads with the first Opus file. The decoder leaves memory once the player no longer holds an Opus song. After playback ends, the last song stays held until another one starts |
 | Settings | none |
