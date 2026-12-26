@@ -23,6 +23,7 @@ $(OUT)/catalog.inc: $(CATALOG) tools/catalog_inc.py | $(OUT)
 	$(PYTHON) tools/catalog_inc.py $< $@
 $(OUT)/main/catalog.c.o $(OUT)/switch/switch_catalog.c.o: $(OUT)/catalog.inc
 $(OUT)/switch-arm/%.o: ARM_CFLAGS += -O2
+$(OUT)/main-arm/cover_corners.c.o: ARM_CFLAGS += -O2
 
 # Classic's credits.toml and the licence and notice files it names.
 CLASSIC_CREDITS := $(THEMES)/themes/classic/credits.toml

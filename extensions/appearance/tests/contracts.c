@@ -606,6 +606,8 @@ void rv_free(rv_extension_handle s, void *block)
     free(block);
 }
 
+static void (*during_next)(void); /* what the firmware does then */
+
 /* rv_hook_next records what a handler passed on and returns `next_result`. */
 static uint32_t passed[7], next_result = 0x600d;
 
@@ -615,6 +617,8 @@ uint32_t rv_hook_next(const void *next, uint32_t a, uint32_t b, uint32_t c, uint
     (void)next;
     passed[0] = a, passed[1] = b, passed[2] = c, passed[3] = d, passed[4] = e,
     passed[5] = f;
+    if (during_next)
+        during_next();
     return next_result;
 }
 
@@ -856,6 +860,7 @@ int rv_asset_set_provider(rv_extension_handle s, const struct rv_asset_provider 
 }
 
 static const struct main_service host_service = {
+    .cover_curve = {COVER_CURVE_ID, cover_corners_drops, cover_corners_blend},
     .state = &look_state,
     .catalog_count = catalog_count,
     .catalog_fingerprint = catalog_fingerprint,
@@ -3705,6 +3710,147 @@ static void hidden_cover_contracts(void)
     apple.all = NULL;
 }
 
+/* A cover drawn later fills the pixels on the curve of the one before it, and they mix
+ * both. A nearer cover drawn over them stays. */
+static void late_blend_contracts(void)
+{
+    enum { BEHIND = 0x7800, GREY = 0x8410, RED = 0xf800, NEARER = 5 };
+
+    static uint16_t pixels[COVER_SIDE][COVER_SIDE], depths[COVER_SIDE * COVER_SIDE];
+    static uint8_t surface[0x100], tile[0x100];
+    static struct late kept[LATE];
+    const int step = WHOLE / COVER_SIDE;
+    const struct pose pose = {step / 2, step * 9 / 10, step, 0, step};
+    turn = 0;
+    rounding = ALL_FOUR;
+    for (int radius = 4; radius <= RVT_COVER_RADIUS_MAX; radius += 4) {
+        set_theme_radius(radius);
+        curve = WHOLE / COVER_SIDE * cover_corners_reach();
+        circle = cover_corners_round();
+        draw_cover_tiles(&pose, 0); /* white on black: the part of each pixel */
+        RV_FIELD(surface, GameSurface_pixels, uint16_t *) = pixels[0];
+        RV_FIELD(surface, GameSurface_depth, uint16_t *) = depths;
+        RV_FIELD(surface, GameSurface_width, uint32_t) = COVER_SIDE;
+        memset(pixels, 0, sizeof pixels);
+        memset(depths, 0xff, sizeof depths);
+        RV_FIELD(tile, GLTile_cover_tile_function, cover_all_fn *) = GLTile_TestDepth;
+        RV_FIELD(tile, GLTile_cover_spans_function, cover_spans_fn *) =
+            GLTile_TestDepthSpans;
+        RV_FIELD(tile, GLTile_draw_function, draw_fn *) = draw_white;
+        RV_FIELD(tile, GLTile_color_stride, int32_t) = COVER_SIDE;
+        RV_FIELD(tile, GLTile_surface, uint8_t *) = surface;
+        begin_draw(tile, NULL);
+        late = kept;
+        collecting = 1;
+        for (int i = 0; i < COVER_SIDE * COVER_SIDE / (TILE * TILE); i++) {
+            int left = i * TILE % COVER_SIDE, top = i * TILE / COVER_SIDE * TILE;
+            int32_t varyings[0x60 / 4], s = pose.s + left * step,
+                                        t = pose.t + top * step;
+            const int32_t across[] = {s, 0, s + TILE * step, 0};
+            const int32_t down[] = {t, step, t, step};
+            uint8_t mask[TILE];
+            memcpy((uint8_t *)varyings + GLTileVaryings_s, across, sizeof across);
+            memcpy((uint8_t *)varyings + GLTileVaryings_t, down, sizeof down);
+            RV_FIELD(tile, GLTile_color, uint16_t *) = &pixels[top][left];
+            RV_FIELD(tile, GLTile_depth, uint16_t *) =
+                surface_depth(surface, left, top);
+            cover_all(tile, varyings, mask);
+            draw_tile(tile, varyings, mask);
+        }
+        collecting = 0;
+        assert(late_count > 0);
+        for (int y = 0; y < COVER_SIDE; y++)
+            for (int x = 0; x < COVER_SIDE; x++) {
+                uint16_t *depth = surface_depth(surface, x, y);
+                assert(*depth == NEW_DEPTH || *depth == 0xffff);
+                if (*depth == NEW_DEPTH)
+                    continue;
+                *depth = y < COVER_SIDE / 2 ? BEHIND : NEARER;
+                pixels[y][x] = y < COVER_SIDE / 2 ? GREY : RED;
+            }
+        cover_corners_blend();
+        assert(!late_count);
+        for (int y = 0; y < COVER_SIDE; y++)
+            for (int x = 0; x < COVER_SIDE; x++) {
+                int part = cover_pixels[y][x] >> 11, red = pixels[y][x] >> 11;
+                if (y < COVER_SIDE / 2)
+                    assert(abs(red - (part * 31 + (31 - part) * 16) / 31) <= 1);
+                else
+                    assert(part == 31 ? pixels[y][x] == 0xffff || pixels[y][x] == RED
+                                      : pixels[y][x] == RED);
+                if (part * 255 / 31 > MOSTLY + 9 && y < COVER_SIDE / 2)
+                    assert(*surface_depth(surface, x, y) == NEW_DEPTH);
+            }
+    }
+    late = NULL;
+    rounding = NONE;
+    apple.tile = NULL;
+}
+
+static uint8_t listed_surface[0x100];
+static uint16_t listed_pixels[TILE * TILE], listed_depths[TILE * TILE];
+
+static void draw_listed(void)
+{
+    assert(collecting && !late_count);
+    late_surface = listed_surface;
+    late[late_count++] = (struct late){
+        .x = 3, .y = 2, .part = MOSTLY, .color = 0xffff, .depth = NEW_DEPTH};
+}
+
+/* The list has memory only while the corners are round. The pixels kept while Cover
+ * Flow draws its covers are blended right after. A full list takes no more. */
+static void late_list_contracts(void)
+{
+    int before = allocations;
+    cover_corners_set(CORNERS_ROUNDED);
+    cover_corners_follow();
+    assert(corners_hooked && late && allocations == before + 1);
+    RV_FIELD(listed_surface, GameSurface_pixels, uint16_t *) = listed_pixels;
+    RV_FIELD(listed_surface, GameSurface_depth, uint16_t *) = listed_depths;
+    RV_FIELD(listed_surface, GameSurface_width, uint32_t) = TILE;
+    memset(listed_depths, 0xff, sizeof listed_depths);
+    during_next = draw_listed;
+    next_result = 0x600d;
+    assert(draw_list(1, NULL) == 0x600d && passed[0] == 1);
+    during_next = NULL;
+    assert(!collecting && !late_count);
+    assert(listed_pixels[2 * TILE + 3] == mix565(0xffff, 0, MOSTLY));
+    assert(*surface_depth(listed_surface, 3, 2) == NEW_DEPTH);
+
+    static uint8_t tile[0x100];
+    RV_FIELD(tile, GLTile_surface, uint8_t *) = listed_surface;
+    RV_FIELD(tile, GLTile_color, uint16_t *) = listed_pixels;
+    RV_FIELD(tile, GLTile_depth, uint16_t *) = listed_depths;
+    apple.all = GLTile_TestDepth;
+    for (int i = 0; i < 2; i++) {
+        edge[i].pixel = &listed_pixels[i];
+        edge[i].place = (uint8_t)i;
+    }
+    collecting = 1;
+    late_count = LATE - 1;
+    edges = 2;
+    assert(!keep_for_later(tile) && late_count == LATE - 1);
+    edges = 1;
+    assert(keep_for_later(tile) && late_count == LATE);
+    assert(!keep_for_later(tile) && late_count == LATE);
+    collecting = late_count = edges = 0;
+    apple.all = NULL;
+
+    cover_corners_set(CORNERS_SQUARE);
+    cover_corners_follow();
+    assert(!corners_hooked && !late && allocations == before);
+    alloc_fails = 1; /* the corners are round all the same */
+    cover_corners_set(CORNERS_ROUNDED);
+    cover_corners_follow();
+    assert(corners_hooked && !late);
+    draw_list(1, NULL);
+    assert(!collecting);
+    cover_corners_set(CORNERS_SQUARE);
+    cover_corners_follow();
+    cover_corners_set(CORNERS_ROUNDED);
+}
+
 /* The start of the curve moves evenly while a cover turns. */
 static void turning_cover_contracts(void)
 {
@@ -3883,6 +4029,48 @@ static void page_header_contracts(void)
     style_reset();
 }
 
+/* The curve given to other extensions is the one drawn, for every radius of a theme. */
+static void curve_service_contracts(void)
+{
+    static uint8_t renderer[0x200];
+    int32_t points[12] = {0};
+    uint32_t texture = 5;
+    const struct cover_curve_service *service = (const void *)&host_service;
+    assert(service->id == COVER_CURVE_ID);
+    RV_FIELD(renderer + ArtworkRenderer_cover_points, GLVertexArray_data,
+             const int32_t *) = points;
+    memcpy(renderer + ArtworkRenderer_cover_mesh + GLQuadMesh_texture, &texture, 4);
+    corners_hooked = 1;
+    for (int radius = 1; radius <= RVT_COVER_RADIUS_MAX; radius++)
+        for (int back = 0; back < 2; back++) {
+            set_theme_radius(radius);
+            uint32_t page = back ? texture : 0;
+            memcpy(renderer + ArtworkRenderer_back_texture, &page, 4);
+            draw_quad(1, renderer, NULL, ALL_FOUR);
+            const uint16_t *drops = service->drops();
+            assert(drops[0] == curve && !drops[COVER_CURVE_POINTS - 1]);
+            for (int i = 0; i < COVER_CURVE_POINTS; i++) {
+                double side = curve; /* all products are whole and below 2^53 */
+                double x = curve - i * (WHOLE / COVER_CURVE_SIDE), y = curve - drops[i];
+                assert(!i || drops[i] <= drops[i - 1]);
+                if (x <= 0) {
+                    assert(!drops[i]);
+                    continue;
+                }
+                for (int past = 0; past < 2; past++, y++) {
+                    double eased = side * side * side - x * x * x - y * y * y;
+                    double round = side * (side * side - x * x - y * y);
+                    int inside = eased * (ROUND_STEPS - circle) + round * circle >= 0;
+                    assert(past ? !inside || y > side : inside);
+                }
+            }
+        }
+    corners_hooked = 0;
+    assert(!service->drops());
+    style_reset();
+    cover_corners_set(CORNERS_ROUNDED);
+}
+
 static void corner_hook_contracts(void)
 {
     int before = binds;
@@ -3920,6 +4108,7 @@ static void cover_corners_contracts(void)
     front_cover_contracts();
     turned_cover_contracts();
     hidden_cover_contracts();
+    late_blend_contracts();
     turning_cover_contracts();
     set_theme_radius(44);
     assert(cover_corners_reach() == 62 && cover_corners_round() == 0);
@@ -3929,7 +4118,9 @@ static void cover_corners_contracts(void)
     cover_corners_set(CORNERS_ROUNDED);
     cover_quad_contracts();
     page_header_contracts();
+    curve_service_contracts();
     corner_hook_contracts();
+    late_list_contracts();
     cover_corners_set(CORNERS_THEME);
 
     uint16_t from[COVER_SIDE], to[COVER_SIDE];

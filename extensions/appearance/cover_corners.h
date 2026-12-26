@@ -22,6 +22,11 @@ int cover_corners_radius(void);
  * radii turn into a circle, in cover_corners_round of ROUND_STEPS (corner.h). */
 int cover_corners_reach(void);
 int cover_corners_round(void);
+/* The curve of the cover drawn last, as ../shared/cover_curve.h describes. */
+const uint16_t *cover_corners_drops(void);
+
+/* Blends the curves of the covers in Cover Flow that are drawn so far. */
+void cover_corners_blend(void);
 /* Rounds the covers in space while there is a radius; the hooks go with the
  * module. */
 void cover_corners_follow(void);

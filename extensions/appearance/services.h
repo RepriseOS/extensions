@@ -9,12 +9,14 @@
 #define SERVICES_H
 #include "catalog.h"
 #include "assets.h"
+#include "../shared/cover_curve.h"
 #include "look.h"
 #include "rv_api.h"
 #include "rvt.h"
 #include <stdint.h>
 
 struct main_service {
+    struct cover_curve_service cover_curve; /* first: other extensions read it */
     struct look_state *state;
     uint32_t (*catalog_count)(void);
     const uint8_t *(*catalog_fingerprint)(void);
