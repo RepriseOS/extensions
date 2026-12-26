@@ -9,6 +9,48 @@ enum { SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE };
 
 rv_extension_handle self; /* of test_ipod.h; the extension has its own */
 
+/* The settings, by their names in the menu. The core stores them; -1 is "as declared". */
+static const struct rv_descriptor *extension;
+static int32_t stored[8];
+
+static const struct rv_setting *setting(const char *name)
+{
+    const struct rv_screen *page = &extension->screens[0];
+    for (uint32_t i = 0; i < page->list.count; i++)
+        if (page->list.rows[i].kind == RV_ROW_KIND_SETTING &&
+            !strcmp(rv_text(self, page->list.rows[i].label), name))
+            for (uint32_t k = 0; k < extension->setting_count; k++)
+                if (extension->settings[k].key == page->list.rows[i].key)
+                    return &extension->settings[k];
+    assert(!"no such setting");
+    return NULL;
+}
+
+int32_t rv_setting_get_int(rv_extension_handle handle, uint16_t key)
+{
+    (void)handle;
+    for (uint32_t k = 0; k < extension->setting_count; k++)
+        if (extension->settings[k].key == key)
+            return stored[k] < 0 ? extension->settings[k].fallback : stored[k];
+    assert(!"not declared");
+    return 0;
+}
+
+/* As a row or its screen does it: the value with this label. */
+static void set(const char *name, const char *label)
+{
+    const struct rv_setting *s = setting(name);
+    int32_t value = -1;
+    if (s->type == RV_SETTING_TYPE_BOOL)
+        value = !strcmp(label, "On");
+    for (uint32_t i = 0; i < s->label_count; i++)
+        if (!strcmp(rv_text(self, s->labels[i]), label))
+            value = (int32_t)i;
+    assert(value >= s->minimum && value <= s->maximum);
+    stored[s - extension->settings] = value;
+    extension->setting_changed(s->key);
+}
+
 /* The buttons and the power controller. */
 uint8_t WheelState[WheelState_buttons + 4];
 static uint8_t power[PowerController_awake + 1];
@@ -334,12 +376,15 @@ int AudioCodec_SetPowerMode(uint32_t mode)
 }
 
 /* The supply of the dock, which makes a noise when it is cut off or goes down too fast. */
-static uint32_t dock, dock_since;
+static uint32_t dock, dock_since, dock_step, fall_began, fall_ended;
 
 void PMU_SetHcldo(uint32_t millivolts)
 {
     assert(chip_is_off && millivolts >= 900 && millivolts < dock);
-    assert(dock - millivolts <= 300 && now - dock_since >= 95);
+    assert(dock - millivolts <= dock_step && now - dock_since >= 95);
+    if (dock == 3300)
+        fall_began = now;
+    fall_ended = now;
     dock = millivolts;
     dock_since = now;
 }
@@ -403,7 +448,7 @@ void ResetSocAndWait(void)
     if (resets)
         return;
     assert(saves == 1 && flushes == 1 && posts == 1 && chip_is_off && SHOWN);
-    assert(!dock || timers_fail_from >= 0);
+    assert(!dock || timers_fail_from >= 0 || (!dock_step && dock == 3300));
     resets++;
 }
 
@@ -546,6 +591,8 @@ static void fresh(const char *letters)
 {
     memset(files, 0, sizeof files);
     memset(writes, 0, sizeof writes);
+    memset(stored, -1, sizeof stored);
+    dock_step = 300;
     on_ipod = letters;
     start_ipod();
     run(5 * SECOND);
@@ -1295,6 +1342,110 @@ static void test_the_last_of_the_battery(void)
     assert(!starts);
 }
 
+static void choose_restart(void);
+
+static void test_the_time_between_saves(void)
+{
+    static const struct {
+        const char *label;
+        uint32_t minutes;
+    } times[] = {{"1 min", 1},   {"2 min", 2},   {"5 min", 5},
+                 {"10 min", 10}, {"15 min", 15}, {"30 min", 30}};
+    const struct rv_setting *s = setting("Autosave");
+    assert(s->label_count == 7 &&
+           !strcmp(rv_text(self, s->labels[s->fallback]), "5 min"));
+    for (int i = 0; i < 6; i++) {
+        fresh("abcdef");
+        songs[2].length = 10 * HOUR;
+        set("Autosave", times[i].label);
+        play("abcdef", 0, 2, MINUTE);
+        charge = 5;
+        run(2 * HOUR);
+        int expected = (int)(120 / times[i].minutes);
+        assert(small_writes() >= (uint32_t)expected - 1 &&
+               small_writes() <= (uint32_t)expected + 1 && !held);
+    }
+    /* A shorter time counts at once. */
+    fresh("abcdef");
+    songs[2].length = 10 * HOUR;
+    set("Autosave", "30 min");
+    play("abcdef", 0, 2, 20 * MINUTE);
+    charge = 5;
+    run(MINUTE);
+    assert(!small_writes());
+    set("Autosave", "1 min");
+    run(MINUTE + SECOND);
+    assert(small_writes() >= 1);
+    /* Off: not any more, and what was saved is gone. */
+    set("Autosave", "Off");
+    uint32_t before = small_writes();
+    run(2 * HOUR);
+    assert(small_writes() == before + 1 && !held);
+    restart();
+    assert(!starts);
+    /* The other reasons stay. */
+    play("abcdef", 0, 2, 83 * SECOND);
+    fall_asleep();
+    restart();
+    assert_back(2, "abcdef");
+}
+
+/* Without Resume Song nothing is saved, and the restart is as quiet. */
+static void test_no_song_wanted(void)
+{
+    fresh("abcdef");
+    set("Resume Song", "Off");
+    songs[2].length = 10 * HOUR;
+    play("abcdef", 0, 2, 83 * SECOND);
+    press(WheelButton_Menu | WheelButton_Center, 7 * SECOND);
+    assert(SHOWN && STATE == PAUSED && chip_is_off && !dock &&
+           !strcmp(written, "Keep holding…"));
+    press(0, 2 * SECOND);
+    assert(!SHOWN && !chip_is_off && dock == 3300 && mixer.level == FULL);
+    STATE = PLAYING;
+    began = now;
+    charge = 5;
+    run(HOUR);
+    fall_asleep();
+    assert(!small_writes() && !large_writes() && !holds);
+    wake_up();
+    run(2 * SECOND);
+    /* All the rest is still saved before a restart from the menu. */
+    choose_restart();
+    run(7 * SECOND);
+    assert(resets == 1 && saves == 1 && !small_writes() && !large_writes());
+    restart();
+    assert(!starts && !CURRENT);
+
+    /* Turned off, it forgets the song that is there. */
+    fresh("abcdef");
+    songs[2].length = 10 * HOUR;
+    play("abcdef", 0, 2, MINUTE);
+    charge = 5;
+    run(6 * MINUTE);
+    assert(small_writes() == 1);
+    set("Resume Song", "Off");
+    run(2 * SECOND);
+    assert(small_writes() == 2 && !held && !slow_writes);
+    set("Resume Song", "On");
+    restart();
+    assert(!starts);
+    /* Even when the iPod has no time for that. */
+    play("abcdef", 0, 2, MINUTE);
+    charge = 5;
+    run(6 * MINUTE);
+    set("Resume Song", "Off");
+    restart();
+    assert(!starts && !CURRENT);
+    set("Resume Song", "On");
+    restart();
+    assert(!starts && !CURRENT);
+    /* And saves again once it is on. */
+    play("abcdef", 0, 2, 83 * SECOND);
+    restart_by_buttons();
+    assert_back(2, "abcdef");
+}
+
 /* The OS waits for good if somebody wants the storage on an iPod that sleeps. */
 static void test_no_hold_while_asleep(void)
 {
@@ -1684,6 +1835,49 @@ static void choose_restart(void)
     entry_in(RV_MENU_MAIN)->row.action(&ctx);
 }
 
+/* From no fall at all to one of three seconds, in steps of half a second. */
+static void test_the_time_of_the_fall(void)
+{
+    static const char *const labels[] = {"Off", "0.5 s", "1 s", "1.5 s",
+                                         "2 s", "2.5 s", "3 s"};
+    for (uint32_t i = 0; i < 7; i++)
+        for (int buttons = 0; buttons < 2; buttons++) {
+            fresh("abcdef");
+            const struct rv_setting *s = setting("Anti-Pop");
+            assert(s->label_count == 7 && s->fallback == 2);
+            set("Anti-Pop", labels[i]);
+            dock_step = i == 1 ? 500 : i ? 300 : 0;
+            play("abcdef", 0, 2, 83 * SECOND);
+            fall_began = fall_ended = 0;
+            uint32_t since = now;
+            if (buttons)
+                press(WheelButton_Menu | WheelButton_Center, 9 * SECOND);
+            else
+                choose_restart();
+            while (!buttons && !resets)
+                run(STEP);
+            assert(chip_is_off && dock == (i ? 0 : 3300));
+            assert(buttons ||
+                   now - since < 5 * SECOND + i * 500 - (i ? 0 : 2 * SECOND));
+            uint32_t took = fall_ended - fall_began;
+            assert(i ? took + 100 >= i * 500 - 40 && took + 100 <= i * 500 + 40
+                     : !took);
+            if (buttons) {
+                press(0, 2 * SECOND);
+                assert(dock == 3300 && !chip_is_off && timers_running() == 1);
+            }
+        }
+    /* Let go at any time of the longest one. */
+    for (uint32_t ms = 1000; ms < 9 * SECOND; ms += 150) {
+        fresh("abcdef");
+        set("Anti-Pop", "3 s");
+        play("abcdef", 0, 2, 83 * SECOND);
+        press(WheelButton_Menu | WheelButton_Center, ms);
+        press(0, 8 * SECOND);
+        assert(dock == 3300 && !chip_is_off && !SHOWN && timers_running() == 1);
+    }
+}
+
 /* Restart iPod does what the buttons do, without the text, and then restarts. */
 static void test_a_restart_from_the_menu(void)
 {
@@ -1777,23 +1971,61 @@ static void test_the_menus(void)
     fresh("abcdef");
     const struct rv_menu_entry *entry = entry_in(RV_MENU_SETTINGS);
     const struct rv_menu_entry *home = entry_in(RV_MENU_MAIN);
-    assert(extension->entry_count == 2 && !extension->screen_count);
-    assert(entry->row.kind == RV_ROW_KIND_ACTION &&
-           home->row.kind == RV_ROW_KIND_ACTION);
-    assert(!strcmp(rv_text(self, entry->row.label), "Restart iPod"));
+    assert(extension->entry_count == 2 && extension->screen_count == 1);
+    assert(entry->row.kind == RV_ROW_KIND_PUSH && home->row.kind == RV_ROW_KIND_ACTION);
+    assert(
+        !strcmp(rv_text(self, entry->row.label), rv_text(self, RV_TEXT_MANIFEST_NAME)));
     assert(!strcmp(rv_text(self, home->row.label), "Restart iPod"));
-    assert(entry->row.action && entry->row.action == home->row.action);
     assert(!strcmp(entry->pane->bitmap->asset, "settings-better-reboot"));
     assert(
         !strcmp(rv_text(self, entry->pane->caption), "Fades Out and Keeps Your Song"));
     assert(!strcmp(home->pane->bitmap->asset, "home"));
     assert(!strcmp(rv_text(self, home->pane->caption), "Restart Immediately"));
 
+    /* The page: the restart itself, which is that of the home row, and the options. */
+    const struct rv_screen *page = extension->screens;
+    assert(page->kind == RV_SCREEN_KIND_LIST && !strcmp(page->id, entry->row.screen));
+    assert(page->title == entry->row.label);
+    assert(page->layout == RV_LAYOUT_SPLIT && page->list.count == 4);
+    static const char *const names[] = {"Restart Now", "Resume Song", "Autosave",
+                                        "Anti-Pop"};
+    /* What each one does, beside it. */
+    static const char *const captions[] = {"Saves Everything, Fades Out and Restarts",
+                                           "Brings Your Song Back After a Restart",
+                                           "Saves the Song This Often on Low Battery",
+                                           "Fades Out Dock Power to Prevent Pops"};
+    static const char *const icons[] = {"settings-better-reboot",
+                                        "settings-resume-song", "settings-autosave",
+                                        "settings-anti-pop"};
+    for (int i = 0; i < 4; i++) {
+        const struct rv_pane *pane = &page->list.panes[i];
+        assert(!strcmp(rv_text(self, page->list.rows[i].label), names[i]));
+        assert(!strcmp(rv_text(self, pane->caption), captions[i]));
+        assert(!strcmp(pane->bitmap->asset, icons[i]));
+    }
+    /* And beside the minutes, when they are chosen. */
+    const struct rv_setting *autosave = setting("Autosave");
+    assert(!strcmp(rv_text(self, autosave->captions[0]), "Not Saved on Low Battery"));
+    for (uint32_t i = 1; i < autosave->label_count; i++)
+        assert(!strcmp(rv_text(self, autosave->captions[i]), captions[2]));
+    assert(page->list.rows[0].kind == RV_ROW_KIND_ACTION);
+    assert(home->row.action && page->list.rows[0].action == home->row.action);
+    const struct rv_setting *resume = setting("Resume Song");
+    assert(resume->type == RV_SETTING_TYPE_BOOL && resume->fallback == 1);
+    assert(setting("Autosave")->screen == RV_SCREEN_KIND_CHOICE);
+    assert(setting("Anti-Pop")->screen == RV_SCREEN_KIND_SLIDER);
+    for (int i = 2; i < 4; i++) /* the title of the screen that the row opens */
+        assert(!strcmp(rv_text(self, setting(names[i])->label), names[i]));
+
     /* The one in Settings is always there, the other one is off at first. */
-    assert(!entry->shown_by && home->shown_by && extension->setting_count == 1);
-    assert(extension->settings->key == home->shown_by);
-    assert(extension->settings->type == RV_SETTING_TYPE_BOOL);
-    assert(!extension->settings->fallback);
+    assert(!entry->shown_by && home->shown_by && extension->setting_count == 4);
+    for (uint32_t i = 0; i < 4; i++)
+        for (uint32_t k = 0; k < 4; k++)
+            assert(i == k || extension->settings[i].key != extension->settings[k].key);
+    const struct rv_setting *shown = extension->settings;
+    while (shown->key != home->shown_by)
+        shown++;
+    assert(shown->type == RV_SETTING_TYPE_BOOL && !shown->fallback);
 }
 
 /* The picture of the home row: only the one with the mark is filled. */
@@ -1858,6 +2090,8 @@ int main(int count, char **arguments)
     test_sleep();
     test_a_sleep_that_does_not_come();
     test_the_last_of_the_battery();
+    test_the_time_between_saves();
+    test_no_song_wanted();
     test_no_hold_while_asleep();
     test_shuffle();
     test_the_queue_changes();
@@ -1877,6 +2111,7 @@ int main(int count, char **arguments)
     test_deep_sleep();
     test_unload();
     test_the_audio_chip();
+    test_the_time_of_the_fall();
     test_a_restart_from_the_menu();
     test_a_restart_that_does_not_come();
     test_the_menus();

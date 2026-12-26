@@ -11,7 +11,6 @@
 
 enum {
     TICK_MS = 100,
-    FALL_TICKS = 1000 / TICK_MS,
     REST_TICKS = 2000 / TICK_MS, /* at the lowest voltage */
     USUAL = 3300,                /* mV */
     LOWEST = 900,
@@ -21,28 +20,29 @@ enum {
 enum { AccessoryPower_Off = 1, AccessoryPower_On = 2 };
 
 static struct rv_timer *timer;
-static uint32_t ticks;
+static uint32_t ticks, fall_ticks;
 static uint8_t started, done;
 
 static void on_tick(void *arg)
 {
     (void)arg;
     ticks++;
-    if (ticks <= FALL_TICKS) {
-        PMU_SetHcldo(USUAL - (USUAL - LOWEST) * ticks / FALL_TICKS);
-    } else if (ticks == FALL_TICKS + REST_TICKS) {
+    if (ticks <= fall_ticks) {
+        PMU_SetHcldo(USUAL - (USUAL - LOWEST) * ticks / fall_ticks);
+    } else if (ticks == fall_ticks + REST_TICKS) {
         Accessory_SetPowerMode(AccessoryPower_Off);
         rv_timer_cancel(self, &timer);
         done = 1;
     }
 }
 
-void quiet_start(void)
+void quiet_start(uint32_t fall)
 {
     started = 1;
     AudioCodec_SetPowerMode(ChipPower_Down);
     ticks = 0;
-    timer = rv_timer_start(self, TICK_MS, 1, on_tick, NULL);
+    fall_ticks = fall / TICK_MS;
+    timer = fall_ticks ? rv_timer_start(self, TICK_MS, 1, on_tick, NULL) : NULL;
     done = !timer; /* then the dock is not quiet */
 }
 

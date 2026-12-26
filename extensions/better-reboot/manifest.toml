@@ -1,7 +1,7 @@
 id = "better-reboot"
 name = "Better Reboot"
-description = "Restarts the iPod without a noise: the music fades out, and the song and its queue come back, paused. Also after an empty battery."
-version = "0.10.1"
+description = "Restarts the iPod without a pop: the music fades out, and the song and its queue come back, paused. Also after an empty battery."
+version = "0.12.1"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
@@ -34,6 +34,21 @@ argc = 2
 [[asset]]
 name = "settings-better-reboot"
 file = "assets/settings-better-reboot.png"
+kind = "icon"
+
+[[asset]]
+name = "settings-resume-song"
+file = "assets/settings-resume-song.png"
+kind = "icon"
+
+[[asset]]
+name = "settings-autosave"
+file = "assets/settings-autosave.png"
+kind = "icon"
+
+[[asset]]
+name = "settings-anti-pop"
+file = "assets/settings-anti-pop.png"
 kind = "icon"
 
 [[asset]]

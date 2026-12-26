@@ -1,6 +1,31 @@
 restart = "Restart iPod"
+restart_now = "Restart Now"
+resume_song = "Resume Song"
+autosave = "Autosave"
+anti_pop = "Anti-Pop"
 keep_holding = "Keep holding…"
+
+[minutes]
+m1 = "1 min"
+m2 = "2 min"
+m5 = "5 min"
+m10 = "10 min"
+m15 = "15 min"
+m30 = "30 min"
+
+[seconds]
+s0_5 = "0.5 s"
+s1 = "1 s"
+s1_5 = "1.5 s"
+s2 = "2 s"
+s2_5 = "2.5 s"
+s3 = "3 s"
 
 [caption]
 settings = "Fades Out and Keeps Your Song"
 home = "Restart Immediately"
+restart_now = "Saves Everything, Fades Out and Restarts"
+resume_song = "Brings Your Song Back After a Restart"
+autosave = "Saves the Song This Often on Low Battery"
+no_autosave = "Not Saved on Low Battery"
+anti_pop = "Fades Out Dock Power to Prevent Pops"

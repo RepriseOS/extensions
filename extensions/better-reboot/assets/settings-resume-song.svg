@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="78" height="121" viewBox="0 0 78 121" data-finish="stock-rim">
+  <rect width="78" height="121" fill="black"/>
+  <!-- Play, in an arrow that comes back round -->
+  <path d="M53.8 20.4A23 23 0 1 1 25.8 19.2" fill="none" stroke="white" stroke-width="5.5" stroke-linecap="round"/>
+  <path d="M34 13.4L20.1 12.8L29.9 26.7Z" fill="white" stroke="white" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M33.5 28L33.5 48L50 38Z" fill="white" stroke="white" stroke-width="2.5" stroke-linejoin="round"/>
+</svg>

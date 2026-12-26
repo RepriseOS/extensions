@@ -30,7 +30,7 @@
 
 enum {
     POLL_MS = 500,
-    BATTERY_POLLS = 5 * 60000 / POLL_MS,
+    POLLS_PER_MINUTE = 60000 / POLL_MS,
     LAST_OF_BATTERY = 12, /* of 256, where the OS shows the last of its 22 steps */
     FALL_MS = 400,        /* over before the next poll */
     SOUND_POLL_MS = 50,
@@ -41,12 +41,18 @@ enum {
     DISK_LINGERS = 1000, /* ms after a save, as there */
 };
 
-enum { ON_MAIN_MENU = 2 }; /* the setting */
+enum { ON_MAIN_MENU = 2, RESUME, AUTOSAVE, DOCK_FADE }; /* the settings */
 
 rv_extension_handle self;
 
 /* UI task. */
 static struct rv_timer *timer;
+
+/* What the settings say. */
+static uint8_t resume; /* save a song at all */
+static uint32_t
+    autosave_wait;         /* polls between two saves on a low battery, 0 for none */
+static uint32_t dock_fade; /* ms */
 
 static uint8_t starting; /* the saved song has not come back yet */
 static uint8_t settled;  /* polls since the menus are there */
@@ -176,8 +182,10 @@ static void come_back(void)
     struct queue *queue = state_read();
     /* It comes back once, and if this start fails, the next one does not try again. */
     state_forget();
-    if (!queue)
+    if (!queue || !resume) {
+        rv_free(self, queue);
         return;
+    }
     sound = rv_timer_start(self, SOUND_POLL_MS, 1, on_sound, NULL);
     void *player = rv_player_lock();
     int place = -1;
@@ -195,9 +203,13 @@ static void come_back(void)
 /* Its level changes slowly, and to read it takes a while. */
 static void look_at_battery(void)
 {
-    if (++battery_polls < BATTERY_POLLS)
+    if (++battery_polls < autosave_wait)
         return;
     battery_polls = 0;
+    if (!autosave_wait) {
+        low = 0;
+        return;
+    }
     low = Battery_GetChargeFraction() < LAST_OF_BATTERY &&
           !Power_IsExternalPowerConnected();
     due = low && MediaPlayer_IsPlaying(MediaPlayer_GetInstance());
@@ -247,7 +259,7 @@ static void on_poll(void *arg)
     if (fall == FALLEN) { /* and the audio task has ended the output */
         end_sound();
         if (restart)
-            quiet_start();
+            quiet_start(dock_fade);
     }
     if (chosen && quiet_is_done()) {
         flush_storage();
@@ -263,9 +275,10 @@ static void on_poll(void *arg)
     if (RV_FIELD(PowerController_Instance, PowerController_clicks_enabled, uint8_t))
         asleep = 0; /* somebody uses the iPod */
     look_at_battery();
-    int begins = restart && !pressed, saves = begins || due;
+    int begins = restart && !pressed, saves = (begins && resume) || due;
     int forgets = !saves && state_is_there() && !pressed && !asleep && !low;
-    if (saves || forgets) {
+    int saves_all = begins && chosen; /* play counts, settings, all the rest */
+    if (saves || forgets || saves_all) {
         if (!disk_held) {
             hold_disk();
             return;
@@ -275,7 +288,7 @@ static void on_poll(void *arg)
         else
             state_forget();
         void *browser = RV_FIELD(App, App_browser, void *);
-        if (begins && chosen && browser) /* play counts, settings, all the rest */
+        if (saves_all && browser)
             System_SaveAll(browser);
     }
     due = 0;
@@ -300,7 +313,7 @@ static void on_poll(void *arg)
  * long as somebody holds the disk. */
 static uint32_t on_falling_asleep(const void *next)
 {
-    if (!starting && !sound && !asleep && ready()) {
+    if (resume && !starting && !sound && !asleep && ready()) {
         hold_disk();
         save();
         release_disk();
@@ -354,7 +367,12 @@ static uint32_t on_deep_sleep(uint32_t mode, const void *next)
 /* The core calls this once everything has loaded. */
 static void setting_changed(uint16_t key)
 {
+    static const uint8_t minutes[] = {0, 1, 2, 5, 10, 15, 30};
     (void)key;
+    resume = !!rv_setting_get_int(self, RESUME);
+    autosave_wait =
+        resume ? minutes[rv_setting_get_int(self, AUTOSAVE)] * POLLS_PER_MINUTE : 0;
+    dock_fade = (uint32_t)rv_setting_get_int(self, DOCK_FADE) * 500;
     if (!timer)
         start_timer();
 }
@@ -412,13 +430,57 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_MarqueeTextView_Draw_slot, on_draw_text),
 };
 
+static const rv_text_id minutes_labels[] = {
+    RV_TEXT_STOCK(off),    RV_TEXT(minutes, m1),  RV_TEXT(minutes, m2),
+    RV_TEXT(minutes, m5),  RV_TEXT(minutes, m10), RV_TEXT(minutes, m15),
+    RV_TEXT(minutes, m30),
+};
+
+static const rv_text_id minutes_captions[] = {
+    RV_TEXT(caption, no_autosave), RV_TEXT(caption, autosave),
+    RV_TEXT(caption, autosave),    RV_TEXT(caption, autosave),
+    RV_TEXT(caption, autosave),    RV_TEXT(caption, autosave),
+    RV_TEXT(caption, autosave),
+};
+
+static const rv_text_id seconds_labels[] = {
+    RV_TEXT_STOCK(off),     RV_TEXT(seconds, s0_5), RV_TEXT(seconds, s1),
+    RV_TEXT(seconds, s1_5), RV_TEXT(seconds, s2),   RV_TEXT(seconds, s2_5),
+    RV_TEXT(seconds, s3),
+};
+
 static const struct rv_setting settings[] = {
     RV_SETTING_BOOL(ON_MAIN_MENU, 0, 0),
+    RV_SETTING_BOOL(RESUME, 0, 1),
+    RV_SETTING_CHOICE(AUTOSAVE, RV_TEXT(autosave), 3, minutes_labels,
+                      .captions = minutes_captions),
+    RV_SETTING_SLIDER(DOCK_FADE, RV_TEXT(anti_pop), 2, seconds_labels),
+};
+
+static const struct rv_row rows[] = {
+    RV_ROW_ACTION(RV_TEXT(restart_now), on_restart),
+    RV_ROW_SETTING(RV_TEXT(resume_song), RESUME),
+    RV_ROW_SETTING(RV_TEXT(autosave), AUTOSAVE),
+    RV_ROW_SETTING(RV_TEXT(anti_pop), DOCK_FADE),
+};
+
+static const struct rv_pane panes[] = {
+    {.caption = RV_TEXT(caption, restart_now),
+     .bitmap = RV_BITMAP("settings-better-reboot")},
+    {.caption = RV_TEXT(caption, resume_song),
+     .bitmap = RV_BITMAP("settings-resume-song")},
+    {.caption = RV_TEXT(caption, autosave), .bitmap = RV_BITMAP("settings-autosave")},
+    {.caption = RV_TEXT(caption, anti_pop), .bitmap = RV_BITMAP("settings-anti-pop")},
+};
+
+static const struct rv_screen screens[] = {
+    RV_SCREEN_LIST_PANES("settings", RV_TEXT_MANIFEST_NAME, rows, panes,
+                         .layout = RV_LAYOUT_SPLIT),
 };
 
 static const struct rv_menu_entry entries[] = {
     RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_LEGAL,
-                  RV_ROW_ACTION(RV_TEXT(restart), on_restart),
+                  RV_ROW_PUSH(RV_TEXT_MANIFEST_NAME, "settings"),
                   .pane = RV_PANE(.caption = RV_TEXT(caption, settings),
                                   .bitmap = RV_BITMAP("settings-better-reboot"))),
     RV_MENU_ENTRY(RV_MENU_MAIN, 0, RV_ROW_ACTION(RV_TEXT(restart), on_restart),
@@ -433,6 +495,7 @@ static const struct rv_descriptor descriptor = {
     .setting_changed = setting_changed,
     RV_HOOKS(hooks),
     RV_SETTINGS(settings),
+    RV_SCREENS(screens),
     RV_ENTRIES(entries),
 };
 
