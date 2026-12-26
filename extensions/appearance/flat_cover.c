@@ -35,6 +35,11 @@ static int cover_choice; /* the setting */
 static void *
     drawing_view; /* the album art view inside its draw, where the renderer is called */
 
+void *flat_cover_view(void)
+{
+    return drawing_view;
+}
+
 void flat_cover_set(int value)
 {
     cover_choice = value;

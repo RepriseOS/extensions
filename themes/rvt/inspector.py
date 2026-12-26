@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Validate an .rvt and describe it, against the catalog when one is given."""
 
-from rvt import assets, bitmaps, credits, derive, fonts, lz, rvtfile, style
+from rvt import assets, bitmaps, credits, derive, fonts, glass, lz, rvtfile, style
 from rvt.catalog import Catalog
 from rvt.errors import fail
 
@@ -168,6 +168,10 @@ def inspect(
         if font is not None:
             info = fonts.check(font, f"{key} font")
             font_info[key] = {k: info[k] for k in ("family", "outlines", "bytes")}
+    panes = {
+        appearance: glass.decode(header["glass"][appearance], f"{appearance} glass")
+        for appearance in header["glass"]
+    }
     return {
         "id": header["id"],
         "name": header["name"],
@@ -182,6 +186,7 @@ def inspect(
             appearance: inspect_pack(
                 body, count, bitmap_count, catalog, appearance, names
             )
+            | {"glass": panes.get(appearance, {})}
             for appearance, (body, count, bitmap_count) in header["packs"].items()
         },
     }
@@ -241,6 +246,7 @@ def describe(result: dict) -> str:
             f"playback bar {radii['playback']}, list artwork {artwork}, "
             f"covers {radii['cover']}"
         )
+        lines.append(f"  glass         {', '.join(pack['glass']) or 'none'}")
         kinds = ", ".join(f"{n} {kind}" for kind, n in counts(pack["records"]).items())
         lines.append(
             f"  bitmaps       {len(pack['records'])} records"

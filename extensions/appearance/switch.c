@@ -6,6 +6,7 @@
 
 #include "switch.h"
 #include "accent_art.h"
+#include "crc.h"
 #include "ext.h"
 #include "pack.h"
 #include "rv_libc.h"
@@ -59,8 +60,49 @@ static enum switch_result recover(struct look_state *s, const uint32_t *touched)
     }
     main_module->assets_drop();
     main_module->style_reset();
+    main_module->glass_set(NULL);
     main_module->tint_refresh();
     return restored ? SWITCH_RECOVERED : SWITCH_RESTORE_FAILED;
+}
+
+/* The look's glass, checked before anything changes; `glass` is all zero without any. */
+static int glass_read(struct rv_file *file, const struct section *place,
+                      uint8_t glass[RVT_GLASS_BYTES])
+{
+    memset(glass, 0, RVT_GLASS_BYTES);
+    if (!place->bytes)
+        return 1;
+    if (place->bytes < RVT_GLASS_BYTES ||
+        rv_file_seek(self, file, place->offset) != RV_OK ||
+        !read_exact(file, glass, RVT_GLASS_BYTES))
+        return 0;
+    /* A later format may add bytes. */
+    uint32_t crc = crc32_update(0xffffffffu, glass, RVT_GLASS_BYTES);
+    for (uint32_t left = place->bytes - RVT_GLASS_BYTES; left;) {
+        uint8_t rest[32];
+        uint32_t n = left < sizeof rest ? left : sizeof rest;
+        if (!read_exact(file, rest, n))
+            return 0;
+        crc = crc32_update(crc, rest, n);
+        left -= n;
+    }
+    if (~crc != place->crc)
+        return 0;
+    const uint8_t *playing = glass + RVT_GLASS_PANES,
+                  *flow = playing + RVT_GLASS_PANE_BYTES;
+    for (const uint8_t *pane = playing; pane <= flow; pane += RVT_GLASS_PANE_BYTES)
+        if (pane[RVT_GLASS_BEND] > RVT_GLASS_BEND_MAX ||
+            pane[RVT_GLASS_CLEARNESS] > RVT_GLASS_CLEARNESS_MAX ||
+            pane[RVT_GLASS_RADIUS] > (pane == flow ? RVT_GLASS_COVER_FLOW_RADIUS_MAX
+                                                   : RVT_GLASS_NOW_PLAYING_RADIUS_MAX))
+            return 0;
+    return (!(glass[0] & 1 << RVT_GLASS_NOW_PLAYING) ||
+            (playing[RVT_GLASS_EXTRA] >= RVT_GLASS_BAR_MIN &&
+             playing[RVT_GLASS_EXTRA] <= RVT_GLASS_BAR_MAX)) &&
+           (!(glass[0] & 1 << RVT_GLASS_COVER_FLOW) ||
+            (flow[RVT_GLASS_EXTRA] >= RVT_GLASS_WIDTH_MIN / 2 &&
+             flow[RVT_GLASS_EXTRA] <= flow[RVT_GLASS_EXTRA + 1] &&
+             flow[RVT_GLASS_EXTRA + 1] <= RVT_GLASS_WIDTH_MAX / 2));
 }
 
 static enum switch_result switch_apply(struct rv_file *file, const struct look *look,
@@ -69,9 +111,11 @@ static enum switch_result switch_apply(struct rv_file *file, const struct look *
     struct look_state *s = main_module->state;
     uint32_t target[BITMAP_WORDS], restore[BITMAP_WORDS];
     struct pack pack;
+    uint8_t glass[RVT_GLASS_BYTES];
     enum switch_result result;
     memset(target, 0, sizeof target);
-    if (!stock_usable(s) || !pack_open(file, look->header_crc, place, &pack))
+    if (!glass_read(file, &look->glass, glass) || !stock_usable(s) ||
+        !pack_open(file, look->header_crc, place, &pack))
         return SWITCH_LOAD_FAILED;
     /* Classic's packs carry colours and art only. */
     if (!look->id[0] && !pack_plain(&pack))
@@ -97,6 +141,7 @@ static enum switch_result switch_apply(struct rv_file *file, const struct look *
     main_module->assets_commit();
     main_module->style_set((const uint8_t *)pack.style, look->id[0] != 0);
     main_module->style_set_dark(look->dark);
+    main_module->glass_set(look->glass.bytes ? glass : NULL);
     main_module->style_set_accent(look->accent);
     main_module->tint_refresh();
     tint_accents(s);
@@ -130,6 +175,7 @@ static void switch_restore_all(void)
     memset(&s->active, 0, sizeof s->active);
     main_module->assets_drop();
     main_module->style_reset();
+    main_module->glass_set(NULL);
 }
 
 static const struct switch_service service = {switch_apply, switch_accent,

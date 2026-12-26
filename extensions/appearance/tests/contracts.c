@@ -379,6 +379,42 @@ void playback_bar_follow(void)
 {
 }
 
+/* The drawing is tested in tests/glass.c. */
+#include "../glass_views.h"
+static uint8_t glass_section[RVT_GLASS_BYTES];
+static int glass_given;
+
+void glass_set(const uint8_t *section)
+{
+    glass_given = section != NULL;
+    if (section)
+        memcpy(glass_section, section, sizeof glass_section);
+}
+
+void glass_follow(void)
+{
+}
+
+const uint8_t *glass_pane(unsigned element)
+{
+    (void)element;
+    return NULL;
+}
+
+int glass_holds(const void *view)
+{
+    (void)view;
+    return 0;
+}
+
+uint32_t glass_selection_color(const struct glass_selection *s, int x, int y)
+{
+    (void)s;
+    (void)x;
+    (void)y;
+    return 0;
+}
+
 #include "../menu_layout.c"
 #include "../menu_covers.c"
 
@@ -829,6 +865,7 @@ static const struct main_service host_service = {
     .catalog_argb = catalog_argb,
     .catalog_calendar_cell = catalog_calendar_cell,
     .style_set = style_set,
+    .glass_set = glass_set,
     .style_reset = style_reset,
     .style_set_dark = style_set_dark,
     .style_set_accent = style_set_accent,
@@ -1318,6 +1355,63 @@ static void expect_relight(uint32_t asset, const uint8_t *in, const int32_t *rul
         (uint16_t)~crc32_update(0xffffffffu, catalog_data(asset), catalog_size(asset));
 }
 
+/* A theme's glass reaches the main module with its look. A damaged section, or a value
+ * the drawing has no room for, fails the switch and keeps the glass on the screen. */
+static void glass_sections(const struct built *plain)
+{
+    static struct built b;
+
+    static const struct {
+        uint16_t at;
+        uint8_t value;
+    } refused[] = {
+        {RVT_GLASS_PANES + RVT_GLASS_RADIUS, RVT_GLASS_NOW_PLAYING_RADIUS_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_BEND, RVT_GLASS_BEND_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_CLEARNESS, RVT_GLASS_CLEARNESS_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_EXTRA, RVT_GLASS_BAR_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_EXTRA, RVT_GLASS_BAR_MIN - 1},
+        {RVT_GLASS_PANES + RVT_GLASS_PANE_BYTES + RVT_GLASS_RADIUS,
+         RVT_GLASS_COVER_FLOW_RADIUS_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_PANE_BYTES + RVT_GLASS_EXTRA,
+         RVT_GLASS_WIDTH_MIN / 2 - 1},
+        {RVT_GLASS_PANES + RVT_GLASS_PANE_BYTES + RVT_GLASS_EXTRA + 1,
+         RVT_GLASS_WIDTH_MAX / 2 + 1},
+    };
+    struct look look = TEST_LOOK;
+    uint8_t good[RVT_GLASS_BYTES + 40] = {1 << RVT_GLASS_NOW_PLAYING |
+                                          1 << RVT_GLASS_COVER_FLOW};
+    good[RVT_GLASS_PANES + RVT_GLASS_EXTRA] = 5;
+    uint8_t *flow = good + RVT_GLASS_PANES + RVT_GLASS_PANE_BYTES;
+    flow[RVT_GLASS_EXTRA] = RVT_GLASS_WIDTH_MIN / 2;
+    flow[RVT_GLASS_EXTRA + 1] = RVT_GLASS_WIDTH_MAX / 2;
+    /* The size of today, and of a later format. */
+    for (uint32_t size = RVT_GLASS_BYTES; size <= sizeof good; size += 40) {
+        b = *plain;
+        memcpy(b.bytes + b.size, good, size);
+        file_section(&b, RVT_HASH_DARK_GLASS, size);
+        glass_given = 0;
+        assert(switch_to(&b, &look) == SWITCH_OK && glass_given &&
+               !memcmp(glass_section, good, RVT_GLASS_BYTES));
+    }
+    for (unsigned i = 0; i < RV_COUNT(refused); i++) {
+        b = *plain;
+        memcpy(b.bytes + b.size, good, RVT_GLASS_BYTES);
+        b.bytes[b.size + refused[i].at] = refused[i].value;
+        file_section(&b, RVT_HASH_DARK_GLASS, RVT_GLASS_BYTES);
+        assert(switch_to(&b, &look) == SWITCH_LOAD_FAILED && glass_given);
+    }
+    b = *plain;
+    memcpy(b.bytes + b.size, good, RVT_GLASS_BYTES);
+    file_section(&b, RVT_HASH_DARK_GLASS, RVT_GLASS_BYTES);
+    b.bytes[b.size - 1] ^= 1;
+    assert(switch_to(&b, &look) == SWITCH_LOAD_FAILED && glass_given);
+    b = *plain;
+    file_section(&b, RVT_HASH_DARK_GLASS, RVT_GLASS_BYTES - 1);
+    assert(switch_to(&b, &look) == SWITCH_LOAD_FAILED && glass_given);
+    b = *plain;
+    assert(switch_to(&b, &look) == SWITCH_OK && !glass_given);
+}
+
 static void reader_contracts(void)
 {
     uint32_t assets[BITMAP_WORDS];
@@ -1437,6 +1531,7 @@ static void reader_contracts(void)
     file_section(&b, RVT_HASH_DARK, write_pack(b.bytes + b.size, two, 2, NULL, NULL));
     assert(apply(&b, assets) &&
            !memcmp(catalog_data(MASK) + HEADER, mask, sizeof mask));
+    glass_sections(&b);
     /* Fonts are found by name; one past RVT_FONT_MAX is none. */
     file_section(&b, RVT_HASH_FONT_REGULAR, 8);
     file_section(&b, RVT_HASH_FONT_BOLD, 12);

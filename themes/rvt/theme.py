@@ -8,7 +8,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from rvt import assets, bitmaps, derive, fonts, rvtfile, style
+from rvt import assets, bitmaps, derive, fonts, glass, rvtfile, style
 from rvt.catalog import Catalog
 from rvt.errors import fail
 
@@ -30,6 +30,7 @@ APPEARANCE_KEYS = {
     "accents",
     "menu_covers_default",
     "rendering",
+    "glass",
     "tint",
     "derive",
 }
@@ -47,6 +48,8 @@ BAR_RADIUS = "selection_bar_radius"
 PLAYBACK_RADIUS = "playback_bar_radius"
 ARTWORK_RADIUS = "list_artwork_radius"
 COVER_RADIUS = "cover_radius"
+# The selection bar's radius under glass when the theme sets none.
+GLASS_BAR_RADIUS = rvtfile.SELECTION_RADIUS_MAX
 RADII = {
     BAR_RADIUS: rvtfile.SELECTION_RADIUS_MAX,
     PLAYBACK_RADIUS: rvtfile.PLAYBACK_RADIUS_MAX,
@@ -204,6 +207,15 @@ def resolve_style(appearance: str, table: dict) -> tuple[tuple, dict, list[str]]
             flags |= rvtfile.FLAGS[RENDERING[key]]
     if ARTWORK_RADIUS in rendering and not rendering.get(BAR_RADIUS, 0):
         fail(f"{where}.rendering.{ARTWORK_RADIUS}", f"needs {BAR_RADIUS} above 0")
+    # Glass is drawn on the rounded bar.
+    bar = glass.resolve(appearance, table.get("glass")) or {}
+    if glass.SELECTION_BAR in bar:
+        rendering = {BAR_RADIUS: GLASS_BAR_RADIUS} | rendering
+        if not rendering[BAR_RADIUS]:
+            fail(
+                f"{where}.glass.{glass.SELECTION_BAR}",
+                f"needs {BAR_RADIUS} above 0; set it to false for a square bar",
+            )
     flags |= style.radii(*(rendering.get(key) for key in RADII))
     flat = rendering.get(FLAT_SELECTION, False)
 
@@ -503,6 +515,14 @@ def template(identifier: str, name: str) -> str:
             "#                          # out, they follow the selection bar",
             "# cover_radius = 0         # corners of the covers in Now Playing",
             "#                          # and Cover Flow",
+            "",
+            "# Glass: with the table there, now_playing and cover_flow are on. An",
+            "# element is true, false or a table of its values (docs/authoring.md).",
+            f"# [{appearance}.glass]",
+            "# clearness = 34           # how much shows through unblurred",
+            "# selection_bar = true     # a glass bar in lists; left out, it is flat",
+            f"# [{appearance}.glass.now_playing]",
+            "# corner_radius = 15",
             "",
             "# Bitmaps the iPod draws in one live colour, by role; globs allowed.",
             f"[{appearance}.tint]",

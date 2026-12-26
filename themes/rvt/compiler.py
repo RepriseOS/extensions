@@ -27,6 +27,7 @@ from rvt import (
     credits,
     derive,
     fonts,
+    glass,
     inspector,
     lz,
     rvtfile,
@@ -166,6 +167,8 @@ class Plan:
             theme.resolve_style(appearance, table)
         )
         self.warnings += warnings
+        self.glass = glass.resolve(appearance, table.get("glass"))
+        self.report["glass"] = self.glass or {}
         self.tinted, self.tinted_bitmaps, warnings = theme.resolve_tints(
             table, appearance, catalog
         )
@@ -430,8 +433,13 @@ def compile_theme(
         if appearance in document
     }
     for appearance, plan in plans.items():
-        if reserved and (plan.flags or plan.tinted or plan.tinted_bitmaps):
-            fail(appearance, "the built-in theme carries art only: no flags, no tints")
+        if reserved and (
+            plan.flags or plan.tinted or plan.tinted_bitmaps or plan.glass
+        ):
+            fail(
+                appearance,
+                "the built-in theme carries art only: no flags, no tints, no glass",
+            )
         others = [p for a, p in plans.items() if a != appearance]
         plan.resolve_from_other(others[0] if others else None)
     for plan in plans.values():
@@ -459,6 +467,7 @@ def compile_theme(
         notice,
         font_data,
         document.get(theme.FONTS, {}).get(theme.FAMILY),
+        {a: glass.encode(plan.glass) for a, plan in plans.items() if plan.glass},
     )
     build = Build(
         data,

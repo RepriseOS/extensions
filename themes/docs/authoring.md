@@ -57,6 +57,8 @@ flat_now_playing = false
 selection_bar_radius = 6
 playback_bar_radius = 5
 
+[light.glass]           # glass panes; see Glass
+
 [light.tint]            # role = [catalog names, globs or id/asset]; see Tint
 icon_tint = ["Settings_EQ_*_Image", "Media_*Proxy_Image"]
 text = ["StatusBar*_Battery_Image_[3-9]", "StatusBar*_Battery_Image_[12][0-9]"]
@@ -174,6 +176,84 @@ Stock blue art for selection, focus and progress that the theme leaves stock is 
 Stock white art of highlighted rows that the theme leaves stock and untinted takes `on_accent` while `on_accent` differs from white. This covers the submenu chevron, the Settings checkmark, the playing and video icons, the Genius icons, the Genius slider icon and the podcast new-item dots.
 
 Screens RepriseOS draws itself use `dim`, `paragraph`, `fill`, `separator` and `accent_wash` for their greys and the selected cell. They draw the highlighted row or the cell being edited on the lists' selection bar with `on_accent` text, and use `accent_text` for accent text.
+
+### Glass
+
+`[light.glass]` and `[dark.glass]` put glass panes behind the controls of Now Playing and the title in Cover Flow. An empty table is enough. Without the table there is no glass. Glass works with tilted, flat and round covers and with Album Glow.
+
+```toml
+[light.glass]           # both panes, with the default look
+clearness = 40          # a value for both
+
+[light.glass.now_playing]
+round_knob = true       # a value for one
+
+[dark.glass]
+cover_flow = false      # only Now Playing
+selection_bar = true    # and a glass bar in lists
+```
+
+| Element | Default | What it is |
+|---|---|---|
+| `now_playing` | on | a pane behind the times, the volume, the rating, the shuffle choice and Genius. The playback and volume bars are slim, with round ends. Chapters are gaps in the playback bar. The pane slides with its controls |
+| `cover_flow` | on | a pane behind the album and the artist. It is as wide as the longer line needs |
+| `selection_bar` | off | light and shade on the bar behind the highlighted row in lists |
+
+An element is `true`, `false` or a table of its own values. A value in `[<appearance>.glass]` applies to `now_playing` and `cover_flow`. A value in the element's table comes first. The selection bar only takes values from its own table.
+
+The panes blur what lies behind them. Where that is too bright or too dark for the `text` colour, the pane is made darker or lighter. The accent colours the playback bar and the chosen shuffle mode. The theme's own art is used for the scrubber, the volume icons, the stars, the shuffle icon and the knob of Genius, so draw it for a pane.
+
+**Both panes**
+
+| Key | Values | Light | Dark | |
+|---|---|---|---|---|
+| `tint` | a colour or `"accent"` | `"#ffffff"` | `"#ffffff"` | the colour of the glass |
+| `tint_top` | 0 to 100 | `8` | `6` | percent of the tint at the top |
+| `tint_bottom` | 0 to 100 | `5` | `2` | percent of the tint at the bottom |
+| `clearness` | 0 to 100 | `34` | `34` | percent of the picture behind that shows sharp. `0` is frosted glass |
+| `saturation` | 0 to 199 | `141` | `125` | strength of the colours behind, in percent. `100` leaves them |
+| `bend` | 0 to 10 | `9` | `9` | how far the edge bends the picture, in pixels |
+| `light_top` | 0 to 100 | `96` | `55` | light on the upper edge, in percent |
+| `light_side` | 0 to 100 | `53` | `16` | light on the round ends |
+| `light_bottom` | 0 to 100 | `80` | `31` | light on the lower edge |
+| `edge_color` | 0 to 100 | `90` | `90` | percent of that light that takes the colour around the pane |
+| `edge_brightness` | 0 to 100 | `100` | `35` | the least brightness of that colour |
+| `shade` | 0 to 100 | `5` | `3` | percent of shade just inside the edge |
+| `shadow` | 0 to 100 | `15` | `0` | percent of shadow around the pane |
+| `edge_spill` | 0 to 100 | `26`, Cover Flow `39` | the same | percent of the colours around that run into the pane |
+
+**`now_playing`**
+
+| Key | Values | Light | Dark | |
+|---|---|---|---|---|
+| `corner_radius` | 0 to 15 | `15` | `15` | of the pane, in pixels. `15` makes round ends |
+| `fit_controls` | `true`, `false` | `true` | `true` | `true`: the panes of the rating, the shuffle choice and Genius are as wide as these. `false`: all are as wide as the playback pane |
+| `round_knob` | `true`, `false` | `false` | `false` | `true`: a white round scrubber in place of the art |
+| `bar_height` | 2 to 9 | `5` | `5` | of the playback and volume bars, in pixels |
+| `bar_color` | a colour | `"#000000"` | `"#ffffff"` | of the empty part of the bars and of the slider of Genius |
+| `bar_opacity` | 0 to 100 | `15` | `20` | of that colour, in percent |
+
+**`cover_flow`**
+
+| Key | Values | Light | Dark | |
+|---|---|---|---|---|
+| `corner_radius` | 0 to 22 | `22` | `22` | of the pane, in pixels. `22` makes round ends |
+| `min_width` | 60 to 300 | `170` | `170` | the least width, in pixels. Odd values round down |
+| `max_width` | 60 to 300 | `300` | `300` | the greatest width |
+
+**`selection_bar`**
+
+| Key | Values | Light | Dark | |
+|---|---|---|---|---|
+| `tint` | a colour or `"accent"` | `"accent"` | `"accent"` | of the bar. A grey gives one bar for every accent |
+| `tint_top` | 0 to 100 | `78` | `78` | percent of the tint at the top, the rest is `background` |
+| `tint_bottom` | 0 to 100 | `90` | `90` | percent of the tint at the bottom |
+| `light_top` | 0 to 100 | `90` | `90` | light on the upper edge, in percent |
+| `light_side` | 0 to 100 | `35` | `35` | light on the ends |
+| `light_bottom` | 0 to 100 | `55` | `55` | light on the lower edge |
+| `shade` | 0 to 100 | `4` | `4` | percent of shade just inside the edge |
+
+A glass bar needs round corners. `selection_bar_radius` is `11` when the theme leaves it out, and `0` is an error. With Square in the Bar Corners row the bar is Apple's. The text on the bar is `on_accent`. For a flat bar leave `selection_bar` out and set `flat_selection`.
 
 ### Round shapes
 

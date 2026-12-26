@@ -1,6 +1,6 @@
 # File format
 
-A theme is one file, `/Reprise/Themes/<id>.rvt`: a header, a section table and the sections. The sections are the light and dark appearance packs, the theme's fonts, its Notice page and its Licence page. [`rvt/data/rvt.h`](../rvt/data/rvt.h) is the contract. The Appearance extension builds against it, and `rvt/rvtfile.py` parses every `RVT_*` value from it. Integers are little-endian.
+A theme is one file, `/Reprise/Themes/<id>.rvt`: a header, a section table and the sections. The sections are the light and dark appearance packs, their glass, the theme's fonts, its Notice page and its Licence page. [`rvt/data/rvt.h`](../rvt/data/rvt.h) is the contract. The Appearance extension builds against it, and `rvt/rvtfile.py` parses every `RVT_*` value from it. Integers are little-endian.
 
 ## Header
 
@@ -48,6 +48,18 @@ The table follows the header at `RVT_HEADER_BYTES` (428), one entry of `RVT_SECT
 The compiler writes the sections after the table in this order without gaps, each zero-padded to 4 bytes. Readers find a section by its name. Each name occurs at most once. A file has a light or a dark pack, or both, and a licence text. The other sections are optional. A reader skips a section whose name it does not know, whatever its kind and codec.
 
 Each section has its own CRC-32, so the iPod checks a pack without reading the fonts. It does not add up a font. It uses the font's CRC-32 to notice that a file on the disk has another font than before.
+
+## Glass
+
+A pack's glass, `RVT_GLASS_BYTES` (76) long. The iPod uses the first 76 bytes of a longer section. An appearance without the section has no glass. A reader that does not know the section draws the appearance without glass.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | u8 | Bit `1 << rvt_glass_element` for each element that is glass: Now Playing, Cover Flow, the selection bar. At least one is set |
+| 1 | 3 | 0 |
+| 4 | 3 x 24 | One pane per element, in the order of `enum rvt_glass_element`. The pane of an element that is not glass is 0 |
+
+`enum rvt_glass_byte` in `rvt.h` describes the bytes of a pane. Strengths are of 255. The compiler writes a value for every key, so a reader needs no defaults. The selection bar's corner radius is the one in the [style prefix](#style-prefix), and must not be 0 when the bar is glass. The iPod refuses a section with a value outside its limits. It ignores flags that it does not know.
 
 ## Fonts
 

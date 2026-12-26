@@ -17,6 +17,8 @@
 #include "list_rows.h"
 #include "corner.h"
 #include "ext.h"
+#include "glass.h"
+#include "glass_views.h"
 #include "osos-2.0.5.h"
 #include "picture_row.h"
 #include "rv_libc.h"
@@ -53,6 +55,7 @@ static int bar_radius;      /* on the screen; 0 is Apple's bar */
 static int picture_radius;  /* of the pictures in tall rows */
 static int text_inset;      /* how far text moves in beside the corners */
 static int in_rounded_list; /* a list with these rows is drawing one */
+static int glass_is_bar;    /* the bar is glass */
 
 #define WORD(view, offset) RV_FIELD(view, View_constraints + (offset), int32_t)
 
@@ -321,6 +324,8 @@ struct picture_curve {
     uint8_t at[RVT_ARTWORK_RADIUS_MAX][RVT_ARTWORK_RADIUS_MAX];
 };
 
+enum { GLASS_BAR_ROWS = 53 }; /* the tallest row */
+
 enum { STRIP = 5, STRIPS = PICTURE / STRIP, STRIP_SMALL = PICTURE_SMALL / STRIPS };
 
 /* What the hooks below keep while they are bound. */
@@ -328,6 +333,12 @@ static struct rounded {
     uint32_t strip[STRIP * PICTURE]; /* STRIP rows of a picture */
     struct bar_curve bar;
     struct picture_curve picture;
+
+    /* The bar as glass: the pixels at its ends and the colour between them, by row. */
+    struct glass_bar_rows {
+        struct glass_selection bar;
+        uint32_t end[GLASS_BAR_ROWS][RVT_SELECTION_RADIUS_MAX], middle[GLASS_BAR_ROWS];
+    } glass;
 
     /* Where the visible rows were drawn last. */
     struct drawn {
@@ -421,6 +432,34 @@ static void bar_pixel(const struct bar *b, int from_row, int row, int x, unsigne
     copy(b->to, b->from, from_row, b->source, b->target, row, x, row + 1, x + 1, alpha);
 }
 
+/* The bar as glass. Without the pixels at hand Apple's copy draws it. */
+static int glass_bar(const struct bar *b, int width, int height, int radius)
+{
+    struct glass_bar_rows *g = &rounded->glass;
+    if (!glass_is_bar || !b->picture || height > GLASS_BAR_ROWS || width < 2 * radius)
+        return 0;
+    if (g->bar.height != height || g->bar.radius != radius || g->bar.width != width) {
+        g->bar.width = width;
+        g->bar.height = height;
+        g->bar.radius = radius;
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < radius; x++)
+                g->end[y][x] = glass_selection_color(&g->bar, x, y);
+            g->middle[y] = glass_selection_color(&g->bar, width / 2, y);
+        }
+    }
+    int first = b->left > 0 ? b->left : 0, last = b->right < width ? b->right : width;
+    for (int y = b->top > 0 ? b->top : 0; y < height && y < b->bottom; y++) {
+        uint32_t *out = (uint32_t *)(b->screen + y * (int32_t)b->screen_stride);
+        uint32_t middle = g->middle[y];
+        for (int x = first; x < last; x++)
+            out[x] = x < radius            ? g->end[y][x]
+                     : x >= width - radius ? g->end[y][width - 1 - x]
+                                           : middle;
+    }
+    return 1;
+}
+
 /* The bar from its cached picture. A row a pixel higher than the others leaves
  * that pixel empty below the bar. */
 static uint32_t copy_bar(void *to, void *from, const int32_t *source,
@@ -437,11 +476,13 @@ static uint32_t copy_bar(void *to, void *from, const int32_t *source,
     int r = tall && bar_radius > TALL_RADIUS_MAX ? TALL_RADIUS_MAX : bar_radius;
     r = r > half ? half : r;
     r = r > width / 2 ? width / 2 : r;
+    struct bar b = {.to = to, .from = from, .source = source, .target = target};
+    find_pixels(&b);
+    if (glass_bar(&b, width, bar, r))
+        return 0;
     copy(to, from, r, source, target, r, 0, half, width, 255);
     copy(to, from, half + spare, source, target, half, 0, bar - r, width, 255);
     set_bar_curve(r);
-    struct bar b = {.to = to, .from = from, .source = source, .target = target};
-    find_pixels(&b);
     for (int y = 0; y < r; y++) {
         int in = rounded->bar.width[y];
         for (int low = 0; low < 2; low++) {
@@ -750,15 +791,33 @@ static void shape(int radius, int pictures)
     rv_ui_redraw(self);
 }
 
+/* Takes the bar's look from the theme. The next draw makes its pixels. */
+static void follow_glass(void)
+{
+    const uint8_t *pane = glass_pane(RVT_GLASS_SELECTION_BAR);
+    glass_is_bar = pane && rounded;
+    if (!glass_is_bar)
+        return;
+    struct glass_selection *bar = &rounded->glass.bar;
+    memcpy(&bar->look, pane, sizeof bar->look);
+    if (pane[RVT_GLASS_FLAGS] & RVT_GLASS_FLAG_ACCENT)
+        memcpy(bar->look.tint, style_color(RVT_ROLE_ACCENT_FILL),
+               sizeof bar->look.tint);
+    memcpy(bar->under, style_color(RVT_ROLE_BACKGROUND), sizeof bar->under);
+    bar->height = 0;
+}
+
 void list_rows_follow(void)
 {
     int radius = wanted_radius(), pictures = follow_radius(radius);
     if (bar_choice == BAR_THEME && style_artwork_radius() >= 0)
         pictures = style_artwork_radius();
     shape(radius, pictures);
+    follow_glass();
 }
 
 void list_rows_restore(void)
 {
+    glass_is_bar = 0;
     shape(0, 0);
 }

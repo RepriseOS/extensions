@@ -12,6 +12,12 @@
 #include "rv_api.h"
 #include <stdint.h>
 
+/* A section of a theme file as its table places it: where it starts, its size
+ * and its CRC-32. */
+struct section {
+    uint32_t offset, bytes, crc;
+};
+
 struct look {
     char id[RVT_ID_BYTES]; /* empty for Classic */
     char name[RVT_NAME_BYTES];
@@ -20,12 +26,8 @@ struct look {
     int dark;
     unsigned accent;
     uint32_t header_crc; /* the header checksum word of the look's file */
-};
-
-/* A section of a theme file as its table places it: where it starts, its size
- * and its CRC-32. */
-struct section {
-    uint32_t offset, bytes, crc;
+    /* Where the appearance's glass is in the file; no bytes without any. */
+    struct section glass;
 };
 
 enum switch_result {
