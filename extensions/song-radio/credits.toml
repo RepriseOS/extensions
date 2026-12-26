@@ -1,0 +1,4 @@
+[package]
+copyright = ["RepriseOS contributors"]
+contributors = ["metacurb"]
+notice = "Adding songs to the playback list is based on Play Next and Play Last by lgreitis and brilliant-alien."

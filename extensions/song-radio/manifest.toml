@@ -1,0 +1,14 @@
+id = "song-radio"
+name = "Song Radio"
+description = "Build a mix from the current song using music already on the iPod."
+version = "0.1.0"
+author = "metacurb"
+license = "GPL-3.0-only"
+repository = "https://github.com/RepriseOS/extensions"
+api = "2.12"
+stability = "alpha"
+category = "media"
+
+[[module]]
+name = "main"
+trigger = "always"

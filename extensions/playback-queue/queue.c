@@ -8,85 +8,16 @@
  * brilliant-alien. */
 
 #include "queue.h"
+#include "../shared/playback_list.h"
 #include "osos-2.0.5.h"
 #include "rv_api.h"
 #include "rv_libc.h"
 #include "rv_media.h"
 #include <stddef.h>
 
-static void *view_of(void *player)
-{
-    return (uint8_t *)player + MediaPlayer_playback_view;
-}
-
-static struct MediaList *list_of(void *player)
-{
-    return RV_FIELD(view_of(player), MediaListView_list, struct MediaList *);
-}
-
-static struct MediaEntry *root_of(struct MediaList *list)
-{
-    return RV_FIELD(list, MediaList_root, struct MediaEntry *);
-}
-
-/* The core keeps a list's track count as a word at MediaEntry_groups, so a
- * library may pass 65,535 tracks. */
-static uint32_t tracks_of(struct MediaList *list)
-{
-    return RV_FIELD(root_of(list), MediaEntry_groups, uint32_t);
-}
-
-static uint32_t count_of(void *player)
-{
-    return tracks_of(list_of(player));
-}
-
-static int32_t *current_index(void *player)
-{
-    return &RV_FIELD(player, MediaPlayer_current_index, int32_t);
-}
-
-static int shuffled(struct MediaList *list)
-{
-    return RV_FIELD(list, MediaList_flags, uint8_t) & MediaListFlags_Shuffled;
-}
-
-static int reversed(struct MediaList *list)
-{
-    return (RV_FIELD(list, MediaList_order_flags, uint8_t) &
-            MediaListOrderFlags_Reversed) != 0;
-}
-
 static uint32_t rank_of(struct MediaEntry *entry)
 {
     return RV_FIELD(entry, MediaEntry_song_shuffle_rank, uint32_t);
-}
-
-/* The current song when the list is a flat song list the queue can change. */
-static struct MediaEntry *current_entry(void *player)
-{
-    void *view = view_of(player);
-    if (!RV_FIELD(player, MediaPlayer_current_track, void *) ||
-        !MediaListView_IsValid(view))
-        return NULL;
-    struct MediaList *list = list_of(player);
-    uint32_t count = count_of(player);
-    if (!(RV_FIELD(list, MediaList_flags, uint8_t) & MediaListFlags_Unlisted))
-        return NULL;
-    if (*current_index(player) < 0 || (uint32_t)*current_index(player) >= count)
-        return NULL;
-    struct MediaEntry *current =
-        PlaybackList_GetEntryByIndex(view, *current_index(player));
-    if (!current ||
-        RV_FIELD(current, MediaEntry_parent, struct MediaEntry *) != root_of(list) ||
-        (RV_FIELD(current, MediaEntry_flags, uint32_t) & MediaEntryFlags_Group))
-        return NULL;
-    if (shuffled(list)) {
-        void *order = RV_FIELD(list, MediaList_shuffle_index, void *);
-        if (!order || RV_FIELD(order, MediaOrder_count, uint32_t) != count)
-            return NULL;
-    }
-    return current;
 }
 
 static int editable(void *player)
@@ -115,13 +46,6 @@ static int editable(void *player)
     return 1;
 }
 
-static uint32_t first_pending(void *player)
-{
-    return RV_FIELD(player, MediaPlayer_current_track, void *)
-               ? (uint32_t)*current_index(player) + 1
-               : 0;
-}
-
 static uint32_t upcoming(void *player)
 {
     return count_of(player) - first_pending(player);
@@ -139,60 +63,10 @@ static int prepare_queue(void *player)
     return editable(player);
 }
 
-/* Artwork is indexed by list position: stopped before a change, rebuilt after. */
-static void stop_artwork(void *player)
-{
-    ArtworkSession_Stop((uint8_t *)player + MediaPlayer_artwork_session);
-}
-
-/* After a change the prepared next track may be the wrong one, and the source
- * caches the track order. */
-static void changed(void *player)
-{
-    if (RV_FIELD(player, MediaPlayer_current_track, void *))
-        MediaPlayer_RebuildArtwork(player);
-    MediaPlayer_ClearPreparedTrack(player);
-    Audio_SetPlaybackSource(RV_FIELD(player, MediaPlayer_playback_source, void *));
-}
-
-/* A copy of `entry` that ends up at playback index `position`. */
 static struct MediaEntry *insert_at(void *player, struct MediaEntry *entry,
                                     uint32_t position)
 {
-    struct MediaList *list = list_of(player);
-    uint32_t count = count_of(player);
-    int reverse = reversed(list);
-    uint32_t rank = reverse ? count - position : position;
-    struct MediaEntry *after =
-        reverse && !position
-            ? RV_FIELD(root_of(list), MediaEntry_group_last, struct MediaEntry *)
-            : NULL;
-    if (position) {
-        after = PlaybackList_GetEntryByIndex(view_of(player), position - 1);
-        if (reverse)
-            after = RV_FIELD(after, MediaEntry_previous, struct MediaEntry *);
-    }
-    struct MediaEntry *cursor[] = {root_of(list), after};
-
-    void *track_data = RV_FIELD(list, MediaList_track_data, void *);
-    TrackData_AcquireStringCaches(track_data);
-    if (shuffled(list)) {
-        /* The shuffle order sorts by rank; leave a gap at `rank`. */
-        void *order = RV_FIELD(list, MediaList_shuffle_index, void *);
-        struct MediaEntry **entries =
-            (struct MediaEntry **)((uint8_t *)order + MediaOrder_entries);
-        for (uint32_t i = 0; i < count; i++)
-            RV_FIELD(entries[i], MediaEntry_song_shuffle_rank, uint32_t) =
-                i + (i >= rank);
-    }
-    struct MediaEntry *inserted = MediaList_CopyEntryAtPosition(entry, list, cursor, 0);
-    if (inserted && shuffled(list)) {
-        RV_FIELD(inserted, MediaEntry_song_shuffle_rank, uint32_t) = rank;
-        /* Copy notifications may rebuild the order before the rank is set. */
-        MediaList_InvalidateOrderCache(list, MediaOrderMode_Shuffle);
-    }
-    TrackData_ReleaseStringCaches(track_data);
-    return inserted;
+    return insert_source_at(player, entry, NULL, position);
 }
 
 /* Removes the songs strictly between `from` and `to` in playback order, to the

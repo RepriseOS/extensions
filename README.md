@@ -34,6 +34,7 @@ Every effect except Balance and Channels uses the included [DSP library](extensi
 | [Playback Queue](extensions/playback-queue/) | Adds Play Next, Play Last and an Up Next screen to edit the queue. |
 | [Progress Indicator](extensions/progress-indicator/) | Shows a half-filled status circle for partially played podcasts and iTunes U items. |
 | [Sleep Timer](extensions/sleep-timer/) | Sets Apple's sleep timer from the Now Playing context menu and shows the minutes left in Now Playing. |
+| [Song Radio](extensions/song-radio/) | Builds a mix from the current song and adds it to the iPod's playback list. |
 
 ## Codecs
 
