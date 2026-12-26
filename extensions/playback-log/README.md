@@ -56,5 +56,5 @@ Pauses, scans and seeks are left out of the time listened. Turning the log on mi
 | | |
 |---|---|
 | Default | off |
-| Memory | image only |
+| Memory | image only while off; 2.6 KB more from the first time it is on |
 | Settings | on or off, format, file type, columns and their order, podcasts, audiobooks |
