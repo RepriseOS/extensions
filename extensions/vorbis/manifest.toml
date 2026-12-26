@@ -1,7 +1,7 @@
 id = "vorbis"
 name = "Vorbis"
 description = "Play Ogg Vorbis files, mono and stereo, with seeking."
-version = "0.1.1"
+version = "0.1.2"
 author = "RepriseOS contributors"
 note = "Ported from Rockbox"
 license = "GPL-3.0-only"
