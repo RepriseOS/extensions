@@ -986,6 +986,13 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     run("kept=4", "added=1", "skipped=7", "verified=1")
     assert ":Music:Lossless 24.M4A".encode("utf-16le") in db.read_bytes()
     run("kept=5", "skipped=7", "wrote=0")
+    asc = bytes.fromhex("f94844222cc04c00ae400084e0020000466cb000")
+    config = bytes((5, len(asc))) + asc
+    decoder = bytes((4, 13 + len(config), 0x40)) + bytes(12) + config
+    usac = box(b"mp4a", bytes(28) + box(b"esds", bytes(4) + decoder))
+    (album / "USAC.m4b").write_bytes(box(b"moov", sample_table([usac]) + timing))
+    run("kept=5", "skipped=8", "wrote=0")
+    assert "xHE-AAC (USAC)" in log.read_text()
     print("MP3 search boundaries, AAC descriptors, timing and 16/24-bit ALAC passed")
 
     root = original_root / "staging"

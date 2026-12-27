@@ -10,6 +10,7 @@ struct mp4_ctx {
     uint32_t ms; /* Duration in ms */
     uint32_t avg_bps;
     int is_alac;
+    int is_usac;
     int supported;
     int audio_entry;
     int saw_moov;
@@ -276,6 +277,12 @@ static void mp4_aac_config(struct mp4_ctx *c, const uint8_t *p, unsigned n)
         return;
     }
 
+    /* Escaped Audio Object Types use six extra bits before the rate. */
+    if ((p[0] >> 3) == 31) {
+        unsigned object = 32 + ((p[0] & 7) << 3) + (p[1] >> 5);
+        c->is_usac = object == 42;
+        return;
+    }
     index = ((p[0] & 7) << 1) | (p[1] >> 7);
     channels = (p[1] >> 3) & 15;
     if (!c->sr && index < sizeof(rates) / sizeof(*rates)) {
@@ -513,6 +520,11 @@ int read_mp4_audio(const char *path, struct audio_info *ai, struct tags *t)
                                         : "no supported audio entry";
         LS_FORMAT(ls_state.skip_reason, sizeof(ls_state.skip_reason), "MP4 %s (size=%d entry=%08x)", why,
                   (int)c.fsz, (unsigned)c.entry_type);
+        return -1;
+    }
+    if (c.is_usac) {
+        LS_FORMAT(ls_state.skip_reason, sizeof(ls_state.skip_reason),
+                  "xHE-AAC (USAC) requires conversion to AAC-LC");
         return -1;
     }
     if (!c.ms || !c.supported || c.sr < 8000 || c.sr > 48000) {
