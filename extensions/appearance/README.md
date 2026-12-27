@@ -17,6 +17,8 @@ Adds Settings > Appearance, after Brightness, with ten rows:
 | Now Playing Cover | shows the Now Playing cover tilted with its reflection, or flat. Its Theme value uses the theme's choice, tilted for Classic |
 | Cover Corners | sets the corners of the covers in Now Playing and Cover Flow: square or rounded. The covers in rental details and on a TV follow it. Its Theme value uses the theme's choice, square for Classic |
 
+Each theme keeps its own choices for every row except Theme and Dark Mode. Classic keeps its own too. The rows show the choices of the current theme. A theme you choose for the first time starts with all of them on Theme. Dark Mode applies to every theme.
+
 Full applies to the main menu, Music, Videos, Photos, Extras and the list of calendars. These menus stay split, because their preview shows content or describes the row:
 
 - Clocks, Voice Memos, Alarms and Stopwatch

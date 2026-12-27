@@ -111,8 +111,14 @@ int fonts_drawn(const char *id)
     return !font_refused && !strcmp(id, font_drawn);
 }
 
+static int font_by_setting; /* the source follows the Font setting */
+static int font_loads, font_choices;
+
 const char *fonts_wanted(void)
 {
+    extern int32_t rv_setting_get_int(rv_extension_handle, uint16_t);
+    if (font_by_setting)
+        return rv_setting_get_int(NULL, KEY_FONT) ? "@chosen" : "";
     return font_wanted;
 }
 
@@ -124,6 +130,21 @@ int fonts_streamed(void)
 int fonts_settled(void)
 {
     return font_settled;
+}
+
+/* The choice of a font is tested in tests/font_folder.c. */
+void font_folder_restart(void)
+{
+}
+
+void font_own_load(void)
+{
+    font_loads++;
+}
+
+void fonts_chosen(void)
+{
+    font_choices++;
 }
 
 int fonts_reopen(const char *id)
@@ -425,7 +446,11 @@ uint32_t glass_selection_color(const struct glass_selection *s, int x, int y)
 }
 
 #include "../menu_layout.c"
+/* dark_mode.c has a `choice` too. */
+#define choice covers_choice
 #include "../menu_covers.c"
+#undef choice
+#include "../choices.c"
 
 /* The file under test: an rv_file is a cursor into a byte buffer. */
 struct rv_file {
@@ -748,8 +773,18 @@ int rv_content_list(rv_extension_handle s, const char *name,
     return RV_OK;
 }
 
-/* The settings store: ints by key, and the theme id string. */
-static int32_t setting_ints[8];
+/* The settings store: ints by key, the theme id string, and the blobs. */
+static int32_t setting_ints[KEY_GLASS + 1];
+/* The change callback ignores writes made while look_busy. */
+static int writes_are_the_switchs;
+
+static struct {
+    uint16_t key;
+    uint32_t bytes;
+    uint8_t data[255];
+} blobs[16];
+
+static unsigned blob_count;
 static char theme_id_setting[RVT_ID_BYTES];
 
 int32_t rv_setting_get_int(rv_extension_handle s, uint16_t key)
@@ -761,6 +796,7 @@ int32_t rv_setting_get_int(rv_extension_handle s, uint16_t key)
 int rv_setting_set_int(rv_extension_handle s, uint16_t key, int32_t value)
 {
     (void)s;
+    assert(!writes_are_the_switchs || look_busy());
     setting_ints[key] = value;
     if (key == KEY_DARK)
         dark_mode_set(value);
@@ -771,7 +807,16 @@ uint32_t rv_setting_read(rv_extension_handle s, uint16_t key, void *out,
                          uint32_t capacity)
 {
     (void)s;
-    assert(key == KEY_THEME);
+    if (key != KEY_THEME) {
+        assert(key == KEY_FONT_FILES || key >= KEY_CHOICES);
+        for (unsigned i = 0; i < blob_count; i++)
+            if (blobs[i].key == key) {
+                uint32_t bytes = blobs[i].bytes < capacity ? blobs[i].bytes : capacity;
+                memcpy(out, blobs[i].data, bytes);
+                return bytes;
+            }
+        return 0;
+    }
     uint32_t n = (uint32_t)strlen(theme_id_setting);
     memcpy(out, theme_id_setting, n < capacity ? n : capacity);
     return n;
@@ -781,6 +826,20 @@ int rv_setting_write(rv_extension_handle s, uint16_t key, uint8_t type,
                      const void *data, uint32_t bytes)
 {
     (void)s;
+    if (key != KEY_THEME) {
+        unsigned i = 0;
+        assert(type == RV_SETTING_TYPE_BLOB && bytes <= 255 &&
+               (key == KEY_FONT_FILES || key >= KEY_CHOICES));
+        while (i < blob_count && blobs[i].key != key)
+            i++;
+        assert(i < sizeof blobs / sizeof *blobs);
+        if (i == blob_count)
+            blob_count++;
+        blobs[i].key = key;
+        blobs[i].bytes = bytes;
+        memcpy(blobs[i].data, data, bytes);
+        return RV_OK;
+    }
     assert(key == KEY_THEME && type == RV_SETTING_TYPE_STRING &&
            bytes < sizeof theme_id_setting);
     memset(theme_id_setting, 0, sizeof theme_id_setting);
@@ -4744,7 +4803,7 @@ static void waiting_contracts(void)
     latch_unload();
     /* Menu Layout and Menu Covers follow once the switch is done. */
     menu_layout_set(LAYOUT_FULL);
-    look_switch("", 0, ACCENT_DEFAULT, PANE_THEME);
+    look_switch(id, 1, ACCENT_DEFAULT, PANE_DARK);
     look_follow(FOLLOW_LOOK);
     look_follow(FOLLOW_SCHEDULE);
     assert(!hooked && waiting->cause == FOLLOW_LOOK);
@@ -4801,6 +4860,254 @@ static void waiting_contracts(void)
     latch_unload();
     look_unload();
     reads_wait = 0;
+}
+
+static int logged;
+
+uint32_t rv_log_write(rv_extension_handle s, uint32_t level, const char *format, ...)
+{
+    (void)s, (void)level, (void)format;
+    logged++;
+    return 0;
+}
+
+static void reset_choices(void)
+{
+    memset(&look_state, 0, sizeof look_state);
+    style_reset();
+    set_dark(0);
+    style_set_accent(ACCENT_DEFAULT);
+    memset(theme_id_setting, 0, sizeof theme_id_setting);
+    memset(setting_ints, 0, sizeof setting_ints);
+    rv_setting_set_int(NULL, KEY_DARK, DARK_OFF);
+    setting_ints[KEY_AVAILABLE] = 1;
+    blob_count = 0;
+    unreadable = NULL;
+    provided = NULL;
+    problem = 0;
+    standing_in = 0;
+}
+
+static void choose_theme(const char *id)
+{
+    writes_are_the_switchs = 1;
+    look_select(id);
+    writes_are_the_switchs = 0;
+    latch_unload();
+    assert(!strcmp(look_state.active.id, id) && !strcmp(theme_id_setting, id));
+}
+
+/* A theme's choices leave with it and come back with it. One without a record
+ * starts on Theme. */
+static void choices_contracts(void)
+{
+    static const char files_a[] = "Font A\0/a.ttf/";
+    char id[RVT_ID_BYTES] = "example";
+    reset_choices();
+    /* Choices from before there were records belong to the stored theme. */
+    setting_ints[KEY_ACCENT] = ACCENT_FIRST + 2;
+    look_accent(ACCENT_FIRST + 2);
+    latch_unload();
+    for (unsigned i = 1; i < CHOICES_KEPT; i++)
+        setting_ints[choice_keys[i]] = 1;
+    setting_ints[KEY_FONT] = FONT_OWN;
+    font_by_setting = 1;
+    font_drawn = "@chosen";
+    rv_setting_write(NULL, KEY_FONT_FILES, RV_SETTING_TYPE_BLOB, files_a,
+                     sizeof files_a);
+    choose_theme(id);
+    for (unsigned i = 0; i < CHOICES_KEPT; i++)
+        assert(!setting_ints[choice_keys[i]]);
+    assert(style_accent() == ACCENT_DEFAULT && bar_choice == BAR_THEME &&
+           layout_choice == LAYOUT_THEME && cover_choice == NP_COVER_THEME);
+    uint8_t font[255];
+    /* The font of the new theme's choice, in the same switch. */
+    assert(!font_drawn[0] && font_loads && font_choices);
+    assert(!rv_setting_read(NULL, KEY_FONT_FILES, font, sizeof font));
+    /* The theme never left Theme: only Classic has a record. */
+    assert(blob_count == 3);
+    choose_theme("");
+    assert(style_accent() == ACCENT_FIRST + 2 &&
+           setting_ints[KEY_ACCENT] == ACCENT_FIRST + 2 &&
+           setting_ints[KEY_FONT] == FONT_OWN && !strcmp(font_drawn, "@chosen") &&
+           bar_choice == BAR_SQUARE &&
+           setting_ints[KEY_COVER_CORNERS] == CORNERS_SQUARE && blob_count == 3);
+    assert(rv_setting_read(NULL, KEY_FONT_FILES, font, sizeof font) == sizeof files_a &&
+           !memcmp(font, files_a, sizeof files_a));
+
+    /* Each has its own; a choice taken back to Theme is kept too. */
+    choose_theme(id);
+    setting_ints[KEY_ACCENT] = ACCENT_FIRST + 4;
+    look_accent(ACCENT_FIRST + 4);
+    latch_unload();
+    choose_theme("");
+    assert(style_accent() == ACCENT_FIRST + 2);
+    choose_theme(id);
+    assert(style_accent() == ACCENT_FIRST + 4);
+    setting_ints[KEY_ACCENT] = ACCENT_DEFAULT;
+    look_accent(ACCENT_DEFAULT);
+    latch_unload();
+    choose_theme("");
+    choose_theme(id);
+    assert(style_accent() == ACCENT_DEFAULT && !setting_ints[KEY_ACCENT]);
+
+    /* Dark Mode keeps the theme and its choices. */
+    setting_ints[KEY_SELECTION_BAR] = BAR_PILL;
+    rv_setting_set_int(NULL, KEY_DARK, DARK_ON);
+    look_switch(id, 1, ACCENT_DEFAULT, PANE_DARK);
+    latch_unload();
+    assert(setting_ints[KEY_SELECTION_BAR] == BAR_PILL);
+
+    /* Without memory for the switch the theme stays, and its choices do. */
+    module_load_fails = 1;
+    look_select("");
+    latch_unload();
+    module_load_fails = 0;
+    assert(!strcmp(theme_id_setting, id) &&
+           setting_ints[KEY_SELECTION_BAR] == BAR_PILL &&
+           setting_ints[KEY_ACCENT] == ACCENT_DEFAULT);
+
+    /* Classic standing in for a lost file leaves the choices to the theme;
+     * choosing Classic takes Classic's. */
+    unreadable = "example";
+    look_switch(id, 1, ACCENT_DEFAULT, PANE_DARK);
+    latch_unload();
+    assert(!look_state.active.id[0] && !strcmp(theme_id_setting, id) &&
+           setting_ints[KEY_SELECTION_BAR] == BAR_PILL);
+    choose_theme("");
+    assert(setting_ints[KEY_SELECTION_BAR] == BAR_SQUARE &&
+           style_accent() == ACCENT_FIRST + 2);
+    unreadable = NULL;
+    choose_theme(id);
+    assert(setting_ints[KEY_SELECTION_BAR] == BAR_PILL);
+    /* Presses while the switch waits for its file are not the old theme's. */
+    setting_ints[KEY_ACCENT] = ACCENT_FIRST + 4;
+    look_accent(ACCENT_FIRST + 4);
+    latch_unload();
+    reads_wait = 1;
+    look_select("");
+    assert(read_waiting.file);
+    setting_ints[KEY_ACCENT] = ACCENT_FIRST + 1;
+    setting_ints[KEY_SELECTION_BAR] = BAR_ROUNDED;
+    read_deliver(RV_OK);
+    latch_unload();
+    reads_wait = 0;
+    assert(!before && style_accent() == ACCENT_FIRST + 2 &&
+           setting_ints[KEY_SELECTION_BAR] == BAR_SQUARE);
+    choose_theme(id);
+    assert(style_accent() == ACCENT_FIRST + 4 &&
+           setting_ints[KEY_SELECTION_BAR] == BAR_PILL);
+
+    /* Another theme fails to load while Classic stands in: the theme stays
+     * stored with its choices. */
+    unreadable = "example";
+    look_switch(id, 1, ACCENT_FIRST + 4, PANE_DARK);
+    latch_unload();
+    module_load_fails = 1;
+    look_select("");
+    latch_unload();
+    module_load_fails = 0;
+    assert(standing_in && !strcmp(theme_id_setting, id) &&
+           setting_ints[KEY_SELECTION_BAR] == BAR_PILL &&
+           setting_ints[KEY_ACCENT] == ACCENT_FIRST + 4);
+    unreadable = NULL;
+    look_switch(id, 1, ACCENT_FIRST + 4, PANE_DARK);
+    latch_unload();
+    assert(!strcmp(look_state.active.id, id) && !standing_in);
+    look_unload();
+
+    /* The stored theme fails to load at boot: Classic shows and is stored. The
+     * accent kept for it stays, though the screen has not got it. */
+    memset(&look_state, 0, sizeof look_state);
+    module_load_fails = 1;
+    look_switch_at_load(id, 0, ACCENT_FIRST + 4);
+    settings_write_back(0);
+    latch_unload();
+    look_select(id); /* and once more */
+    settings_write_back(0);
+    module_load_fails = 0;
+    latch_unload();
+    assert(!theme_id_setting[0] && !style_accent() &&
+           setting_ints[KEY_ACCENT] == ACCENT_FIRST + 2);
+    choose_theme(id);
+    assert(style_accent() == ACCENT_FIRST + 4);
+    choose_theme("");
+    assert(style_accent() == ACCENT_FIRST + 2);
+    /* An accent that cannot be put on is not kept. */
+    setting_ints[KEY_ACCENT] = ACCENT_FIRST + 1;
+    module_load_fails = 1;
+    look_accent(ACCENT_FIRST + 1);
+    module_load_fails = 0;
+    latch_unload();
+    assert(setting_ints[KEY_ACCENT] == ACCENT_FIRST + 2);
+
+    /* The file is missing at boot and Classic fails to load for it: the theme
+     * keeps its accent. */
+    choose_theme(id);
+    look_unload();
+    memset(&look_state, 0, sizeof look_state);
+    unreadable = "example";
+    module_load_fails = 1;
+    look_switch_at_load(id, 0, ACCENT_FIRST + 4);
+    latch_unload();
+    module_load_fails = 0;
+    unreadable = NULL;
+    assert(!strcmp(theme_id_setting, id) &&
+           setting_ints[KEY_ACCENT] == ACCENT_FIRST + 4);
+    look_switch(id, 0, ACCENT_FIRST + 4, PANE_THEME);
+    latch_unload();
+    assert(style_accent() == ACCENT_FIRST + 4);
+
+    /* Reset All Settings while a switch waits: nothing from before comes back. */
+    reads_wait = 1;
+    look_select("");
+    memset(theme_id_setting, 0, sizeof theme_id_setting);
+    memset(setting_ints, 0, sizeof setting_ints);
+    rv_setting_set_int(NULL, KEY_DARK, DARK_OFF);
+    blob_count = 0;
+    look_follow(FOLLOW_LOAD);
+    read_deliver(RV_OK);
+    latch_unload();
+    reads_wait = 0;
+    assert(!setting_ints[KEY_ACCENT] && !style_accent());
+    for (unsigned i = 0; i < blob_count; i++)
+        assert(blobs[i].key == KEY_FONT_FILES && !blobs[i].bytes);
+    look_unload();
+    font_by_setting = 0;
+    font_drawn = "";
+
+    /* A record from before a setting was added reads it as Theme. */
+    struct record r;
+    int found;
+    reset_choices();
+    uint32_t slot = record_find(id, &r, &found);
+    assert(!found && slot < SLOTS && !strcmp(r.id, id));
+    r.values[0] = ACCENT_FIRST;
+    r.values[1] = FONT_HELVETICA;
+    rv_setting_write(NULL, (uint16_t)(KEY_CHOICES + slot), RV_SETTING_TYPE_BLOB, &r,
+                     sizeof r.id + 1);
+    memset(&r, 1, sizeof r);
+    assert(record_find(id, &r, &found) == slot && found &&
+           r.values[0] == ACCENT_FIRST && !r.values[1]);
+    assert(choices_accent(id) == ACCENT_FIRST && choices_accent("") == ACCENT_DEFAULT);
+
+    /* Another theme in the slot: the next one is taken, up to the last try. */
+    blob_count = 0;
+    for (uint32_t i = 0; i < TRIES; i++) {
+        assert(record_find(id, &r, &found) == (slot + i) % SLOTS && !found);
+        memset(&r, 0, sizeof r);
+        r.id[0] = (char)('a' + i);
+        rv_setting_write(NULL, (uint16_t)(KEY_CHOICES + (slot + i) % SLOTS),
+                         RV_SETTING_TYPE_BLOB, &r, sizeof r);
+    }
+    assert(record_find(id, &r, &found) == SLOTS && !found && !r.values[0]);
+    setting_ints[KEY_ACCENT] = ACCENT_FIRST;
+    struct choices now;
+    choices_read(&now);
+    choices_swap(id, &now, "");
+    assert(blob_count == TRIES + 1 && !setting_ints[KEY_ACCENT] && logged == 1);
+    reset_choices();
+    choices_apply();
 }
 
 /* Sunrise and sunset against NOAA's formula in double precision, in UTC. */
@@ -5568,6 +5875,7 @@ int main(void)
     font_contracts();
     bundled_contracts();
     waiting_contracts();
+    choices_contracts();
     puts("PASS: look fallback, waiting switch and unload");
     schedule_contracts();
     dark_mode_contracts();

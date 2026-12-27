@@ -23,6 +23,11 @@ enum {
     KEY_SELECTION_BAR,     /* choice: Theme, Square, Rounded, Pill */
     KEY_COVER_CORNERS,     /* choice: Theme, Square, Rounded */
     KEY_GLASS,             /* choice: Theme, On, Off */
+
+    /* A range of settings each for the choices of the themes that are not on,
+     * choices.c. */
+    KEY_CHOICES = 0x4000,      /* blobs: the choices */
+    KEY_CHOICES_FONT = 0x8000, /* blobs: KEY_FONT_FILES */
 };
 
 /* The manual module that streams a switch, by its index in the manifest. */
