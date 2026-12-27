@@ -35,6 +35,8 @@ Music keeps playing during a game. A game can follow the beat, control playback,
 
 Saves, scores and settings are in `/Reprise/Data/Games/gamedata_RW/pbg-<number>/`, or under `Apps/appdata_RW/`. The number is the game's own, so renaming the file keeps them. Homebrew keeps the pictures for the lists in `/Reprise/Data/Extensions/homebrew/icons/`.
 
+To write your own game, use the [Arcade IDE](https://anthonyfletcher.github.io/podbox/ide/) in a browser. The [Arcade manual](https://github.com/anthonyfletcher/podbox/blob/master/arcade/manual/README.md) describes the language and every function.
+
 These parts of PodBox's player are missing:
 
 - Speech. A game that speaks plays without it.
