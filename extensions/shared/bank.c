@@ -57,6 +57,7 @@ static int run(void *state, const int16_t *in, int32_t *out, uint32_t frames)
 
 void bank_process(struct bank *bank, int16_t *samples, uint32_t frames, uint32_t rate)
 {
+    output_begin(&bank->cursor, &bank->effect, &bank->limiter, frames);
     if (rv_effect_pending(&bank->effect, rate))
         take(bank, rate);
     dsp_fade_run_limited(&bank->effect.fade, &bank->limiter, run, &bank->playing,

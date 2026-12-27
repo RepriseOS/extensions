@@ -19,9 +19,10 @@
 #define PALETTED_BYTES (HEADER + 4 + 2 * 4 + 4 * 2) /* 2 colours, 4 by 2 at 8 bits */
 #define RGB_BYTES (HEADER + 2 * 3)   /* 1 by 3 RGB565, stride 2: padded in the bank */
 #define ARGB_BYTES (HEADER + 16 * 2) /* 4 by 2 BGRA, stride 16 */
-#define WIDE_BYTES (HEADER + 4 + 4 * 4 + 4 * 2) /* 4 colours, 4 by 2 at 8 bits */
-#define CELL_BYTES (HEADER + 24 * 6)            /* 6 by 6 BGRA, stride 24 */
-#define HUE_BYTES (HEADER + 8)                  /* 2 by 1 BGRA, stride 8 */
+#define WIDE_BYTES (HEADER + 4 + 4 * 4 + 4 * 2)     /* 4 colours, 4 by 2 at 8 bits */
+#define CELL_BYTES (HEADER + 24 * 6)                /* 6 by 6 BGRA, stride 24 */
+#define HUE_BYTES (HEADER + 8)                      /* 2 by 1 BGRA, stride 8 */
+#define TILE_BYTES (HEADER + 4 + 2 * 4 + 156 * 121) /* 2 colours, 78 by 121 at 16 */
 #define ALIGNED(n) (((n) + 3) & ~3u)
 #define PAD(n) (ALIGNED(n) - (n))
 
@@ -35,7 +36,8 @@ enum {
     AT_CELL = AT_WIDE + ALIGNED(WIDE_BYTES),
     AT_HUE = AT_CELL + ALIGNED(CELL_BYTES),
     AT_MARK = AT_HUE + ALIGNED(HUE_BYTES),
-    BANK_END = AT_MARK + PALETTED_BYTES,
+    AT_TILE = AT_MARK + ALIGNED(PALETTED_BYTES),
+    BANK_END = AT_TILE + TILE_BYTES,
 };
 
 enum {
@@ -47,7 +49,8 @@ enum {
     WIDE = 5,
     CELL = 6,
     HUE = 7,
-    MARK = 8
+    MARK = 8,
+    ICON_TILE = 9
 };
 
 static uint8_t host_bank[BANK_END];
@@ -80,6 +83,7 @@ uint8_t Palette_White[4] = {255, 255, 255, 255};
 #include "../cover_background.c"
 #include "../cover_corners.c"
 #include "../flat_cover.c"
+#include "../cover_lines.c"
 #include "../font_source.c"
 #include "../assets.c"
 #include "../latch.c"
@@ -379,6 +383,47 @@ void playback_bar_follow(void)
 {
 }
 
+/* The drawing is tested in tests/glass.c. */
+#include "../glass_views.h"
+static uint8_t glass_section[RVT_GLASS_BYTES];
+static int glass_given;
+
+void glass_set(const uint8_t *section)
+{
+    glass_given = section != NULL;
+    if (section)
+        memcpy(glass_section, section, sizeof glass_section);
+}
+
+void glass_choose(int choice)
+{
+    (void)choice;
+}
+
+void glass_follow(void)
+{
+}
+
+const uint8_t *glass_pane(unsigned element)
+{
+    (void)element;
+    return NULL;
+}
+
+int glass_holds(const void *view)
+{
+    (void)view;
+    return 0;
+}
+
+uint32_t glass_selection_color(const struct glass_selection *s, int x, int y)
+{
+    (void)s;
+    (void)x;
+    (void)y;
+    return 0;
+}
+
 #include "../menu_layout.c"
 #include "../menu_covers.c"
 
@@ -574,6 +619,8 @@ void rv_free(rv_extension_handle s, void *block)
     free(block);
 }
 
+static void (*during_next)(void); /* what the firmware does then */
+
 /* rv_hook_next records what a handler passed on and returns `next_result`. */
 static uint32_t passed[7], next_result = 0x600d;
 
@@ -583,6 +630,8 @@ uint32_t rv_hook_next(const void *next, uint32_t a, uint32_t b, uint32_t c, uint
     (void)next;
     passed[0] = a, passed[1] = b, passed[2] = c, passed[3] = d, passed[4] = e,
     passed[5] = f;
+    if (during_next)
+        during_next();
     return next_result;
 }
 
@@ -816,6 +865,7 @@ int rv_asset_provider_set(rv_extension_handle s, const struct rv_asset_provider 
 }
 
 static const struct main_service host_service = {
+    .cover_curve = {COVER_CURVE_ID, cover_corners_drops, cover_corners_blend},
     .state = &look_state,
     .catalog_count = catalog_count,
     .catalog_fingerprint = catalog_fingerprint,
@@ -825,10 +875,12 @@ static const struct main_service host_service = {
     .catalog_argb = catalog_argb,
     .catalog_calendar_cell = catalog_calendar_cell,
     .style_set = style_set,
+    .glass_set = glass_set,
     .style_reset = style_reset,
     .style_set_dark = style_set_dark,
     .style_set_accent = style_set_accent,
     .tint_refresh = tint_refresh,
+    .tint_note_shades = tint_note_shades,
     .style_color = style_color,
     .style_dark = style_dark,
     .style_from_theme = style_from_theme,
@@ -933,7 +985,8 @@ static void bmap(uint8_t *p, uint32_t format, uint32_t stride, uint32_t depth,
  * pixel, as a relight expects; bitmap 3 is black and white; bitmap 5 holds
  * the stock accent blue. Bitmap 6 is a selected calendar cell made up for the
  * tests: blue, with white corners and the pixels beside them halfway to white.
- * Bitmap 7 holds a bluish pixel and a grey one. Bitmap 8 is a black checkmark. */
+ * Bitmap 7 holds a bluish pixel and a grey one. Bitmap 8 is a black checkmark.
+ * Bitmap 9 is black in all rows; its second colour is clear. */
 static const uint8_t LIGHT[4] = {247, 244, 240, 255}, ICON[4] = {216, 208, 200, 255};
 static const uint8_t BLACK[4] = {0, 0, 0, 255}, WHITE[4] = {255, 255, 255, 255};
 static const uint8_t BLUE[4] = {197, 108, 35, 255}, GREY[4] = {128, 128, 128, 255};
@@ -1000,6 +1053,10 @@ static void build_bank(void)
     memcpy(p + HEADER + 4, BLACK, 4);
     memcpy(p + HEADER + 8, (uint8_t[]){0, 0, 0, 128}, 4);
     memcpy(p + HEADER + 12, (uint8_t[]){0, 1, 0, 1, 1, 0, 1, 0}, 8);
+    p = host_bank + AT_TILE;
+    bmap(p, BMapFormat_Indexed16, 156, 16, 78, 121, TILE_BYTES);
+    put32(p + HEADER, 2);
+    memcpy(p + HEADER + 4, BLACK, 4);
     memcpy(stock_bank, host_bank, sizeof host_bank);
     for (uint32_t i = 0; i < CATALOG_COUNT; i++)
         catalog_crcs[i] =
@@ -1333,6 +1390,75 @@ static void expect_relight(uint32_t asset, const uint8_t *in, const int32_t *rul
         (uint16_t)~crc32_update(0xffffffffu, catalog_data(asset), catalog_size(asset));
 }
 
+/* A theme's glass reaches the main module with its look. A damaged section, or a value
+ * the drawing has no room for, fails the switch and keeps the glass on the screen. */
+static void glass_sections(const struct built *plain)
+{
+    static struct built b;
+
+    static const struct {
+        uint16_t at;
+        uint8_t value;
+    } refused[] = {
+        {RVT_GLASS_PANES + RVT_GLASS_RADIUS, RVT_GLASS_NOW_PLAYING_RADIUS_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_BEND, RVT_GLASS_BEND_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_CLEARNESS, RVT_GLASS_CLEARNESS_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_EXTRA, RVT_GLASS_BAR_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_EXTRA, RVT_GLASS_BAR_MIN - 1},
+        {RVT_GLASS_PANES + RVT_GLASS_PANE_BYTES + RVT_GLASS_RADIUS,
+         RVT_GLASS_COVER_FLOW_RADIUS_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_PANE_BYTES + RVT_GLASS_EXTRA,
+         RVT_GLASS_WIDTH_MIN / 2 - 1},
+        {RVT_GLASS_PANES + RVT_GLASS_PANE_BYTES + RVT_GLASS_EXTRA + 1,
+         RVT_GLASS_WIDTH_MAX / 2 + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_QUICK_SCROLL * RVT_GLASS_PANE_BYTES +
+             RVT_GLASS_RADIUS,
+         RVT_GLASS_QUICK_SCROLL_RADIUS_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_SEARCH * RVT_GLASS_PANE_BYTES + RVT_GLASS_RADIUS,
+         RVT_GLASS_SEARCH_RADIUS_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_EXTRA + 5, RVT_GLASS_BAR_RADIUS_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_EXTRA + 5, (RVT_GLASS_CONTROL_RADIUS_MAX + 1)
+                                                    << RVT_GLASS_CONTROL_RADIUS_SHIFT},
+        {RVT_GLASS_PANES + RVT_GLASS_SEARCH * RVT_GLASS_PANE_BYTES + RVT_GLASS_EXTRA +
+             4,
+         RVT_GLASS_FIELD_RADIUS_MAX + 1},
+    };
+    struct look look = TEST_LOOK;
+    uint8_t good[RVT_GLASS_BYTES + 40] = {
+        1 << RVT_GLASS_NOW_PLAYING | 1 << RVT_GLASS_COVER_FLOW |
+        1 << RVT_GLASS_QUICK_SCROLL | 1 << RVT_GLASS_SEARCH};
+    good[RVT_GLASS_PANES + RVT_GLASS_EXTRA] = 5;
+    uint8_t *flow = good + RVT_GLASS_PANES + RVT_GLASS_PANE_BYTES;
+    flow[RVT_GLASS_EXTRA] = RVT_GLASS_WIDTH_MIN / 2;
+    flow[RVT_GLASS_EXTRA + 1] = RVT_GLASS_WIDTH_MAX / 2;
+    /* The size of today, and of a later format. */
+    for (uint32_t size = RVT_GLASS_BYTES; size <= sizeof good; size += 40) {
+        b = *plain;
+        memcpy(b.bytes + b.size, good, size);
+        file_section(&b, RVT_HASH_DARK_GLASS, size);
+        glass_given = 0;
+        assert(switch_to(&b, &look) == SWITCH_OK && glass_given &&
+               !memcmp(glass_section, good, RVT_GLASS_BYTES));
+    }
+    for (unsigned i = 0; i < RV_COUNT(refused); i++) {
+        b = *plain;
+        memcpy(b.bytes + b.size, good, RVT_GLASS_BYTES);
+        b.bytes[b.size + refused[i].at] = refused[i].value;
+        file_section(&b, RVT_HASH_DARK_GLASS, RVT_GLASS_BYTES);
+        assert(switch_to(&b, &look) == SWITCH_LOAD_FAILED && glass_given);
+    }
+    b = *plain;
+    memcpy(b.bytes + b.size, good, RVT_GLASS_BYTES);
+    file_section(&b, RVT_HASH_DARK_GLASS, RVT_GLASS_BYTES);
+    b.bytes[b.size - 1] ^= 1;
+    assert(switch_to(&b, &look) == SWITCH_LOAD_FAILED && glass_given);
+    b = *plain;
+    file_section(&b, RVT_HASH_DARK_GLASS, RVT_GLASS_BYTES - 1);
+    assert(switch_to(&b, &look) == SWITCH_LOAD_FAILED && glass_given);
+    b = *plain;
+    assert(switch_to(&b, &look) == SWITCH_OK && !glass_given);
+}
+
 static void reader_contracts(void)
 {
     uint32_t assets[BITMAP_WORDS];
@@ -1452,6 +1578,7 @@ static void reader_contracts(void)
     file_section(&b, RVT_HASH_DARK, write_pack(b.bytes + b.size, two, 2, NULL, NULL));
     assert(apply(&b, assets) &&
            !memcmp(catalog_data(MASK) + HEADER, mask, sizeof mask));
+    glass_sections(&b);
     /* Fonts are found by name; one past RVT_FONT_MAX is none. */
     file_section(&b, RVT_HASH_FONT_REGULAR, 8);
     file_section(&b, RVT_HASH_FONT_BOLD, 12);
@@ -1556,7 +1683,7 @@ static void reader_contracts(void)
 
     /* Solid coverage rewrites a mask's stock levels: full from the floor up,
      * the rest kept; on a palette it rounds the alpha the same way. Both
-     * coverage bits together are invalid. */
+     * coverage bits together keep the shading of a record's art, and need one. */
     tint[MASK] = (RVT_TINT_ROLE + RVT_ROLE_TEXT) | RVT_TINT_SOLID;
     build(&b, NULL, 0, tint);
     assert(apply(&b, assets) && bit_test(assets, MASK));
@@ -1572,6 +1699,12 @@ static void reader_contracts(void)
     assert(apply(&b, assets) && bit_test(assets, PALETTED));
     assert(catalog_data(PALETTED)[at_data(PALETTED) + 3] == 255 &&
            catalog_data(PALETTED)[at_data(PALETTED) + 7] == 255);
+    reset_bank();
+    tint[PALETTED] = (RVT_TINT_ROLE + RVT_ROLE_TEXT) | RVT_TINT_SHADED;
+    build(&b, NULL, 0, tint);
+    assert(!apply(&b, assets));
+    build(&b, two, 2, tint);
+    assert(apply(&b, assets) && bit_test(assets, PALETTED));
     reset_bank();
     tint[PALETTED] = 0;
 
@@ -3135,6 +3268,64 @@ static void retint_contracts(void)
     assert(cell[0] == cell[1] && cell[1] == cell[2] && cell[3] == 255);
 }
 
+/* The tile loses its reflection, unless the theme has art for it. */
+static void flat_icon_contracts(void)
+{
+    static struct built b;
+    static uint8_t art[TILE_BYTES - HEADER - 4];
+    uint8_t prefix[RVT_STYLE_BYTES];
+    uint32_t assets[BITMAP_WORDS];
+    const uint8_t *row = catalog_data(ICON_TILE) + HEADER + 12;
+    prefix_plain(prefix);
+    build_file_at(&b, "test", "Test", NULL, 0, NULL, 0, NULL, prefix);
+    assert(apply(&b, assets) && !bit_test(assets, ICON_TILE) && bank_is_stock());
+    prefix[RVT_STYLE_FLAGS] = RVT_FLAG_FLAT_ICONS;
+    build_file_at(&b, "test", "Test", NULL, 0, NULL, 0, NULL, prefix);
+    assert(apply(&b, assets) && bit_test(assets, ICON_TILE) && !bit_test(assets, MASK));
+    for (unsigned y = 0; y < 121; y++, row += 156)
+        for (unsigned x = 0; x < 78; x++)
+            assert(le16(row + x * 2) == (y >= 78));
+    reset_bank();
+    memcpy(art, stock_bank + AT_TILE + HEADER + 4, sizeof art);
+    struct rec own = pixels(ICON_TILE, art);
+    build_file_at(&b, "test", "Test", NULL, 0, &own, 1, NULL, prefix);
+    assert(apply(&b, assets) && bit_test(assets, ICON_TILE) && bank_is_stock());
+}
+
+/* Greys stay as shades of the role, also after another accent and a highlight. */
+static void shade_contracts(void)
+{
+    uint8_t prefix[RVT_STYLE_BYTES], *tint = prefix + RVT_STYLE_TINTS;
+    static const uint8_t roles[RVT_ROLES][3] = {[RVT_ROLE_ON_ACCENT] = {200, 0, 100},
+                                                [RVT_ROLE_ICON_TINT] = {100, 20, 0}};
+    static const uint8_t icon[4] = {0, 20, 100, 77}, light[4] = {255, 255, 255, 255};
+    uint8_t *entry = catalog_data(SECOND) + at_data(SECOND);
+    uint8_t *pixel = catalog_data(ARGB) + HEADER;
+    prefix_custom(prefix, roles, 0, 0, NULL);
+    tint[SECOND] = (RVT_TINT_ROLE + RVT_ROLE_ICON_TINT) | RVT_TINT_SHADED;
+    tint[ARGB] = (RVT_TINT_ROLE + RVT_ROLE_ICON_TINT) | RVT_TINT_SHADED;
+    memcpy(entry, (uint8_t[]){128, 128, 128, 77, 255, 255, 255, 255}, 8);
+    memcpy(pixel, (uint8_t[]){0, 0, 0, 255, 64, 64, 64, 9}, 8);
+    style_set(prefix, 1);
+    tint_note_shades(tint);
+    for (int i = 0; i < 2; i++) {
+        tint_refresh();
+        assert(!memcmp(entry, icon, 4) && !memcmp(entry + 4, light, 4));
+        assert(!memcmp(pixel, (uint8_t[]){0, 0, 0, 255}, 4));
+        assert(abs(pixel[6] - 50) <= 1 && abs(pixel[5] - 10) <= 1 && !pixel[4] &&
+               pixel[7] == 9);
+    }
+    paint(SECOND, style_color(RVT_ROLE_ON_ACCENT));
+    assert(!memcmp(entry, (uint8_t[]){100, 0, 200, 77}, 4) &&
+           !memcmp(entry + 4, light, 4));
+    /* Without the greys the role covers all of it. */
+    tint_note_shades(NULL);
+    tint_refresh();
+    assert(!shades && !memcmp(entry, icon, 4) && !memcmp(entry + 4, icon, 3));
+    style_reset();
+    reset_bank();
+}
+
 /* Tinted art: a highlighted view draws a tinted paletted bitmap in on_accent
  * and puts the tint back; tinted ARGB art keeps its tint; masks are coloured
  * while drawing; an unknown bitmap takes the icon tint role under a theme. */
@@ -3160,7 +3351,7 @@ static void tint_contracts(void)
     assert(!memcmp(catalog_data(ARGB) + HEADER, (uint8_t[]){13, 12, 11, 255}, 4) &&
            catalog_data(ARGB)[HEADER + 31] == 0);
     /* Views and contexts as the hooks see them. */
-    static uint8_t view[0x200], context[0x40], bitmap[0x20], foreign[0x20],
+    static uint8_t view[0x200], context[0x40], bitmap[0x100], foreign[0x20],
         other_context[0x40];
     const uint8_t *pixels = catalog_data(SECOND) + HEADER;
     memcpy(bitmap + Bitmap_pixels, &pixels, sizeof pixels);
@@ -3205,6 +3396,17 @@ static void tint_contracts(void)
     assert(tint_mask_color(view)[0] == 88);
     *(uint32_t *)(view + View_flags) = 0;
     assert(tint_mask_color(view)[0] == 10);
+    /* On an accent-coloured tile the Settings icons take on_accent. */
+    int32_t *size = (int32_t *)(bitmap + Bitmap_bounds);
+    size[2] = ICON_HEIGHT, size[3] = ICON_WIDTH;
+    assert(tint_mask_color(view)[0] == 10);
+    prefix[RVT_STYLE_FLAGS] = RVT_FLAG_ICONS_ON_ACCENT;
+    style_set(prefix, 1);
+    assert(tint_mask_color(view)[0] == 88);
+    size[2] = size[3] = 12;
+    assert(tint_mask_color(view)[0] == 10);
+    prefix[RVT_STYLE_FLAGS] = 0;
+    style_set(prefix, 1);
     pixels = catalog_data(PALETTED) + HEADER;
     memcpy(bitmap + Bitmap_pixels, &pixels, sizeof pixels);
     assert(!tint_mask_color(view));
@@ -3622,7 +3824,166 @@ static void hidden_cover_contracts(void)
             assert(depth[i] == (shows ? NEW_DEPTH : 0));
         }
     }
+    /* Each half of a depth pair can change independently. A change must
+     * never add a pixel omitted from the original mask. */
+    static _Alignas(uint32_t) uint16_t depths[TILE * TILE];
+    RV_FIELD(tile, GLTile_depth, uint16_t *) = depths;
+    for (unsigned changed = 0; changed <= 255; changed++) {
+        uint8_t mask[TILE];
+        for (int i = 0; i < TILE * TILE; i++)
+            depths[i] = (uint16_t)(0x100 + i);
+        keep_depth(tile);
+        for (int i = 0; i < TILE * TILE; i++)
+            if (changed & (1u << (i % TILE)))
+                depths[i] ^= 0x8001;
+        for (int y = 0; y < TILE; y++)
+            mask[y] = (uint8_t)(255u >> y);
+        drop_hidden(tile, mask);
+        for (int y = 0; y < TILE; y++)
+            assert(mask[y] == (changed & (255u >> y)));
+    }
     apple.all = NULL;
+}
+
+/* A cover drawn later fills the pixels on the curve of the one before it, and they mix
+ * both. A nearer cover drawn over them stays. */
+static void late_blend_contracts(void)
+{
+    enum { BEHIND = 0x7800, GREY = 0x8410, RED = 0xf800, NEARER = 5 };
+
+    static uint16_t pixels[COVER_SIDE][COVER_SIDE], depths[COVER_SIDE * COVER_SIDE];
+    static uint8_t surface[0x100], tile[0x100];
+    static struct late kept[LATE];
+    const int step = WHOLE / COVER_SIDE;
+    const struct pose pose = {step / 2, step * 9 / 10, step, 0, step};
+    turn = 0;
+    rounding = ALL_FOUR;
+    for (int radius = 4; radius <= RVT_COVER_RADIUS_MAX; radius += 4) {
+        set_theme_radius(radius);
+        curve = WHOLE / COVER_SIDE * cover_corners_reach();
+        circle = cover_corners_round();
+        draw_cover_tiles(&pose, 0); /* white on black: the part of each pixel */
+        RV_FIELD(surface, GameSurface_pixels, uint16_t *) = pixels[0];
+        RV_FIELD(surface, GameSurface_depth, uint16_t *) = depths;
+        RV_FIELD(surface, GameSurface_width, uint32_t) = COVER_SIDE;
+        memset(pixels, 0, sizeof pixels);
+        memset(depths, 0xff, sizeof depths);
+        RV_FIELD(tile, GLTile_cover_tile_function, cover_all_fn *) = GLTile_TestDepth;
+        RV_FIELD(tile, GLTile_cover_spans_function, cover_spans_fn *) =
+            GLTile_TestDepthSpans;
+        RV_FIELD(tile, GLTile_draw_function, draw_fn *) = draw_white;
+        RV_FIELD(tile, GLTile_color_stride, int32_t) = COVER_SIDE;
+        RV_FIELD(tile, GLTile_surface, uint8_t *) = surface;
+        begin_draw(tile, NULL);
+        late = kept;
+        collecting = 1;
+        for (int i = 0; i < COVER_SIDE * COVER_SIDE / (TILE * TILE); i++) {
+            int left = i * TILE % COVER_SIDE, top = i * TILE / COVER_SIDE * TILE;
+            int32_t varyings[0x60 / 4], s = pose.s + left * step,
+                                        t = pose.t + top * step;
+            const int32_t across[] = {s, 0, s + TILE * step, 0};
+            const int32_t down[] = {t, step, t, step};
+            uint8_t mask[TILE];
+            memcpy((uint8_t *)varyings + GLTileVaryings_s, across, sizeof across);
+            memcpy((uint8_t *)varyings + GLTileVaryings_t, down, sizeof down);
+            RV_FIELD(tile, GLTile_color, uint16_t *) = &pixels[top][left];
+            RV_FIELD(tile, GLTile_depth, uint16_t *) =
+                surface_depth(surface, left, top);
+            cover_all(tile, varyings, mask);
+            draw_tile(tile, varyings, mask);
+        }
+        collecting = 0;
+        assert(late_count > 0);
+        for (int y = 0; y < COVER_SIDE; y++)
+            for (int x = 0; x < COVER_SIDE; x++) {
+                uint16_t *depth = surface_depth(surface, x, y);
+                assert(*depth == NEW_DEPTH || *depth == 0xffff);
+                if (*depth == NEW_DEPTH)
+                    continue;
+                *depth = y < COVER_SIDE / 2 ? BEHIND : NEARER;
+                pixels[y][x] = y < COVER_SIDE / 2 ? GREY : RED;
+            }
+        cover_corners_blend();
+        assert(!late_count);
+        for (int y = 0; y < COVER_SIDE; y++)
+            for (int x = 0; x < COVER_SIDE; x++) {
+                int part = cover_pixels[y][x] >> 11, red = pixels[y][x] >> 11;
+                if (y < COVER_SIDE / 2)
+                    assert(abs(red - (part * 31 + (31 - part) * 16) / 31) <= 1);
+                else
+                    assert(part == 31 ? pixels[y][x] == 0xffff || pixels[y][x] == RED
+                                      : pixels[y][x] == RED);
+                if (part * 255 / 31 > MOSTLY + 9 && y < COVER_SIDE / 2)
+                    assert(*surface_depth(surface, x, y) == NEW_DEPTH);
+            }
+    }
+    late = NULL;
+    rounding = NONE;
+    apple.tile = NULL;
+}
+
+static uint8_t listed_surface[0x100];
+static uint16_t listed_pixels[TILE * TILE], listed_depths[TILE * TILE];
+
+static void draw_listed(void)
+{
+    assert(collecting && !late_count);
+    late_surface = listed_surface;
+    late[late_count++] = (struct late){
+        .x = 3, .y = 2, .part = MOSTLY, .color = 0xffff, .depth = NEW_DEPTH};
+}
+
+/* The list has memory only while the corners are round. The pixels kept while Cover
+ * Flow draws its covers are blended right after. A full list takes no more. */
+static void late_list_contracts(void)
+{
+    int before = allocations;
+    cover_corners_set(CORNERS_ROUNDED);
+    cover_corners_follow();
+    assert(corners_hooked && late && allocations == before + 1);
+    RV_FIELD(listed_surface, GameSurface_pixels, uint16_t *) = listed_pixels;
+    RV_FIELD(listed_surface, GameSurface_depth, uint16_t *) = listed_depths;
+    RV_FIELD(listed_surface, GameSurface_width, uint32_t) = TILE;
+    memset(listed_depths, 0xff, sizeof listed_depths);
+    during_next = draw_listed;
+    next_result = 0x600d;
+    assert(draw_list(1, NULL) == 0x600d && passed[0] == 1);
+    during_next = NULL;
+    assert(!collecting && !late_count);
+    assert(listed_pixels[2 * TILE + 3] == mix565(0xffff, 0, MOSTLY));
+    assert(*surface_depth(listed_surface, 3, 2) == NEW_DEPTH);
+
+    static uint8_t tile[0x100];
+    RV_FIELD(tile, GLTile_surface, uint8_t *) = listed_surface;
+    RV_FIELD(tile, GLTile_color, uint16_t *) = listed_pixels;
+    RV_FIELD(tile, GLTile_depth, uint16_t *) = listed_depths;
+    apple.all = GLTile_TestDepth;
+    for (int i = 0; i < 2; i++) {
+        edge[i].pixel = &listed_pixels[i];
+        edge[i].place = (uint8_t)i;
+    }
+    collecting = 1;
+    late_count = LATE - 1;
+    edges = 2;
+    assert(!keep_for_later(tile) && late_count == LATE - 1);
+    edges = 1;
+    assert(keep_for_later(tile) && late_count == LATE);
+    assert(!keep_for_later(tile) && late_count == LATE);
+    collecting = late_count = edges = 0;
+    apple.all = NULL;
+
+    cover_corners_set(CORNERS_SQUARE);
+    cover_corners_follow();
+    assert(!corners_hooked && !late && allocations == before);
+    alloc_fails = 1; /* the corners are round all the same */
+    cover_corners_set(CORNERS_ROUNDED);
+    cover_corners_follow();
+    assert(corners_hooked && !late);
+    draw_list(1, NULL);
+    assert(!collecting);
+    cover_corners_set(CORNERS_SQUARE);
+    cover_corners_follow();
+    cover_corners_set(CORNERS_ROUNDED);
 }
 
 /* The start of the curve moves evenly while a cover turns. */
@@ -3803,6 +4164,48 @@ static void page_header_contracts(void)
     style_reset();
 }
 
+/* The curve given to other extensions is the one drawn, for every radius of a theme. */
+static void curve_service_contracts(void)
+{
+    static uint8_t renderer[0x200];
+    int32_t points[12] = {0};
+    uint32_t texture = 5;
+    const struct cover_curve_service *service = (const void *)&host_service;
+    assert(service->id == COVER_CURVE_ID);
+    RV_FIELD(renderer + ArtworkRenderer_cover_points, GLVertexArray_data,
+             const int32_t *) = points;
+    memcpy(renderer + ArtworkRenderer_cover_mesh + GLQuadMesh_texture, &texture, 4);
+    corners_hooked = 1;
+    for (int radius = 1; radius <= RVT_COVER_RADIUS_MAX; radius++)
+        for (int back = 0; back < 2; back++) {
+            set_theme_radius(radius);
+            uint32_t page = back ? texture : 0;
+            memcpy(renderer + ArtworkRenderer_back_texture, &page, 4);
+            draw_quad(1, renderer, NULL, ALL_FOUR);
+            const uint16_t *drops = service->drops();
+            assert(drops[0] == curve && !drops[COVER_CURVE_POINTS - 1]);
+            for (int i = 0; i < COVER_CURVE_POINTS; i++) {
+                double side = curve; /* all products are whole and below 2^53 */
+                double x = curve - i * (WHOLE / COVER_CURVE_SIDE), y = curve - drops[i];
+                assert(!i || drops[i] <= drops[i - 1]);
+                if (x <= 0) {
+                    assert(!drops[i]);
+                    continue;
+                }
+                for (int past = 0; past < 2; past++, y++) {
+                    double eased = side * side * side - x * x * x - y * y * y;
+                    double round = side * (side * side - x * x - y * y);
+                    int inside = eased * (ROUND_STEPS - circle) + round * circle >= 0;
+                    assert(past ? !inside || y > side : inside);
+                }
+            }
+        }
+    corners_hooked = 0;
+    assert(!service->drops());
+    style_reset();
+    cover_corners_set(CORNERS_ROUNDED);
+}
+
 static void corner_hook_contracts(void)
 {
     int before = binds;
@@ -3840,6 +4243,7 @@ static void cover_corners_contracts(void)
     front_cover_contracts();
     turned_cover_contracts();
     hidden_cover_contracts();
+    late_blend_contracts();
     turning_cover_contracts();
     set_theme_radius(44);
     assert(cover_corners_reach() == 62 && cover_corners_round() == 0);
@@ -3849,7 +4253,9 @@ static void cover_corners_contracts(void)
     cover_corners_set(CORNERS_ROUNDED);
     cover_quad_contracts();
     page_header_contracts();
+    curve_service_contracts();
     corner_hook_contracts();
+    late_list_contracts();
     cover_corners_set(CORNERS_THEME);
 
     uint16_t from[COVER_SIDE], to[COVER_SIDE];
@@ -5164,6 +5570,8 @@ int main(void)
     bar_mapping();
     puts("PASS: colour mapping");
     tint_contracts();
+    shade_contracts();
+    flat_icon_contracts();
     retint_contracts();
     cover_contracts();
     cover_background_contracts();

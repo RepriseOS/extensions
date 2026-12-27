@@ -1,15 +1,17 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 /* Now Playing draws its cover with GLES into a 320 by 240 RGB565 buffer: the
- * tilted, reflected artwork, then smoothed lines along its edges. A flat look
- * copies the artwork's pixels into the buffer instead, face on and unscaled
- * where the stock cover starts, and skips the edge lines. The look asks for
- * it with a flag; the Now Playing Cover setting can say otherwise. */
+ * tilted, reflected artwork, then smoothed lines along its edges. A round
+ * cover gets the lines of cover_lines_smooth. A flat look copies the
+ * artwork's pixels into the buffer, face on and unscaled where the stock
+ * cover starts, and skips the edge lines. The look asks for it with a flag.
+ * The Now Playing Cover setting can override the flag. */
 
 #include "flat_cover.h"
 #include "corner.h"
 #include "cover_background.h"
 #include "cover_corners.h"
+#include "cover_lines.h"
 #include "ext.h"
 #include "osos-2.0.5.h"
 #include "rv_libc.h"
@@ -34,6 +36,11 @@ const rv_text_id now_playing_cover_captions[3] = {
 static int cover_choice; /* the setting */
 static void *
     drawing_view; /* the album art view inside its draw, where the renderer is called */
+
+void *flat_cover_view(void)
+{
+    return drawing_view;
+}
 
 void flat_cover_set(int value)
 {
@@ -100,5 +107,11 @@ uint32_t flat_cover_renderer_draw(uint32_t renderer, const void *next)
 
 uint32_t flat_cover_edge_lines(uint32_t buffer, const void *next)
 {
-    return flat_cover_flat() ? 0 : rv_hook_next(next, buffer, 0, 0, 0, 0, 0);
+    if (flat_cover_flat())
+        return 0;
+    const uint16_t *drops = cover_corners_drops();
+    if (!drops)
+        return rv_hook_next(next, buffer, 0, 0, 0, 0, 0);
+    cover_lines_smooth(RV_FIELD(buffer, PixelBuffer_pixels, uint16_t *), drops);
+    return 0;
 }

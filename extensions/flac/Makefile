@@ -5,6 +5,14 @@ decoder_SOURCES := decoder.c
 # <= 48 kHz <= 16-bit FLAC decodes on SM1; wider/higher-rate streams use libffmpegFLAC ARM.
 decoder_ARM_SOURCES := libffmpegFLAC/arm.S crc16.c flac.c sm1_packet.c libffmpegFLAC/decoder.c
 EXTRA_CFLAGS := -I../shared -Iinclude -IlibffmpegFLAC
+# Test full 4096-frame SM1 windows separately from the normal ARM fallback.
+ifeq ($(FLAC_SM1_FULL_WINDOW),1)
+EXTRA_CFLAGS += -DFLAC_SM1_FULL_WINDOW
+endif
+# The single-plane dither path is experimental on hardware.
+ifeq ($(FLAC_SM1_MONO24),1)
+EXTRA_CFLAGS += -DFLAC_SM1_MONO24
+endif
 X17 ?= x17
 include $(or $(SDK),$(error set SDK to an unpacked RVX SDK))/rv.mk
 

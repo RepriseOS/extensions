@@ -173,6 +173,12 @@ int codec_module_pcm16(void *state, const uint8_t *chunk, uint32_t bytes,
     return module->pcm16(state, chunk, bytes, pcm, more);
 }
 
+int codec_module_interleaved(void *state, const uint8_t *chunk, uint32_t bytes,
+                             const int32_t **pcm, int *more)
+{
+    return module->interleaved(state, chunk, bytes, pcm, more);
+}
+
 static int sm1_packet(void *state, const struct codec_packet_source *source,
                       uint8_t **data, uint32_t *bytes, uint64_t *first,
                       uint32_t *frames)
@@ -183,7 +189,7 @@ static int sm1_packet(void *state, const struct codec_packet_source *source,
 /* While the library holds the stream's framer. */
 static int sm1_supports(const struct codec_format *format)
 {
-    return module->sm1->supports(format);
+    return !module->sm1->supports || module->sm1->supports(format);
 }
 
 struct codec_sm1_decoder codec_module_sm1 = {.packet = sm1_packet,

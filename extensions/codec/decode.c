@@ -38,6 +38,8 @@ struct decoder {
     const struct codec_sm1_decoder *native;
     codec_pcm16_decoder decode_pcm16;
     const int16_t *pcm16;
+    codec_interleaved_decoder decode_wide;
+    const int32_t *wide;
     uint32_t pending, used;
     uint8_t more;          /* the codec has more output from the last chunk */
 };
@@ -80,9 +82,9 @@ static int fetch(struct decoder *d, const uint8_t **chunk, uint32_t *bytes, uint
             break;
         if (!status)
             StreamController_ReleaseFrame(controller, d->stream_id, 0);
-        /* MeCCA interprets an empty packet as end-of-track. Give a newly
-         * opened nonempty stream a bounded chance to produce its first frame. */
-        if (d->fetched || retry == 6 || !decoder_sm1_stream(d->stream_id))
+        /* A repositioned stream can still be waiting for its first block.
+         * MeCCA interprets an empty packet as end-of-track. */
+        if ((d->fetched && !d->mark_seek) || retry == 6 || !decoder_sm1_stream(d->stream_id))
             break;
         ++retry;
         Scheduler_YieldOrDelay(10);
@@ -151,6 +153,7 @@ static int configure_source(struct decoder *d, const uint8_t *format)
     if (d->native || d->sm1_fir)
         d->rate = (struct rate){.stages = (uint8_t)stages};
     d->decode_pcm16 = !stages && f.depth == 16 && f.bits <= 16 ? decoder_pcm16_for(codec) : 0;
+    d->decode_wide = !stages && f.channels == 2 && f.bits > 16 ? decoder_interleaved_for(codec) : 0;
     int started = codec->decoder.start(&d->state, &f, framer);
     stream_unhold(d->stream_id);
     if (started) {
@@ -233,6 +236,8 @@ static int feed_next(struct decoder *d)
         int frames;
         if (d->decode_pcm16)
             frames = d->decode_pcm16(d->state, chunk, bytes, &d->pcm16, &more);
+        else if (d->decode_wide)
+            frames = d->decode_wide(d->state, chunk, bytes, &d->wide, &more);
         else
             frames = d->codec->decoder.decode(d->state, chunk, bytes, d->decoded, &more);
         if (fetched)
@@ -240,7 +245,7 @@ static int feed_next(struct decoder *d)
         d->more = (uint8_t)(more && frames > 0);
         if (frames <= 0)
             continue; /* a chunk without output, or a damaged one */
-        if (d->decode_pcm16) {
+        if (d->decode_pcm16 || d->decode_wide) {
             d->pending = (uint32_t)frames;
         } else if (d->sm1_fir) {
             for (uint32_t c = 0; c < d->format.channels; ++c)
@@ -251,6 +256,11 @@ static int feed_next(struct decoder *d)
         }
         return 1;
     }
+}
+
+static int planar_packet(const struct decoder *d)
+{
+    return !d->dither && d->shift >= 9 && d->shift <= 14;
 }
 
 static uint32_t render(struct decoder *d, uint32_t limit)
@@ -298,15 +308,15 @@ static uint32_t render(struct decoder *d, uint32_t limit)
         uint32_t channels = d->format.channels;
         if (d->decode_pcm16) {
             const int16_t *src = d->pcm16 + channels * d->used;
-            int16_t *dest = native_packet.packed.samples + frames * 2;
-            if (channels == 2) {
-                memcpy(dest, src, take * 2 * sizeof *src);
-            } else {
-                for (uint32_t i = 0; i < take; ++i) {
-                    dest[2 * i] = src[i];
-                    dest[2 * i + 1] = src[i];
-                }
-            }
+            int16_t *dest = native_packet.packed.samples + frames * channels;
+            memcpy(dest, src, take * channels * sizeof *src);
+        } else if (d->decode_wide) {
+            memcpy(native_packet.wide.samples + frames * 2, d->wide + d->used * 2,
+                   take * 2 * sizeof *d->wide);
+        } else if (planar_packet(d)) {
+            for (uint32_t c = 0; c < channels; ++c)
+                memcpy(native_packet.wide.samples + c * limit + frames,
+                       d->planes[c] + d->used, take * sizeof(int32_t));
         } else {
             const int32_t *left = d->planes[0] + d->used;
             const int32_t *right = d->planes[channels - 1] + d->used;
@@ -333,6 +343,10 @@ static uint32_t render(struct decoder *d, uint32_t limit)
         }
         d->used += take;
         frames += take;
+    }
+    if (frames && frames < limit && planar_packet(d) && d->format.channels == 2) {
+        int32_t *dest = native_packet.wide.samples;
+        memmove(dest + frames, dest + limit, frames * sizeof *dest);
     }
     return frames;
 }
@@ -675,10 +689,17 @@ static uint32_t make_pcm_packet(struct decoder *d, uint32_t *bytes, uint8_t **ou
         mode = (uint32_t)(raw_order - 1);
     } else {
         frames = render(d, d->per_read);
-        width = d->decode_pcm16 ? 2 : 4;
-        mode = d->decode_pcm16 ? SM1_PACKED16 : SM1_WIDE + d->shift;
-        if (!d->decode_pcm16 && d->shift && d->dither)
-            mode |= SM1_DITHER;
+        if (d->decode_pcm16) {
+            mode = d->format.channels == 1 ? SM1_MONO16 : SM1_PACKED16;
+            width = 2;
+        } else {
+            width = 4;
+            mode = SM1_WIDE + d->shift;
+            if (planar_packet(d))
+                mode = (d->format.channels == 1 ? SM1_SINGLE : SM1_PLANAR) + d->shift;
+            if (d->shift && d->dither)
+                mode |= SM1_DITHER;
+        }
     }
     if (!frames)
         return 0;
@@ -694,7 +715,8 @@ static uint32_t make_pcm_packet(struct decoder *d, uint32_t *bytes, uint8_t **ou
     packet[7] = (uint8_t)(seed >> 16);
     if (raw_order || (mode & SM1_DITHER) || (d->sm1_fir && d->dither))
         d->noise = sm1_advance_noise(seed, 2 * samples);
-    *bytes = SM1_HEADER + (d->sm1_fir ? src_frames * 2u : samples) * width;
+    uint32_t inputs = d->sm1_fir ? src_frames * 2u : samples;
+    *bytes = SM1_HEADER + (mode == SM1_MONO16 || mode >= SM1_SINGLE ? frames : inputs) * width;
     *out = packet;
     return frames;
 }

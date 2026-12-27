@@ -7,6 +7,7 @@
  * It also marks the turned covers, whose pictures gl_soft_texture.S draws. */
 
 #include "cover_edges.h"
+#include "../../shared/cover_curve.h"
 #include "gl_texture_loops.h"
 #include "../fix.h"
 #include "osos-2.0.5.h"
@@ -14,12 +15,27 @@
 enum {
     NO_OPERATION = 0xe1a00000,
     DEPTH_FAR = 32767,
-    FACING = 1 << 13, /* the sides an eighth apart: the edges rise by 1/8 pixel */
+    SOFT_SHIFT = 9,   /* SOFTEST with the sides 2 units apart */
     DEPTH_16_BIT = 0, /* GameSurface_depth_mode */
 };
 
 static struct edge_cover covers[EDGE_COVERS];
 static int count, drawing;
+
+/* From Appearance, NULL without it. An Appearance too old to give its curve can have
+ * drawn round corners all the same. */
+static const struct cover_curve_service *curve;
+static int corners_known;
+
+_Static_assert((int)EDGE_CURVE_SIDE == (int)COVER_CURVE_SIDE, "steps of the curve");
+
+static void find_curve(void)
+{
+    curve = rv_extension_service(COVER_CURVE_EXTENSION);
+    corners_known = !curve || curve->id == COVER_CURVE_ID;
+    if (!corners_known)
+        curve = NULL;
+}
 
 static void smooth(void)
 {
@@ -46,15 +62,18 @@ static void smooth(void)
     if (to.color && to.depth && view.depth_scale > 0 &&
         RV_FIELD(surface, GameSurface_depth_mode, uint8_t) == DEPTH_16_BIT &&
         viewport[2] == to.width && viewport[3] == to.height)
-        cover_edges_smooth(&to, &view, covers, count);
+        cover_edges_smooth(&to, &view, covers, count, corners_known);
 }
 
 static uint32_t draw_list(uint32_t list, const void *next)
 {
     count = 0;
+    find_curve();
     drawing = 1;
     uint32_t result = rv_hook_next(next, list, 0, 0, 0, 0, 0);
     drawing = 0;
+    if (curve)
+        curve->blend();
     if (count)
         smooth();
     return result;
@@ -62,14 +81,16 @@ static uint32_t draw_list(uint32_t list, const void *next)
 
 /* The corners: both upper ones, then both lower ones, x, y and z each. The texels of
  * a cover that faces the viewer fit the pixels. Those of a turned one do not: it gets
- * a soft picture. A cover can come to rest at a very small angle. */
+ * a soft picture, which turns sharp together with the cover. The firmware picks another
+ * filter for the turned covers at rest. They keep the soft picture there. */
 static uint32_t draw_cover(uint32_t mesh, const void *next)
 {
+    struct edge_cover *cover = NULL;
     if (drawing && count < EDGE_COVERS) {
         const uint8_t *renderer = (const uint8_t *)mesh - ArtworkRenderer_cover_mesh;
         const int32_t *points = RV_FIELD(renderer + ArtworkRenderer_cover_points,
                                          GLVertexArray_data, const int32_t *);
-        struct edge_cover *cover = &covers[count++];
+        cover = &covers[count++];
         for (int i = 0; i < 2; i++, points += 3) {
             cover->x[i] = points[0];
             cover->upper[i] = points[1];
@@ -77,10 +98,13 @@ static uint32_t draw_cover(uint32_t mesh, const void *next)
             cover->lower[i] = points[6 + 1];
         }
         int32_t apart = cover->z[0] - cover->z[1];
-        gl_soft_textures = apart > FACING || apart < -FACING;
+        int soft = (apart < 0 ? -apart : apart) >> SOFT_SHIFT;
+        gl_soft_textures = soft < SOFTEST ? soft : SOFTEST;
     }
     uint32_t result = rv_hook_next(next, mesh, 0, 0, 0, 0, 0);
     gl_soft_textures = 0;
+    if (cover)
+        cover->drops = curve ? curve->drops() : NULL;
     return result;
 }
 

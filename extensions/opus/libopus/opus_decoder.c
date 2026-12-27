@@ -226,7 +226,8 @@ static int opus_packet_get_mode(const unsigned char *data)
 }
 
 static int opus_decode_frame(OpusDecoder *st, const unsigned char *data,
-      opus_int32 len, opus_val16 *pcm, int frame_size, int decode_fec)
+      opus_int32 len, opus_val16 *pcm, int frame_size, int decode_fec,
+      opus_int32 **q12)
 {
    void *silk_dec;
    CELTDecoder *celt_dec;
@@ -303,7 +304,7 @@ static int opus_decode_frame(OpusDecoder *st, const unsigned char *data,
       if (audiosize > F20)
       {
          do {
-            int ret = opus_decode_frame(st, NULL, 0, pcm, IMIN(audiosize, F20), 0);
+            int ret = opus_decode_frame(st, NULL, 0, pcm, IMIN(audiosize, F20), 0, NULL);
             if (ret<0)
             {
                RESTORE_STACK;
@@ -349,7 +350,7 @@ static int opus_decode_frame(OpusDecoder *st, const unsigned char *data,
    if (transition && mode == MODE_CELT_ONLY)
    {
       pcm_transition = pcm_transition_celt;
-      opus_decode_frame(st, NULL, 0, pcm_transition, IMIN(F5, audiosize), 0);
+      opus_decode_frame(st, NULL, 0, pcm_transition, IMIN(F5, audiosize), 0, NULL);
    }
    if (audiosize > frame_size)
    {
@@ -469,7 +470,7 @@ static int opus_decode_frame(OpusDecoder *st, const unsigned char *data,
    if (transition && mode != MODE_CELT_ONLY)
    {
       pcm_transition = pcm_transition_silk;
-      opus_decode_frame(st, NULL, 0, pcm_transition, IMIN(F5, audiosize), 0);
+      opus_decode_frame(st, NULL, 0, pcm_transition, IMIN(F5, audiosize), 0, NULL);
    }
 
 
@@ -523,8 +524,8 @@ static int opus_decode_frame(OpusDecoder *st, const unsigned char *data,
       if (mode != st->prev_mode && st->prev_mode > 0 && !st->prev_redundancy)
          MUST_SUCCEED(celt_decoder_ctl(celt_dec, OPUS_RESET_STATE));
       /* Decode CELT */
-      celt_ret = celt_decode_with_ec(celt_dec, decode_fec ? NULL : data,
-                                     len, pcm, celt_frame_size, &dec, celt_accum);
+      celt_ret = celt_decode_output(celt_dec, decode_fec ? NULL : data,
+                                     len, pcm, celt_frame_size, &dec, celt_accum, q12);
    } else {
       unsigned char silence[2] = {0xFF, 0xFF};
       if (!celt_accum)
@@ -600,7 +601,7 @@ static int opus_decode_frame(OpusDecoder *st, const unsigned char *data,
       }
    }
 
-   if(st->decode_gain)
+   if(st->decode_gain && !q12)
    {
       opus_val32 gain;
       gain = celt_exp2(MULT16_16_P15(QCONST16(6.48814081e-4f, 25), st->decode_gain));
@@ -631,6 +632,34 @@ static int opus_decode_frame(OpusDecoder *st, const unsigned char *data,
 
 }
 
+#ifdef OPUS_SM1_DEEMPHASIS
+opus_int32 opus_sm1_gain(opus_int16 gain)
+{
+   return celt_exp2(MULT16_16_P15(QCONST16(6.48814081e-4f, 25), gain));
+}
+#endif
+
+/* A validated single CELT frame needs no intermediate S16 buffer unless
+   the decoder must crossfade, conceal a loss, or apply gain on the host. */
+int opus_decode_celt_q12(OpusDecoder *st, const unsigned char *data,
+      opus_int32 len, opus_int32 **planes)
+{
+   if (len < 3 || len > 1276 || (data[0] & 0x83) != 0x80 ||
+       st->Fs != 48000 ||
+#ifndef OPUS_SM1_DEEMPHASIS
+       st->channels != 2 || st->decode_gain ||
+#endif
+       (st->prev_mode && st->prev_mode != MODE_CELT_ONLY))
+      return 0;
+   st->mode = MODE_CELT_ONLY;
+   st->bandwidth = opus_packet_get_bandwidth(data);
+   st->frame_size = opus_packet_get_samples_per_frame(data, st->Fs);
+   st->stream_channels = opus_packet_get_nb_channels(data);
+   int n = opus_decode_frame(st, data+1, len-1, NULL, st->frame_size, 0, planes);
+   if (n > 0) st->last_packet_duration = n;
+   return n;
+}
+
 int opus_decode_native(OpusDecoder *st, const unsigned char *data,
       opus_int32 len, opus_val16 *pcm, int frame_size, int decode_fec,
       int self_delimited, opus_int32 *packet_offset, int soft_clip)
@@ -652,7 +681,7 @@ int opus_decode_native(OpusDecoder *st, const unsigned char *data,
       int pcm_count=0;
       do {
          int ret;
-         ret = opus_decode_frame(st, NULL, 0, pcm+pcm_count*st->channels, frame_size-pcm_count, 0);
+         ret = opus_decode_frame(st, NULL, 0, pcm+pcm_count*st->channels, frame_size-pcm_count, 0, NULL);
          if (ret<0)
             return ret;
          pcm_count += ret;
@@ -702,7 +731,7 @@ int opus_decode_native(OpusDecoder *st, const unsigned char *data,
       st->frame_size = packet_frame_size;
       st->stream_channels = packet_stream_channels;
       ret = opus_decode_frame(st, data, size[0], pcm+st->channels*(frame_size-packet_frame_size),
-            packet_frame_size, 1);
+            packet_frame_size, 1, NULL);
       if (ret<0)
          return ret;
       else {
@@ -726,7 +755,7 @@ int opus_decode_native(OpusDecoder *st, const unsigned char *data,
    for (i=0;i<count;i++)
    {
       int ret;
-      ret = opus_decode_frame(st, data, size[i], pcm+nb_samples*st->channels, frame_size-nb_samples, 0);
+      ret = opus_decode_frame(st, data, size[i], pcm+nb_samples*st->channels, frame_size-nb_samples, 0, NULL);
       if (ret<0)
          return ret;
       celt_assert(ret==packet_frame_size);

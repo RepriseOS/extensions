@@ -27,7 +27,7 @@
 
 #include "crossfeed.h"
 #include "q31.h"
-#include "dsp.h"
+#include "../shared/output.h"
 #include "rv_libc.h"
 
 enum {
@@ -172,6 +172,8 @@ static int run(void *state, const int16_t *in, int32_t *out, uint32_t frames)
 
 void crossfeed_process(int16_t *samples, uint32_t frames, uint32_t rate)
 {
+    static struct output_cursor cursor;
+    output_begin(&cursor, &effect, &limiter, frames);
     if (rv_effect_pending(&effect, rate))
         take(rate);
     dsp_fade_run_limited(&effect.fade, &limiter, run, &playing, &fading, samples,

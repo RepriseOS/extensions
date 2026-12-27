@@ -21,10 +21,13 @@ def run_engine_test(work):
             "-fno-sanitize-recover=undefined",
             f"-I{sdk}",
             f"-I{dsp}",
+            f"-I{dsp.parent / 'shared'}",
         ]
         + ["-D_FORTIFY_SOURCE=0"]  # macOS string.h would wrap what rv_libc.h declares
         + [str(root / "engine_test.c"), str(dsp / "cascade.c")]
         + [
+            str(dsp.parent / "crossfeed" / "crossfeed.c"),
+            str(dsp.parent / "crossfeed" / "design.c"),
             str(dsp / "filter.c"),
             str(dsp / "math.c"),
             str(dsp / "limiter.c"),

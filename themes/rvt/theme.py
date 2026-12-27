@@ -8,7 +8,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from rvt import assets, bitmaps, derive, fonts, rvtfile, style
+from rvt import assets, bitmaps, derive, fonts, glass, rvtfile, style
 from rvt.catalog import Catalog
 from rvt.errors import fail
 
@@ -30,6 +30,7 @@ APPEARANCE_KEYS = {
     "accents",
     "menu_covers_default",
     "rendering",
+    "glass",
     "tint",
     "derive",
 }
@@ -41,12 +42,15 @@ RENDERING = {
     "flat_now_playing": "flat_now_playing",
     "flat_icons": "flat_icons",
     "full_width_menus": "full_width_menus",
+    "icons_on_accent": "icons_on_accent",
 }
 # Rendering keys that are a corner radius in pixels, and the largest one.
 BAR_RADIUS = "selection_bar_radius"
 PLAYBACK_RADIUS = "playback_bar_radius"
 ARTWORK_RADIUS = "list_artwork_radius"
 COVER_RADIUS = "cover_radius"
+# The selection bar's radius under glass when the theme sets none.
+GLASS_BAR_RADIUS = rvtfile.SELECTION_RADIUS_MAX
 RADII = {
     BAR_RADIUS: rvtfile.SELECTION_RADIUS_MAX,
     PLAYBACK_RADIUS: rvtfile.PLAYBACK_RADIUS_MAX,
@@ -72,7 +76,8 @@ COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
 GLOB_CHARS = set("*?[")
 DARKNESS = "darkness_coverage"
 SOLID = "solid_coverage"
-COVERAGE_LISTS = {DARKNESS: "darkness", SOLID: "solid"}
+KEEP_SHADING = "keep_shading"
+COVERAGE_LISTS = {DARKNESS: "darkness", SOLID: "solid", KEEP_SHADING: "shading"}
 TOML_LIMIT = 256 * 1024
 
 
@@ -204,6 +209,15 @@ def resolve_style(appearance: str, table: dict) -> tuple[tuple, dict, list[str]]
             flags |= rvtfile.FLAGS[RENDERING[key]]
     if ARTWORK_RADIUS in rendering and not rendering.get(BAR_RADIUS, 0):
         fail(f"{where}.rendering.{ARTWORK_RADIUS}", f"needs {BAR_RADIUS} above 0")
+    # Glass is drawn on the rounded bar.
+    bar = glass.resolve(appearance, table.get("glass")) or {}
+    if glass.SELECTION_BAR in bar:
+        rendering = {BAR_RADIUS: GLASS_BAR_RADIUS} | rendering
+        if not rendering[BAR_RADIUS]:
+            fail(
+                f"{where}.glass.{glass.SELECTION_BAR}",
+                f"needs {BAR_RADIUS} above 0; set it to false for a square bar",
+            )
     flags |= style.radii(*(rendering.get(key) for key in RADII))
     flat = rendering.get(FLAT_SELECTION, False)
 
@@ -328,7 +342,8 @@ def resolve_tints(
     [<appearance>.tint], and warnings about globs that match nothing: role =
     [names or globs] per role, a `darkness_coverage` list naming tinted bitmaps
     whose coverage is their darkness and a `solid_coverage` list naming those
-    whose coverage is full from the floor up. An extension bitmap is named
+    whose coverage is full from the floor up. A `keep_shading` list names tinted
+    PNGs whose greys stay as shades of the role. An extension bitmap is named
     `id/asset` and takes its coverage from its PNG's alpha only."""
     where = f"{appearance}.tint"
     tints = table.get("tint", {})
@@ -349,6 +364,8 @@ def resolve_tints(
         for pattern in patterns:
             key = extension_key(pattern, at)
             if key is not None:
+                if role == KEEP_SHADING:
+                    fail(at, f"{pattern}: only catalog bitmaps keep their shading")
                 if role in COVERAGE_LISTS:
                     fail(at, f"{pattern} takes its coverage from its PNG's alpha")
                 if key in extensions:
@@ -370,6 +387,7 @@ def resolve_tints(
                         f"{info['name']} cannot be tinted: it has no palette or coverage",
                     )
                 tinted[index] = (role, "alpha")
+    listed = {coverage: key for key, coverage in COVERAGE_LISTS.items()}
     for key, coverage in COVERAGE_LISTS.items():
         at = f"{where}.{key}"
         for pattern in tints.get(key, []):
@@ -380,9 +398,7 @@ def resolve_tints(
                 if tinted[index][1] == coverage:
                     fail(at, f"{name} is listed twice")
                 if tinted[index][1] != "alpha":
-                    fail(
-                        at, f"{name} already takes its coverage from {tinted[index][1]}"
-                    )
+                    fail(at, f"{name} is already in {listed[tinted[index][1]]}")
                 tinted[index] = (tinted[index][0], coverage)
     return tinted, extensions, warnings
 
@@ -493,8 +509,10 @@ def template(identifier: str, name: str) -> str:
             "# flat_selection = false   # true: derived selection bars are one",
             "#                          # flat colour",
             "# flat_now_playing = false # true: face-on cover art, no reflection",
-            "# flat_icons = false       # true: extension icons this theme does not",
+            "# flat_icons = false       # true: Settings icons this theme does not",
             "#                          # replace lose their reflection",
+            "# icons_on_accent = false  # true: extension icons in on_accent, for",
+            "#                          # a tile in the accent colour",
             "# full_width_menus = false # true: menus without a preview",
             "# selection_bar_radius = 0 # corners of the selection bar in pixels",
             "# playback_bar_radius = 0  # corners of the bar in Now Playing",
@@ -504,6 +522,15 @@ def template(identifier: str, name: str) -> str:
             "# cover_radius = 0         # corners of the covers in Now Playing",
             "#                          # and Cover Flow",
             "",
+            "# Glass: with the table there, now_playing, cover_flow, quick_scroll",
+            "# and search are on. An element is true, false or a table of its",
+            "# values (docs/authoring.md).",
+            f"# [{appearance}.glass]",
+            "# clearness = 50           # how much shows through unblurred",
+            "# selection_bar = true     # a glass bar in lists; off when left out",
+            f"# [{appearance}.glass.now_playing]",
+            "# corner_radius = 15",
+            "",
             "# Bitmaps the iPod draws in one live colour, by role; globs allowed.",
             f"[{appearance}.tint]",
         ]
@@ -511,6 +538,7 @@ def template(identifier: str, name: str) -> str:
         out += [
             f"# {DARKNESS} = []   # coverage from darkness, stock art only",
             f"# {SOLID} = []      # coverage full from the floor up, stock art only",
+            f"# {KEEP_SHADING} = []        # grey PNGs drawn in shades of their role",
             "",
             "# Rules that derive bitmaps from the stock art or, with",
             "# from_other = true, from this theme's own PNG in the other appearance.",

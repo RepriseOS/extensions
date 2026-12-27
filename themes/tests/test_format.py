@@ -93,7 +93,16 @@ class HeaderTests(unittest.TestCase):
         self.assertEqual(defines["RVT_HEADER_MAX_BYTES"], 428 + 12 * 24)
         self.assertEqual(
             list(format.SECTIONS),
-            ["light", "dark", "font-regular", "font-bold", "notice", "license"],
+            [
+                "light",
+                "dark",
+                "light-glass",
+                "dark-glass",
+                "font-regular",
+                "font-bold",
+                "notice",
+                "license",
+            ],
         )
         self.assertEqual(format.PACK_OFFSETS, (0, 4))
         self.assertEqual(
@@ -103,6 +112,7 @@ class HeaderTests(unittest.TestCase):
                 "flat_now_playing": 2,
                 "flat_icons": 4,
                 "full_width_menus": 8,
+                "icons_on_accent": 16,
             },
         )
         self.assertEqual((format.TINT_NONE, format.TINT_ROLE), (0, 1))

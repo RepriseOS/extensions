@@ -90,10 +90,7 @@ static int replacement_read(uint32_t owner, uint32_t asset, void *out, uint32_t 
     return whole;
 }
 
-/* An extension's Settings icon as the core decodes it: the art in the upper
- * rows of a 78 by 121 Mask8, its mirrored reflection below ICON_ART_ROWS. */
-enum { ICON_WIDTH = 78, ICON_HEIGHT = 121, ICON_STRIDE = 80, ICON_ART_ROWS = 79 };
-
+/* An extension's Settings icon as the core decodes it. */
 static int menu_bitmap(const uint8_t *b, uint32_t bytes)
 {
     return bytes == BMap_payload + ICON_STRIDE * ICON_HEIGHT &&

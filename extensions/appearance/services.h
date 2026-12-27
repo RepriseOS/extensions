@@ -9,12 +9,14 @@
 #define SERVICES_H
 #include "catalog.h"
 #include "assets.h"
+#include "../shared/cover_curve.h"
 #include "look.h"
 #include "rv_api.h"
 #include "rvt.h"
 #include <stdint.h>
 
 struct main_service {
+    struct cover_curve_service cover_curve; /* first: other extensions read it */
     struct look_state *state;
     uint32_t (*catalog_count)(void);
     const uint8_t *(*catalog_fingerprint)(void);
@@ -29,6 +31,7 @@ struct main_service {
     void (*style_set_dark)(int dark);
     void (*style_set_accent)(unsigned accent);
     void (*tint_refresh)(void);
+    void (*tint_note_shades)(const uint8_t *tints);
     const uint8_t *(*style_color)(enum rvt_role role);
     int (*style_dark)(void);
     int (*style_from_theme)(void);
@@ -42,6 +45,7 @@ struct main_service {
     struct asset_entry *(*assets_reserve)(uint32_t count);
     void (*assets_commit)(void);
     void (*assets_drop)(void);
+    void (*glass_set)(const uint8_t *section);
     void (*fonts_use)(const char *id);
     int (*fonts_file)(const char *path);
 };

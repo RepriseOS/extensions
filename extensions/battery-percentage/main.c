@@ -356,9 +356,8 @@ static void refresh_all_views(void)
     }
 }
 
-static rv_color resolve_text_color(void *view)
+static rv_color resolve_text_color(uint32_t id)
 {
-    uint32_t id = RV_FIELD(view, View_id, uint32_t);
     if (id == RES_StatusBarWhite_Battery)
         return rv_gfx_stock_text(0xff000000u);
     if (id == RES_NowPlaying_Battery_ImageView) {
@@ -435,12 +434,19 @@ static uint32_t draw_hook(uintptr_t view_addr, uintptr_t draw_arg, uintptr_t cli
         }
     }
 
-    rv_color c = resolve_text_color(view);
+    uint32_t id = RV_FIELD(view, View_id, uint32_t);
+    rv_color c = resolve_text_color(id);
     uint8_t rgba[4] = {(uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c,
                        (uint8_t)(c >> 24)};
     int baseline = battery_percent_baseline(view_h, ink_h, cap_above);
-    GraphicsContext_SetColor(gc, rgba);
     GraphicsContext_SetDrawMode(gc, GraphicsDrawMode_Text);
+    if (battery_percent_engraved(id, rv_gfx_color(RV_COLOR_ROLE_BACKGROUND))) {
+        /* TextView_DrawString paints the engraved underlay one pixel lower. */
+        static const uint8_t highlight[4] = {0xdd, 0xdd, 0xdd, 0xff};
+        GraphicsContext_SetColor(gc, highlight);
+        layout_text(gc, baseline + 1);
+    }
+    GraphicsContext_SetColor(gc, rgba);
     layout_text(gc, baseline);
     GraphicsContext_Destroy(gc);
     return result;

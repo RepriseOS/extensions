@@ -50,13 +50,20 @@ check: check-credits
 	$(PYTHON) extensions/file-info/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/flac/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/folder-sync/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/hires-wav/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/iap2/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/library-sorting/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/music-recap/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/opus/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/scripts/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/surround/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/progress-indicator/tests/run.py "$(abspath $(SDK))"
 	@mkdir -p "$(OUT)"
+	cd extensions/vorbis && $(CC) -O2 -DROCKBOX -DCODEC_SIZE=0x80000 \
+	    -Ilibtremor -Ilib -idirafter include -include codeclib.h \
+	    tests/residue.c libtremor/bitwise.c libtremor/sharedbook.c libtremor/codebook.c \
+	    -o "$(abspath $(OUT))/test-vorbis-residue"
+	"$(OUT)/test-vorbis-residue"
 	$(CC) $(TEST_FLAGS) $(call text_flags,night-shift) -Iextensions/shared \
 	    extensions/night-shift/test.c -o "$(OUT)/test-night-shift"
 	"$(OUT)/test-night-shift"
@@ -65,6 +72,8 @@ check: check-credits
 	"$(OUT)/test-playback-log"
 	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test.c -o "$(OUT)/test-firmware-fixes"
 	"$(OUT)/test-firmware-fixes"
+	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_music_fade.c -o "$(OUT)/test-music-fade"
+	"$(OUT)/test-music-fade"
 	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_cover_edges.c \
 	    extensions/firmware-fixes/fixes/cover_edges_smooth.c -lm \
 	    -o "$(OUT)/test-cover-edges"

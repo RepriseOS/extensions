@@ -147,7 +147,15 @@ static void unload(void)
 
 /* Bound in this order: the engine before anything can ask for the Custom
  * preset, the tables before the counts that reach into them, the id map last. */
+static uint32_t on_output(uint32_t samples, uint32_t frames, uint32_t context,
+                          const void *next)
+{
+    eq_output_frames(frames);
+    return rv_hook_next(next, samples, frames, context, 0, 0, 0);
+}
+
 static const struct rv_hook hooks[] = {
+    RV_HOOK_FILTER(RV_SITE_AudioOutputQueue_Get_call, on_output),
     RV_HOOK_REPLACE(RV_SITE_EQ_Process_slot, eq_process),
     RV_HOOK_REPLACE(RV_SITE_EQ_Reset_slot, eq_reset),
     RV_HOOK_REPLACE(RV_SITE_EQ_SetPreset_Load_call, eq_load),

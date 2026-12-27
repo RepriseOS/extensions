@@ -13,6 +13,7 @@
 #include "render.h"
 #include "catalog.h"
 #include "ext.h"
+#include "glass_views.h"
 #include "osos-2.0.5.h"
 #include "rv_libc.h"
 #include "pixel.h"
@@ -249,7 +250,8 @@ static int focused_picker_value(uint32_t id, const void *view)
         return 0;
 
     void *picker = RV_FIELD(view, View_parent, void *);
-    void *selection = picker ? View_FindViewById(picker, RES_DateTimePicker_Focus) : NULL;
+    void *selection =
+        picker ? View_FindViewById(picker, RES_DateTimePicker_Focus) : NULL;
     return selection && RV_FIELD(selection, View_bounds + Rect_left, int32_t) ==
                             RV_FIELD(view, View_bounds + Rect_left, int32_t);
 }
@@ -260,6 +262,8 @@ static uint32_t text_color(uint32_t context, uint32_t rgba, uint32_t view,
 {
     uint8_t mapped[4];
     uint32_t id = view_id(view);
+    if (glass_holds((const void *)view))
+        return rv_hook_next(next, context, rgba, view, 0, 0, 0);
     const uint8_t *color = map_text((const uint8_t *)rgba, id, mapped);
     if (!style_from_theme() && style_accent_art_active() &&
         (focused_lock_digit(id) || focused_picker_value(id, (const void *)view)))
@@ -407,6 +411,7 @@ static int bind_display_background(int themed)
  * cached so a reflection never needs to look up the palette per pixel. */
 static struct rv_hook reflection_word =
     RV_HOOK_WORD(RV_SITE_ArtworkReflection_Background_word, 0xffff);
+
 static uint32_t reflection_blend(uint32_t pixel, uint32_t background, uint32_t weight,
                                  const void *next)
 {
@@ -443,9 +448,9 @@ static int bind_reflection(int themed)
 static uint32_t bitmap_color(uint32_t context, uint32_t rgba, uint32_t view,
                              const void *next)
 {
-    const uint8_t *tinted = tint_mask_color((const void *)view);
-    return rv_hook_next(next, context, tinted ? (uint32_t)tinted : rgba, view, 0, 0,
-                          0);
+    const uint8_t *tinted =
+        glass_holds((const void *)view) ? NULL : tint_mask_color((const void *)view);
+    return rv_hook_next(next, context, tinted ? (uint32_t)tinted : rgba, view, 0, 0, 0);
 }
 
 /* Which of the view's two label colour fields `color` is, by address. */
@@ -465,7 +470,9 @@ static uint32_t keyboard_color(uint32_t context, uint32_t rgba, uint32_t view,
     enum bar_slot slot = bar_slot(rgba, view, KeyboardView_letter_color,
                                   KeyboardView_selected_letter_color);
     const uint8_t *color =
-        map_bar_label((const uint8_t *)rgba, slot, WELL_BLACK, mapped);
+        glass_holds((const void *)view)
+            ? (const uint8_t *)rgba
+            : map_bar_label((const uint8_t *)rgba, slot, WELL_BLACK, mapped);
     return rv_hook_next(next, context, (uint32_t)color, view, 0, 0, 0);
 }
 
@@ -476,11 +483,10 @@ static uint32_t option_bar_color(uint32_t context, uint32_t rgba, uint32_t view,
     uint8_t mapped[4];
     const uint8_t *color = (const uint8_t *)rgba;
     unsigned well = RV_FIELD(view, OptionBarView_style, uint8_t);
-    if (well < WELLS)
-        color = map_bar_label(color,
-                              bar_slot(rgba, view, OptionBarView_label_color,
-                                       OptionBarView_selected_label_color),
-                              well, mapped);
+    enum bar_slot slot = bar_slot(rgba, view, OptionBarView_label_color,
+                                  OptionBarView_selected_label_color);
+    if (well < WELLS && !glass_holds((const void *)view))
+        color = map_bar_label(color, slot, well, mapped);
     return rv_hook_next(next, context, (uint32_t)color, view, 0, 0, 0);
 }
 
@@ -490,7 +496,9 @@ static uint32_t genius_label_color(uint32_t context, uint32_t rgba, uint32_t vie
                                    const void *next)
 {
     uint8_t mapped[4];
-    const uint8_t *color = map_text((const uint8_t *)rgba, view_id(view), mapped);
+    const uint8_t *color = glass_holds((const void *)view)
+                               ? (const uint8_t *)rgba
+                               : map_text((const uint8_t *)rgba, view_id(view), mapped);
     return rv_hook_next(next, context, (uint32_t)color, view, 0, 0, 0);
 }
 
@@ -531,7 +539,8 @@ static uint32_t marker_blit(uint32_t context, uint32_t source, uint32_t source_r
                             uint32_t rect, const void *next, uint32_t alpha,
                             uint32_t flags)
 {
-    tint_marker_highlight_begin((const void *)rv_hook_added(next), (const void *)source);
+    tint_marker_highlight_begin((const void *)rv_hook_added(next),
+                                (const void *)source);
     uint32_t result =
         rv_hook_next(next, context, source, source_rect, rect, alpha, flags);
     tint_highlight_end();

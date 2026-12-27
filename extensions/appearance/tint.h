@@ -27,6 +27,12 @@ int tint_bmap(void *bmap, uint32_t bytes, const uint8_t *color);
  * contrast with the artwork; after a switch or accent change, once the pack's
  * records are applied. */
 void tint_refresh(void);
+/* Notes the greys of the bitmaps whose byte in `tints`, one per catalog bitmap, has
+ * RVT_TINT_SHADED. tint_refresh then draws them in shades of their role. Call it when
+ * the pack's art is in place and tint_refresh has yet to paint it. Without memory they
+ * are drawn flat. NULL forgets them. */
+void tint_note_shades(const uint8_t *tints);
+
 /* Calls `fn` for each palette entry of a paletted bitmap, or for each pixel of
  * an ARGB bitmap that is not clear. */
 typedef void (*pixel_fn)(uint8_t *bgra, const uint8_t *color);

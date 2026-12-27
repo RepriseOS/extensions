@@ -16,7 +16,8 @@ Fixes bugs and slowdowns that Apple's firmware has on its own. Each fix is a fil
 | Bitmap drawing | Text and pictures with transparency or a colour palette draw with fewer CPU instructions. They look the same. |
 | Text pages | Long texts such as Legal, licences and notices open and scroll faster. They look the same. The stock firmware measures the whole text again for every picture it draws. |
 | Cover drawing | Cover Flow and the Now Playing cover draw with fewer CPU instructions. They look the same. |
-| Cover edges | The slanted edges of covers are smooth while Cover Flow moves. The stock player smooths them once the covers stand still. |
+| Cover edges | The edges of covers are smooth while Cover Flow moves. The stock player smooths only the slanted ones, once the covers stand still. |
+| Cover arrival | Covers in Cover Flow come to rest without a late jump. In the stock player their picture and sides move by a pixel after they seem to stand still. |
 | Cover pictures | The pictures on turned covers in Cover Flow have smooth lines and letters. The stock player draws them in steps. |
 | 3D drawing | Apps and games that draw 3D pictures with Apple's GL need fewer CPU instructions for some kinds of surfaces. They look the same. |
 | Now Playing cover | A scrolling title on Now Playing takes much less work. The stock player draws the cover and its reflection again for every step of the title. |
@@ -31,7 +32,7 @@ Fixes bugs and slowdowns that Apple's firmware has on its own. Each fix is a fil
 | Game sounds | Sound effects in games mix with fewer CPU instructions. They sound the same. |
 | Scrubbing knob | The knob in Now Playing stops at the ends of the bar and stays whole. The stock player cuts off up to half of it at the start and the end of a song. |
 
-RepriseOS releases before API 2.42 run only Long audio and Fast seek. Those releases speed up reflections themselves.
+RepriseOS releases before API 2.42 run only Long audio, Fast seek and Cover arrival. Those releases speed up reflections themselves.
 Frame copy, Cache clean and Bitmap drawing need API 2.43.
 Text pages needs API 2.44.
 Menu slide needs API 2.45.

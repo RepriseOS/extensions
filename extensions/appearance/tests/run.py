@@ -6,9 +6,9 @@ contracts.c builds the extension's logic natively, both modules in one program,
 over a bitmap bank and a firmware file in host memory. font_files.c builds the
 font file code over a FreeType of two faces, font_folder.c the list of the font
 folder over font files it makes, playback_bar.c the ends of Now Playing's bar over
-a bitmap. Hook handlers carry pointers in
-uint32_t by the ARM convention, so the host build allows the narrowing casts and
-reads Apple's struct fields unaligned."""
+a bitmap, cover_lines.c the edges of its cover over a picture, glass.c the glass
+over pictures. Hook handlers carry pointers in uint32_t by the ARM convention, so
+the host build allows the narrowing casts and reads Apple's struct fields unaligned."""
 
 import subprocess
 import sys
@@ -33,11 +33,20 @@ with tempfile.TemporaryDirectory(prefix="appearance-tests-") as name:
     sys.path.insert(0, str(root.parents[1] / "shared"))
     import testtext
 
+    inc = root.parent / "tools" / "glass_inc.py"
+    subprocess.run([sys.executable, inc, work / "glass_defaults.inc"], check=True)
     text_flags = testtext.flags(sdk, root.parent, work)
     classic = root.parent / "build" / "classic.rvt"
     if not classic.is_file():
         sys.exit(f"{classic} is missing: build the extension first")
-    for test in ("contracts", "font_files", "font_folder", "playback_bar"):
+    for test in (
+        "contracts",
+        "font_files",
+        "font_folder",
+        "playback_bar",
+        "cover_lines",
+        "glass",
+    ):
         executable = work / test
         subprocess.run(
             [
@@ -67,6 +76,7 @@ with tempfile.TemporaryDirectory(prefix="appearance-tests-") as name:
                 str(root / f"{test}.c"),
                 "-o",
                 str(executable),
+                "-lm",
             ],
             check=True,
         )

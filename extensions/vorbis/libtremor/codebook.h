@@ -67,6 +67,7 @@ typedef struct codebook{
 
   int          *dec_index;  
   char         *dec_codelengths;
+  /* Direct entries pack (index << 4) | length (1..8). Bit 31 marks search hints. */
   ogg_uint32_t *dec_firsttable;
   int           dec_firsttablen;
   int           dec_maxlength;

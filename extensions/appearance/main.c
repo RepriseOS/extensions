@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 /* Appearance: a Settings row after Brightness opening a menu of Theme,
- * Font, Accent, Bar Corners, Dark Mode, Menu Layout, Menu Covers and Now
+ * Font, Accent, Bar Corners, Glass, Dark Mode, Menu Layout, Menu Covers and Now
  * Playing Cover, whose rows other extensions anchor theirs on. A look is a pack,
  * a theme file's or Classic's from the `classic` asset: its art streamed into
  * the resident bitmaps, plus the colour roles the draw hooks map the stock
@@ -25,6 +25,7 @@
 #include "assets.h"
 #include "flat_cover.h"
 #include "fonts.h"
+#include "glass_views.h"
 #include "latch.h"
 #include "list_rows.h"
 #include "look.h"
@@ -68,6 +69,8 @@ static const struct rv_setting settings[] = {
                       now_playing_cover_labels, .captions = now_playing_cover_captions),
     RV_SETTING_CHOICE(KEY_COVER_CORNERS, RV_TEXT(cover_corners, label), CORNERS_THEME,
                       cover_corners_labels, .captions = cover_corners_captions),
+    RV_SETTING_CHOICE(KEY_GLASS, RV_TEXT(glass, label), GLASS_THEME, glass_labels,
+                      .captions = glass_captions),
     RV_SETTING_CHOICE(KEY_FONT, RV_TEXT(font, label), FONT_THEME, font_labels,
                       .available = fonts_available, .label_text = fonts_label,
                       .caption_text = fonts_caption),
@@ -169,6 +172,7 @@ static void setting_changed(uint16_t key)
         menu_covers_set(rv_setting_int_get(self, KEY_MENU_COVERS));
         cover_corners_set(rv_setting_int_get(self, KEY_COVER_CORNERS));
         flat_cover_set(rv_setting_int_get(self, KEY_NOW_PLAYING_COVER));
+        glass_choose(rv_setting_int_get(self, KEY_GLASS));
         memset(id, 0, sizeof id);
         rv_setting_read(self, KEY_THEME, id, sizeof id - 1);
         if (!on_screen(id, dark, accent))
@@ -202,6 +206,9 @@ static void setting_changed(uint16_t key)
         break;
     case KEY_COVER_CORNERS:
         cover_corners_set(rv_setting_int_get(self, KEY_COVER_CORNERS));
+        break;
+    case KEY_GLASS:
+        glass_choose(rv_setting_int_get(self, KEY_GLASS));
         break;
     case KEY_FONT:
         look_font();
@@ -250,6 +257,7 @@ static const struct rv_row rows[] = {
     RV_ROW_SETTING(RV_TEXT(accent, label), KEY_ACCENT, .id = "accent"),
     RV_ROW_SETTING(RV_TEXT(selection_bar, label), KEY_SELECTION_BAR,
                    .id = "selection-bar"),
+    RV_ROW_SETTING(RV_TEXT(glass, label), KEY_GLASS, .id = "glass"),
     RV_ROW_SETTING(RV_TEXT(dark_mode, label), KEY_DARK, .id = "dark-mode"),
     RV_ROW_SETTING(RV_TEXT(menu_layout, label), KEY_MENU_LAYOUT, .id = "menu-layout"),
     RV_ROW_SETTING(RV_TEXT(menu_covers), KEY_MENU_COVERS, .id = "menu-covers"),
@@ -270,6 +278,7 @@ static const struct rv_pane panes[] = {
     {.caption_setting = KEY_FONT, .bitmap = RV_BITMAP("settings-font")},
     {.caption_text = accent_caption, .bitmap = RV_BITMAP("settings-accent")},
     {.caption_setting = KEY_SELECTION_BAR, .bitmap = RV_BITMAP("settings-selection")},
+    {.caption_setting = KEY_GLASS, .bitmap = RV_BITMAP("settings-glass")},
     {.caption_text = dark_pane, .bitmap = RV_BITMAP("settings-moon")},
     {.caption_setting = KEY_MENU_LAYOUT, .bitmap = RV_BITMAP("settings-layout")},
     {.caption_setting = KEY_MENU_COVERS, .bitmap = RV_BITMAP("settings-covers")},
@@ -323,6 +332,7 @@ static void unload(void)
 }
 
 static const struct main_service service = {
+    .cover_curve = {COVER_CURVE_ID, cover_corners_drops, cover_corners_blend},
     .state = &look_state,
     .catalog_count = catalog_count,
     .catalog_fingerprint = catalog_fingerprint,
@@ -336,6 +346,7 @@ static const struct main_service service = {
     .style_set_dark = style_set_dark,
     .style_set_accent = style_set_accent,
     .tint_refresh = tint_refresh,
+    .tint_note_shades = tint_note_shades,
     .style_color = style_color,
     .style_dark = style_dark,
     .style_from_theme = style_from_theme,
@@ -346,6 +357,7 @@ static const struct main_service service = {
     .assets_reserve = assets_reserve,
     .assets_commit = assets_commit,
     .assets_drop = assets_drop,
+    .glass_set = glass_set,
     .fonts_use = fonts_use,
     .fonts_file = fonts_file,
 };

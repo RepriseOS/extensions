@@ -252,8 +252,8 @@ STIN long decode_packed_entry_number(codebook *book,
       lo=(entry>>15)&0x7fff;
       hi=book->used_entries-(entry&0x7fff);
     }else{
-      oggpack_adv(b, book->dec_codelengths[entry-1]);
-      return(entry-1);
+      oggpack_adv(b, entry&15);
+      return(entry>>4);
     }
   }else{
     lo=0;
@@ -322,14 +322,17 @@ static long decode_packed_block(codebook *book, oggpack_buffer *b,
         }
 
         ogg_int32_t entry = book_dec_firsttable[cache&cachemask];
+        int l;
         if(UNLIKELY(entry < 0)){
           const long lo = (entry>>15)&0x7fff, hi = book_used_entries-(entry&0x7fff);
           entry = bisect_codelist(lo, hi, cache, book_codelist);
-        }else
-          entry--;
+          l = book_dec_codelengths[entry];
+        }else{
+          l = entry&15;
+          entry >>= 4;
+        }
 
         *bufptr++ = entry;
-        int l = book_dec_codelengths[entry];
         cachesize -= l;
         cache >>= l;
       }
@@ -479,16 +482,16 @@ long vorbis_book_decodev_set(codebook *book,ogg_int32_t *a,
   return(0);
 }
 
-/* decode vector / dim granularity gaurding is done in the upper layer */
-static long vorbis_book_decodevv_add_2ch_even(codebook *book,ogg_int32_t **a,
-                                              long offset,oggpack_buffer *b,
-                                              unsigned int n,int point){
+/* Constant dimensions remove the ARM software divide and inner vector loop
+   for the common stereo residue books. */
+static inline __attribute__((always_inline))
+long decode_stereo_even(codebook *book,ogg_int32_t **a,long offset,
+                        oggpack_buffer *b,unsigned int n,int point,unsigned long dim){
   long k,chunk,read;
   int shift=point-book->binarypoint;
   long entries[32];
   ogg_int32_t *p0 = &(a[0][offset]);
   ogg_int32_t *p1 = &(a[1][offset]);
-  const unsigned long dim = book->dim;
   const ogg_int32_t * const vlist = book->valuelist;
 
   if(shift>=0){
@@ -539,8 +542,13 @@ long vorbis_book_decodevv_add(codebook *book,ogg_int32_t **a,
     int shift=point-book->binarypoint;
     long entries[32];
 
-    if (!(book->dim&1) && ch==2)
-      return vorbis_book_decodevv_add_2ch_even(book,a,offset,b,n,point);
+    if (!(book->dim&1) && ch==2) {
+      switch(book->dim){
+        case 2: return decode_stereo_even(book,a,offset,b,n,point,2);
+        case 4: return decode_stereo_even(book,a,offset,b,n,point,4);
+        default: return decode_stereo_even(book,a,offset,b,n,point,book->dim);
+      }
+    }
 
     if(shift>=0){
     

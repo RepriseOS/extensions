@@ -246,7 +246,10 @@ int flac_sm1_packet(void *state, const struct codec_packet_source *input, uint8_
         if (s->halve)
             lead = wanted > REACH ? wanted - REACH : 0;
         uint32_t remain = s->frames - s->at;
-        if (start < lead && s->reset) {
+        /* Decode the complete 16-bit window into Y, then drain from CENTRE
+         * just like a later slot. Keep skipping whole preroll frames. */
+        int slice = !s->halve && s->info.bps <= 16 && lead < start + remain;
+        if (start < lead && s->reset && !slice) {
             uint32_t skip = lead - start > remain ? remain : (uint32_t)(lead - start);
             s->at += skip;
             continue;
@@ -313,9 +316,19 @@ int flac_sm1_packet(void *state, const struct codec_packet_source *input, uint8_
 
 int flac_sm1_supports(const struct codec_format *format)
 {
-    return format && format->rate <= 48000 && format->bits <= 16 &&
-           format->channels <= 2 && format->chunk_frames_max > 0 &&
-           format->chunk_frames_max <= WINDOW;
+#ifndef FLAC_SM1_FULL_WINDOW
+    /* On Classic, full windows at both 44.1 and 48 kHz can stall before first PCM. */
+    if (format && format->chunk_frames_max == WINDOW)
+        return 0;
+#endif
+    if (!format || format->rate > 48000 || !format->chunk_frames_max ||
+        format->chunk_frames_max > WINDOW)
+        return 0;
+#ifdef FLAC_SM1_MONO24
+    if (format->channels == 1 && format->bits <= 24)
+        return 1;
+#endif
+    return format->channels <= 2 && format->bits <= 16;
 }
 
 const struct codec_sm1_decoder flac_sm1 = {&flac_sm1_image, flac_sm1_packet, flac_sm1_supports};

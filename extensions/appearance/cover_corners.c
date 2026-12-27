@@ -13,6 +13,7 @@
  * lie below the screen. */
 
 #include "cover_corners.h"
+#include "../shared/cover_curve.h"
 #include "corner.h"
 #include "ext.h"
 #include "osos-2.0.5.h"
@@ -69,8 +70,23 @@ static const uint32_t EMPTY = 0xffffffff;    /* two pixels of the cleared buffer
 
 static struct {
     uint16_t *pixel, before;
-    uint8_t part; /* of the cover, of 255 */
+    uint16_t depth; /* of the cover */
+    uint8_t part;   /* of the cover, of 255 */
+    uint8_t place;  /* in the tile */
 } edge[TILE * TILE];
+
+/* The pixels on the curves of all covers in Cover Flow. The firmware draws the middle
+ * cover first and those further back later. These pixels keep what was there, so that the covers behind fill them,
+ * and get their colour once all covers are drawn. */
+struct late {
+    uint32_t x : 9, y : 8, part : 8;
+    uint16_t color, depth;
+};
+
+enum { LATE = 2560 };     /* a screen full of round covers has up to 2116 */
+static struct late *late; /* NULL while the corners are square, or without memory */
+static int late_count, collecting;
+static const uint8_t *late_surface;
 
 int cover_corners_radius(void)
 {
@@ -115,6 +131,9 @@ static void keep_depth(const void *tile)
 /* GLTile_TestDepth keeps the bits of a row for the rows below it, but writes the
  * depth only of pixels that pass. A pixel with its old depth is behind a cover drawn
  * earlier: its bit goes. A row where nothing was drawn before has no such pixel. */
+#ifdef __arm__
+__attribute__((optimize("O2", "unroll-loops")))
+#endif
 static void drop_hidden(const void *tile, uint8_t *mask)
 {
     const uint16_t *depth = RV_FIELD(tile, GLTile_depth, const uint16_t *);
@@ -122,10 +141,19 @@ static void drop_hidden(const void *tile, uint8_t *mask)
         const uint32_t *row = depth_before[y / 2].rows + y % 2 * (TILE / 2);
         if ((row[0] & row[1] & row[2] & row[3]) == EMPTY)
             continue;
-        const uint16_t *before = (const uint16_t *)row;
-        for (int x = 0; mask[y] >> x; x++)
-            if (depth[x] == before[x])
-                mask[y] &= (uint8_t)~(1u << x);
+        /* Test both halves of a word against the saved row. Only the
+         * depth changes count, even if an earlier row set the mask bit. */
+        unsigned bits = mask[y];
+        typedef uint32_t __attribute__((may_alias)) word;
+        const word *after = (const word *)depth;
+        for (int i = 0; i < TILE / 2; i++) {
+            uint32_t changed = row[i] ^ after[i];
+            if (!(changed & 0xffff))
+                bits &= ~(1u << (2 * i));
+            if (!(changed >> 16))
+                bits &= ~(2u << (2 * i));
+        }
+        mask[y] = (uint8_t)bits;
     }
 }
 
@@ -197,7 +225,8 @@ static int32_t start_along(int32_t step, int32_t t_end)
     return t_end ? curve + half - half * 2 * turn / TURNED : curve - half;
 }
 
-static int circle; /* cover_corners_round, 0 on the page */
+static int circle;      /* cover_corners_round, 0 on the page */
+static int turned_over; /* the page on the back of the cover shows */
 
 /* The curve of the quad in units of `fine`, small enough for its cube. */
 static int fine;            /* the shift from s and t to these units */
@@ -208,6 +237,40 @@ static void set_curve(void)
     fine = curve > FINE_REACH ? COARSE : FINE;
     reach = curve >> fine;
     cube = reach * reach * reach;
+}
+
+/* The curve of the covers and that of the page on their back. */
+static struct drops {
+    int32_t curve;
+    int circle;
+    uint16_t rows[COVER_CURVE_POINTS];
+} drops[2];
+
+static const uint16_t *drops_last; /* NULL for square corners */
+
+/* As `to_curve` below, at 1/65536 of the side. */
+static int inside_curve(int64_t x, int64_t y)
+{
+    int64_t side = curve;
+    int64_t eased = side * side * side - x * x * x - y * y * y;
+    int64_t round = side * (side * side - x * x - y * y);
+    return eased * (ROUND_STEPS - circle) + round * circle >= 0;
+}
+
+static void find_drops(struct drops *of)
+{
+    if (of->curve == curve && of->circle == circle)
+        return;
+    of->curve = curve;
+    of->circle = circle;
+    int32_t y = 0; /* past the start of the curve: more at each step to the middle */
+    for (int i = 0; i < COVER_CURVE_POINTS; i++) {
+        int32_t x = curve - i * (WHOLE / COVER_CURVE_SIDE);
+        for (int32_t step = WHOLE / 4; step; step /= 2)
+            while (y + step <= curve && (x <= 0 || inside_curve(x, y + step)))
+                y += step;
+        of->rows[i] = (uint16_t)(curve - y);
+    }
 }
 
 /* Above 0 inside the curve, below it outside. It falls with `x` and `y`, the
@@ -221,6 +284,41 @@ static inline int32_t to_curve(int32_t x, int32_t y)
     return left + (reach * reach - x2 - y2) * reach / ROUND_STEPS * circle;
 }
 
+/* How far past its start in s the curve reaches, for each 1 << bound_step units past
+ * its start in t, and the other way round. It falls. A step is at most a quarter of a
+ * pixel of the picture. */
+enum {
+    FINE_STEP = 2,
+    COARSE_STEP = 1,
+    BOUNDS = (WHOLE / 2 >> COARSE >> COARSE_STEP) + 2
+};
+
+static struct bounds {
+    int32_t curve;
+    int circle;
+    int16_t at[BOUNDS];
+} bounds[2]; /* of the covers, and of the page on their back */
+
+static const int16_t *reaches;
+static int bound_step;
+
+static void find_bounds(struct bounds *of)
+{
+    reaches = of->at;
+    bound_step = fine == COARSE ? COARSE_STEP : FINE_STEP;
+    if (of->curve == curve && of->circle == circle)
+        return;
+    of->curve = curve;
+    of->circle = circle;
+    int32_t x = reach;
+    for (int i = 0; i < BOUNDS; i++) {
+        int32_t y = i << bound_step;
+        while (x >= 0 && (y > reach || to_curve(x, y) < 0))
+            x--;
+        of->at[i] = (int16_t)x; /* -1 past the end of the curve */
+    }
+}
+
 /* s or t along a row of a tile, from `middle` on. A pixel at the value `at` lies
  * |at| + bias past the start of the curve, on either side of the middle, and `most`
  * beyond an edge of the cover. */
@@ -229,7 +327,6 @@ struct line {
     int32_t at, step;  /* the left pixel, and from pixel to pixel */
     int32_t far, near; /* the most and the least a pixel lies past the start. In a row
                         * across the middle near is 0. */
-    int falls;         /* the left pixel lies further past the start */
 };
 
 /* `start` is where the curve starts. Without a far `end` no pixel gets to the
@@ -254,8 +351,7 @@ static void set_line(struct line *line, int32_t left, int32_t right)
     line->step = (right - left) / TILE;
     int32_t last = line->at + (TILE - 1) * line->step;
     int32_t a = past_start(line, line->at), b = past_start(line, last);
-    line->falls = a > b;
-    line->far = line->falls ? a : b;
+    line->far = larger(a, b);
     line->near = (line->at ^ last) >= 0 ? a + b - line->far : 0;
 }
 
@@ -270,6 +366,31 @@ static int32_t clear_of(int32_t s_step, int32_t t_step, const struct steps *down
     int32_t steps =
         size(s_step >> fine) + size(t_step >> fine) + size(down->s) + size(down->t) + 1;
     return reach * reach * (steps < STEEP ? steps : STEEP) / 2 * 3;
+}
+
+/* The size of a pixel in s and in t. */
+struct pixel_size {
+    int32_t s, t;
+};
+
+/* A pixel up to this far past the start in s is whole, where no pixel lies more than
+ * `far` past the start in t. The curve bends outwards: half a pixel is enough. */
+static inline int32_t whole_until(const struct pixel_size *pixel, int32_t far)
+{
+    int32_t y = far + pixel->t / 2 + (1 << fine);
+    int32_t i = y <= 0 ? 0 : ((y >> fine) + (1 << bound_step) - 1) >> bound_step;
+    if (i >= BOUNDS)
+        return 0;
+    return reaches[i] * (1 << fine) - pixel->s / 2 - (1 << fine);
+}
+
+/* A pixel this far past the start in s lies outside, where no pixel lies less than
+ * `near` past the start in t. */
+static inline int32_t outside_from(const struct pixel_size *pixel, int32_t near)
+{
+    int32_t y = near - pixel->t - (1 << fine);
+    int32_t x = y <= 0 ? reach : reaches[y >> fine >> bound_step];
+    return x * (1 << fine) + pixel->s + (1 << fine);
 }
 
 /* The part of a pixel inside the curve, of 255, from its `left` of `to_curve`.
@@ -296,43 +417,115 @@ static int part_inside(int32_t left, int32_t x, int32_t y, int sign, int32_t s_r
 
 static int edges; /* in `edge`, of the tile being drawn */
 
+static uint16_t *surface_depth(const uint8_t *surface, unsigned x, unsigned y)
+{
+    unsigned width = RV_FIELD(surface, GameSurface_width, uint32_t);
+    return RV_FIELD(surface, GameSurface_depth, uint16_t *) + width * (y & ~7u) +
+           TILE * ((x & ~7u) + (y & 7)) + (x & 7);
+}
+
+/* Takes over the pixels in `edge`. Returns 0 where they have to blend at once. */
+static int keep_for_later(void *tile)
+{
+    if (!edges)
+        return 1;
+    if (!collecting || apple.all != GLTile_TestDepth || late_count + edges > LATE)
+        return 0;
+    late_surface = RV_FIELD(tile, GLTile_surface, const uint8_t *);
+    uint16_t *depth = RV_FIELD(tile, GLTile_depth, uint16_t *);
+    const uint16_t *before = (const uint16_t *)depth_before;
+    uint32_t start = (uint32_t)(RV_FIELD(tile, GLTile_color, uint16_t *) -
+                                RV_FIELD(late_surface, GameSurface_pixels, uint16_t *));
+    uint32_t width = RV_FIELD(late_surface, GameSurface_width, uint32_t);
+    uint32_t top = start / width, left = start - top * width;
+    for (int i = 0; i < edges; i++) {
+        unsigned place = edge[i].place;
+        late[late_count++] = (struct late){.x = left + place % TILE,
+                                           .y = top + place / TILE,
+                                           .part = edge[i].part,
+                                           .color = *edge[i].pixel,
+                                           .depth = edge[i].depth};
+        *edge[i].pixel = edge[i].before;
+        depth[place] = before[place];
+    }
+    return 1;
+}
+
+/* From the last cover drawn, which lies far back, to the first. */
+void cover_corners_blend(void)
+{
+    if (!late_count)
+        return;
+    uint16_t *pixels = RV_FIELD(late_surface, GameSurface_pixels, uint16_t *);
+    uint32_t width = RV_FIELD(late_surface, GameSurface_width, uint32_t);
+    while (late_count) {
+        struct late at = late[--late_count];
+        uint16_t *depth = surface_depth(late_surface, at.x, at.y);
+        if (*depth < at.depth)
+            continue; /* a nearer cover was drawn over it */
+        uint16_t *pixel = pixels + width * at.y + at.x;
+        *pixel = mix565(at.color, *pixel, at.part);
+        if (at.part >= MOSTLY)
+            *depth = at.depth;
+    }
+}
+
+static uint32_t draw_list(uint32_t list, const void *next)
+{
+    collecting = late != NULL;
+    uint32_t result = rv_hook_next(next, list, 0, 0, 0, 0, 0);
+    collecting = 0;
+    cover_corners_blend();
+    return result;
+}
+
+/* The least and the largest distance from 0 in a tile with these values in its corners.
+ * It is 0 where the tile reaches across. */
+static inline void find_ends(int32_t a, int32_t b, int32_t c, int32_t d, int32_t *near,
+                             int32_t *far)
+{
+    int32_t least = a < b ? a : b, most = larger(a, b);
+    least = c < least ? c : least;
+    most = larger(most, c);
+    least = d < least ? d : least;
+    most = larger(most, d);
+    *far = larger(-least, most);
+    *near = least > 0 ? least : most < 0 ? -most : 0;
+}
+
 /* Takes the pixels outside the curve out of the bits of a row and lists those on it
  * in `edge`. Returns the bits of the pixels that keep the new depth. */
 static unsigned cut_row(const struct line *across, const struct line *along,
-                        const struct steps *down, uint8_t *mask, uint16_t *pixels)
+                        const struct steps *down, const struct pixel_size *pixel,
+                        uint8_t *mask, uint16_t *pixels)
 {
-    unsigned left_bits = *mask, keep = left_bits;
-    int32_t clear = clear_of(across->step, along->step, down);
-    int32_t far = along->far >> fine;
-    if (to_curve(across->far >> fine, far) >= clear)
+    unsigned bits = *mask, keep = bits;
+    int32_t whole = larger(whole_until(pixel, along->far), 0);
+    if (across->far <= whole)
         return keep;
-    if (across->near > 0) {
-        /* Mostly one half of the row lies inside or outside. */
-        int32_t third = past_start(across, across->at + 3 * across->step) >> fine;
-        int32_t fourth = past_start(across, across->at + 4 * across->step) >> fine;
-        int32_t outer = across->falls ? third : fourth;
-        int32_t inner = across->falls ? fourth : third;
-        unsigned outer_bits = across->falls ? 0x0f : 0xf0;
-        if (to_curve(inner, far) >= clear)
-            left_bits &= outer_bits;
-        else if (along->near > 0 && to_curve(outer, along->near >> fine) <= -clear) {
-            keep &= ~outer_bits;
-            left_bits &= ~outer_bits;
-            *mask = (uint8_t)keep;
-        }
+    int32_t outside = outside_from(pixel, along->near);
+    if (across->near >= outside) {
+        *mask = 0;
+        return 0;
     }
-    int32_t s = across->at, t = along->at;
     const int32_t s_step = across->step, t_step = along->step;
-    unsigned outside = 0;
-    for (unsigned bit = 1; bit <= left_bits;
-         bit <<= 1, pixels++, s += s_step, t += t_step) {
-        if (!(left_bits & bit))
+    int32_t s = across->at, clear = -1;
+    unsigned out = 0;
+    for (int i = 0; bits >> i; i++, s += s_step) {
+        int32_t x = past_start(across, s);
+        if (x <= whole || !(bits >> i & 1))
             continue;
-        int32_t x = past_start(across, s), y = past_start(along, t);
-        if (x <= 0 || y <= 0)
+        if (x >= outside) {
+            out |= 1u << i;
+            continue;
+        }
+        int32_t t = along->at + i * t_step, y = past_start(along, t);
+        if (y <= 0)
             continue;
         x >>= fine;
         y >>= fine;
+        if (clear < 0)
+            clear = clear_of(s_step, t_step, down);
         int32_t left = to_curve(x, y);
         if (left >= clear)
             continue;
@@ -342,19 +535,18 @@ static unsigned cut_row(const struct line *across, const struct line *along,
                                t_step >> fine, down);
         if (part == 255)
             continue;
-        if (part) {
-            edge[edges].pixel = pixels;
-            edge[edges].before = *pixels;
-            edge[edges++].part = (uint8_t)part;
-            if (part >= MOSTLY)
-                continue;
-        } else {
-            outside |= bit;
+        if (!part) {
+            out |= 1u << i;
+            continue;
         }
-        keep &= ~bit;
+        edge[edges].pixel = pixels + i;
+        edge[edges].before = pixels[i];
+        edge[edges++].part = (uint8_t)part;
+        if (part < MOSTLY)
+            keep &= ~(1u << i);
     }
-    *mask &= (uint8_t)~outside;
-    return keep;
+    *mask = (uint8_t)(bits & ~out);
+    return keep & ~out;
 }
 
 /* Takes the pixels outside the curve out of the mask and lists the pixels on the
@@ -371,23 +563,24 @@ static int cut(void *tile, const int32_t *s, const int32_t *t, int32_t t_end,
     set_start(&along, start_along(t[1], t_end), t_end);
     set_start(&across, start_across((s[2] - s[0]) / TILE), WHOLE);
     set_line(&across, s[0], s[2]);
+    struct pixel_size pixel = {size(across.step) + size(s[1]), 0};
     if (upright) {
         /* Most tiles of a cover lie inside the curve, or outside a large one. The
          * rows between the first and the last differ from a straight line by the
          * rounding of their steps. */
         if (across.far <= 0)
             return 1;
-        set_line(&along, t[0], t[2]);
-        int32_t far = along.far, near = along.near, step = size(along.step);
-        set_line(&along, t[0] + (TILE - 1) * t[1], t[2] + (TILE - 1) * t[3]);
-        far = larger(far, along.far) + TILE;
-        near = near < along.near ? near : along.near;
-        step = larger(step, size(along.step)) + (2 << fine);
-        int32_t clear = clear_of(across.step, step, &down);
-        if (far <= 0 || to_curve(across.far >> fine, far >> fine) >= clear)
+        int32_t step = (t[2] - t[0]) / TILE, step_below = step + (t[3] - t[1]);
+        int32_t first = t[0] - along.middle, low = first + (TILE - 1) * t[1];
+        int32_t far = 0, near = 0;
+        find_ends(first, first + (TILE - 1) * step, low, low + (TILE - 1) * step_below,
+                  &near, &far);
+        far += along.bias + TILE;
+        near = near + along.bias > along.most ? along.most : near + along.bias;
+        pixel.t = larger(size(step), size(step_below)) + size(t[1]);
+        if (far <= 0 || across.far <= whole_until(&pixel, far))
             return 1;
-        if (across.near > 0 && near > TILE &&
-            to_curve(across.near >> fine, (near - TILE) >> fine) <= -clear) {
+        if (across.near >= outside_from(&pixel, near - TILE)) {
             if (tested)
                 copy_depth(RV_FIELD(tile, GLTile_depth, struct depths *), depth_before);
             return 0;
@@ -405,14 +598,22 @@ static int cut(void *tile, const int32_t *s, const int32_t *t, int32_t t_end,
             int32_t left = s[0] + y * s[1], right = s[2] + y * s[3];
             set_start(&across, start_across((right - left) / TILE), WHOLE);
             set_line(&across, left, right);
+            pixel.s = size(across.step) + size(s[1]);
         }
         set_line(&along, t[0] + y * t[1], t[2] + y * t[3]);
+        pixel.t = size(along.step) + size(t[1]);
         if (across.far <= 0 || along.far <= 0)
             continue;
         unsigned back = mask[y];
-        back &= ~cut_row(&across, &along, &down, &mask[y], pixels);
+        int listed = edges;
+        back &= ~cut_row(&across, &along, &down, &pixel, &mask[y], pixels);
         if (!tested)
             continue;
+        for (; listed < edges; listed++) {
+            int place = y * TILE + (int)(edge[listed].pixel - pixels);
+            edge[listed].place = (uint8_t)place;
+            edge[listed].depth = depth[place];
+        }
         for (int i = y * TILE; back; back >>= 1, i++)
             if (back & 1)
                 depth[i] = before[i];
@@ -440,6 +641,8 @@ static void draw_tile(void *tile, int32_t *varyings, uint8_t *mask)
         !cut(tile, s, t, t_end, mask))
         return;
     apple.draw(tile, varyings, mask);
+    if (keep_for_later(tile))
+        return;
     while (edges--)
         *edge[edges].pixel =
             mix565(*edge[edges].pixel, edge[edges].before, edge[edges].part);
@@ -452,6 +655,7 @@ static uint32_t begin_draw(void *tile, const void *next)
     if (rounding == NONE)
         return result;
     set_curve();
+    find_bounds(&bounds[turned_over]);
     apple.tile = tile;
     apple.all = RV_FIELD(tile, GLTile_cover_tile_function, cover_all_fn *);
     apple.spans = RV_FIELD(tile, GLTile_cover_spans_function, cover_spans_fn *);
@@ -476,10 +680,13 @@ static uint32_t draw_quad(uint32_t mesh, const uint8_t *renderer, const void *ne
     curve = WHOLE / COVER_SIDE * cover_corners_reach();
     circle = cover_corners_round();
     turn = turn_of(renderer);
-    if (shows_back(renderer)) {
+    turned_over = shows_back(renderer);
+    if (turned_over) {
         curve = WHOLE / COVER_SIDE * page_reach() / 2;
         circle = 0;
     }
+    find_drops(&drops[turned_over]);
+    drops_last = drops[turned_over].rows;
     rounding = corners;
     uint32_t result = rv_hook_next(next, mesh, 0, 0, 0, 0, 0);
     rounding = NONE;
@@ -597,12 +804,18 @@ static const struct rv_hook corner_hooks[] = {
     RV_HOOK_FILTER(RV_SITE_ArtworkRenderer_Draw_Cover_call, draw_cover),
     RV_HOOK_FILTER(RV_SITE_ArtworkRenderer_Draw_Reflection_call, draw_reflection),
     RV_HOOK_FILTER(RV_SITE_GLContext_BeginDraw_SelectFunctions_call, begin_draw),
+    RV_HOOK_FILTER(RV_SITE_CoverFlowView_DrawList_call, draw_list),
 };
 static int corners_hooked;
 
 void cover_corners_set(int choice)
 {
     corners_choice = choice;
+}
+
+const uint16_t *cover_corners_drops(void)
+{
+    return corners_hooked ? drops_last : NULL;
 }
 
 /* All hooks, or none. */
@@ -616,4 +829,10 @@ void cover_corners_follow(void)
     corners_hooked = wanted && done == RV_COUNT(corner_hooks);
     while (!corners_hooked && done)
         rv_hook_unbind(self, &corner_hooks[--done]);
+    if (corners_hooked && !late)
+        late = rv_alloc(self, LATE * sizeof *late);
+    if (!corners_hooked && late) {
+        rv_free(self, late);
+        late = NULL;
+    }
 }

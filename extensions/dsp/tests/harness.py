@@ -44,6 +44,7 @@ def build(work, name, sources, includes, *flags):
         + [f"-I{path}" for path in includes]
         + text_flags(work, includes)
         + list(flags)
+        + [str(Path(__file__).with_name("queue.c"))]
         + [str(source) for source in sources]
         + ["-o", str(library)],
         check=True,

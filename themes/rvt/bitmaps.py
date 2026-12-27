@@ -324,6 +324,14 @@ def coverage(rgba: bytes) -> bytes:
     return bytes(rgba[::4])
 
 
+def gray(rgba: bytes) -> bool:
+    """Whether every visible pixel is grey."""
+    return all(
+        rgba[i] == rgba[i + 1] == rgba[i + 2] or not rgba[i + 3]
+        for i in range(0, len(rgba), 4)
+    )
+
+
 def gray_pixels(levels: bytes) -> bytes:
     """Opaque gray pixels of a coverage, for a native mask."""
     return b"".join(bytes((value, value, value, 255)) for value in levels)

@@ -229,70 +229,56 @@ int wav_seek(struct wav *wav, uint64_t frame, uint64_t *offset, uint64_t *start)
 
 /* ---- the decoder ---- */
 
-/* An IEEE float from its sign, biased exponent and mantissa (hidden bit at
- * bit `point`) as an integer with 1.0 at FULL_SCALE, clipped there. */
-static int32_t from_float(int negative, int exponent, uint64_t mantissa, int point, int bias)
+/* Retain the 29 fraction bits that can reach the output. At exponent
+ * zero or higher (bias removed), even the hidden bit clips to full scale. */
+static inline int32_t from_float(uint32_t sign, int shift, uint32_t fraction)
 {
-    int32_t value;
-    if (!exponent)
-        value = 0;
-    else if (exponent > bias)
-        value = FULL_SCALE;
-    else {
-        int shift = exponent - bias - point + 29; /* at most 29 - point */
-        value = shift >= 0 ? (int32_t)(mantissa << shift)
-                : shift > -64 ? (int32_t)(mantissa >> -shift) : 0;
-        if (value > FULL_SCALE)
-            value = FULL_SCALE;
-    }
-    return negative ? -value : value;
+    uint32_t significand = FULL_SCALE | (fraction & (FULL_SCALE - 1));
+    int32_t value = shift <= 0 ? FULL_SCALE : shift > 29 ? 0 : (int32_t)(significand >> shift);
+    return sign ? -value : value;
 }
 
-/* from_float for a 32-bit float in 32-bit arithmetic: its 24-bit mantissa
- * needs at most 6 bits of left shift. */
-static int32_t from_float32(uint32_t bits)
+static inline int32_t from_float32(uint32_t bits)
 {
-    int exponent = (int)(bits >> 23 & 0xff);
-    uint32_t mantissa = (bits & 0x7fffff) | 0x800000;
-    int32_t value;
-    if (!exponent)
-        value = 0;
-    else if (exponent > 127)
-        value = FULL_SCALE;
-    else {
-        int shift = exponent - 127 - 23 + 29;
-        value = shift >= 0 ? (int32_t)(mantissa << shift)
-                : shift > -32 ? (int32_t)(mantissa >> -shift) : 0;
-        if (value > FULL_SCALE)
-            value = FULL_SCALE;
-    }
-    return bits >> 31 ? -value : value;
+    return from_float(bits >> 31, 127 - (int)(bits >> 23 & 0xff), bits << 6);
 }
 
-/* One converter per sample layout, chosen once per stream, over the frames
- * of a chunk. Bytes are loaded one at a time, as a chunk is aligned only
- * to its frame size. */
-#define CONVERTER(name, width, expr)                                                          \
-    static void name(const uint8_t *at, int32_t *left, int32_t *right, uint32_t frames)       \
-    {                                                                                          \
+static inline int32_t from_float64(uint32_t high, uint32_t low)
+{
+    return from_float(high >> 31, 1023 - (int)(high >> 20 & 0x7ff), high << 9 | low >> 23);
+}
+
+/* A chunk may begin at any byte. Check once so GCC can merge the
+ * byte loads into ARM word loads only where alignment permits it. */
+#define CONVERT_FRAMES(source, width, expr)                                                   \
+    do {                                                                                      \
+        const uint8_t *p = (source);                                                          \
         if (right) {                                                                          \
-            for (; frames--; at += 2 * (width)) {                                             \
-                *left++ = expr(at);                                                           \
-                *right++ = expr(at + (width));                                                \
+            for (; frames--; p += 2 * (width)) {                                              \
+                *left++ = expr(p);                                                            \
+                *right++ = expr(p + (width));                                                 \
             }                                                                                 \
         } else {                                                                              \
-            for (; frames--; at += (width))                                                   \
-                *left++ = expr(at);                                                           \
+            for (; frames--; p += (width))                                                    \
+                *left++ = expr(p);                                                            \
         }                                                                                     \
+    } while (0)
+
+#define CONVERTER(name, width, expr)                                                          \
+    static void name(const uint8_t *at, int32_t *left, int32_t *right, uint32_t frames)       \
+    {                                                                                         \
+        if ((width) >= 4 && ((uintptr_t)at & 3) == 0)                                         \
+            CONVERT_FRAMES(__builtin_assume_aligned(at, 4), width, expr);                     \
+        else                                                                                  \
+            CONVERT_FRAMES(at, width, expr);                                                  \
     }
 
-/* The sample at `at` in each layout, from byte loads in straight-line code. */
 #define LE32(at) \
     ((uint32_t)(at)[0] | (uint32_t)(at)[1] << 8 | (uint32_t)(at)[2] << 16 | (uint32_t)(at)[3] << 24)
 #define BE32(at) \
     ((uint32_t)(at)[3] | (uint32_t)(at)[2] << 8 | (uint32_t)(at)[1] << 16 | (uint32_t)(at)[0] << 24)
-#define U8(at) (((int32_t)(at)[0] - 128) << 8)
-#define S8(at) ((int32_t)(int8_t)(at)[0] << 8)
+#define U8(at) (((int32_t)(at)[0] - 128) * 256)
+#define S8(at) ((int32_t)(int8_t)(at)[0] * 256)
 #define S16LE(at) ((int32_t)(int16_t)((at)[0] | (at)[1] << 8))
 #define S16BE(at) ((int32_t)(int16_t)((at)[1] | (at)[0] << 8))
 #define S24LE(at) \
@@ -305,12 +291,6 @@ static int32_t from_float32(uint32_t bits)
 #define F32BE(at) from_float32(BE32(at))
 #define F64LE(at) from_float64(LE32((at) + 4), LE32(at))
 #define F64BE(at) from_float64(BE32(at), BE32((at) + 4))
-
-static int32_t from_float64(uint32_t high, uint32_t low)
-{
-    uint64_t mantissa = ((uint64_t)(high & 0xfffff) << 32 | low) | (1ull << 52);
-    return from_float(high >> 31, (int)(high >> 20 & 0x7ff), mantissa, 52, 1023);
-}
 
 CONVERTER(convert_u8, 1, U8)
 CONVERTER(convert_s8, 1, S8)
@@ -341,6 +321,40 @@ wav_converter wav_converter_for(const struct wav *wav)
     default:
         return big ? convert_s32be : convert_s32le;
     }
+}
+
+int wav_decode_pcm16(struct wav_decoder *d, const uint8_t *chunk, uint32_t bytes,
+                     const int16_t **pcm)
+{
+    const struct wav *wav = &d->wav;
+    uint32_t frames = bytes / (wav->width * wav->channels);
+    if (frames > WAV_CHUNK_FRAMES)
+        frames = WAV_CHUNK_FRAMES;
+    uint32_t samples = frames * wav->channels;
+    int16_t *out = (int16_t *)(void *)d->planes[0];
+    if (wav->width == 1) {
+        int bias = wav->unsigned8 ? 128 : 0;
+        for (uint32_t i = 0; i < samples; i++)
+            out[i] = (int16_t)((chunk[i] - bias) * 256);
+    } else if (wav->big_endian) {
+        uint32_t i = 0;
+        if (((uintptr_t)chunk & 3) == 0) {
+            const uint8_t *at = __builtin_assume_aligned(chunk, 4);
+            /* Swap bytes within each halfword, preserving channel order. */
+            for (uint32_t j = 0; j < samples / 2; j++, at += 4) {
+                uint32_t pair = LE32(at);
+                d->planes[0][j] = (int32_t)(((pair & 0x00ff00ff) << 8) |
+                                            ((pair >> 8) & 0x00ff00ff));
+            }
+            i = samples & ~1u;
+        }
+        for (; i < samples; i++)
+            out[i] = S16BE((chunk + i * 2));
+    } else {
+        memcpy(out, chunk, samples * sizeof *out);
+    }
+    *pcm = out;
+    return (int)frames;
 }
 
 int wav_decode(struct wav_decoder *d, const uint8_t *chunk, uint32_t bytes, int32_t **planes)

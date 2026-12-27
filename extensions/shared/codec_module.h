@@ -20,6 +20,7 @@ struct codec_module {
     struct codec_decoder decoder;
     codec_pcm16_decoder pcm16;
     const struct codec_sm1_decoder *sm1;
+    codec_interleaved_decoder interleaved;
 };
 
 /* The framer and decoder of the struct codec. */
@@ -53,6 +54,9 @@ void codec_module_stop(void *state);
 
 int codec_module_pcm16(void *state, const uint8_t *chunk, uint32_t bytes,
                        const int16_t **pcm, int *more);
+
+int codec_module_interleaved(void *state, const uint8_t *chunk, uint32_t bytes,
+                             const int32_t **pcm, int *more);
 
 /* For codec_bind_sm1: its image is the module's while that is loaded. */
 extern struct codec_sm1_decoder codec_module_sm1;

@@ -45,8 +45,9 @@ enum { OGGOPUS_FRAME_FRAMES = 960 /* 20 ms */ };
 
 struct oggopus_decoder {
     struct OpusDecoder *decoder;
-    int32_t *pcm;          /* packed output, or two planes for the legacy library */
-    uint8_t packed;
+    int32_t *pcm;          /* packed output or two planar buffers */
+    uint8_t packed, q12;
+    int32_t *wide_output;  /* first Q12 sample after pre-skip, or NULL for S16 */
     uint32_t pcm_frames; /* OGGOPUS_FRAME_FRAMES or OGGOPUS_PACKET_FRAMES */
     uint32_t skip;         /* output frames to drop: the pre-skip at the stream's start */
     uint16_t preskip;
@@ -57,14 +58,31 @@ struct oggopus_decoder {
     uint8_t toc;
     uint8_t count, next;   /* the copy's frames, and the next one to decode */
     uint8_t channels;
+#ifdef OPUS_SM1_DEEMPHASIS
+    int32_t history[2], gain;
+    int apply_gain;
+    const int32_t *synthesis[2];
+    uint32_t trim;
+    const int16_t *samples;
+    uint64_t at, total;
+    uint32_t used, pending;
+    int more;
+#endif
 };
+
+#ifdef OPUS_SM1_DEEMPHASIS
+extern const struct codec_sm1_decoder opus_sm1;
+int opus_sm1_mode(void);
+int32_t opus_sm1_gain(int16_t gain);
+int32_t opus_sm1_history(const int32_t *x, uint32_t n, int32_t seed);
+#endif
 
 /* Sets up the decoder from what the framer read of OpusHead; `decoder`
  * comes from the caller, the PCM buffer from _ogg_malloc. 0 on success. */
 int oggopus_decoder_init(struct oggopus_decoder *d, const struct oggopus *opus);
 /* Frees the PCM buffer and the packet copy. */
 void oggopus_decoder_clear(struct oggopus_decoder *d);
-/* Decode a packet or its next frame as interleaved PCM. Return the frame
+/* Decode a packet or its next frame as interleaved S16 or planar Q12 (wide_output). Return the frame
  * count, zero when pre-skip covers the output, or a negative decode error. */
 int oggopus_decode(struct oggopus_decoder *d, const uint8_t *chunk, uint32_t bytes,
                    const int16_t **pcm, int *more);

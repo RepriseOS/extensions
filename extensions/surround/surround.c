@@ -18,7 +18,7 @@
  * Q30 and the gains Q15, so every product needs 64 bits. */
 
 #include "surround.h"
-#include "dsp.h"
+#include "../shared/output.h"
 #include "rv_libc.h"
 
 enum {
@@ -154,6 +154,8 @@ static int run(void *state, const int16_t *in, int32_t *out, uint32_t frames)
  * never carries over a line that is still filling. */
 void surround_process(int16_t *samples, uint32_t frames, uint32_t rate)
 {
+    static struct output_cursor cursor;
+    output_begin(&cursor, &effect, &limiter, frames);
     int lead = effect.fade.remaining > RV_FADE_FRAMES;
     if ((rv_effect_pending(&effect, rate) && !lead) || rate != effect.rate)
         take(rate);

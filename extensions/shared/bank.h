@@ -6,7 +6,7 @@
 
 #ifndef SHARED_BANK_H
 #define SHARED_BANK_H
-#include "dsp.h"
+#include "output.h"
 
 #ifndef BANK_STAGES
 #error "set BANK_STAGES"
@@ -42,6 +42,7 @@ struct bank_state {
 };
 
 struct bank {
+    struct output_cursor cursor;
     struct rv_effect effect;
     struct dsp_limiter limiter;
     struct bank_set next;
