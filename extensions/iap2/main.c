@@ -551,7 +551,7 @@ static void log_route(uint8_t route, uint8_t stall, uint8_t failure, char names[
 /* The iPod owns its disk. In disk mode the computer does. */
 static int disk_is_ours(void)
 {
-    return !RV_FIELD(App, App_in_disk_mode, uint8_t) &&
+    return App && !RV_FIELD(App, App_in_disk_mode, uint8_t) &&
            RV_FIELD(App, App_disk_mode_state, uint8_t) == DiskModeState_Idle &&
            RV_FIELD(StorageArbiter_Get(), StorageArbiter_owner, void *) == (void *)DiskClient;
 }
@@ -650,7 +650,7 @@ static int car_stays(const struct rv_accessory_status *status, uint32_t announce
     return 1;
 }
 
-static void follow_audio(uint32_t announced)
+static void follow_audio(uint32_t announced, int ready)
 {
     struct rv_accessory_status status = {.struct_size = sizeof status};
     rv_accessory_status(self, accessory, &status);
@@ -660,7 +660,7 @@ static void follow_audio(uint32_t announced)
         rates_apart.apart = 0; /* the car's time starts with the playback */
     else if (car_stays(&status, announced))
         on = 0; /* the next poll opens it again */
-    if (on == audio_on)
+    if (on == audio_on || (on && !ready))
         return;
     /* Apple's player sets the rate of each track's playback once audio is on;
      * the rate here only starts it. */
@@ -737,8 +737,14 @@ static void poll(void *arg)
         rv_log_info(self, "Accessory asked for a phone: USB restarts without the disk");
     usb_restarting = usb.restarting;
     follow_rates(c, route == ROUTE_IAP2_UP ? s.car_rates : 0);
-    media_poll(route == ROUTE_IAP2_UP, c, &s, usb.audio ? usb.sample_rate : 0, rate_set);
-    follow_audio(s.audio_rate);
+    /* Library reload needs the UI task to finish. Switching the output route
+     * here can block it waiting for DMA. Keep servicing disconnects and
+     * leave pending audio and library requests for the first idle poll. */
+    int active = route == ROUTE_IAP2_UP;
+    int ready = active && disk_is_ours();
+    if (!active || ready)
+        media_poll(active, c, &s, usb.audio ? usb.sample_rate : 0, rate_set);
+    follow_audio(s.audio_rate, ready);
 
     int settled = route == ROUTE_IAP2_UP || route == ROUTE_IAP1 || route == ROUTE_FAILED;
     if (settled && (route != logged_route || c != logged_connection)) {
