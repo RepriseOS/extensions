@@ -6,6 +6,9 @@
  * on_wait picks the length of the wait from the last pass. A message for the
  * UI ends the wait early.
  *
+ * The tasks that pass wheel motion and timers on to the UI have its priority.
+ * They run only while it blocks, so even an overdue pass waits for YIELD_MS.
+ *
  * Animations compute their state from the clock and keep their speed at any
  * rate. The panel keeps its picture. A pass with nothing to draw sends none.
  *
@@ -19,6 +22,8 @@
 #include "../fix.h"
 
 enum {
+    /* The shortest wait. */
+    YIELD_MS = 1,
     FAST_MS = 16,
     DRIFT_MS = 25,
     STEADY_MS = 33,
@@ -171,14 +176,14 @@ static void on_wait(void *queue, void *out, void **node, const void *next)
 {
     if (loop_timer) {
         uint32_t wait = choose_wait(Clock_GetMicroseconds());
-        if (wait) {
-            Timer_SetPeriod(loop_timer, wait);
-            Timer_Start(loop_timer);
-        }
+        if (!wait)
+            wait = YIELD_MS;
+        Timer_SetPeriod(loop_timer, wait);
+        Timer_Start(loop_timer);
         /* Starting the timer drops an expiry end_wait has posted. The check
          * below catches a message sent before `waiting` is set. */
         waiting = wait <= FAST_MS ? NOTHING : wait <= STEADY_MS ? ONLY_INPUT : ANY_MESSAGE;
-        if (!wait || (waiting && unseen)) {
+        if (waiting && unseen) {
             waiting = NOTHING;
             Timer_Stop(loop_timer);
             Timer_PostExpiry(loop_timer);

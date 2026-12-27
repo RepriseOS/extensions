@@ -141,9 +141,14 @@ int main(void)
     /* Pictures are FAST_MS apart while input is recent. */
     for (int i = 0; i < 10; i++)
         assert(pass(1, 5000) == FAST_MS);
-    /* An expensive picture is followed by the next one without a wait. */
+    /* An expensive picture is followed by the next one after the shortest wait.
+     * The timer ends it, so the UI blocks and the tasks that send input run. */
     pass(1, 40000);
-    assert(pass(1, 40000) == 40);
+    for (int i = 0; i < 5; i++) {
+        expired = 0;
+        assert(pass(1, 40000) == 40 + YIELD_MS);
+        assert(!expired);
+    }
     /* A message during a short wait does not shorten it. */
     pass(1, 5000);
     message_ms = 3;
