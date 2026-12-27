@@ -234,3 +234,6 @@ repo = "matteosandrin/ipod-skip"
 repo = "RepriseOS/repriseos-extensions"
 path = "extensions/album-glow"
 tag_prefix = "album-glow/v"
+
+[better-keyboard]
+repo = "ryan-specter/better-keyboard"
