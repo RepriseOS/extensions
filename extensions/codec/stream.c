@@ -443,16 +443,11 @@ enum codec_open_result stream_start(struct codec_stream *stream, const struct co
     void *state = 0;
     stream->short_read = 0;
     enum codec_open_result result = codec->framer.open(stream, &f, &state);
-    if (result != CODEC_OPEN_STARTED && result != CODEC_OPEN_RETRY && stream->short_read) {
-        /* A short header read must not permanently mark a playable file refused. */
-        stream->cache_bytes = stream->short_read = 0;
-        f = (struct codec_format){0};
-        state = NULL;
-        result = codec->framer.open(stream, &f, &state);
-        if (result == CODEC_OPEN_REFUSED && stream->short_read)
-            result = CODEC_OPEN_APPLE;
-    }
     stream->buffered_retry = 0;
+    /* open_codec retries once on a fresh buffered handle. An incomplete
+     * header on either attempt cannot prove the track is unplayable. */
+    if (result != CODEC_OPEN_STARTED && stream->short_read)
+        return CODEC_OPEN_RETRY;
     if (result != CODEC_OPEN_STARTED)
         return result;
     int stages = rate_stages(f.rate);

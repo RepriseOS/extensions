@@ -46,11 +46,20 @@ static enum codec_open_result open(struct codec_stream *stream,
             return CODEC_OPEN_RETRY;
         return CODEC_OPEN_REFUSED;
     }
+    unsigned depth = 16;
+#ifdef OPUS_SM1_Q12
+#ifdef OPUS_SM1_DEEMPHASIS
+    if (packed)
+#else
+    if (packed && opus->channels == 2 && !opus->gain)
+#endif
+        depth = 28;
+#endif
     *format = (struct codec_format){
         .rate = OGGOPUS_RATE,
         .frames = opus->samples,
         .channels = opus->channels,
-        .depth = 16,
+        .depth = depth,
         .bits = 16,
         .preroll = OGGOPUS_PREROLL,
         .chunk_frames_max = OGGOPUS_PACKET_FRAMES,
@@ -90,7 +99,13 @@ static int start(void **state, const struct codec_format *format, const void *fr
     struct oggopus_decoder *d = rv_alloc(self, sizeof *d);
     if (!d)
         return -1;
-    d->packed = (uint8_t)packed;
+    d->q12 = format->depth == 28;
+#ifdef OPUS_SM1_DEEMPHASIS
+    /* CELT borrows synthesis planes. Only fallback frames need PCM space. */
+    d->packed = packed;
+#else
+    d->packed = packed && !d->q12;
+#endif
     d->decoder = rv_alloc(self, (uint32_t)opus_decoder_get_size(format->channels));
     if (!d->decoder || oggopus_decoder_init(d, framer)) {
         stop(d);
@@ -110,17 +125,23 @@ static int decode(void *state, const uint8_t *chunk, uint32_t bytes, int32_t **p
     int frames = oggopus_decode(d, chunk, bytes, &pcm, more);
     if (frames <= 0)
         return frames;
+    if (d->wide_output) {
+        planes[0] = d->wide_output;
+        planes[1] = planes[0] + d->pcm_frames;
+        return frames;
+    }
     int32_t *left = d->pcm, *right = d->pcm + d->pcm_frames;
     /* Read each packed pair before expanding the right sample over it. */
     if (d->channels == 1) {
         for (int i = 0; i < frames; i++)
             left[i] = pcm[i];
     } else {
+        int scale = d->q12 ? 4096 : 1;
         for (int i = 0; i < frames; i++) {
             int16_t pair[2];
             __builtin_memcpy(pair, pcm + 2 * i, sizeof pair);
-            left[i] = pair[0];
-            right[i] = pair[1];
+            left[i] = pair[0] * scale;
+            right[i] = pair[1] * scale;
         }
     }
     planes[0] = left;
@@ -128,11 +149,14 @@ static int decode(void *state, const uint8_t *chunk, uint32_t bytes, int32_t **p
     return frames;
 }
 
+#ifndef OPUS_SM1_DEEMPHASIS
 static int decode_pcm16(void *state, const uint8_t *chunk, uint32_t bytes,
                         const int16_t **pcm, int *more)
 {
     return oggopus_decode(state, chunk, bytes, pcm, more);
 }
+
+#endif
 
 static void reset(void *state, uint64_t start)
 {
@@ -142,7 +166,11 @@ static void reset(void *state, uint64_t start)
 static const struct codec_module service = {
     .framer = {open, next, seek, close},
     .decoder = {start, decode, reset, stop},
+#ifdef OPUS_SM1_DEEMPHASIS
+    .sm1 = &opus_sm1,
+#else
     .pcm16 = decode_pcm16,
+#endif
 };
 
 static const struct rv_descriptor module = {

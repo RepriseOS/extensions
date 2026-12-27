@@ -56,10 +56,14 @@ static const struct rv_descriptor extension = {
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     codec_module_init(handle, is_opus);
+#ifdef OPUS_SM1_DEEMPHASIS
+    codec_bind_sm1(&codec, &codec_module_sm1);
+#else
     const struct codec_service *service = rv_extension_service("codec");
     if (service)
         service->bind_pcm16(&codec, codec_module_pcm16);
     else
         codec_bind(&codec);
+#endif
     return &extension;
 }

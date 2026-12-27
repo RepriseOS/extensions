@@ -18,6 +18,7 @@
 enum { RATE_MAX = 96000, BITS_MAX = 32 };
 
 static rv_extension_handle self;
+static int packed;
 
 static int ends_with(const char *path, const char *suffix)
 {
@@ -63,6 +64,7 @@ static enum codec_open_result open(struct codec_stream *stream, struct codec_for
     struct wav *wav = rv_alloc(self, sizeof *wav);
     if (!wav)
         return CODEC_OPEN_APPLE;
+    wav->decoded_block = 0;
     wav->read = read_file;
     wav->context = stream;
     wav->size = codec_file_size(stream);
@@ -81,8 +83,7 @@ static enum codec_open_result open(struct codec_stream *stream, struct codec_for
         .chunk_frames_max = WAV_CHUNK_FRAMES,
     };
     if (wav->format == WAV_INTEGER && wav->width == 3 && wav->bits == 24 &&
-        wav->channels == 2 &&
-        (wav->rate == 44100 || wav->rate == 48000 || wav->rate == 88200 || wav->rate == 96000)) {
+        wav->channels == 2 && wav->rate <= RATE_MAX) {
         wav->decoded_block = CODEC_SM1_PCM_FRAMES;
         format->chunk_frames_max = wav->decoded_block;
         codec_sm1_pcm24(stream, wav->big_endian);
@@ -124,7 +125,13 @@ static int start(void **state, const struct codec_format *format, const void *fr
         return -1;
     d->wav = *(const struct wav *)framer;
     d->convert = wav_converter_for(&d->wav);
-    for (uint32_t c = 0; c < format->channels; c++) {
+    d->planes[0] = d->planes[1] = 0;
+    uint32_t count = format->channels;
+    if (d->wav.decoded_block)
+        count = 0; /* Raw S24 goes straight from the cache to SM1. */
+    else if (packed && format->rate <= CODEC_RATE_MAX && format->depth == 16 && format->bits <= 16)
+        count = 1;
+    for (uint32_t c = 0; c < count; c++) {
         d->planes[c] = rv_alloc(self, WAV_CHUNK_FRAMES * sizeof(int32_t));
         if (!d->planes[c]) {
             stop(d);
@@ -140,6 +147,13 @@ static int decode(void *state, const uint8_t *chunk, uint32_t bytes, int32_t **p
 {
     (void)more;
     return wav_decode(state, chunk, bytes, planes);
+}
+
+static int decode_pcm16(void *state, const uint8_t *chunk, uint32_t bytes,
+                        const int16_t **pcm, int *more)
+{
+    (void)more;
+    return wav_decode_pcm16(state, chunk, bytes, pcm);
 }
 
 /* Every chunk converts on its own. */
@@ -191,6 +205,11 @@ static const struct rv_descriptor extension = {
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     self = handle;
-    codec_bind(&codec);
+    const struct codec_service *service = rv_extension_service("codec");
+    packed = service && service->bind_pcm16;
+    if (packed)
+        service->bind_pcm16(&codec, decode_pcm16);
+    else
+        codec_bind(&codec);
     return &extension;
 }

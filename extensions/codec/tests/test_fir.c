@@ -89,9 +89,12 @@ uint32_t rv_hook_next(const void *next, uint32_t a, uint32_t b, uint32_t c, uint
     return 0;
 }
 
+static unsigned waits, empty_fetches, releases;
+
 void Scheduler_YieldOrDelay(uint32_t ms)
 {
-    (void)ms;
+    assert(ms == 10);
+    ++waits;
 }
 
 void *StreamController_Get(void)
@@ -115,6 +118,11 @@ int StreamController_FetchFrame(void *controller, uint32_t id, int track, uint32
     (void)unused;
     *ms = 0;
     *flags = 0;
+    if (empty_fetches) {
+        *bytes = 0;
+        *data = NULL;
+        return --empty_fetches & 1;
+    }
     if (mock_stream.offset >= mock_stream.total_bytes) {
         *bytes = 0;
         *data = 0;
@@ -130,6 +138,7 @@ int StreamController_FetchFrame(void *controller, uint32_t id, int track, uint32
 
 int StreamController_ReleaseFrame(void *controller, uint32_t id, int track)
 {
+    ++releases;
     (void)controller;
     (void)id;
     (void)track;
@@ -171,6 +180,12 @@ const struct codec_sm1_decoder *codec_sm1_for(const struct codec *codec)
     return 0;
 }
 
+codec_interleaved_decoder decoder_interleaved_for(const struct codec *codec)
+{
+    (void)codec;
+    return 0;
+}
+
 codec_pcm16_decoder decoder_pcm16_for(const struct codec *codec)
 {
     (void)codec;
@@ -191,6 +206,34 @@ uint32_t sm1_advance_noise(uint32_t seed, uint32_t steps)
 }
 
 #include "../decode.c"
+
+static void test_delayed_first_frame(void)
+{
+    const uint8_t sample[] = {42};
+    const uint8_t *chunk;
+    uint32_t bytes, flags;
+    struct decoder d = {.stream_id = 7};
+    native_id = d.stream_id;
+    mock_stream.data = sample;
+    mock_stream.total_bytes = mock_stream.chunk_bytes = 1;
+    mock_stream.offset = 0;
+    waits = releases = 0;
+    empty_fetches = 2;
+    assert(fetch(&d, &chunk, &bytes, &flags) && *chunk == 42);
+    assert(waits == 2 && releases == 1);
+    release(&d);
+    assert(!fetch(&d, &chunk, &bytes, &flags) && waits == 2);
+
+    d.mark_seek = 1;
+    mock_stream.offset = 0;
+    empty_fetches = 2;
+    assert(fetch(&d, &chunk, &bytes, &flags) && *chunk == 42);
+    assert(waits == 4 && releases == 3);
+    release(&d);
+    assert(!fetch(&d, &chunk, &bytes, &flags) && waits == 10);
+    native_id = UINT32_MAX;
+    assert(!fetch(&d, &chunk, &bytes, &flags) && waits == 10);
+}
 
 /* Synthetic stereo PCM decoder that unpacks 24-bit LE stereo frames from chunks. */
 struct mock_dec {
@@ -364,8 +407,116 @@ static uint32_t run_case(int is_raw, uint64_t declared_frames, uint32_t actual_f
     return total_out;
 }
 
+static int mock_mono(void *state, const uint8_t *chunk, uint32_t bytes,
+                     const int16_t **pcm, int *more)
+{
+    (void)state;
+    *pcm = (const int16_t *)(const void *)chunk;
+    *more = 0;
+    return (int)(bytes / 2);
+}
+
+static void test_mono_packet(void)
+{
+    const int16_t samples[] = {-32768, 0, 32767, 55, -66};
+    struct decoder d = {
+        .format = {.frames = 5, .channels = 1, .rate = 48000, .depth = 16, .bits = 16},
+        .decode_pcm16 = mock_mono,
+        .per_read = 4,
+    };
+    mock_stream.data = (const uint8_t *)samples;
+    mock_stream.total_bytes = sizeof samples;
+    mock_stream.offset = 0;
+    mock_stream.chunk_bytes = 6;
+    uint8_t *packet;
+    uint32_t bytes;
+    assert(make_pcm_packet(&d, &bytes, &packet) == 4);
+    assert(packet[1] == 8 && packet[2] == SM1_MONO16 && bytes == SM1_HEADER + 8);
+    assert(!memcmp(packet + SM1_HEADER, samples, 8));
+    d.position += 4;
+    assert(make_pcm_packet(&d, &bytes, &packet) == 1);
+    assert(packet[1] == 2 && bytes == SM1_HEADER + 2);
+    assert(!memcmp(packet + SM1_HEADER, samples + 4, 2));
+}
+
+static int mock_wide(void *state, const uint8_t *chunk, uint32_t bytes,
+                     const int32_t **pcm, int *more)
+{
+    (void)state;
+    *pcm = (const int32_t *)(const void *)chunk;
+    *more = 0;
+    return (int)(bytes / 8);
+}
+
+static void test_wide_packet(void)
+{
+    int32_t input[2 * 1030];
+    for (unsigned i = 0; i < 2 * 1030; ++i)
+        input[i] = (int32_t)i * 501911 - 500000000;
+    struct decoder d = {
+        .format = {.frames = 1029, .channels = 2, .rate = 48000, .depth = 29, .bits = 24},
+        .decode_wide = mock_wide, .shift = 13, .dither = 1, .per_read = SM1_WIDE_FRAMES,
+        .target = 3, .noise = 111,
+    };
+    mock_stream.data = (const uint8_t *)input;
+    mock_stream.total_bytes = sizeof input;
+    mock_stream.offset = 0;
+    mock_stream.chunk_bytes = 1024 * 8;
+    uint32_t seed = d.noise;
+    for (unsigned pos = 3; pos < 1029;) {
+        uint8_t *packet;
+        uint32_t bytes;
+        unsigned frames = make_pcm_packet(&d, &bytes, &packet);
+        assert(frames == (pos == 1027 ? 2 : 512));
+        assert(bytes == SM1_HEADER + 8 * frames && bytes <= SM1_PACKET_MAX);
+        assert(packet[2] == (SM1_WIDE | SM1_DITHER | 13));
+        assert(!memcmp(packet + SM1_HEADER, input + 2 * pos, frames * 8));
+        seed = sm1_advance_noise(seed, 4 * frames);
+        assert(d.noise == seed);
+        d.position += frames;
+        pos += frames;
+    }
+}
+
+static void test_planar_packet(void)
+{
+    uint8_t input[42] = {0};
+    for (unsigned i = 0; i < 7; ++i) {
+        input[i * 6] = 10 + i;
+        input[i * 6 + 3] = 20 + i;
+    }
+    for (unsigned ch = 1; ch <= 2; ++ch) {
+        struct mock_dec state;
+        struct decoder d = {
+            .codec = &mock_codec, .state = &state, .per_read = 4, .target = 1,
+            .format = {.frames = 7, .channels = ch, .depth = 25, .bits = 16},
+            .shift = 9, .rate = {.channels = ch},
+        };
+        mock_stream.data = input;
+        mock_stream.total_bytes = sizeof input;
+        mock_stream.chunk_bytes = 18;
+        mock_stream.offset = 0;
+        for (unsigned n = 4; n; n -= 2) {
+            uint8_t *packet;
+            uint32_t bytes;
+            assert(make_pcm_packet(&d, &bytes, &packet) == n);
+            assert(packet[2] == (ch == 1 ? SM1_SINGLE : SM1_PLANAR) + 9);
+            assert(bytes == SM1_HEADER + n * ch * 4);
+            for (unsigned c = 0; c < ch; ++c)
+                for (unsigned i = 0; i < n; ++i)
+                    assert(native_packet.wide.samples[c * n + i] ==
+                           (int32_t)(10 * (c + 1) + i + d.position));
+            d.position += n;
+        }
+    }
+}
+
 int main(int argc, char **argv)
 {
+    test_delayed_first_frame();
+    test_mono_packet();
+    test_wide_packet();
+    test_planar_packet();
     const char *out_dir = argc > 1 ? argv[1] : 0;
     char pkt_a[512], ref_a[512], pkt_b[512], ref_b[512], pkt_c[512], ref_c[512];
     if (out_dir) {
