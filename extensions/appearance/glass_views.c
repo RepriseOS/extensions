@@ -32,6 +32,9 @@ enum {
     BUBBLE_TOP = 185,
     BUBBLE_HEIGHT = 45, /* the same space above and below Apple's two lines */
     BESIDE = 22,        /* on each side of the longer line */
+    TEXT_TOP = 7,       /* of the letters in it, and as much below them */
+    TEXT_ROOM = 8,      /* between the ends of a scrolling line and the pane's edge */
+    TITLE_LEFT = 10,    /* of both lines, where Apple has them. The same on the right */
     PILL_LEFT = 10,
     PILL_TOP = 196,
     PILL_HEIGHT = 31,
@@ -148,6 +151,13 @@ static void *top_view(void *view)
     return view;
 }
 
+/* What finds the firmware's templates, NULL before its screens are there. */
+static void *template_owner(void)
+{
+    uint8_t *manager = UI_GetLayoutManager();
+    return manager ? RV_FIELD(manager, LayoutManager_template_owner, void *) : NULL;
+}
+
 /* Cover Flow */
 
 /* A line of the title, and what its width was measured from. */
@@ -187,10 +197,61 @@ static int line_width(struct line *line, void *covers)
     return line->width;
 }
 
+static int title_left = TITLE_LEFT; /* where both lines begin now */
+
+/* The firmware scrolls a line that is wider than its view. The template has each view
+ * twice, the second for what slides out. */
+static void place_title(int left)
+{
+    if (title_left == left)
+        return;
+    void *owner = template_owner();
+    void *template = owner ? UI_FindTemplateView(owner, RES_CoverFlow_Template) : NULL;
+    if (!template)
+        return;
+    unsigned count = RV_FIELD(template, View_child_count, uint32_t);
+    void **views = RV_FIELD(template, View_child_items, void **);
+    for (unsigned i = 0; i < count; i++) {
+        uint32_t id = RV_FIELD(views[i], View_id, uint32_t);
+        int32_t *from = &RV_FIELD(
+            views[i], View_constraints + ViewConstraints_left_offset, int32_t);
+        int32_t *to = &RV_FIELD(
+            views[i], View_constraints + ViewConstraints_right_offset, int32_t);
+        if ((id != lines[0].id && id != lines[1].id) || *from != title_left ||
+            *to != -title_left)
+            continue;
+        *from = left;
+        *to = -left;
+        View_RequestLayout(views[i]);
+    }
+    title_left = left;
+}
+
+/* Where the lines begin on the widest pane: past what its corner takes from the first
+ * row of the letters. */
+static int title_start(const uint8_t *pane)
+{
+    int cut = 0;
+    while (corner_coverage(cut, TEXT_TOP, pane[RVT_GLASS_RADIUS]) < 255)
+        cut++;
+    return WIDTH / 2 - pane[RVT_GLASS_EXTRA + 1] + cut + TEXT_ROOM;
+}
+
+/* Before the first picture, so that no line shows at Apple's width. */
+static uint32_t show_covers(void *view, uint32_t shown, const void *next)
+{
+    const uint8_t *pane = glass_pane(RVT_GLASS_COVER_FLOW);
+    if (pane && RV_FIELD(view, View_id, uint32_t) == RES_CoverFlow_Template)
+        place_title(title_start(pane));
+    return rv_hook_next(next, (uint32_t)view, shown, 0, 0, 0, 0);
+}
+
 static uint32_t draw_covers(uint32_t list, const void *next)
 {
     uint32_t result = rv_hook_next(next, list, 0, 0, 0, 0, 0);
     const uint8_t *pane = glass_pane(RVT_GLASS_COVER_FLOW);
+    if (pane)
+        place_title(title_start(pane)); /* another theme's pane has other sizes */
     uint8_t *covers = (uint8_t *)list - CoverFlowView_list;
     int title = line_width(&lines[0], covers), artist = line_width(&lines[1], covers);
     if (!pane || (!title && !artist))
@@ -292,9 +353,7 @@ static void place_controls(int on)
 {
     if (placed == on)
         return;
-    uint8_t *manager = UI_GetLayoutManager();
-    void *owner =
-        manager ? RV_FIELD(manager, LayoutManager_template_owner, void *) : NULL;
+    void *owner = template_owner();
     if (!owner)
         return;
     for (struct mode *mode = modes; mode < modes + RV_COUNT(modes); mode++) {
@@ -714,6 +773,7 @@ static uint32_t draw_thumb(void *view, void *context, const int32_t *rect,
 /* After every other filter, Album Glow's among them: what they draw is behind. */
 static const struct rv_hook flow_hooks[] = {
     RV_HOOK_FILTER_AT(RV_SITE_CoverFlowView_DrawList_call, draw_covers, -20),
+    RV_HOOK_FILTER(RV_SITE_TemplateView_SetShown_slot, show_covers),
 };
 static const struct rv_hook playing_hooks[] = {
     RV_HOOK_FILTER_AT(RV_SITE_AlbumArt_EdgeLines_call, draw_playing, -20),
@@ -765,6 +825,8 @@ void glass_follow(void)
         glass_bind(flow_hooks, RV_COUNT(flow_hooks), flow_bound, wants_flow && glass);
     playing_bound = glass_bind(playing_hooks, RV_COUNT(playing_hooks), playing_bound,
                                wants_playing && glass);
+    if (!flow_bound)
+        place_title(TITLE_LEFT);
     int lists_bound = glass_lists_follow(wants_lists && glass);
     if (!playing_bound)
         place_controls(0);

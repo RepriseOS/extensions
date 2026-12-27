@@ -197,7 +197,7 @@ selection_bar = true    # and a glass bar in lists
 | Element | Default | What it is |
 |---|---|---|
 | `now_playing` | on | a pane behind the times, the volume, the rating, the shuffle choice and Genius. The playback and volume bars are slim. Chapters are gaps in the playback bar. The pane slides with its controls |
-| `cover_flow` | on | a pane behind the album and the artist. It is as wide as the longer line needs |
+| `cover_flow` | on | a pane behind the album and the artist. It is as wide as the longer line needs, up to `max_width`. A line that does not fit scrolls between the round corners |
 | `quick_scroll` | on | a pane behind the letter shown while scrolling fast. It takes the place of the dark tile |
 | `search` | on | a pane behind the letters of Search and the field with the typed text |
 | `selection_bar` | off | light and shade on the bar behind the highlighted row in lists |
