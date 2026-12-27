@@ -13,3 +13,4 @@ capabilities = ["player"]
 [[module]]
 name = "main"
 trigger = "always"
+events = ["queue", "library"]

@@ -8,7 +8,7 @@ repository = "https://github.com/RepriseOS/extensions"
 api = "3.0"
 stability = "beta"
 category = "system"
-capabilities = ["player", "accessory", "raw-sites"]
+capabilities = ["player", "accessory", "raw-sites", "background"]
 note = "Adapted from RevisionOS Car Audio"
 
 [[module]]

@@ -10,6 +10,7 @@
 #include "../file-info/service.h"
 #include "osos-2.0.5.h"
 #include "rv_api.h"
+#include "rv_events.h"
 #include "rv_media.h"
 #include "rv_menus.h"
 #include "rv_player.h"
@@ -66,14 +67,27 @@ static int upcoming(const struct rv_context *ctx)
 /* Up Next */
 
 static char title[128], artist[128];
-static struct rv_timer *refresh_timer;
 static uint32_t queue_views;
 
-static void refresh_queue(void *arg)
+/* The queue is watched while Up Next is open. */
+static void watch(int on)
 {
-    (void)arg;
+    rv_event_listen(self, RV_EVENT_BIT(RV_EVENT_QUEUE) | RV_EVENT_BIT(RV_EVENT_LIBRARY),
+                    on);
+}
+
+static void event(uint32_t event, uint32_t value)
+{
+    (void)event;
+    (void)value;
     if (queue_changed())
         rv_ui_refresh(self, "queue");
+}
+
+static void setting_changed(uint16_t key)
+{
+    if (key == RV_SETTING_KEY_ALL)
+        watch(queue_views != 0);
 }
 
 static void queue_opened(const struct rv_context *ctx)
@@ -81,8 +95,8 @@ static void queue_opened(const struct rv_context *ctx)
     (void)ctx;
     if (queue_views++)
         return;
+    watch(1);
     queue_changed();
-    refresh_timer = rv_timer_repeat(self, 500, refresh_queue, NULL);
 }
 
 static void queue_closed(const struct rv_context *ctx)
@@ -90,7 +104,7 @@ static void queue_closed(const struct rv_context *ctx)
     (void)ctx;
     if (--queue_views)
         return;
-    rv_timer_stop(self, &refresh_timer);
+    watch(0);
 }
 
 static uint32_t song_count(const struct rv_context *ctx)
@@ -366,7 +380,7 @@ static const struct rv_setting settings[] = {
 };
 
 RV_DESCRIPTOR(extension, RV_SETTINGS(settings), RV_SCREENS(screens),
-              RV_ENTRIES(entries));
+              RV_ENTRIES(entries), .setting_changed = setting_changed, .event = event);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

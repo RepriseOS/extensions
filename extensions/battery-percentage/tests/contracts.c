@@ -114,32 +114,55 @@ static void test_estimator_steady_monotonic_and_hysteresis(void)
     assert(p > 35);
 }
 
-static void test_estimator_busy_defer_and_low_battery(void)
+static void test_estimator_minute_samples(void)
 {
     struct battery_estimator est;
     battery_estimator_init(&est);
+    int p = -1;
+    for (int i = 0; i < BATTERY_SETTLE_SAMPLES; i++)
+        p = battery_estimator_step(&est, mv_to_raw(3800), 1, BATTERY_MODE_DISCHARGING, 0);
+    assert(p == 50);
 
-    for (int i = 0; i < BATTERY_SETTLE_SAMPLES + 5; i++)
-        battery_estimator_step(&est, mv_to_raw(3900), 1, BATTERY_MODE_DISCHARGING, 0);
-    int32_t mv_before = est.mv_q8;
+    /* One minute with a dip of 20 mV, as while the disk runs. */
+    p = battery_estimator_step(&est, mv_to_raw(3780), 1, BATTERY_MODE_DISCHARGING, 1);
+    assert(p == 50);
 
-    /* First 5 high-load saggy samples are deferred completely. */
-    for (int i = 0; i < BATTERY_MAX_BUSY_SKIPS; i++)
-        battery_estimator_step(&est, mv_to_raw(3600), 1, BATTERY_MODE_DISCHARGING, 1);
-    assert(est.mv_q8 == mv_before);
+    /* An hour from 3800 to 3770 mV (40%): the display falls with it. */
+    for (int i = 0; i < 60; i++) {
+        int next = battery_estimator_step(&est, mv_to_raw(3800 - i / 2), 1,
+                                          BATTERY_MODE_DISCHARGING, 1);
+        assert(next <= p && next >= p - 2);
+        assert(next <= 50 - i / 6 + 4);
+        p = next;
+    }
+    assert(p >= 40 && p <= 42);
 
-    /* 6th consecutive high-load sample is accepted so sustained load cannot freeze updates. */
-    battery_estimator_step(&est, mv_to_raw(3600), 1, BATTERY_MODE_DISCHARGING, 1);
-    assert(est.mv_q8 < mv_before);
+    /* The 2 s samples after a wake continue the average: a dip of 20 s moves it by 2. */
+    int before = p;
+    for (int i = 0; i < 10; i++)
+        p = battery_estimator_step(&est, mv_to_raw(3750), 1, BATTERY_MODE_DISCHARGING, 0);
+    assert(p <= before && p >= before - 2);
 
-    /* At critical low battery (< 8%), high-load samples are never deferred. */
-    battery_estimator_init(&est);
-    for (int i = 0; i < BATTERY_SETTLE_SAMPLES + 5; i++)
-        battery_estimator_step(&est, mv_to_raw(3585), 1, BATTERY_MODE_DISCHARGING, 0);
-    assert(est.displayed < 8);
-    int32_t low_before = est.mv_q8;
-    battery_estimator_step(&est, mv_to_raw(3500), 1, BATTERY_MODE_DISCHARGING, 1);
-    assert(est.mv_q8 < low_before);
+    /* A sleep took the battery to 3720 mV (20%): the display is there in 10 minutes. */
+    for (int i = 0; i < BATTERY_SETTLE_SAMPLES; i++)
+        p = battery_estimator_step(&est, mv_to_raw(3720), 1, BATTERY_MODE_DISCHARGING, 0);
+    for (int i = 0; i < 10; i++)
+        p = battery_estimator_step(&est, mv_to_raw(3720), 1, BATTERY_MODE_DISCHARGING, 1);
+    assert(p >= 20 && p <= 23);
+
+    /* Charging from 40% to 90% in an hour: the display keeps up. */
+    p = battery_estimator_step(&est, mv_to_raw(4000), 1, BATTERY_MODE_CHARGING, 0);
+    for (int i = 0; i < BATTERY_SETTLE_SAMPLES; i++)
+        p = battery_estimator_step(&est, mv_to_raw(4000), 1, BATTERY_MODE_CHARGING, 0);
+    for (int i = 0; i < 60; i++) {
+        int mv = 3990 + i * 200 / 60;
+        int next = battery_estimator_step(&est, mv_to_raw(mv), 1, BATTERY_MODE_CHARGING, 1);
+        assert(next >= p);
+        p = next;
+        int real = battery_voltage_q8_to_percent_x10((int32_t)mv << 8, BATTERY_MODE_CHARGING) / 10;
+        assert(p <= real + 3 && p >= real - 6);
+    }
+    assert(p >= 80);
 }
 
 static void test_estimator_charging_and_transitions(void)
@@ -301,7 +324,7 @@ int main(void)
     test_adc_and_curves();
     test_estimator_boot_and_settling();
     test_estimator_steady_monotonic_and_hysteresis();
-    test_estimator_busy_defer_and_low_battery();
+    test_estimator_minute_samples();
     test_estimator_charging_and_transitions();
     test_gauge_mapping();
     test_format();

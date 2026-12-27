@@ -31,6 +31,7 @@ enum {
     KEY_QUIET = 1, /* the dialog's second button */
     POLL_MS = 50,
     OPEN_RETRY_MS = 5000,
+    OPEN_RETRIES = 12,
     LOG_LINE = 160,
     LOG_FLUSH_BYTES = 2048,
     QUIET_US = 5000000,
@@ -863,17 +864,19 @@ static void log_open(void)
     open_logged = open_result;
 }
 
-/* Runs while the session is closed. Memory and a held site may come free.
- * Those opens run again. */
+/* Runs while the session is closed, for a minute. Memory and a held site may come
+ * free. Those opens run again. */
 static void retry_open(void *arg)
 {
     (void)arg;
+    static unsigned tries;
     log_open();
     if (open_result == RV_NO_MEMORY || open_result == RV_CONFLICT) {
         open_session();
         log_open();
     }
-    if (open_result != RV_NO_MEMORY && open_result != RV_CONFLICT)
+    if ((open_result != RV_NO_MEMORY && open_result != RV_CONFLICT) ||
+        ++tries == OPEN_RETRIES)
         rv_timer_stop(self, &open_timer);
 }
 

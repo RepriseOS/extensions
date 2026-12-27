@@ -7,7 +7,6 @@
 enum {
     SAMPLE_X = 270,
     SAMPLE_Y = 10,
-    LOW_BATTERY_PCT = 8,
 };
 
 /* Calibrated iPod Classic (6G/7G) 0..100% curves in 10% steps (millivolts),
@@ -50,7 +49,6 @@ void battery_estimator_init(struct battery_estimator *est)
 {
     est->mv_q8 = 0;
     est->samples = 0;
-    est->busy_skips = 0;
     est->since_step = 0;
     est->mode = BATTERY_MODE_DISCHARGING;
     est->initialized = 0;
@@ -91,7 +89,7 @@ int battery_voltage_q8_to_percent_x10(int32_t mv_q8, uint8_t mode)
 }
 
 int battery_estimator_step(struct battery_estimator *est, uint32_t raw_adc,
-                           int adc_ok, uint8_t mode, int high_load)
+                           int adc_ok, uint8_t mode, int minute)
 {
     int mode_changed = est->initialized && mode != est->mode;
     if (mode_changed) {
@@ -99,7 +97,6 @@ int battery_estimator_step(struct battery_estimator *est, uint32_t raw_adc,
          * unplugging or completing charge so the new curve does not inherit
          * stale loaded/charging voltage. */
         est->samples = 0;
-        est->busy_skips = 0;
         est->since_step = 0;
         est->mode = mode;
     }
@@ -125,24 +122,16 @@ int battery_estimator_step(struct battery_estimator *est, uint32_t raw_adc,
     if (mv_q8 < 0)
         return est->displayed;
 
-    /* Defer saggy high-load readings while discharging unless battery is low
-     * or we have deferred too many consecutive polls. */
-    if (high_load && est->initialized && est->samples > 0 &&
-        mode == BATTERY_MODE_DISCHARGING && est->displayed >= LOW_BATTERY_PCT &&
-        est->busy_skips < BATTERY_MAX_BUSY_SKIPS) {
-        est->busy_skips++;
-        return est->displayed;
-    }
-    est->busy_skips = 0;
-
     if (!est->initialized || est->samples == 0) {
         est->mv_q8 = mv_q8;
         est->samples = 1;
         est->mode = mode;
         est->initialized = 1;
     } else {
-        uint32_t n =
-            est->samples < BATTERY_EMA_WINDOW ? est->samples + 1u : BATTERY_EMA_WINDOW;
+        uint32_t window = !minute                        ? BATTERY_EMA_WINDOW
+                          : mode == BATTERY_MODE_CHARGING ? BATTERY_MINUTE_WINDOW_CHARGING
+                                                          : BATTERY_MINUTE_WINDOW;
+        uint32_t n = est->samples < window ? est->samples + 1u : window;
         int32_t diff = mv_q8 - est->mv_q8;
         int32_t half = (int32_t)n / 2;
         est->mv_q8 += (diff >= 0 ? diff + half : diff - half) / (int32_t)n;
@@ -164,7 +153,9 @@ int battery_estimator_step(struct battery_estimator *est, uint32_t raw_adc,
     if (mode == BATTERY_MODE_CHARGING && est->displayed > 99)
         est->displayed = 99;
 
-    if (est->since_step < 0xffffffffu)
+    if (minute)
+        est->since_step = BATTERY_STEP_MIN_SAMPLES;
+    else if (est->since_step < 0xffffffffu)
         est->since_step++;
 
     int cur = est->displayed;
@@ -196,7 +187,8 @@ int battery_estimator_step(struct battery_estimator *est, uint32_t raw_adc,
         if (want_down && cur > 0) {
             if (est->since_step >= BATTERY_STEP_MIN_SAMPLES ||
                 cur_x10 - target_x10 >= BATTERY_FAST_DROP_X10) {
-                est->displayed = (int8_t)(cur - 1);
+                est->displayed =
+                    (int8_t)(minute && target_pct + 1 < cur ? target_pct + 1 : cur - 1);
                 est->since_step = 0;
             }
         } else if (target_x10 >= cur_x10 + BATTERY_RECOVERY_DEADBAND_X10 && cur < 100) {
@@ -211,7 +203,8 @@ int battery_estimator_step(struct battery_estimator *est, uint32_t raw_adc,
         if (want_up && cur < 99) {
             if (est->since_step >= BATTERY_STEP_MIN_SAMPLES ||
                 target_x10 - cur_x10 >= BATTERY_FAST_DROP_X10) {
-                est->displayed = (int8_t)(cur + 1);
+                est->displayed =
+                    (int8_t)(minute && target_pct - 1 > cur ? target_pct - 1 : cur + 1);
                 est->since_step = 0;
             }
         } else if (target_x10 <= cur_x10 - BATTERY_RECOVERY_DEADBAND_X10 && cur > 0) {

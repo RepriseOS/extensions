@@ -12,7 +12,8 @@ enum {
     BATTERY_ADC_MAX = 1023,
     BATTERY_EMA_WINDOW = 30,          /* ~60 s time constant at 2 s polling */
     BATTERY_SETTLE_SAMPLES = 30,      /* Allow two-way settling for first ~60 s */
-    BATTERY_MAX_BUSY_SKIPS = 5,       /* Defer at most 5 high-load samples (~10 s) */
+    BATTERY_MINUTE_WINDOW = 5,        /* Samples a minute apart, on battery */
+    BATTERY_MINUTE_WINDOW_CHARGING = 2,
     BATTERY_HYSTERESIS_X10 = 15,      /* 1.5% deadband before stepping */
     BATTERY_SETTLE_HYST_X10 = 12,     /* 1.2% deadband while settling */
     BATTERY_RECOVERY_DEADBAND_X10 = 120, /* 12% opposite-direction override */
@@ -32,7 +33,6 @@ enum battery_charge_mode {
 struct battery_estimator {
     int32_t mv_q8;       /* Filtered voltage in Q8 millivolts (1/256 mV) */
     uint32_t samples;    /* Accepted samples since init or mode change */
-    uint32_t busy_skips; /* Consecutive samples deferred for high load */
     uint32_t since_step; /* Accepted samples since last displayed step */
     uint8_t mode;        /* Last battery_charge_mode */
     uint8_t initialized; /* 1 once mv_q8 holds a valid sample */
@@ -53,9 +53,11 @@ int battery_voltage_q8_to_percent_x10(int32_t mv_q8, uint8_t mode);
 
 /* Feeds one periodic raw ADC reading (0..1023) into `est`, updating the Q8
  * millivolt EMA and monotonic/hysteresis display filter. Returns the filtered
- * 0..100 percentage, or -1 if no valid sample has been received yet. */
+ * 0..100 percentage, or -1 if no valid sample has been received yet. `minute` is 1 for
+ * one of the samples a minute apart. It counts for more than one of a 2 s series and
+ * brings the display to within a point of the average. */
 int battery_estimator_step(struct battery_estimator *est, uint32_t raw_adc,
-                           int adc_ok, uint8_t mode, int high_load);
+                           int adc_ok, uint8_t mode, int minute);
 
 /* Fallback mapping from Apple's 0..22 gauge state to 0..100 (or -1). Used only
  * if raw ADC reads have not yet succeeded. */
