@@ -13,6 +13,8 @@ int bmap_height(const uint8_t *bmap);
 
 /* The two rectangles overlap. */
 int meets(const struct rv_rect *clip, int x, int y, int width, int height);
+/* All of the rectangle is inside `clip`. */
+int rect_inside(const struct rv_rect *clip, int x, int y, int width, int height);
 void fill(int x, int y, int width, int height, rv_color color);
 /* A rectangle's outline `thickness` px wide, inside it. */
 void frame(int x, int y, int width, int height, int thickness, rv_color color);
