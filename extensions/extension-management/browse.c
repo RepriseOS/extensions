@@ -58,7 +58,16 @@ static int same(const char *a, const char *b)
 static struct reprise_extension *listed;
 static uint16_t *core_index; /* each one's index for reprise_extension */
 static uint32_t listed_count, listed_capacity;
-static int logging_selected;
+
+/* The switches of a page, from top left to bottom right. */
+enum page_switch {
+    SWITCH_SMOOTH_MOTION,
+    SWITCH_ENABLED,
+    SWITCH_LOGGING,
+    SWITCHES,
+};
+
+static int selected_switch;
 static uint32_t page = NO_PAGE; /* the entry the page shows */
 static char title[40];
 
@@ -84,16 +93,27 @@ static int running(uint32_t index)
     return reprise_extension_loaded(core_index[index]);
 }
 
-/* Extension `index`'s Logging switch. */
-static int logging(uint32_t index)
-{
-    return reprise_extension_logging(index);
-}
-
 /* Extension `index`'s Startup switch. */
 static int startup_switch(uint32_t index)
 {
     return reprise_extension_startup(index);
+}
+
+/* The state of a switch of extension `index`. */
+static int switch_state(uint32_t index, int which)
+{
+    return which == SWITCH_SMOOTH_MOTION ? reprise_extension_smooth_motion(index)
+           : which == SWITCH_LOGGING     ? reprise_extension_logging(index)
+                                         : startup_switch(index);
+}
+
+/* The next switch extension `index` has from `which` on, by `step`, or -1. */
+static int find_switch(uint32_t index, int which, int step)
+{
+    while (which >= 0 && which < SWITCHES &&
+           switch_state(index, which) == REPRISE_SWITCH_NONE)
+        which += step;
+    return which < SWITCHES ? which : -1;
 }
 
 /* The state Select gives a switch that shows `state`. */
@@ -315,7 +335,10 @@ static void open_page(uint32_t index)
 {
     if (index >= listed_count)
         return;
-    logging_selected = 0;
+    /* Enabled first, else the one after or before it. */
+    selected_switch = find_switch(core_index[index], SWITCH_ENABLED, 1);
+    if (selected_switch < 0)
+        selected_switch = find_switch(core_index[index], SWITCH_ENABLED, -1);
     page = index;
     put_text(title, title + sizeof title, label(&listed[index]));
     rv_ui_push(self, "extension", NULL);
@@ -420,11 +443,12 @@ CATEGORY_ROWS(CATEGORY_LIST)
  * one, the description and what keeps it from running. Rows close the page,
  * as on Settings > About: the libraries it uses or the extensions using it,
  * its file and, while it runs, its memory. The libraries it uses share the
- * file's row when both fit. The last row holds its Enabled and Logging
- * switches, those it has. A refused file's page says why the core refused it
- * above its File row. The Enabled switch is highlighted first and the wheel
- * moves to the Logging switch. Releasing Select turns the highlighted switch on
- * or off. Menu goes back. */
+ * file's row when both fit. The Smooth Motion switch follows, over a line that
+ * says what it costs. The last row holds the Enabled and Logging switches. A
+ * page shows the switches the extension has. A refused file's page says why the
+ * core refused it above its File row. The Enabled switch is highlighted first
+ * and the wheel moves between them. Releasing Select turns the highlighted
+ * switch on or off. Menu goes back. */
 
 /* The rows end at the bottom of the canvas. */
 #define TOP 10
@@ -659,12 +683,31 @@ static void draw_switches(int width, int y, int startup, int log_state)
     int left = shape.margin, right = width - shape.margin;
     if (log_state == REPRISE_SWITCH_NONE || startup == REPRISE_SWITCH_NONE) {
         draw_switch(left, right, y, startup == REPRISE_SWITCH_NONE ? &log : &enabled,
-                    1);
+                    selected_switch != SWITCH_SMOOTH_MOTION);
         return;
     }
     int split = cell_split(width, &log), gap = shape.margin / 2;
-    draw_switch(left, split - gap, y, &enabled, !logging_selected);
-    draw_switch(split + gap, right, y, &log, logging_selected);
+    draw_switch(left, split - gap, y, &enabled, selected_switch == SWITCH_ENABLED);
+    draw_switch(split + gap, right, y, &log, selected_switch == SWITCH_LOGGING);
+}
+
+/* The height of the Smooth Motion switch with the line under it. */
+static int smooth_motion_height(void)
+{
+    return RV_GFX_ROW_HEIGHT + rv_gfx_line_height(RV_FONT_TEXT) + 2;
+}
+
+static void draw_smooth_motion(int width, int y, int state)
+{
+    struct page_row row = {rv_text(self, RV_TEXT(smooth_motion)), switch_text(state),
+                           NULL};
+    if (!shape.radius)
+        draw_rule(width, y);
+    draw_switch(shape.margin, width - shape.margin, y, &row,
+                selected_switch == SWITCH_SMOOTH_MOTION);
+    rv_gfx_text(text_left(), y + RV_GFX_ROW_HEIGHT, RV_FONT_TEXT,
+                rv_gfx_color(RV_COLOR_ROLE_DIM),
+                rv_text(self, RV_TEXT(smooth_motion_detail)));
 }
 
 /* Alpha and beta as a pill in the stock highlight blue or the capacity bar's
@@ -749,11 +792,16 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
         put_template(memory, memory + sizeof memory, RV_TEXT(peak), live, peak);
         rows[count++] = (struct page_row){rv_text(self, RV_TEXT(memory)), memory, NULL};
     }
-    int log_state = logging(core_index[page]);
+    int smooth_motion = switch_state(core_index[page], SWITCH_SMOOTH_MOTION);
+    int log_state = switch_state(core_index[page], SWITCH_LOGGING);
     int startup = startup_switch(core_index[page]);
     int switches = log_state != REPRISE_SWITCH_NONE || startup != REPRISE_SWITCH_NONE;
     int top = bottom - ROWS_FROM_BOTTOM(count + switches);
+    if (smooth_motion != REPRISE_SWITCH_NONE)
+        top -= smooth_motion_height();
     draw_rows(width, top, rows, count);
+    if (smooth_motion != REPRISE_SWITCH_NONE)
+        draw_smooth_motion(width, top + ROWS_FROM_BOTTOM(count), smooth_motion);
     if (switches)
         draw_switches(width, bottom - ROWS_FROM_BOTTOM(1), startup, log_state);
 
@@ -801,20 +849,25 @@ static int page_input(const struct rv_context *ctx, const struct rv_input *input
     if (page >= listed_count)
         return 0;
     uint32_t index = core_index[page];
-    int startup = startup_switch(index);
-    int log_state = logging(index);
-    if (input->kind == RV_INPUT_KIND_WHEEL && startup != REPRISE_SWITCH_NONE &&
-        log_state != REPRISE_SWITCH_NONE) {
-        logging_selected = rv_canvas_step(logging_selected, input->delta, 1);
-        rv_ui_invalidate(ctx->self, NULL);
+    if (selected_switch < 0)
+        return 0;
+    if (input->kind == RV_INPUT_KIND_WHEEL) {
+        int step = input->delta < 0 ? -1 : 1;
+        int next = find_switch(index, selected_switch + step, step);
+        if (next >= 0) {
+            selected_switch =
+                rv_canvas_step(selected_switch, next - selected_switch, SWITCHES - 1);
+            rv_ui_invalidate(ctx->self, NULL);
+        }
         return 1;
     }
     if (input->button != RV_BUTTON_CENTER)
         return 0;
     if (input->kind != RV_INPUT_KIND_RELEASE)
         return input->kind == RV_INPUT_KIND_PRESS;
-    if (startup != REPRISE_SWITCH_NONE && !logging_selected) {
-        if (reprise_extension_startup_set(index, flipped(startup)) != RV_OK) {
+    int state = flipped(switch_state(index, selected_switch));
+    if (selected_switch == SWITCH_ENABLED) {
+        if (reprise_extension_startup_set(index, state) != RV_OK) {
             rv_ui_push(self, "save-error", NULL);
             return 1;
         }
@@ -822,8 +875,9 @@ static int page_input(const struct rv_context *ctx, const struct rv_input *input
         rv_ui_refresh(self, "extensions");
         if (reprise_restart_pending())
             rv_ui_push(self, "restart", NULL);
-    } else if (log_state != REPRISE_SWITCH_NONE &&
-               reprise_extension_logging_set(index, flipped(log_state)) == RV_OK)
+    } else if ((selected_switch == SWITCH_LOGGING
+                    ? reprise_extension_logging_set(index, state)
+                    : reprise_extension_smooth_motion_set(index, state)) == RV_OK)
         rv_ui_invalidate(ctx->self, NULL);
     return 1;
 }
