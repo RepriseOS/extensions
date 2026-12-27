@@ -72,6 +72,8 @@ check: check-credits
 	"$(OUT)/test-playback-log"
 	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test.c -o "$(OUT)/test-firmware-fixes"
 	"$(OUT)/test-firmware-fixes"
+	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_music_fade.c -o "$(OUT)/test-music-fade"
+	"$(OUT)/test-music-fade"
 	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_cover_edges.c \
 	    extensions/firmware-fixes/fixes/cover_edges_smooth.c -lm \
 	    -o "$(OUT)/test-cover-edges"

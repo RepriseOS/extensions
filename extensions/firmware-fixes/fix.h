@@ -39,6 +39,7 @@ extern const struct fix fill_rows;
 extern const struct fix extent_map;
 extern const struct fix sort_compare;
 extern const struct fix voice_mix;
+extern const struct fix music_fade;
 extern const struct fix scrub_knob;
 extern const struct fix copy_rows;
 extern const struct fix event_tables;
