@@ -78,6 +78,9 @@ check: check-credits
 	    extensions/firmware-fixes/fixes/cover_edges_smooth.c -lm \
 	    -o "$(OUT)/test-cover-edges"
 	"$(OUT)/test-cover-edges"
+	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_cover_tiles.c \
+	    -o "$(OUT)/test-cover-tiles"
+	"$(OUT)/test-cover-tiles"
 	$(CC) $(TEST_FLAGS) extensions/usb-audio-in/test.c extensions/usb-audio-in/uac.c \
 	    -o "$(OUT)/test-usb-audio-in"
 	"$(OUT)/test-usb-audio-in"
