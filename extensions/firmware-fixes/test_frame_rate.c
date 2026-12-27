@@ -1,0 +1,219 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include <assert.h>
+#include <stdio.h>
+
+#include "fixes/frame_rate.c"
+
+/* A model of the loop: `now` moves with the waits and the work of a pass. */
+static uint32_t now, period, applied;
+static int armed, expired, game, drawn_ticks;
+static void *lists[12];
+
+void *AnimationManager_Instance = lists;
+uint8_t Backlight_state = Backlight_On;
+uint32_t Lcd_powered_off;
+uint32_t CpuSpeed_state[6] = {CpuSpeedRequest_Backlight};
+#define requests CpuSpeed_state[CpuSpeedState_requests / 4]
+static uint8_t power[PowerController_showcase_enabled + 1];
+static uint8_t showcase[BitmapShowcaseView_stopped + 1];
+static char ui[ProcessRecord_queue + sizeof(void *)], queue, other, timer;
+
+uint32_t Clock_GetMicroseconds(void) { return now; }
+void *Process_GetCurrent(void) { return ui; }
+static uint32_t task = 7;
+uint32_t Kernel_GetCurrentTask_thunk(void) { return task; }
+void *PowerController_Get(void) { return power; }
+void *GamesService_Get(void) { return NULL; }
+uint8_t GamesService_IsGameActive(void *service) { return game; }
+uint32_t CpuSpeed_Apply_thunk(void) { return ++applied; }
+void CpuSpeed_SetRequest_thunk(int set, uint32_t bits)
+{
+    requests = set ? requests | bits : requests & ~bits;
+}
+void Timer_SetPeriod(void *t, uint32_t ms) { period = ms; armed = 0; }
+void Timer_Start(void *t) { armed = 1; expired = 0; }
+void Timer_Stop(void *t) { armed = expired = 0; }
+void Timer_PostExpiry(void *t) { expired = 1; }
+
+/* What happens during the next wait: a message `message_ms` into it. */
+static uint32_t message_ms, message_kind;
+static int wait_site, message_site, showcase_site, power_site;
+
+static void send(uint32_t kind, void *to)
+{
+    on_message(&other, to, &kind, 0, &message_site, 0);
+}
+
+uint32_t rv_hook_next(const void *next, uint32_t a, uint32_t b, uint32_t c, uint32_t d,
+                      uint32_t e, uint32_t f)
+{
+    if (next == &showcase_site)
+        drawn_ticks++;
+    if (next != &wait_site)
+        return 1;
+    assert(armed || expired); /* the wait ends */
+    if (expired)
+        return 1;
+    if (message_kind && message_ms < period) {
+        uint32_t kind = message_kind;
+        now += message_ms * 1000;
+        message_kind = 0;
+        send(kind, &queue);
+        if (expired)
+            return 1;
+        now += (period - message_ms) * 1000;
+    } else {
+        now += period * 1000;
+    }
+    armed = 0;
+    return 1;
+}
+
+/* One wait and the pass behind it. Returns the time from pass to pass in ms. */
+static uint32_t pass(int picture, uint32_t cost_us)
+{
+    uint32_t from = pass_at;
+    on_wait(NULL, NULL, NULL, &wait_site);
+    on_start_timer(&timer, NULL);
+    if (picture)
+        on_commit(&other, NULL);
+    now += cost_us;
+    return (pass_at - from) / 1000;
+}
+
+static void rest(void)
+{
+    for (int i = 0; i < 200; i++)
+        pass(0, 100);
+}
+
+int main(void)
+{
+    RV_FIELD(ui, ProcessRecord_queue, void *) = &queue;
+    now = 5000000;
+    on_start_timer(&timer, NULL);
+
+    /* At rest the loop runs once a second and the CPU request is gone. */
+    rest();
+    assert(pass(0, 100) == IDLE_MS);
+    assert(!(requests & CpuSpeedRequest_Backlight));
+
+    /* A message to another queue changes nothing. */
+    send(EventMessage_Wheel, &other);
+    assert(pass(0, 100) == IDLE_MS);
+
+    /* Waiting power events get passes at Apple's pace. */
+    RV_FIELD(power, PowerController_event_count, uint32_t) = 1;
+    assert(pass(0, 100) == STEADY_MS && pass(0, 100) == STEADY_MS);
+    RV_FIELD(power, PowerController_event_count, uint32_t) = 0;
+    assert(pass(0, 100) == IDLE_MS);
+    /* One from another task ends a wait. */
+    task = 8;
+    waiting = ANY_MESSAGE;
+    on_power_event(power, 0, &power_site);
+    assert(expired && waiting == NOTHING);
+    task = 7;
+    rest();
+
+    /* A sender that blocks never waits longer than Apple's pass, even when the
+     * pass it causes comes before its message. */
+    blocked_sender = unseen = 1;
+    assert(pass(0, 100) <= STEADY_MS && pass(0, 100) <= STEADY_MS && pass(0, 100) <= STEADY_MS);
+    blocked_sender = 0;
+    rest();
+
+    /* The backlight went off and on: Apple has set the request again. */
+    Backlight_state = 0;
+    pass(0, 100);
+    Backlight_state = Backlight_On;
+    requests |= CpuSpeedRequest_Backlight;
+    pass(0, 100);
+    assert(!(requests & CpuSpeedRequest_Backlight));
+
+    /* Input ends the wait when it comes, and raises the CPU speed before the
+     * pass. The next pass draws at once. */
+    message_ms = 300;
+    message_kind = EventMessage_Wheel;
+    assert(pass(0, 100) == 300);
+    assert(requests & CpuSpeedRequest_Backlight);
+    assert(pass(1, 5000) <= 1);
+
+    /* Pictures are FAST_MS apart while input is recent. */
+    for (int i = 0; i < 10; i++)
+        assert(pass(1, 5000) == FAST_MS);
+    /* An expensive picture is followed by the next one without a wait. */
+    pass(1, 40000);
+    assert(pass(1, 40000) == 40);
+    /* A message during a short wait does not shorten it. */
+    pass(1, 5000);
+    message_ms = 3;
+    message_kind = EventMessage_Wheel;
+    assert(pass(1, 5000) == FAST_MS);
+
+    /* A running animation without input. */
+    rest();
+    lists[0] = &other;
+    pass(1, 1000);
+    pass(1, 1000);
+    assert(pass(1, 1000) == DRIFT_MS);
+    assert(requests & CpuSpeedRequest_Backlight);
+    /* It stands still while the panel is off. */
+    Lcd_powered_off = 1;
+    rest();
+    assert(pass(0, 100) == IDLE_MS);
+    Lcd_powered_off = 0;
+    lists[0] = NULL;
+    /* Values that follow a timer stay linked and count as rest. */
+    lists[1] = &other;
+    rest();
+    assert(pass(0, 100) == IDLE_MS);
+
+    /* A crowd of timer messages gets Apple's rhythm. */
+    uint32_t passes = 0, end = now + 5000000;
+    for (; (int32_t)(end - now) > 0; passes++) {
+        message_ms = 20;
+        message_kind = EventMessage_Timer;
+        pass(0, 100);
+    }
+    message_kind = 0;
+    /* The first second still answers each of its 50 messages with two passes. */
+    assert(passes <= 100 + 4 * 1000 / STEADY_MS + 5);
+    rest();
+
+    /* The drifting cover gets its ticks at Apple's pace. A slow pass adds none. */
+    RV_FIELD(power, PowerController_showcase_enabled, uint8_t) = 1;
+    RV_FIELD(showcase, BitmapShowcaseView_windows, void *) = &other;
+    void *client = showcase + BitmapShowcaseView_frame_client;
+    on_showcase(client, &showcase_site);
+    pass(1, 1000);
+    on_showcase(client, &showcase_site);
+    drawn_ticks = 0;
+    end = now + 3300000;
+    while ((int32_t)(end - now) > 0) {
+        pass(1, 1000);
+        on_showcase(client, &showcase_site);
+    }
+    assert(drawn_ticks >= 90 && drawn_ticks <= 104);
+    assert(pass(1, 1000) == SHOWCASE_MS);
+    on_showcase(client, &showcase_site);
+    /* The loading picture turns at Apple's pace next to it. */
+    on_daisy(&other, &showcase_site);
+    on_showcase(client, &showcase_site);
+    assert(pass(1, 1000) == STEADY_MS);
+    pass(1, 150000);
+    on_showcase(client, &showcase_site);
+    drawn_ticks = 0;
+    pass(1, 1000);
+    on_showcase(client, &showcase_site);
+    assert(drawn_ticks <= 2);
+
+    /* A game keeps the full speed. */
+    message_kind = EventMessage_KeyDown;
+    message_ms = 5;
+    pass(0, 100);
+    pass(0, 100);
+    game = 1;
+    rest();
+    assert(requests & CpuSpeedRequest_Backlight);
+    puts("frame rate: ok");
+}

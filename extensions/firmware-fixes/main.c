@@ -34,6 +34,7 @@ static const struct fix *const fixes[] = {
     &copy_rows,
     &event_tables,
     &cover_paths,
+    &frame_rate,
     NULL,
 };
 
