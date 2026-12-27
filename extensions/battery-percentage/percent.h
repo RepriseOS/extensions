@@ -70,6 +70,8 @@ void battery_percent_format(int percent, int show_symbol, char out[8]);
 int battery_glyph_mask(const uint8_t *bgra, uint8_t *mask, int width, int height,
                        const uint8_t *edges, unsigned count, int *top);
 
+int battery_percent_engraved(uint32_t view_id, uint32_t background);
+
 /* Computes the baseline Y inside a `view_h`-tall box so ink of height `ink_h`
  * whose top sits `cap_above` pixels above the baseline is vertically centred. */
 int battery_percent_baseline(int view_h, int ink_h, int cap_above);

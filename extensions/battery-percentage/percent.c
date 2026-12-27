@@ -299,6 +299,11 @@ int battery_glyph_mask(const uint8_t *bgra, uint8_t *mask, int width, int height
     return last - first + 1;
 }
 
+int battery_percent_engraved(uint32_t view_id, uint32_t background)
+{
+    return view_id == RES_StatusBarWhite_Battery && luminance_argb(background) >= 128;
+}
+
 int battery_percent_baseline(int view_h, int ink_h, int cap_above)
 {
     if (ink_h <= 0 || cap_above <= 0)
