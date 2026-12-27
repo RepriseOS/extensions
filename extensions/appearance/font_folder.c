@@ -564,6 +564,14 @@ void font_folder_opened(const struct rv_context *ctx)
     listing = 1;
 }
 
+void font_folder_restart(void)
+{
+    int open = listing && !going;
+    font_folder_drop();
+    if (open)
+        font_folder_opened(NULL);
+}
+
 void font_folder_released(const struct rv_context *ctx)
 {
     (void)ctx;

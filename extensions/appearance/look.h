@@ -60,10 +60,11 @@ enum look_pane { PANE_THEME, PANE_DARK, PANE_ACCENT, PANE_FONT };
 /* What the last switch could not do, or NULL; shown under `pane` only. */
 const char *look_problem(enum look_pane pane);
 
-/* Theme `id` ("" for Classic) in the current appearance and accent, from the
- * picker. */
+/* Theme `id` ("" for Classic) in the current appearance with its own choices,
+ * from the picker. */
 void look_select(const char *id);
 /* Theme `id`, or Classic in the `dark` or light appearance, with `accent`.
+ * A theme other than the stored one takes the accent kept for it instead.
  * A theme whose file is missing shows Classic and says so under Theme; the
  * stored id stays, so the theme returns when its file does. The file's
  * header is read on the core's reader task while the latch holds presses

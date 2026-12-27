@@ -510,6 +510,19 @@ static void list_contracts(void)
     font_folder_released(NULL);
     font_folder_opened(NULL);
     assert(!timed && !ticking && font_folder_has(FONT_FOUND));
+    /* A theme brings another chosen font: an open screen reads the folder again,
+     * a closed one drops its list. */
+    font_folder_restart();
+    assert(ticking && !font_folder_has(FONT_FOUND));
+    while (ticking)
+        fire(&ticking);
+    assert(font_folder_has(FONT_FOUND));
+    font_folder_released(NULL);
+    font_folder_restart();
+    assert(!allocations && !timed && !ticking);
+    font_folder_opened(NULL);
+    while (ticking)
+        fire(&ticking);
     font_folder_released(NULL);
     fire(&timed);
     assert(!allocations && !timed && !font_folder_has(FONT_FOUND));
