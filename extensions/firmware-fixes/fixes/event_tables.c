@@ -6,7 +6,11 @@
  * layout's. Each copy allocates every row again. A row keeps room for 32
  * actions, an action for 32 arguments and a string for 128 characters.
  *
- * This moves the rows from map to map and allocates what they hold. */
+ * This moves the rows from map to map and allocates what they hold.
+ *
+ * One press shows the same layout up to three times, and each time its tables
+ * are read again. The controller still holds the rows of the first time, so
+ * within a second of reading them this leaves them there. */
 
 #include <stddef.h>
 
@@ -73,6 +77,8 @@ struct reader {
 static void *empty;
 /* Now Playing's layout keeps its table, so its controller gets a copy. */
 static uint8_t keep_source;
+
+enum { HOLD_MICROSECONDS = 1000000 };
 
 static uint32_t read_byte(struct reader *in)
 {
@@ -197,13 +203,74 @@ static __attribute__((naked, target("arm"))) struct map *copy(struct map *to,
                      : "i"(ADDR_UIEventMap_Assign + 4));
 }
 
+/* The last layout whose rows went to a controller, and the map they are in. */
+static struct {
+    struct map *to;
+    const struct node *head;
+    uint32_t count;
+    void *layout, *screen, *instances, *instances_end;
+    uint32_t id, time;
+} held;
+
+/* The layout read last, and the one left empty because `held` has its rows. */
+static uint8_t *loaded, *skipped;
+
+static int is_held(const uint8_t *layout)
+{
+    return held.to && Clock_GetMicroseconds() - held.time < HOLD_MICROSECONDS &&
+           held.layout == layout && held.to->head == held.head &&
+           held.to->count == held.count &&
+           held.id == RV_FIELD(layout, Layout_id, uint32_t) &&
+           held.screen == RV_FIELD(layout, Layout_screen, void *) &&
+           held.instances == RV_FIELD(layout, Layout_instances, void *) &&
+           held.instances_end == RV_FIELD(layout, Layout_instances_end, void *);
+}
+
+static void on_load(uint8_t *layout, const void *next)
+{
+    skipped = NULL;
+    loaded = layout;
+    if (is_held(layout) && !((struct map *)(void *)(layout + Layout_events))->count) {
+        skipped = layout;
+        return;
+    }
+    rv_hook_next(next, (uint32_t)layout, 0, 0, 0, 0, 0);
+}
+
 /* UIEventMap_Assign. Apple empties or destroys `from` next. */
 static struct map *assign(struct map *to, struct map *from)
 {
+    uint8_t *layout = loaded;
+    if (layout && (uint8_t *)from != layout + Layout_events)
+        layout = NULL;
+    if (layout && skipped == layout) {
+        if (to == held.to && !keep_source && is_held(layout)) {
+            loaded = skipped = NULL;
+            return to;
+        }
+        /* Another controller shows the layout, so it needs the rows after all. */
+        held.to = NULL;
+        layout[Layout_events_loaded] = 0;
+        ((void *(*)(void *))ADDR_UI_GetLayoutEventTable)(layout);
+    }
+    loaded = skipped = NULL;
+    if (to == held.to || from == held.to)
+        held.to = NULL;
     if (keep_source)
         return copy(to, from);
     if (to != from)
         swap(to, from);
+    if (layout && to->count) {
+        held.to = to;
+        held.head = to->head;
+        held.count = to->count;
+        held.time = Clock_GetMicroseconds();
+        held.layout = layout;
+        held.id = RV_FIELD(layout, Layout_id, uint32_t);
+        held.screen = RV_FIELD(layout, Layout_screen, void *);
+        held.instances = RV_FIELD(layout, Layout_instances, void *);
+        held.instances_end = RV_FIELD(layout, Layout_instances_end, void *);
+    }
     return to;
 }
 
@@ -221,6 +288,7 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_POINTER(RV_SITE_UIEventMap_ReadStream_entry, read_stream),
     RV_HOOK_POINTER(RV_SITE_UIEventMap_Merge_entry, merge),
     RV_HOOK_POINTER(RV_SITE_UIEventMap_Assign_entry, assign),
+    RV_HOOK_FILTER(RV_SITE_UI_LoadLayoutEvents_call, on_load),
 };
 
 const struct fix event_tables = FIX(hooks);
