@@ -8,12 +8,13 @@ repository = "https://github.com/RepriseOS/extensions"
 api = "3.0"
 stability = "beta"
 category = "system"
-capabilities = ["colors", "raw-sites"]
+capabilities = ["background", "colors", "raw-sites"]
 content = ["Themes", "Fonts"]
 
 [[module]]
 name = "main"
 trigger = "always"
+events = ["minute"]
 
 [[module]]
 name = "switch"

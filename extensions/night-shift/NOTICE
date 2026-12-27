@@ -9,6 +9,8 @@ lgreitis (Maintainer)
 paviro (Maintainer)
 kayboll
 
+The schedule check after every wake follows work by Matteo Sandrin (extensions#119) and an idea by Jonyboy08 (extensions#91).
+
 Cupertino Icons by Vladimir Kharlampidi. Source: github.com/flutter/packages, CupertinoIcons.ttf. Used for the Settings icon. MIT.
 
 The licence texts are in the LICENSE file.
