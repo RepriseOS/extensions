@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-main_SOURCES := main.c look.c style.c render.c catalog.c crc.c tint.c selection_bar.c \
+main_SOURCES := main.c look.c choices.c style.c render.c catalog.c crc.c tint.c selection_bar.c \
     menu_covers.c menu_layout.c list_rows.c playback_bar.c glass_views.c glass_lists.c \
     flat_cover.c \
     cover_background.c latch.c theme.c theme_picker.c assets.c dark_mode.c fonts.c \

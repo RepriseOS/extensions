@@ -6,9 +6,9 @@
  * a theme file's or Classic's from the `classic` asset: its art streamed into
  * the resident bitmaps, plus the colour roles the draw hooks map the stock
  * screens to; the core's canvases follow through ui_set_colors. The settings
- * hold the theme id, Dark Mode and the accent; whatever cannot be put on the
- * screen is written back as what is. While Dark Mode is on Auto, a minute timer
- * reads the schedule and it follows.
+ * hold the theme id, Dark Mode and the choices of that theme (choices.h);
+ * whatever cannot be put on the screen is written back as what is. While Dark
+ * Mode is on Auto, a minute timer reads the schedule and it follows.
  *
  * This module is always loaded: the bitmap catalog, colour roles, draw hooks
  * (bound only while the look is not stock light; the cover and menu cover
@@ -19,6 +19,7 @@
 
 #include "../shared/legacy.h"
 #include "catalog.h"
+#include "choices.h"
 #include "cover_corners.h"
 #include "crc.h"
 #include "dark_mode.h"
@@ -157,7 +158,7 @@ static void setting_changed(uint16_t key)
         }
         first_load = 0;
     }
-    if (key == KEY_FONT)
+    if (key == KEY_FONT && !look_busy())
         fonts_chosen();
     if (key == RV_SETTING_KEY_ALL || key == KEY_DARK)
         dark_mode_set(rv_setting_get_int(self, KEY_DARK));
@@ -171,13 +172,7 @@ static void setting_changed(uint16_t key)
         /* At load, and after Reset All Settings emptied the store. */
         if (!rv_setting_get_int(self, KEY_AVAILABLE) && !look_theming_off())
             rv_setting_set_int(self, KEY_AVAILABLE, 1);
-        list_rows_set(rv_setting_get_int(self, KEY_SELECTION_BAR));
-        playback_bar_set(rv_setting_get_int(self, KEY_SELECTION_BAR));
-        menu_layout_set(rv_setting_get_int(self, KEY_MENU_LAYOUT));
-        menu_covers_set(rv_setting_get_int(self, KEY_MENU_COVERS));
-        cover_corners_set(rv_setting_get_int(self, KEY_COVER_CORNERS));
-        flat_cover_set(rv_setting_get_int(self, KEY_NOW_PLAYING_COVER));
-        glass_choose(rv_setting_get_int(self, KEY_GLASS));
+        choices_apply();
         memset(id, 0, sizeof id);
         rv_setting_read(self, KEY_THEME, id, sizeof id - 1);
         if (!on_screen(id, dark, accent))
@@ -197,23 +192,12 @@ static void setting_changed(uint16_t key)
         look_accent(accent);
         break;
     case KEY_SELECTION_BAR:
-        list_rows_set(rv_setting_get_int(self, KEY_SELECTION_BAR));
-        playback_bar_set(rv_setting_get_int(self, KEY_SELECTION_BAR));
-        break;
-    case KEY_MENU_LAYOUT:
-        menu_layout_set(rv_setting_get_int(self, KEY_MENU_LAYOUT));
-        break;
-    case KEY_MENU_COVERS:
-        menu_covers_set(rv_setting_get_int(self, KEY_MENU_COVERS));
-        break;
-    case KEY_NOW_PLAYING_COVER:
-        flat_cover_set(rv_setting_get_int(self, KEY_NOW_PLAYING_COVER));
-        break;
-    case KEY_COVER_CORNERS:
-        cover_corners_set(rv_setting_get_int(self, KEY_COVER_CORNERS));
-        break;
     case KEY_GLASS:
-        glass_choose(rv_setting_get_int(self, KEY_GLASS));
+    case KEY_MENU_LAYOUT:
+    case KEY_MENU_COVERS:
+    case KEY_NOW_PLAYING_COVER:
+    case KEY_COVER_CORNERS:
+        choices_apply();
         break;
     case KEY_FONT:
         look_font();

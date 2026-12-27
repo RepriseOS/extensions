@@ -154,6 +154,10 @@ From Classic light's black text, `dim` and `paragraph` are the greys of Apple's 
 
 A role the theme sets keeps that colour. The zero line of an editor's plot is halfway between `separator` and `dim`.
 
+### The listener's choices
+
+The iPod keeps the choices in Settings > Appearance for each theme. A listener who chooses your theme for the first time sees it as you made it. A choice made in another theme does not change yours. Dark Mode applies to every theme.
+
 ### Menu Covers
 
 `menu_covers_default`, directly in `[light]` or `[dark]`, sets whether the Main and Music menus show the highlighted row's cover until the listener changes Menu Covers. The default is `true`. Full-width menus show no covers.

@@ -48,5 +48,7 @@ void font_folder_opened(const struct rv_context *ctx);
 void font_folder_closed(const struct rv_context *ctx);
 /* The list goes now: the files may have changed. */
 void font_folder_drop(void);
+/* Another font of the folder is the chosen one: an open screen lists them anew. */
+void font_folder_restart(void);
 
 #endif

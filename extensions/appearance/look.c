@@ -4,6 +4,7 @@
 #include "ext.h"
 #include "osos-2.0.5.h"
 #include "assets.h"
+#include "choices.h"
 #include "cover_background.h"
 #include "cover_corners.h"
 #include "dark_mode.h"
@@ -29,7 +30,8 @@ static rv_text_id problem;  /* what the last switch could not do; 0 for nothing 
 static enum look_pane problem_at; /* the pane that shows it */
 static int font_failed;           /* the last font change; the Font pane says so */
 static int
-    standing_in; /* Classic is on screen for a stored theme whose file is missing */
+    standing_in;     /* Classic is on screen for a stored theme whose file is missing */
+static int stood_in; /* it was before the switch that runs */
 
 /* The canvas roles handed to the core. */
 static rv_color canvas_roles[RV_COLOR_ROLE_COUNT];
@@ -130,20 +132,43 @@ static uint32_t theme_setting(char id[RVT_ID_BYTES])
     return rv_setting_read(self, KEY_THEME, id, RVT_ID_BYTES - 1);
 }
 
+/* The choices from before a switch that waited: presses while it waits are not
+ * the old theme's. NULL without one. */
+static const struct choices *before;
+/* After a failed switch the setting keeps an accent the screen does not show: the
+ * theme's own, unless the listener was changing it. */
+static int accent_differs;
+
+/* Stores the theme on the screen; the settings take its choices. 1 when it is
+ * another one. */
+static int theme_write_back(void)
+{
+    char id[RVT_ID_BYTES];
+    struct choices now;
+    theme_setting(id);
+    if (standing_in || !memcmp(id, look_state.active.id, RVT_ID_BYTES))
+        return 0;
+    if (!before)
+        choices_read(&now);
+    busy = 1;
+    rv_setting_write(self, KEY_THEME, RV_SETTING_TYPE_STRING, look_state.active.id,
+                     (uint32_t)strlen(look_state.active.id));
+    choices_swap(id, before ? before : &now, look_state.active.id);
+    busy = 0;
+    return 1;
+}
+
 /* Writes the settings to say what is on the screen; `asked` is the appearance
  * the action wanted. Auto stays while the screen shows what it asked for. */
 static void settings_write_back(int asked)
 {
-    char id[RVT_ID_BYTES];
+    theme_write_back();
     int32_t stored = rv_setting_get_int(self, KEY_DARK);
     busy = 1;
-    theme_setting(id);
-    if (!standing_in && memcmp(id, look_state.active.id, RVT_ID_BYTES))
-        rv_setting_write(self, KEY_THEME, RV_SETTING_TYPE_STRING, look_state.active.id,
-                         (uint32_t)strlen(look_state.active.id));
     if ((stored == DARK_AUTO ? asked : stored == DARK_ON) != look_state.active.dark)
         rv_setting_set_int(self, KEY_DARK, look_state.active.dark ? DARK_ON : DARK_OFF);
-    if ((unsigned)rv_setting_get_int(self, KEY_ACCENT) != look_state.active.accent)
+    if (!accent_differs &&
+        (unsigned)rv_setting_get_int(self, KEY_ACCENT) != look_state.active.accent)
         rv_setting_set_int(self, KEY_ACCENT, (int32_t)look_state.active.accent);
     busy = 0;
 }
@@ -220,7 +245,16 @@ static void finish(enum switch_result result, int asked, int accent,
         rv_setting_set_int(self, KEY_AVAILABLE, 0);
         busy = 0;
     }
-    if (!accent && font_due())
+    /* Nothing changed: Classic still stands in for the stored theme. */
+    if (result == SWITCH_LOAD_FAILED && !accent)
+        standing_in |= stood_in;
+    /* Before the font, which is the theme's choice. */
+    int other = theme_write_back();
+    if (other && result != SWITCH_OK)
+        accent_differs = 1;
+    if ((unsigned)rv_setting_get_int(self, KEY_ACCENT) == look_state.active.accent)
+        accent_differs = 0;
+    if ((!accent || other) && font_due())
         font_switch();
     switcher_unload();
     settings_write_back(asked);
@@ -275,11 +309,20 @@ static void switch_run(const char *id, int dark, unsigned accent, enum look_pane
                 /* The theme's one appearance is on the screen already: only
                  * the settings have to say so. */
                 rv_file_close(self, file);
+                accent_differs = 0;
                 finish(SWITCH_OK, asked, 0, pane);
                 return;
             }
             dark = look.dark;
         }
+    }
+    /* Another theme than the stored one comes with its own accent. A switch that
+     * waited for its header finds the disk running for the record. */
+    if (!standing_in) {
+        char own[RVT_ID_BYTES];
+        theme_setting(own);
+        if (memcmp(own, look.id, RVT_ID_BYTES))
+            accent = choices_accent(look.id);
     }
     look.dark = dark;
     look.accent = accent;
@@ -298,6 +341,7 @@ static void switch_run(const char *id, int dark, unsigned accent, enum look_pane
     }
     if (file)
         rv_file_close(self, file);
+    accent_differs = result != SWITCH_OK && pane != PANE_ACCENT;
     finish(result, asked, 0, at);
 }
 
@@ -311,6 +355,7 @@ struct waiting {
     unsigned accent;
     enum look_pane pane;
     enum follow_cause cause; /* for look_follow once the switch is done */
+    struct choices choices;  /* as they were before it */
     uint8_t header[RVT_HEADER_MAX_BYTES];
 };
 static struct waiting *waiting;
@@ -320,12 +365,14 @@ static void header_in(void *arg, int result, uint32_t got)
     struct waiting *w = arg;
     enum follow_cause cause = w->cause;
     waiting = NULL;
+    before = &w->choices;
     if (result == RV_OK && got == RVT_HEADER_MAX_BYTES) {
         switch_run(w->id, w->dark, w->accent, w->pane, w->file, w->header);
     } else {
         rv_file_close(self, w->file);
         switch_run(w->id, w->dark, w->accent, w->pane, NULL, NULL);
     }
+    before = NULL;
     rv_free(self, w);
     look_follow(cause);
 }
@@ -335,6 +382,10 @@ void look_follow(enum follow_cause cause)
     if (waiting) {
         if (cause < waiting->cause)
             waiting->cause = cause;
+        if (cause == FOLLOW_LOAD) { /* Reset All Settings emptied them */
+            choices_read(&waiting->choices);
+            waiting->accent = (unsigned)rv_setting_get_int(self, KEY_ACCENT);
+        }
         return;
     }
     menu_layout_follow();
@@ -364,6 +415,7 @@ static int switch_wait(const char *id, int dark, unsigned accent, enum look_pane
         w->accent = accent;
         w->pane = pane;
         w->cause = FOLLOW_SCHEDULE;
+        choices_read(&w->choices);
         waiting = w;
         if (rv_file_read_async(self, w->file, w->header, RVT_HEADER_MAX_BYTES,
                                header_in, w) == RV_OK)
@@ -386,6 +438,7 @@ static void look_begin(const char *id, int dark, unsigned accent, enum look_pane
         return;
     }
     problem = 0;
+    stood_in = standing_in;
     standing_in = 0;
     if (!wait || !switch_wait(id, dark, accent, pane))
         switch_run(id, dark, accent, pane, NULL, NULL);
@@ -431,6 +484,7 @@ void look_accent(unsigned accent)
         return;
     }
     problem = 0;
+    accent_differs = 0;
     if (!(switcher = switcher_load())) {
         problem = RV_TEXT(problem, not_enough_memory);
         finish(SWITCH_LOAD_FAILED, asked, 1, PANE_ACCENT);
