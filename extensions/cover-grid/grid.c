@@ -43,11 +43,16 @@ enum {
     RISE_TICK_MS = 30,
     RISE_STEPS = 3,
     IDLE_MS = 2000,
-    /* After the session starts or the grid scrolls, cells still showing the
-     * placeholder are checked this often, this many times, for a cover the
-     * session holds without having reported it. */
+    /* After the session starts or the grid scrolls, cells showing the
+     * placeholder are checked this often, this many times, and once a second
+     * from then on: the session reports only one album of those that share a
+     * cover. */
     POLL_MS = 100,
     POLL_TICKS = 30,
+    /* The session can skip albums inside its window when the centre moves
+     * fast, and loads them once it is centred again. Covers that make no
+     * progress for this many checks get that. */
+    STALL_TICKS = 5,
 };
 
 #define CAPTION_INK 0xffffffffu /* the status bar's title on its black art */
@@ -65,14 +70,21 @@ static struct {
     struct grid_link *link;
     void *reference; /* retained by this grid until its final draw and close */
     struct cover_slot *cache;
+    /* The caption's background: the bar's art over the background colour, as
+     * RGB565 rows of the canvas's width. Apple takes 11 ms to draw the art, an
+     * Indexed8 bitmap with alpha. */
+    uint16_t *bar;
+    uint32_t bar_sum;        /* checksum of the art in `bar` */
+    rv_color bar_background; /* the colour under that art */
     void *session; /* Cover Flow's artwork session: its worker reads covers from disk */
     uint32_t clock;
     rv_color hairline; /* the text colour baked into the cache */
     int width, height; /* the canvas, and the covers' area above the caption */
     int shown_height;  /* the covers' area while a card pushes the caption out */
-    uint16_t late;     /* visible cells whose cover loaded beyond a draw's budget */
-    uint16_t waiting; /* visible cells drawn with the placeholder for want of a cover */
-    uint8_t placeholder_ready, poll_ticks;
+    uint16_t late;     /* visible cells to redraw as a whole after this draw */
+    uint16_t empty; /* visible cells with the placeholder on screen, in part or whole */
+    uint16_t missing; /* those the session had no cover for at the last check */
+    uint8_t placeholder_ready, poll_ticks, stall_ticks;
     uint8_t covered; /* another screen is above the grid */
     uint8_t pressed; /* Select went down on the grid */
     struct rv_timer *start_timer, *late_timer, *scrollbar_timer, *marquee_timer,
@@ -133,20 +145,19 @@ static void invalidate_cover(int index, int lifted)
 /* Artwork session */
 
 static void late_fired(void *arg);
-static void poll_start(void);
+static void poll_tick(void *arg);
 
 /* The session reports each cover its worker finishes through slot 2 of this
  * listener's vtable, on the UI task; the other slots are never called. The
- * redraw waits for the late-cell timer, which gathers the covers of a turn. */
+ * index is the first album with that cover, so every empty cell is checked.
+ * The check waits for the late-cell timer, which gathers the covers of a
+ * turn. */
 static void cover_loaded(void *listener, void *item, int index)
 {
     (void)listener;
     (void)item;
-    int cell = index - grid.link->top * GRID_COLUMNS;
-    if (cell < 0 || cell >= GRID_VISIBLE_COVERS)
-        return;
-    grid.late |= (uint16_t)(1u << cell);
-    if (!grid.late_timer && !grid.covered)
+    (void)index;
+    if (grid.empty && !grid.late_timer && !grid.covered)
         grid.late_timer = rv_timer_start(self, 1, late_fired, NULL);
 }
 
@@ -170,7 +181,7 @@ static void start_session(void *arg)
     ArtworkSession_BindQuery(grid.session);
     ArtworkSession_Center(grid.session, 1, grid.link->top * GRID_COLUMNS);
     ArtworkSession_Start(grid.session);
-    poll_start();
+    grid.poll_ticks = POLL_TICKS;
     rv_ui_invalidate(self, NULL);
 }
 
@@ -231,9 +242,11 @@ int grid_copy_cover(int index, uint8_t *out, int placeholder)
 static void release_cache(void)
 {
     rv_free(self, grid.cache);
+    rv_free(self, grid.bar);
     grid.cache = NULL;
+    grid.bar = NULL;
     grid.late = 0;
-    grid.waiting = 0;
+    grid.empty = 0;
 }
 
 static void empty_cache(void)
@@ -330,44 +343,66 @@ static struct cover_slot *cover(int index, int *budget, int *late)
 
 /* Timers */
 
-/* Covers loaded beyond a draw's budget, and covers the session reported,
- * are redrawn from here, outside any frame. */
+/* Redraws the cells in `late`, and the empty ones whose cover the session
+ * holds. Those count as filled from here on: a card may hide them from the
+ * draw, and closing it redraws the grid. Returns the empty ones it lacks. */
+static uint16_t refresh(uint16_t late)
+{
+    uint16_t missing = 0;
+    for (int cell = 0; cell < GRID_VISIBLE_COVERS; cell++) {
+        int index = grid.link->top * GRID_COLUMNS + cell;
+        uint16_t bit = (uint16_t)(1u << cell);
+        int loaded = (grid.empty & bit) && session_cover(index);
+        if (loaded)
+            grid.empty &= (uint16_t)~bit;
+        if (loaded || (late & bit))
+            invalidate_cover(index, index == grid.link->selected);
+        if (grid.empty & bit)
+            missing |= bit;
+    }
+    return missing;
+}
+
+static void poll_start(void)
+{
+    if (grid.empty && grid.session && grid.poll_ticks && !grid.poll_timer &&
+        !grid.covered)
+        grid.poll_timer = rv_timer_repeat(self, POLL_MS, poll_tick, NULL);
+}
+
+/* Checks the empty cells. Progress starts the checks over, so a cover that
+ * cannot load ends them and lets the disk rest. */
+static void check_empty(void)
+{
+    uint16_t missing = refresh(0);
+    if (missing != grid.missing) {
+        grid.missing = missing;
+        grid.stall_ticks = 0;
+        grid.poll_ticks = POLL_TICKS;
+        poll_start();
+    } else if (missing && grid.session && grid.poll_ticks &&
+               ++grid.stall_ticks >= STALL_TICKS) {
+        grid.stall_ticks = 0;
+        ArtworkSession_Center(grid.session, 1, grid.link->top * GRID_COLUMNS);
+    }
+}
+
+/* Runs outside any frame. */
 static void late_fired(void *arg)
 {
     (void)arg;
     grid.late_timer = NULL;
     uint16_t late = grid.late;
     grid.late = 0;
-    for (int cell = 0; late; cell++, late >>= 1)
-        if (late & 1) {
-            int index = grid.link->top * GRID_COLUMNS + cell;
-            invalidate_cover(index, index == grid.link->selected);
-        }
+    refresh(late);
 }
 
-/* The session reports covers its worker reads from disk; cells still on the
- * placeholder are checked for a while after a start or a scroll in case a
- * cover turned up without a report. */
 static void poll_tick(void *arg)
 {
     (void)arg;
-    uint16_t waiting = grid.waiting;
-    for (int cell = 0; waiting; cell++, waiting >>= 1) {
-        int index = grid.link->top * GRID_COLUMNS + cell;
-        if ((waiting & 1) && session_cover(index)) {
-            grid.waiting &= (uint16_t)~(1u << cell);
-            invalidate_cover(index, index == grid.link->selected);
-        }
-    }
-    if (!grid.waiting || !--grid.poll_ticks)
+    check_empty();
+    if (!grid.empty || !--grid.poll_ticks)
         rv_timer_stop(self, &grid.poll_timer);
-}
-
-static void poll_start(void)
-{
-    grid.poll_ticks = POLL_TICKS;
-    if (!grid.poll_timer)
-        grid.poll_timer = rv_timer_repeat(self, POLL_MS, poll_tick, NULL);
 }
 
 static uint32_t grid_scrollbar_alpha(void)
@@ -488,6 +523,22 @@ static void draw_gaps(const struct rv_rect *clip, rv_color background)
     }
 }
 
+/* Records what a draw left in a cell whose picture is the rectangle. A draw
+ * may paint only part of a cell, as the scrollbar's and a neighbour's do; a
+ * cover that arrives in such a draw leaves the placeholder around that part,
+ * so the whole cell is drawn once more. */
+static void cell_drawn(int index, const struct rv_rect *clip, int x, int y, int width,
+                       int height, int loaded)
+{
+    uint16_t bit = (uint16_t)(1u << (index - grid.link->top * GRID_COLUMNS));
+    if (!loaded && artwork_of(index))
+        grid.empty |= bit;
+    else if (rect_inside(clip, x, y, width, height))
+        grid.empty &= (uint16_t)~bit;
+    else if (grid.empty & bit)
+        grid.late |= bit;
+}
+
 /* The selected cover, lifted over its neighbours: its shadow, its edge in the
  * selection colour, then its art box-filtered strip by strip from the
  * session's 128 px cover or Cover Flow's placeholder. */
@@ -503,6 +554,8 @@ static void draw_lifted(const struct rv_rect *clip, int x, int y, rv_color tile)
           rv_gfx_color(RV_COLOR_ROLE_HIGHLIGHT));
     uint32_t row_bytes = SCALE_SOURCE * 2;
     const uint8_t *source = session_cover(grid.link->selected);
+    cell_drawn(grid.link->selected, clip, x, y, GRID_LIFT_SIZE, GRID_LIFT_SIZE,
+               source != NULL);
     if (!source)
         source = placeholder_source(&row_bytes);
     if (!source) {
@@ -541,6 +594,43 @@ static void draw_scrollbar(const struct rv_rect *clip, int albums)
         scrollbar_thumb(clip, grid.width, y0, y1, (uint8_t)alpha);
 }
 
+/* The caption's background, composited when the art or the colour under it
+ * changed. A theme switch rewrites the art at the same address, so a checksum
+ * identifies it. An Indexed8 BMap's payload is a colour count, that many 0xAARRGGBB
+ * colours, then rows of indices. NULL for any other art. */
+static const uint16_t *caption_bar(const uint8_t *art, rv_color background)
+{
+    if (*(const uint16_t *)(art + BMap_format) != BMapFormat_Indexed8)
+        return NULL;
+    uint32_t stride = *(const uint16_t *)(art + BMap_stride);
+    uint32_t payload = *(const uint32_t *)(art + BMap_payload_bytes);
+    uint32_t colors = payload >= 4 ? *(const uint32_t *)(art + BMap_payload) : 0;
+    if (!colors || colors > 256 || bmap_height(art) < GRID_CAPTION ||
+        bmap_width(art) < grid.width || stride < (uint32_t)grid.width ||
+        payload < 4 + 4 * colors + stride * GRID_CAPTION)
+        return NULL;
+    const uint32_t *words = (const uint32_t *)(art + BMap_payload);
+    uint32_t sum = 0;
+    for (uint32_t i = 0; i < (4 + 4 * colors + stride * GRID_CAPTION) / 4; i++)
+        sum = (sum ^ words[i]) * 16777619u;
+    if (grid.bar && grid.bar_sum == sum && grid.bar_background == background)
+        return grid.bar;
+    if (!grid.bar &&
+        !(grid.bar = rv_alloc(self, (uint32_t)grid.width * GRID_CAPTION * 2)))
+        return NULL;
+    const uint32_t *palette = (const uint32_t *)(art + BMap_payload + 4);
+    const uint8_t *indices = (const uint8_t *)(palette + colors);
+    uint16_t under = blend565(0, background, 255), *out = grid.bar;
+    for (int y = 0; y < GRID_CAPTION; y++, indices += stride)
+        for (int x = 0; x < grid.width; x++) {
+            uint32_t color = indices[x] < colors ? palette[indices[x]] : 0;
+            *out++ = blend565(under, color & 0xffffff, color >> 24);
+        }
+    grid.bar_sum = sum;
+    grid.bar_background = background;
+    return grid.bar;
+}
+
 /* The status bar's art with the caption on it, centred when it fits. */
 static void draw_caption(const struct rv_rect *clip, rv_color background)
 {
@@ -555,12 +645,21 @@ static void draw_caption(const struct rv_rect *clip, rv_color background)
         y += low;
     }
     /* The bar's art is translucent at its edges, as it is over the Now Playing
-     * background, so the strip is painted before it or the covers show
-     * through. */
-    fill(0, y, width, GRID_CAPTION, background);
-    const uint8_t *bar = stock_bitmap(RES_StatusBarBlack_Background_Image);
-    if (bar)
-        rv_gfx_bmap_rows(0, y, bar, GRID_CAPTION, 0);
+     * background, so it lies over the background or the covers show through. */
+    const uint8_t *art = stock_bitmap(RES_StatusBarBlack_Background_Image);
+    const uint16_t *bar = art ? caption_bar(art, background) : NULL;
+    if (bar) {
+        int most = STRIP_PIXELS / width;
+        for (int first = 0; first < GRID_CAPTION; first += most) {
+            int rows = GRID_CAPTION - first < most ? GRID_CAPTION - first : most;
+            strip_fill(strip(width, rows), bar + first * width, width * rows, 256);
+            strip_draw(0, y + first, rows);
+        }
+    } else {
+        fill(0, y, width, GRID_CAPTION, background);
+        if (art)
+            rv_gfx_bmap_rows(0, y, art, GRID_CAPTION, 0);
+    }
     if (!grid.caption[0])
         return;
     if (grid.caption_width < 0)
@@ -600,7 +699,6 @@ static void draw_covers(const struct rv_rect *clip, rv_color background, rv_colo
     draw_gaps(clip, background);
     int albums = count(), budget = SCALES_PER_DRAW;
     int lifted_x = -1, lifted_y = 0;
-    uint16_t late = 0;
     for (int row = 0; row < GRID_VISIBLE_ROWS; row++) {
         int y = GRID_MARGIN + row * GRID_PITCH;
         int below = grid.shown_height - y;
@@ -623,14 +721,12 @@ static void draw_covers(const struct rv_rect *clip, rv_color background, rv_colo
                 continue;
             }
             int pending = 0;
-            uint16_t bit = (uint16_t)(1u << (row * GRID_COLUMNS + column));
             struct cover_slot *slot = cover(index, &budget, &pending);
             if (pending)
-                late |= bit;
-            if (slot || pending || !artwork_of(index))
-                grid.waiting &= (uint16_t)~bit;
-            else
-                grid.waiting |= bit;
+                grid.late |= (uint16_t)(1u << (row * GRID_COLUMNS + column));
+            /* No memory for the cache: the cell is a plain tile until a draw
+             * gets the memory. */
+            cell_drawn(index, clip, x, y, GRID_COVER, side, slot || !grid.cache);
             if (!slot)
                 slot = placeholder();
             if (slot)
@@ -641,7 +737,6 @@ static void draw_covers(const struct rv_rect *clip, rv_color background, rv_colo
     }
     if (lifted_x >= 0)
         draw_lifted(clip, lifted_x, lifted_y, tile);
-    grid.late |= late;
 }
 
 static void draw(const struct rv_context *ctx, int width, int height)
@@ -658,8 +753,12 @@ static void draw(const struct rv_context *ctx, int width, int height)
         empty_cache();
     grid.hairline = text;
     if (!grid.cache && !grid.covered &&
-        (grid.cache = rv_alloc(self, (CACHE_SLOTS + 1) * sizeof *grid.cache)))
+        (grid.cache = rv_alloc(self, (CACHE_SLOTS + 1) * sizeof *grid.cache))) {
         empty_cache();
+        /* An earlier draw without the memory left plain tiles outside the clip. */
+        if (!rect_inside(clip, 0, 0, width, grid.shown_height))
+            grid.late = (1u << GRID_VISIBLE_COVERS) - 1;
+    }
 
     card_prepare(clip);
     background = card_dimmed(background);
@@ -671,6 +770,7 @@ static void draw(const struct rv_context *ctx, int width, int height)
     draw_caption(clip, rv_gfx_color(RV_COLOR_ROLE_BACKGROUND));
     if (grid.late && !grid.late_timer && !grid.covered)
         grid.late_timer = rv_timer_start(self, 1, late_fired, NULL);
+    poll_start();
 
     /* Paint placeholders before starting the artwork worker. A departing
      * canvas can draw once more with its controller already cleared. */
@@ -752,20 +852,24 @@ static int input(const struct rv_context *ctx, const struct rv_input *in)
         int albums = count();
         if (!albums)
             return 1;
-        int next = rv_canvas_step(link->selected, in->delta, albums - 1);
+        int next = rv_clamp(link->selected + in->delta, 0, albums - 1);
         if (next == link->selected)
             return 1;
         int previous = link->selected;
         link->selected = next;
         int top = grid_top_row(link->top, next);
         if (top != link->top) {
+            /* An absolute centre reorders what the worker loads. Relative
+             * steps leave it on covers the grid has passed. */
             if (grid.session)
-                ArtworkSession_Center(grid.session, 0,
-                                      (top - link->top) * GRID_COLUMNS);
+                ArtworkSession_Center(grid.session, 1, top * GRID_COLUMNS);
             link->top = top;
-            grid.waiting = 0;
+            grid.empty = 0;
+            grid.late = 0;
+            grid.missing = 0;
+            grid.stall_ticks = 0;
+            grid.poll_ticks = POLL_TICKS;
             scrollbar_show();
-            poll_start();
             rv_ui_invalidate(self, NULL);
         } else {
             /* Only the two lifted areas change. */
@@ -844,8 +948,7 @@ static void uncovered(const struct rv_context *ctx)
     grid.covered = 0;
     card_uncovered();
     rv_timer_stop(self, &grid.idle_timer);
-    if (grid.session)
-        poll_start();
+    grid.poll_ticks = POLL_TICKS;
     rv_ui_invalidate(self, NULL);
 }
 
@@ -885,6 +988,7 @@ static void tick(const struct rv_context *ctx, uint32_t elapsed_ms)
     (void)ctx;
     (void)elapsed_ms;
     card_tick();
+    check_empty();
 }
 
 static const struct rv_screen screens[] = {
