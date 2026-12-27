@@ -24,6 +24,7 @@ Fixes bugs and slowdowns that Apple's firmware has on its own. Each fix is a fil
 | Menu lists | Scrolling and opening menus takes fewer CPU instructions. |
 | Opening menus | Menus open and close with fewer CPU instructions. The lists of what their buttons and rows do take less memory. |
 | Menu slides | Sliding menus copy their pictures with fewer CPU instructions. They look the same. |
+| Music playback | Music plays with fewer CPU instructions. It sounds the same. |
 | Cover files | Lists with covers open faster in large libraries. The stock firmware looks up the picture file on the disk again for every cover. |
 | Font search | Text finds its font with fewer CPU instructions. The stock firmware compares the names of all loaded fonts each time. |
 | Filled areas | Wide areas in one colour fill with fewer CPU instructions. |
