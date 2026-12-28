@@ -17,7 +17,8 @@ engine := $(addprefix engine/games/arcade/,\
     music_clock.c cells_arm.S draw_arm.S links_arm.S present_arm.S) \
     $(addprefix engine/audio/,beat_hops.c beat_track.c beat_analyse.c spectrum_meter.c) \
     engine/fixedpoint/fixedpoint.c
-SOURCES := shell.c menus.c store.c music.c beat.c player.c string.c switch.S $(engine)
+SOURCES := shell.c menus.c store.c music.c beat.c colours.c player.c string.c switch.S \
+    ../../shared/cover_color.c $(engine)
 # ROCKBOX turns the engine's ARM assembly on.
 EXTRA_CFLAGS := -O2 -std=gnu11 -DROCKBOX -Ilibc -Iplayer -Iengine -Iengine/fixedpoint
 include $(SDK)/eapp.mk

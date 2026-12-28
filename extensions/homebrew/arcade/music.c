@@ -483,6 +483,7 @@ const struct arcade_tracks cart_tracks = {
     .queued = on_queued,
     .queue_at = on_queue_at,
     .enqueue = on_enqueue,
+    .colours = music_colours,
     .walked = on_walked,
     .volume = on_volume,
 };
@@ -526,6 +527,15 @@ void music_end(void)
     }
     owned = held = seek_waits = 0;
     wanted = -1;
+}
+
+uint64_t music_track_id(void)
+{
+    struct eapp_media_track *track =
+        owned ? open_track(wanted) : eapp_music_track_open(eapp_music_track_index());
+    const uint64_t id = track ? eapp_media_track_id(track) : 0;
+    eapp_media_track_close(track);
+    return id;
 }
 
 uint32_t music_track_key(void)

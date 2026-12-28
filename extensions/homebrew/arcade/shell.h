@@ -48,9 +48,14 @@ void music_hold(int hold);
 void music_end(void);
 /* Another number for another track. */
 uint32_t music_track_key(void);
+/* The persistent id of the playing track, 0 for none. */
+uint64_t music_track_id(void);
 int music_playing(void *ctx);
 void music_control(void *ctx, int what);
 extern const struct arcade_tracks cart_tracks;
+
+/* colours.c: arcade_tracks.colours. */
+int music_colours(void *ctx, uint32_t out[3]);
 
 /* menus.c */
 enum outcome { PLAYING, RESTART, QUIT, FAILED };
