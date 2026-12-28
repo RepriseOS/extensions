@@ -20,7 +20,7 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(
-    0, str(Path(os.environ.get("SDK", ROOT.parent / "osos-lab/rvx-sdk")).resolve())
+    0, str(Path(os.environ.get("SDK", ROOT.parent / "repriseos/rvx-sdk")).resolve())
 )
 import catalog_package
 import catalog_v2

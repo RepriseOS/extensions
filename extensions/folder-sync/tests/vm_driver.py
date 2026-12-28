@@ -17,7 +17,7 @@ import screen  # noqa: E402
 from disk_layout import find_volume  # noqa: E402
 
 DATABASE = "::/iPod_Control/iTunes/iTunesDB"
-FIRMWARE = Path(os.getenv("FOLDER_SYNC_FIRMWARE", WORKSPACE / "osos-lab/build/reprise.bin")).resolve()
+FIRMWARE = Path(os.getenv("FOLDER_SYNC_FIRMWARE", WORKSPACE / "repriseos/build/reprise.bin")).resolve()
 
 
 def clone(source, target):
