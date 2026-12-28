@@ -802,6 +802,35 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
         rv_gfx_text(LEFT, y, RV_FONT_TITLE, PROBLEM, why);
 }
 
+/* The state the last switch of the open page asked for. The core saves after the
+ * switch moved and puts it back when that fails, so a timer looks for a while. */
+enum { SAVE_CHECK_MS = 500, SAVE_CHECKS = 20 };
+static int asked_startup;
+static struct rv_timer *save_timer;
+static uint32_t save_checks;
+
+/* Reports a switch the core put back, once, and closes the restart question. */
+static int save_failed(void)
+{
+    if (page >= listed_count || startup_switch(core_index[page]) == asked_startup)
+        return 0;
+    asked_startup = startup_switch(core_index[page]);
+    rv_timer_cancel(self, &save_timer);
+    rv_ui_invalidate(self, NULL);
+    rv_ui_refresh(self, "extensions");
+    if (rv_ui_push(self, "save-error", NULL) != RV_OK)
+        return 0;
+    (void)RV_OPTIONAL(rv_ui_close, RV_NOT_FOUND, self, "restart");
+    return 1;
+}
+
+static void check_save(void *arg)
+{
+    (void)arg;
+    if (!save_failed() && !--save_checks)
+        rv_timer_cancel(self, &save_timer);
+}
+
 static int page_input(const struct rv_context *ctx, const struct rv_input *input)
 {
     if (page >= listed_count)
@@ -825,6 +854,10 @@ static int page_input(const struct rv_context *ctx, const struct rv_input *input
             rv_ui_push(self, "save-error", NULL);
             return 1;
         }
+        asked_startup = flipped(startup);
+        save_checks = SAVE_CHECKS;
+        if (!save_timer)
+            save_timer = rv_timer_start(self, SAVE_CHECK_MS, 1, check_save, NULL);
         rv_ui_invalidate(ctx->self, NULL);
         rv_ui_refresh(self, "extensions");
         if (RV_OPTIONAL(reprise_restart_pending, 0))
@@ -840,8 +873,10 @@ static int restart_chosen(const struct rv_context *ctx, uint32_t index)
 {
     (void)ctx;
     if (index)
-        return 1;
+        return !save_failed();
     (void)RV_OPTIONAL(reprise_restart, RV_NOT_FOUND);
+    if (save_failed())
+        return 0;
     return rv_ui_push(self, "restart-error", NULL) != RV_OK;
 }
 
@@ -851,6 +886,7 @@ static const rv_text_id dismiss[] = {RV_TEXT(dismiss)};
 static void page_closed(const struct rv_context *ctx)
 {
     (void)ctx;
+    rv_timer_cancel(self, &save_timer);
     page = NO_PAGE;
 }
 
