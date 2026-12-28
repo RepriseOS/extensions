@@ -244,3 +244,8 @@ tag_prefix = "dynamic-frame-rate/v"
 repo = "RepriseOS/repriseos-extensions"
 path = "extensions/cover-flow-antialiasing"
 tag_prefix = "cover-flow-antialiasing/v"
+
+[cover-flow-quick-scroll]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/cover-flow-quick-scroll"
+tag_prefix = "cover-flow-quick-scroll/v"

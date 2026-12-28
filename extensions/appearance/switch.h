@@ -23,7 +23,10 @@
  * been on: main loads this module for a font alone then. */
 extern const struct themed_service *themed_module;
 
-/* switch_service.fonts. */
+/* switch_service.fonts, fonts_begin, fonts_step and fonts_percent. */
 int fonts_reopen(const char *id);
+void fonts_begin(const char *id);
+int fonts_step(void);
+uint32_t fonts_percent(void);
 
 #endif

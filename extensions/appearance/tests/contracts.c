@@ -89,6 +89,8 @@ uint8_t Palette_White[4] = {255, 255, 255, 255};
 #include "../assets.c"
 #include "../latch.c"
 #include "../look.c"
+#include "../page.c"
+#include "../font_change.c"
 #include "../lz.c"
 #include "../render.c"
 #include "../selection_bar.c"
@@ -191,6 +193,29 @@ int fonts_reopen(const char *id)
     return font_memory;
 }
 
+/* A change in steps: `font_steps` of them, then the switch above. */
+static int font_steps = 3, font_step_at;
+static const char *font_begun;
+
+void fonts_begin(const char *id)
+{
+    font_begun = id;
+    font_step_at = 0;
+}
+
+int fonts_step(void)
+{
+    assert(font_settled);
+    if (++font_step_at < font_steps)
+        return FONTS_MORE;
+    return fonts_reopen(font_begun) ? FONTS_DONE : FONTS_FAILED;
+}
+
+uint32_t fonts_percent(void)
+{
+    return 100 * (uint32_t)font_step_at / (uint32_t)font_steps;
+}
+
 void FontCache_CloseAll(void)
 {
     font_closed++;
@@ -223,7 +248,10 @@ static uint8_t host_zones[TimeZone_Count * TimeZone_bytes];
 #define TimeZones host_zones
 static uint8_t host_preferences[PreferencesFile_time_zone_id + 4];
 static uint8_t host_browser[MediaBrowser_preferences + sizeof(void *)];
-static uint8_t host_app[App_browser + sizeof(void *)];
+static uint8_t host_app[App_disk_mode_state + 1 > App_browser + sizeof(void *)
+                            ? App_disk_mode_state + 1
+                            : App_browser + sizeof(void *)] = {[App_disk_mode_state] =
+                                                                   DiskModeState_Idle};
 void *App = host_app;
 #include "../../shared/sun.c"
 #include "../../shared/schedule.c"
@@ -319,8 +347,13 @@ static uint8_t host_power[PowerController_backlight_timer + EventTimer_deadline_
 void *PowerController_Instance = host_power;
 static uint32_t idle_ms;
 
+static int slice_clock; /* each look at the clock is a slice later */
+
 uint32_t Clock_GetMicroseconds(void)
 {
+    static uint32_t slices;
+    if (slice_clock)
+        return slices += SLICE_US + 1;
     return idle_ms * 1000;
 }
 
@@ -587,6 +620,14 @@ static void read_deliver(int result)
     if (result == RV_OK)
         rv_file_read(NULL, f, read_waiting.out, read_waiting.bytes, &got);
     read_waiting.done(read_waiting.arg, result, got);
+}
+
+/* The same for a look: one from the Themes folder wakes the disk first. */
+static void look_delivers(int result)
+{
+    if (waiting && !waiting->file)
+        read_deliver(RV_OK);
+    read_deliver(result);
 }
 
 int rv_file_seek(rv_extension_handle s, struct rv_file *f, uint32_t offset)
@@ -964,6 +1005,35 @@ struct main_service main_table = {
     .font_bundled = font_bundled,
 };
 
+/* The font files a change reads, one at a time. */
+static int holds_wait, holds, releases;
+static void (*hold_waiting)(void);
+
+static int host_hold(const char *id, int font, void (*ready)(void))
+{
+    (void)id;
+    assert(!hold_waiting && font == holds % FONT_COUNT);
+    holds++;
+    if (!holds_wait)
+        return 0;
+    hold_waiting = ready;
+    return 1;
+}
+
+static void hold_next(void)
+{
+    void (*ready)(void) = hold_waiting;
+    assert(ready);
+    hold_waiting = NULL;
+    ready();
+}
+
+static void host_release(void)
+{
+    hold_waiting = NULL;
+    releases++;
+}
+
 const void *rv_module_service(rv_extension_handle s, uint32_t module)
 {
     static const struct corners_service host_corners = {
@@ -973,28 +1043,108 @@ const void *rv_module_service(rv_extension_handle s, uint32_t module)
     static const struct rows_service host_rows = {host_rows_follow, rows_restore};
     static const struct glass_service host_glass = {host_glass_follow, NULL};
     static const struct layout_service host_layout = {full_menus_follow};
+    static const struct fonts_service host_fonts = {.hold = host_hold,
+                                                    .release = host_release};
     const void *const tables[] = {&main_table,   &service,   &themed_table,
                                   &host_corners, &host_rows, &host_glass,
-                                  &host_layout};
+                                  &host_layout,  &host_fonts};
     (void)s;
     assert(module < RV_COUNT(tables));
     return !module || loaded & 1u << module ? tables[module] : NULL;
 }
 
-static int timers;
+static int timers, timers_fail;
+
+static struct timer_slot {
+    void (*callback)(void *arg);
+    uint32_t ms;
+    int repeat;
+} timer_slots[24];
 
 struct rv_timer *rv_timer_start(rv_extension_handle s, uint32_t ms, int repeat,
                                 void (*callback)(void *arg), void *arg)
 {
-    (void)s, (void)ms, (void)repeat, (void)callback, (void)arg;
+    (void)s, (void)arg;
+    if (timers_fail)
+        return NULL;
     timers++;
+    for (unsigned i = 0; i < RV_COUNT(timer_slots); i++)
+        if (!timer_slots[i].callback) {
+            timer_slots[i] = (struct timer_slot){callback, ms, repeat};
+            return (struct rv_timer *)&timer_slots[i];
+        }
+    /* Contracts that call a callback themselves leave its timer. */
     return (struct rv_timer *)&timers;
+}
+
+/* The timer of `callback` runs out; 0 without one. */
+static int timer_fires(void (*callback)(void *arg))
+{
+    for (unsigned i = RV_COUNT(timer_slots); i--;)
+        if (timer_slots[i].callback == callback) {
+            if (!timer_slots[i].repeat) {
+                timer_slots[i].callback = NULL;
+                timers--;
+            }
+            callback(NULL);
+            return 1;
+        }
+    return 0;
+}
+
+static void (*posts[4])(void *arg);
+
+int(rv_ui_post)(rv_extension_handle s, void (*callback)(void *arg), void *arg)
+{
+    (void)s, (void)arg;
+    for (unsigned i = 0; i < RV_COUNT(posts); i++)
+        if (!posts[i]) {
+            posts[i] = callback;
+            return RV_OK;
+        }
+    return RV_NO_MEMORY;
+}
+
+static void posts_run(void)
+{
+    for (unsigned i = 0; i < RV_COUNT(posts); i++) {
+        void (*post)(void *arg) = posts[i];
+        posts[i] = NULL;
+        if (post)
+            post(NULL);
+    }
+}
+
+static int pages, page_pushes, page_fails;
+static const char *page_up;
+
+int(rv_ui_push)(rv_extension_handle s, const char *screen, void *arg)
+{
+    (void)s, (void)arg;
+    assert((!strcmp(screen, "applying") || !strcmp(screen, "applying-steps")) &&
+           !pages);
+    page_up = screen;
+    if (page_fails)
+        return RV_NO_MEMORY;
+    page_pushes++;
+    pages = 1;
+    return RV_OK;
+}
+
+int(rv_ui_close)(rv_extension_handle s, const char *screen)
+{
+    (void)s;
+    assert(!pages || !strcmp(screen, page_up));
+    pages = 0;
+    return RV_OK;
 }
 
 void rv_timer_stop(rv_extension_handle s, struct rv_timer *timer)
 {
-    (void)s, (void)timer;
+    (void)s;
     timers--;
+    if ((void *)timer != &timers)
+        ((struct timer_slot *)timer)->callback = NULL;
 }
 
 static int reload_offers, reloads;
@@ -4850,13 +5000,13 @@ static void waiting_contracts(void)
     redraws = 0;
     reads_wait = 1;
     look_switch(id, 0, ACCENT_DEFAULT, PANE_THEME);
-    assert(read_waiting.file && open_files == 1 && latch_held() && allocations == 1);
+    assert(read_waiting.file && open_files == 1 && latch_held() && !waiting->file);
     assert(!look_state.active.id[0] && !redraws && !module_loaded);
     /* A press meanwhile changes nothing. */
     look_switch("", 1, ACCENT_DEFAULT, PANE_DARK);
     assert(read_waiting.file && !look_state.active.dark &&
            setting_ints[KEY_DARK] == DARK_OFF);
-    read_deliver(RV_OK);
+    look_delivers(RV_OK);
     assert(!strcmp(look_state.active.id, "example") &&
            !strcmp(theme_id_setting, "example"));
     assert(redraws == 1 && !open_files && !allocations && !look_problem(PANE_THEME));
@@ -4867,25 +5017,25 @@ static void waiting_contracts(void)
     look_follow(FOLLOW_LOOK);
     look_follow(FOLLOW_SCHEDULE);
     assert(!hooked && waiting->cause == FOLLOW_LOOK);
-    read_deliver(RV_OK);
+    look_delivers(RV_OK);
     assert(hooked);
     menu_layout_set(LAYOUT_THEME);
     look_follow(FOLLOW_LOOK);
     assert(!hooked);
     latch_unload();
     look_switch(id, 0, ACCENT_DEFAULT, PANE_THEME);
-    read_deliver(RV_OK);
+    look_delivers(RV_OK);
     latch_unload();
     /* Classic dark reads its asset's header the same way. */
     look_switch("", 1, ACCENT_DEFAULT, PANE_DARK);
     assert(read_waiting.file == &classic_file && look_state.active.id[0]);
-    read_deliver(RV_OK);
+    look_delivers(RV_OK);
     assert(!look_state.active.id[0] && look_state.active.dark && !open_files &&
            !look_problem(PANE_DARK));
     latch_unload();
     /* A failed read: the switch reads the file again here. */
     look_switch(id, 1, ACCENT_DEFAULT, PANE_THEME);
-    read_deliver(RV_NOT_FOUND);
+    look_delivers(RV_NOT_FOUND);
     assert(!strcmp(look_state.active.id, "example") && look_state.active.dark &&
            !open_files && !allocations);
     latch_unload();
@@ -4893,7 +5043,7 @@ static void waiting_contracts(void)
      * settings follow the dark look once it is on the screen. */
     rv_setting_set_int(NULL, KEY_DARK, DARK_OFF);
     look_switch(id, 0, ACCENT_DEFAULT, PANE_DARK);
-    read_deliver(RV_OK);
+    look_delivers(RV_OK);
     latch_unload();
     rv_setting_set_int(NULL, KEY_DARK, DARK_ON);
     look_switch(id, 1, ACCENT_DEFAULT, PANE_DARK);
@@ -4903,7 +5053,7 @@ static void waiting_contracts(void)
     look_accent(ACCENT_FIRST);
     assert(setting_ints[KEY_DARK] == DARK_OFF &&
            setting_ints[KEY_ACCENT] == ACCENT_FIRST);
-    read_deliver(RV_OK);
+    look_delivers(RV_OK);
     assert(look_state.active.dark && setting_ints[KEY_DARK] == DARK_ON &&
            setting_ints[KEY_ACCENT] == ACCENT_DEFAULT && !open_files && !allocations);
     latch_unload();
@@ -4948,12 +5098,291 @@ static void reset_choices(void)
     standing_in = 0;
 }
 
+/* What the page's bar shows; -1 with the second line in its place. */
+static int bar_shown(void)
+{
+    uint32_t value = 0, maximum = 0;
+    page_bar(NULL, &value, &maximum);
+    assert(!maximum || (maximum == 100 && value <= 100));
+    return maximum ? (int)value : -1;
+}
+
+/* The change behind the page, from its wake read to the end, with the page open. */
+static void change_runs(void)
+{
+    posts_run();
+    assert(pages == 1 && page_is_open() && latch_held() && font_change_runs());
+    if (read_waiting.file)
+        look_delivers(RV_OK);
+    while (hold_waiting)
+        hold_next();
+    timer_fires(slid);
+    while (font_change_runs())
+        assert(timer_fires(steps));
+}
+
+static void nothing_left(int before)
+{
+    assert(!pages && !page_is_open() && !font_change_runs() && !open_files &&
+           !allocations && !read_waiting.file && !hold_waiting && timers == before &&
+           !module_loaded);
+}
+
+/* A chosen font changes behind the page: the disk wakes first, both files are read, the
+ * page has slid in, then the steps run a slice at a time. Theme, Dark Mode and Accent
+ * show the page only while the disk keeps them waiting. */
+static void page_contracts(void)
+{
+    char id[RVT_ID_BYTES] = "example";
+    int before;
+    reset_choices();
+    memset(timer_slots, 0, sizeof timer_slots);
+    before = timers;
+    font_by_setting = 0;
+    font_drawn = "";
+    font_wanted = "new";
+    font_settled = font_memory = 1;
+    font_refused = font_switches = 0;
+    page_pushes = holds = releases = 0;
+    assert(part(FONTS_MODULE, 1));
+    reads_wait = holds_wait = 1;
+    slice_clock = 1;
+
+    look_font_chosen();
+    /* Not from the setting's callback: its screen closes first. */
+    assert(!pages && read_waiting.file && !holds && latch_held());
+    posts_run();
+    assert(pages == 1 && !strcmp(page_message(NULL), "Applying Font Change…"));
+    assert(!bar_shown());
+    /* Presses meanwhile start nothing. */
+    look_font_chosen();
+    look_font();
+    look_switch(id, 1, ACCENT_DEFAULT, PANE_DARK);
+    assert(!look_state.active.dark && !font_switches);
+    look_follow(FOLLOW_LOOK);
+    look_delivers(RV_OK);
+    assert(holds == 1 && !font_step_at);
+    hold_next();
+    hold_next();
+    assert(!font_switches && !font_step_at);
+    assert(bar_shown() == FILES_PERCENT);
+    assert(timer_fires(slid) && font_step_at == 1);
+    int bar = bar_shown();
+    assert(bar > FILES_PERCENT);
+    /* A glyph pass or disk mode holds the next step. */
+    font_settled = 0;
+    assert(timer_fires(steps) && font_step_at == 1 && font_change_runs());
+    font_settled = 1;
+    /* The disk is read again so that it stays awake. */
+    assert(timer_fires(disk_keep) && read_waiting.file);
+    look_delivers(RV_OK);
+    /* Not once a computer has asked for it. */
+    host_app[App_disk_mode_state] = DiskModeState_Requested;
+    assert(timer_fires(disk_keep) && !read_waiting.file && !open_files);
+    host_app[App_disk_mode_state] = DiskModeState_Idle;
+    while (font_change_runs()) {
+        assert(timer_fires(steps) && bar_shown() >= bar);
+        bar = bar_shown();
+    }
+    /* It stays while the page slides out. */
+    assert(bar > FILES_PERCENT);
+    page_progress(1);
+    assert(bar_shown() == bar);
+    assert(font_switches == 1 && !strcmp(font_drawn, "new") && releases == 1 &&
+           !look_problem(PANE_FONT));
+    nothing_left(before);
+    presses_done();
+
+    /* Without memory for the glyphs: the pane says so, the page closes. */
+    font_wanted = "third";
+    font_memory = 0;
+    holds = 0;
+    look_font_chosen();
+    change_runs();
+    assert(!strcmp(font_drawn, "new") && look_problem(PANE_FONT));
+    nothing_left(before);
+    presses_done();
+    /* Nor for the module. */
+    font_memory = 1;
+    module_load_fails = 1;
+    holds = 0;
+    look_font_chosen();
+    change_runs();
+    assert(!strcmp(font_drawn, "new") && look_problem(PANE_FONT));
+    nothing_left(before);
+    presses_done();
+    module_load_fails = 0;
+    /* No page and no timers: the steps follow at the turns of the message loop. */
+    page_fails = timers_fail = 1;
+    holds = 0;
+    look_font_chosen();
+    posts_run();
+    assert(!pages);
+    look_delivers(RV_OK);
+    while (hold_waiting)
+        hold_next();
+    for (int turn = 0; font_change_runs(); turn++) {
+        assert(turn < 10);
+        posts_run();
+    }
+    assert(!strcmp(font_drawn, "third") && !look_problem(PANE_FONT));
+    page_fails = timers_fail = 0;
+    nothing_left(before);
+    presses_done();
+
+    /* A look whose file comes at once shows no page, a late one does. */
+    page_pushes = 0;
+    look_switch(id, 0, ACCENT_DEFAULT, PANE_THEME);
+    look_delivers(RV_OK);
+    assert(!page_pushes && !strcmp(look_state.active.id, id));
+    nothing_left(before);
+    presses_done();
+    look_switch("", 0, ACCENT_DEFAULT, PANE_THEME);
+    look_delivers(RV_OK);
+    presses_done();
+    look_switch("", 1, ACCENT_DEFAULT, PANE_DARK);
+    assert(timer_fires(late_over) && pages == 1);
+    assert(!strcmp(page_message(NULL), "Applying Dark Mode Change…"));
+    assert(bar_shown() < 0);
+    look_delivers(RV_OK);
+    assert(!look_state.active.dark);
+    assert(timer_fires(slid));
+    assert(look_state.active.dark);
+    nothing_left(before);
+    presses_done();
+    /* None at sunset. */
+    look_switch_quietly("", 0, ACCENT_DEFAULT);
+    assert(!timer_fires(late_over));
+    look_delivers(RV_OK);
+    assert(!look_state.active.dark && page_pushes == 1);
+    nothing_left(before);
+    presses_done();
+    /* A theme with another font: one page for both. */
+    page_pushes = holds = font_step_at = 0;
+    look_switch(id, 0, ACCENT_DEFAULT, PANE_THEME);
+    font_wanted = "";
+    assert(timer_fires(late_over));
+    look_delivers(RV_OK);
+    assert(bar_shown() < 0);
+    assert(timer_fires(slid) && font_change_runs() &&
+           !strcmp(look_state.active.id, id));
+    /* Long after the page has slid in. */
+    settles_at = Clock_GetMicroseconds() - 1000000;
+    look_delivers(RV_OK);
+    assert((int32_t)(settles_at - Clock_GetMicroseconds()) > 0);
+    while (hold_waiting)
+        hold_next();
+    /* The steps wait until the bar is in the place of the second line. */
+    assert(bar_shown() == FILES_PERCENT && !font_step_at);
+    change_runs();
+    assert(page_pushes == 1 && !font_drawn[0]);
+    nothing_left(before);
+    presses_done();
+
+    /* An accent waits for the disk too. */
+    look_switch("", 0, ACCENT_DEFAULT, PANE_THEME);
+    look_delivers(RV_OK);
+    presses_done();
+    setting_ints[KEY_ACCENT] = ACCENT_FIRST;
+    look_accent(ACCENT_FIRST);
+    assert(read_waiting.file && style_accent() == ACCENT_DEFAULT && latch_held());
+    look_accent(ACCENT_FIRST + 1);
+    look_switch(id, 0, ACCENT_DEFAULT, PANE_THEME);
+    look_delivers(RV_OK);
+    assert(style_accent() == ACCENT_FIRST && !look_state.active.id[0]);
+    nothing_left(before);
+    presses_done();
+
+    /* A font that waits for a glyph pass is not lost to an accent that waits. */
+    font_wanted = "new";
+    font_settled = 0;
+    look_font_chosen();
+    font_settled = 1;
+    setting_ints[KEY_ACCENT] = ACCENT_FIRST + 2;
+    look_accent(ACCENT_FIRST + 2);
+    assert(timer_fires(font_retry) && !font_change_runs());
+    /* Reset All Settings meanwhile. */
+    setting_ints[KEY_ACCENT] = ACCENT_FIRST + 3;
+    look_follow(FOLLOW_LOAD);
+    look_delivers(RV_OK);
+    assert(style_accent() == ACCENT_FIRST + 3);
+    presses_done();
+    holds = 0;
+    assert(timer_fires(font_retry) && font_change_runs());
+    change_runs();
+    assert(!strcmp(font_drawn, "new"));
+    nothing_left(before);
+    presses_done();
+    /* A theme's font that waits for a glyph pass has the page as well. */
+    look_switch(id, 0, ACCENT_DEFAULT, PANE_THEME);
+    font_wanted = "third";
+    font_settled = 0;
+    look_delivers(RV_OK);
+    assert(!strcmp(look_state.active.id, id) && !font_change_runs());
+    font_settled = 1;
+    presses_done();
+    holds = 0;
+    assert(timer_fires(font_retry) && font_change_runs());
+    change_runs();
+    assert(!strcmp(font_drawn, "third"));
+    nothing_left(before);
+    presses_done();
+    look_switch("", 0, ACCENT_DEFAULT, PANE_THEME);
+    look_delivers(RV_OK);
+    presses_done();
+    /* The theme's file is closed while the page slides in. */
+    look_switch(id, 0, ACCENT_DEFAULT, PANE_THEME);
+    assert(timer_fires(late_over));
+    look_delivers(RV_OK);
+    assert(waiting && !open_files);
+    assert(timer_fires(slid) && !strcmp(look_state.active.id, id));
+    nothing_left(before);
+    presses_done();
+    /* A computer has asked for the disk: the switch reads at once. */
+    host_app[App_disk_mode_state] = DiskModeState_Requested;
+    look_switch("", 0, ACCENT_DEFAULT, PANE_THEME);
+    assert(!read_waiting.file && !look_state.active.id[0]);
+    host_app[App_disk_mode_state] = DiskModeState_Idle;
+    nothing_left(before);
+    presses_done();
+    font_wanted = "";
+    look_font();
+    presses_done();
+
+    /* Unload while the steps run: the letters are there afterwards. */
+    font_wanted = "new";
+    font_switches = holds = 0;
+    look_font_chosen();
+    posts_run();
+    look_delivers(RV_OK);
+    while (hold_waiting)
+        hold_next();
+    assert(timer_fires(slid) && font_change_runs());
+    look_unload();
+    assert(font_switches == 1 && !font_drawn[0]);
+    assert(!timer_fires(steps));
+    nothing_left(before);
+    loaded &= ~(1u << FONTS_MODULE);
+    in_use &= ~(1u << FONTS_MODULE);
+    reads_wait = holds_wait = slice_clock = 0;
+    font_wanted = "";
+    reset_choices();
+}
+
+/* The message loop runs dry: a font that changes behind the page is there. */
+static void change_settles(void)
+{
+    if (font_change_runs())
+        change_runs();
+    latch_unload();
+}
+
 static void choose_theme(const char *id)
 {
     writes_are_the_switchs = 1;
     look_select(id);
+    change_settles();
     writes_are_the_switchs = 0;
-    latch_unload();
     assert(!strcmp(look_state.active.id, id) && !strcmp(theme_id_setting, id));
 }
 
@@ -4967,7 +5396,7 @@ static void choices_contracts(void)
     /* Choices from before there were records belong to the stored theme. */
     setting_ints[KEY_ACCENT] = ACCENT_FIRST + 2;
     look_accent(ACCENT_FIRST + 2);
-    latch_unload();
+    change_settles();
     for (unsigned i = 1; i < CHOICES_KEPT; i++)
         setting_ints[choice_keys[i]] = 1;
     setting_ints[KEY_FONT] = FONT_OWN;
@@ -4999,14 +5428,14 @@ static void choices_contracts(void)
     choose_theme(id);
     setting_ints[KEY_ACCENT] = ACCENT_FIRST + 4;
     look_accent(ACCENT_FIRST + 4);
-    latch_unload();
+    change_settles();
     choose_theme("");
     assert(style_accent() == ACCENT_FIRST + 2);
     choose_theme(id);
     assert(style_accent() == ACCENT_FIRST + 4);
     setting_ints[KEY_ACCENT] = ACCENT_DEFAULT;
     look_accent(ACCENT_DEFAULT);
-    latch_unload();
+    change_settles();
     choose_theme("");
     choose_theme(id);
     assert(style_accent() == ACCENT_DEFAULT && !setting_ints[KEY_ACCENT]);
@@ -5015,13 +5444,13 @@ static void choices_contracts(void)
     setting_ints[KEY_SELECTION_BAR] = BAR_PILL;
     rv_setting_set_int(NULL, KEY_DARK, DARK_ON);
     look_switch(id, 1, ACCENT_DEFAULT, PANE_DARK);
-    latch_unload();
+    change_settles();
     assert(setting_ints[KEY_SELECTION_BAR] == BAR_PILL);
 
     /* Without memory for the switch the theme stays, and its choices do. */
     module_load_fails = 1;
     look_select("");
-    latch_unload();
+    change_settles();
     module_load_fails = 0;
     assert(!strcmp(theme_id_setting, id) &&
            setting_ints[KEY_SELECTION_BAR] == BAR_PILL &&
@@ -5031,7 +5460,7 @@ static void choices_contracts(void)
      * choosing Classic takes Classic's. */
     unreadable = "example";
     look_switch(id, 1, ACCENT_DEFAULT, PANE_DARK);
-    latch_unload();
+    change_settles();
     assert(!look_state.active.id[0] && !strcmp(theme_id_setting, id) &&
            setting_ints[KEY_SELECTION_BAR] == BAR_PILL);
     choose_theme("");
@@ -5043,14 +5472,14 @@ static void choices_contracts(void)
     /* Presses while the switch waits for its file are not the old theme's. */
     setting_ints[KEY_ACCENT] = ACCENT_FIRST + 4;
     look_accent(ACCENT_FIRST + 4);
-    latch_unload();
+    change_settles();
     reads_wait = 1;
     look_select("");
     assert(read_waiting.file);
     setting_ints[KEY_ACCENT] = ACCENT_FIRST + 1;
     setting_ints[KEY_SELECTION_BAR] = BAR_ROUNDED;
-    read_deliver(RV_OK);
-    latch_unload();
+    look_delivers(RV_OK);
+    change_settles();
     reads_wait = 0;
     assert(!before && style_accent() == ACCENT_FIRST + 2 &&
            setting_ints[KEY_SELECTION_BAR] == BAR_SQUARE);
@@ -5062,17 +5491,17 @@ static void choices_contracts(void)
      * stored with its choices. */
     unreadable = "example";
     look_switch(id, 1, ACCENT_FIRST + 4, PANE_DARK);
-    latch_unload();
+    change_settles();
     module_load_fails = 1;
     look_select("");
-    latch_unload();
+    change_settles();
     module_load_fails = 0;
     assert(standing_in && !strcmp(theme_id_setting, id) &&
            setting_ints[KEY_SELECTION_BAR] == BAR_PILL &&
            setting_ints[KEY_ACCENT] == ACCENT_FIRST + 4);
     unreadable = NULL;
     look_switch(id, 1, ACCENT_FIRST + 4, PANE_DARK);
-    latch_unload();
+    change_settles();
     assert(!strcmp(look_state.active.id, id) && !standing_in);
     look_unload();
 
@@ -5082,11 +5511,11 @@ static void choices_contracts(void)
     module_load_fails = 1;
     look_switch_at_load(id, 0, ACCENT_FIRST + 4);
     settings_write_back(0);
-    latch_unload();
+    change_settles();
     look_select(id); /* and once more */
     settings_write_back(0);
     module_load_fails = 0;
-    latch_unload();
+    change_settles();
     assert(!theme_id_setting[0] && !style_accent() &&
            setting_ints[KEY_ACCENT] == ACCENT_FIRST + 2);
     choose_theme(id);
@@ -5098,7 +5527,7 @@ static void choices_contracts(void)
     module_load_fails = 1;
     look_accent(ACCENT_FIRST + 1);
     module_load_fails = 0;
-    latch_unload();
+    change_settles();
     assert(setting_ints[KEY_ACCENT] == ACCENT_FIRST + 2);
 
     /* The file is missing at boot and Classic fails to load for it: the theme
@@ -5109,13 +5538,13 @@ static void choices_contracts(void)
     unreadable = "example";
     module_load_fails = 1;
     look_switch_at_load(id, 0, ACCENT_FIRST + 4);
-    latch_unload();
+    change_settles();
     module_load_fails = 0;
     unreadable = NULL;
     assert(!strcmp(theme_id_setting, id) &&
            setting_ints[KEY_ACCENT] == ACCENT_FIRST + 4);
     look_switch(id, 0, ACCENT_FIRST + 4, PANE_THEME);
-    latch_unload();
+    change_settles();
     assert(style_accent() == ACCENT_FIRST + 4);
 
     /* Reset All Settings while a switch waits: nothing from before comes back. */
@@ -5126,8 +5555,8 @@ static void choices_contracts(void)
     rv_setting_set_int(NULL, KEY_DARK, DARK_OFF);
     blob_count = 0;
     look_follow(FOLLOW_LOAD);
-    read_deliver(RV_OK);
-    latch_unload();
+    look_delivers(RV_OK);
+    change_settles();
     reads_wait = 0;
     assert(!setting_ints[KEY_ACCENT] && !style_accent());
     for (unsigned i = 0; i < blob_count; i++)
@@ -5946,7 +6375,7 @@ static void parts_contracts(void)
     wake_begin(NULL);
     parts_opened(&menu);
     assert(!loaded && !next_part && read_waiting.file && allocations == allocated + 1);
-    read_deliver(RV_OK);
+    look_delivers(RV_OK);
     for (unsigned i = 0; i < RV_COUNT(by_setting); i++)
         load_next(NULL);
     assert(loaded == all_parts && open_files == open_before &&
@@ -5964,7 +6393,7 @@ static void parts_contracts(void)
     parts_closed(&menu); /* before the read was through */
     /* The read keeps its file. It loads nothing for a menu that is gone. */
     assert(open_files == open_before + 1);
-    read_deliver(RV_OK);
+    look_delivers(RV_OK);
     leave(NULL);
     assert(loaded == 1u << ROWS_MODULE && open_files == open_before &&
            allocations == allocated);
@@ -5978,13 +6407,13 @@ static void parts_contracts(void)
     parts_opened(&menu); /* the same read serves it */
     assert(!next_part);
     parts_closed(&menu);
-    read_deliver(RV_OK);
+    look_delivers(RV_OK);
     leave(NULL);
     assert(!loaded);
     parts_opened(&menu);
     wake_begin(NULL);
     assert(part(THEMED_MODULE, 1) && part(GLASS_MODULE, 1));
-    read_deliver(RV_OK);
+    look_delivers(RV_OK);
     assert(loaded == (1u << THEMED_MODULE | 1u << GLASS_MODULE | 1u << CORNERS_MODULE));
     parts_closed(&menu);
     assert(!next_part && letting_go);
@@ -6015,8 +6444,7 @@ static void parts_contracts(void)
     /* The pane of the chosen value says why; there was memory, so the package file is
      * another one. */
     rv_setting_set_int(NULL, KEY_COVER_CORNERS, CORNERS_ROUNDED);
-    assert(
-        !strcmp(cover_corners_trouble(NULL, CORNERS_ROUNDED), "Restart the iPod"));
+    assert(!strcmp(cover_corners_trouble(NULL, CORNERS_ROUNDED), "Restart the iPod"));
     assert(!cover_corners_trouble(NULL, CORNERS_SQUARE));
     alloc_fails = 1;
     cover_corners_follow();
@@ -6085,6 +6513,7 @@ int main(void)
     font_contracts();
     bundled_contracts();
     waiting_contracts();
+    page_contracts();
     choices_contracts();
     puts("PASS: look fallback, waiting switch and unload");
     schedule_contracts();

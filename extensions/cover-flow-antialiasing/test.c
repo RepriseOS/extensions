@@ -21,6 +21,9 @@ static uint16_t *const color = colors + GUARD, *const depth = depths + GUARD;
 static const uint16_t *drops;
 static int fills = 1;
 
+/* The last row of the cover is a red line. */
+static int lined;
+
 /* The same cover this many times, all at one depth. Only one of them blends a pixel. */
 static int same = 1;
 
@@ -91,7 +94,7 @@ static struct drawn draw(const struct edge_cover *cover, int low)
             int tile = WIDTH * (y & ~7) + 8 * ((column & ~7) + (y & 7)) + (column & 7);
             depth[tile] = (uint16_t)at(out.depth[0], out.depth[1], &out, column);
             if (y + 0.5 < lower)
-                color[WIDTH * y + column] = 0;
+                color[WIDTH * y + column] = lined && y + 1.5 >= lower ? 0xf800 : 0;
         }
     }
     smooth(cover);
@@ -122,6 +125,21 @@ static void check(const struct edge_cover *cover, int low)
             seen++;
         }
     assert(seen > 20);
+}
+
+/* The line at the lower edge has no gaps: the pixel at the edge is red as far as the
+ * cover fills it, and white below. */
+static void check_line(const struct edge_cover *cover)
+{
+    lined = 1;
+    struct drawn drawn = draw(cover, 0);
+    for (int x = (int)drawn.left + 2; x < drawn.right - 2; x++) {
+        double y = at(drawn.lower[0], drawn.lower[1], &drawn, x);
+        uint16_t pixel = color[WIDTH * (int)y + x];
+        assert(pixel >> 11 == 31);
+        assert(fabs((pixel & 31) - 31 * (1 - (y - (int)y))) <= 4.5);
+    }
+    lined = 0;
 }
 
 enum { SIDE = EDGE_CURVE_SIDE, GREY = 16, WHITE = 31 };
@@ -340,6 +358,45 @@ static void check_nearly_level(void)
             }
 }
 
+/* A corner halfway between two eighths of a pixel, where the edge code and `project` can
+ * round apart. */
+static int is_tie(const struct edge_cover *cover)
+{
+    for (int i = 0; i < 2; i++) {
+        double away = 160 - cover->z[i] / 65536.0;
+        double eighths = cover->lower[i] / 65536.0 * 160 / away * 8 + 0.5;
+        if (fabs(eighths - floor(eighths + 0.5)) < 0.02)
+            return 1;
+    }
+    return 0;
+}
+
+/* The lower edge of a square cover that turns level has no step from one column to the
+ * next. */
+static void check_square_level(void)
+{
+    enum { ONE = 1 << 16, STEPS = 32 };
+
+    for (int step = -STEPS; step <= STEPS; step++)
+        for (int up = 0; up < 16; up++) {
+            int32_t deep = 2 * ONE / STEPS * step, high = 50 * ONE + up * ONE / 16;
+            const struct edge_cover cover = {{-50 * ONE, 50 * ONE},
+                                             {deep, -deep},
+                                             {-high, -high},
+                                             {high, high},
+                                             NULL};
+            if (!step || is_tie(&cover))
+                continue;
+            struct drawn drawn = draw(&cover, 0);
+            if (fabs(drawn.lower[1] - drawn.lower[0]) < 0.25) /* level in eighths */
+                continue;
+            int top = (int)fmin(drawn.lower[0], drawn.lower[1]) - 3;
+            for (int x = (int)drawn.left + 2; x < drawn.right - 3; x++)
+                assert(fabs(white_in(x, top, top + 8) - white_in(x + 1, top, top + 8)) <
+                       0.1);
+        }
+}
+
 /* A cover at rest stays as it was drawn. So does a corner whose curve is not known. */
 static void check_untouched(void)
 {
@@ -510,11 +567,14 @@ int main(void)
     other.z[1] = -20 * ONE;
     check(&other, 0);
     check(&other, WIDTH);
+    check_line(&turned);
+    check_line(&other);
     check_radii();
     check_untouched();
     check_half_row(0);
     check_half_row(1 << 12);
     check_nearly_level();
+    check_square_level();
     check_all_sides();
     same = 2;
     check(&turned, 0);

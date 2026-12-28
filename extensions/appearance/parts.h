@@ -32,6 +32,15 @@ void parts_load(void);
 void parts_opened(const struct rv_context *ctx);
 void parts_closed(const struct rv_context *ctx);
 
+/* 0 from the moment a computer asks for the disk. Disk mode begins once every file is
+ * closed and holds the UI task until then. A read that ends meanwhile cannot close its
+ * file, so none may start. */
+int disk_ours(void);
+
+/* Reads from the disk off the UI task and then calls `then` on it: what follows finds the
+ * disk running. One at a time; NULL for none. 0 when the read could not start. */
+int disk_wake(void (*then)(void));
+
 /* The themed module, for a switch. */
 const struct themed_service *themed_load(void);
 /* The same once a switch asked for it. */
