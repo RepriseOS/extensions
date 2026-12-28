@@ -35,7 +35,8 @@ enum {
     READY_POLLS = 20,
     READY_POLL_MS = 250,
     SLOW_POLL_MS = 1000,
-    RETRY_ROOM = 64 * 1024
+    RETRY_ROOM = 64 * 1024,
+    OUTLINES_ROOM = 8 * 1024 /* more than any script's outlines */
 };
 
 static rv_extension_handle self;
@@ -51,6 +52,15 @@ static struct label_cache *labels;
  * failure. */
 static int held;
 static uint32_t held_free;
+
+/* The read of a script's outlines off the UI task, with loads to follow. */
+static struct {
+    struct rv_file *file;
+    uint8_t *data;
+    uint32_t bytes; /* read, 0 until then */
+    int script;
+} ahead;
+
 static int unordered; /* the views may hold text set before the bidi module loaded */
 
 /* After a failure the package is read again when disk mode ends, or once the
@@ -94,12 +104,26 @@ static int load_bidi(void)
     return bidi_loaded();
 }
 
+/* 1 when the script's outlines were read ahead. They move to a block of their
+ * size. */
+static int keep_ahead(int script)
+{
+    if (!ahead.bytes || ahead.script != script)
+        return 0;
+    uint8_t *data = rv_alloc(self, ahead.bytes);
+    if (!data)
+        return 0;
+    memcpy(data, ahead.data, ahead.bytes);
+    return outlines_keep(self, script, data, ahead.bytes);
+}
+
 /* 1 when the script's outlines are in memory. */
 static int load(int script)
 {
     if (outlines_loaded(script))
         return 1;
-    if ((scripts[script].rtl && !load_bidi()) || !outlines_load(self, script))
+    if ((scripts[script].rtl && !load_bidi()) ||
+        (!keep_ahead(script) && !outlines_load(self, script)))
         return 0;
     if (!labels && scripts[script].rtl) {
         labels = rv_alloc(self, sizeof *labels);
@@ -196,10 +220,15 @@ static void show_text(void)
     rv_ui_redraw(self);
 }
 
+static int needs_bidi(void)
+{
+    return !bidi_loaded() && (bidi_wanted() || rv_setting_int_get(self, KEY_RTL));
+}
+
 /* What the shown text and the settings ask for, 0 when a read failed. */
 static int read_wanted(void)
 {
-    if ((bidi_wanted() || rv_setting_int_get(self, KEY_RTL)) && !load_bidi())
+    if (needs_bidi() && !load_bidi())
         return 0;
     for (int s = 0; s < SCRIPT_COUNT; s++)
         if (wanted[s] && !load(s))
@@ -207,12 +236,70 @@ static int read_wanted(void)
     return 1;
 }
 
-/* UI task. Reads the wanted outlines, then builds their characters once
- * Apple's glyph pass is done. */
+static int reads_due(void)
+{
+    int due = needs_bidi();
+    for (int s = 0; s < SCRIPT_COUNT; s++)
+        due |= wanted[s] && !outlines_loaded(s);
+    return due;
+}
+
+static void load_and_build(int disk_runs);
+
+static void end_ahead(void)
+{
+    if (ahead.file)
+        rv_file_close(self, ahead.file);
+    if (ahead.data)
+        rv_free(self, ahead.data);
+    ahead.file = NULL;
+    ahead.data = NULL;
+    ahead.bytes = 0;
+}
+
+/* UI task. What the read did not bring loads on the UI task. */
+static void ahead_read(void *arg, int result, uint32_t got)
+{
+    (void)arg;
+    ahead.bytes = result == RV_OK ? got : 0;
+    load_and_build(1);
+    end_ahead();
+}
+
+/* A load on the UI task would hold the screen while the disk spins up. The
+ * outlines are read off it. The bidi module can only load on it, so the read
+ * also goes ahead of the module: it wakes the disk, and the firmware then has
+ * the package's place on the disk in memory. 0 when the read could not start. */
+static int read_ahead(void)
+{
+    if (ahead.file)
+        return 1;
+    ahead.script = 0;
+    for (int s = SCRIPT_COUNT - 1; s >= 0; s--)
+        if (wanted[s] && !outlines_loaded(s))
+            ahead.script = s;
+    ahead.data = rv_alloc(self, OUTLINES_ROOM);
+    if (ahead.data &&
+        rv_asset_open(self, scripts[ahead.script].asset, &ahead.file) != RV_OK)
+        ahead.file = NULL;
+    if (ahead.file && rv_file_read_async(self, ahead.file, ahead.data, OUTLINES_ROOM,
+                                         ahead_read, NULL) == RV_OK)
+        return 1;
+    end_ahead();
+    return 0;
+}
+
 static void load_wanted(void *arg)
 {
     (void)arg;
     timer_armed = 0;
+    load_and_build(0);
+}
+
+/* UI task. Reads the wanted outlines, then builds their characters once
+ * Apple's glyph pass is done. */
+static void load_and_build(int disk_runs)
+{
     static int initialised;
     if (!initialised) {
         initialised = 1;
@@ -220,7 +307,10 @@ static void load_wanted(void *arg)
     }
     want_ui_script();
     int rebuild = 0;
-    if (may_read()) {
+    /* The block of a read that ends here takes room of its own. */
+    if (disk_runs || may_read()) {
+        if (!disk_runs && reads_due() && read_ahead())
+            return;
         held = 0;
         if (!read_wanted())
             hold();
