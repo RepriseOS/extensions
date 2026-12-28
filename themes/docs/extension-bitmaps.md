@@ -33,6 +33,7 @@ Regenerate this page with `python3 tools/extension_bitmaps_doc.py`.
 | `crossfeed` | `settings-crossfeed` | 78x121 | mask8 | - | yes |
 | `equalizer` | `settings-eq` | 78x121 | mask8 | - | yes |
 | `extension-management` | `codecs` | 78x121 | mask8 | - | yes |
+| `extension-management` | `display` | 78x121 | mask8 | - | yes |
 | `extension-management` | `effects` | 78x121 | mask8 | - | yes |
 | `extension-management` | `extensions` | 78x121 | mask8 | - | yes |
 | `extension-management` | `libraries` | 78x121 | mask8 | - | yes |

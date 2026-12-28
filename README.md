@@ -47,13 +47,21 @@ Every codec uses the included [Codec library](extensions/codec/).
 | [Vorbis](extensions/vorbis/) | Plays Ogg Vorbis files, mono and stereo, up to 48 kHz, with seeking. |
 | [WavPack](extensions/wavpack/) | Plays WavPack files up to 96 kHz, lossless, hybrid and float, mono and stereo, with seeking. |
 
-## System
+## Display
 
 | Extension | What it does |
 | --- | --- |
 | [Album Glow](extensions/album-glow/) | Lights the background behind the covers in Now Playing and Cover Flow in the album's color. |
 | [Appearance](extensions/appearance/) | Adds Dark Mode with Auto, accent colours and themes from `/Reprise/Themes` that recolour the screens and replace the artwork. |
 | [Battery Percentage](extensions/battery-percentage/) | Shows the battery charge percentage beside the status bar battery icon. |
+| [Cover Flow Antialiasing](extensions/cover-flow-antialiasing/) | Smooths the edges and the pictures of the covers while Cover Flow moves. |
+| [Dynamic Frame Rate](extensions/dynamic-frame-rate/) | Moves menus, lists and Cover Flow more smoothly while you use them. Slows the processor down while you do nothing. |
+| [Night Shift](extensions/night-shift/) | Warms the display, by hand or from sunset to sunrise. Its row sits in the Appearance menu when that extension runs. |
+
+## System
+
+| Extension | What it does |
+| --- | --- |
 | [Clicker Modes](extensions/clicker-modes/) | Lets Settings > Clicker choose the speaker, the headphones, both or off. |
 | [Extensions](extensions/extension-management/) | Lists the installed extensions in Settings > Extensions with their state and memory. Turns them on or off for the next boot. It also shows how the iPod's memory is used. |
 | [Firmware Fixes](extensions/firmware-fixes/) | Fixes bugs and slowdowns in Apple's firmware. Long AAC and Apple Lossless files play to the end. Seeks in them are fast. Waking from the idle clock lights the screen once Now Playing is back. |
@@ -61,7 +69,6 @@ Every codec uses the included [Codec library](extensions/codec/).
 | [iAP2 Accessories](extensions/iap2/) | Connects to car stereos, receivers and docks that speak iAP2 over USB, with digital audio, Now Playing, cover art, remote buttons and library browsing. Accessories that speak iAP1 get Apple's iAP1. |
 | [iAP Auth Bypass](extensions/iap-auth-bypass/) | Lets accessories use authentication-gated iAP commands without an Apple authentication chip. |
 | [Languages](extensions/languages/) | Adds languages Apple lacks to Settings > Language, and regional variants of Apple's languages. Apple's menus, the core and the extensions switch to the chosen language. |
-| [Night Shift](extensions/night-shift/) | Warms the display, by hand or from sunset to sunrise. Its row sits in the Appearance menu when that extension runs. |
 | [Scripts](extensions/scripts/) | Shows Hebrew and emoji in menus and song titles. Choose 3D, 2D or monochrome emoji. [Languages](extensions/languages/) adds Hebrew to Settings > Language. |
 | [Sound Menu](extensions/sound-menu/) | Adds Settings > Sound with Apple's Volume Limit, EQ and Sound Check rows and the audio extensions' rows after them. |
 | [USB Audio In](extensions/usb-audio-in/) | Plays a computer's audio through the headphone jack over USB. Settings > Computer picks Ask, Disk or USB Audio for a plugged-in computer. |

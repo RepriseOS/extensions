@@ -5,6 +5,7 @@
 
 #include "fix.h"
 #include "fixes/cover_tiles.h"
+#include "fixes/gl_texture_loops.h"
 
 static const struct fix *const fixes[] = {
     &long_audio,
@@ -25,7 +26,6 @@ static const struct fix *const fixes[] = {
     &gl_texture_loops,
     &gl_generated_loops,
     &cover_redraw,
-    &cover_edges,
     &cover_arrival,
     &array_get,
     &font_lookup,
@@ -39,7 +39,6 @@ static const struct fix *const fixes[] = {
     &event_tables,
     &cover_paths,
     &menu_cover,
-    &frame_rate,
     NULL,
 };
 
@@ -64,9 +63,14 @@ static void bind(rv_extension_handle self, const struct fix *fix)
         fix->end(bound);
 }
 
+static void soften(int down)
+{
+    gl_soft_textures = down;
+}
+
 static const struct cover_ground_service cover_ground = {
     COVER_GROUND_ID, cover_tiles_paint_with, cover_tiles_has_depths, cover_tiles_depth,
-    cover_tiles_set_depth};
+    cover_tiles_set_depth, cover_tiles_compare, soften};
 
 static const struct rv_descriptor extension = {
     .size = sizeof extension,

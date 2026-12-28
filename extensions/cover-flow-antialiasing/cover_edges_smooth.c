@@ -8,7 +8,6 @@
  * in each row. */
 
 #include "cover_edges.h"
-#include "cover_tiles.h"
 
 enum {
     DEPTH_FAR = 32767,
@@ -58,15 +57,15 @@ static inline uint16_t *raw_depth(const struct edge_surface *from, int x, int y)
 
 static inline int32_t depth_at(const struct edge_surface *from, int x, int y)
 {
-    return from->in_tiles ? cover_tiles_depth(x, y) : *raw_depth(from, x, y);
+    return from->tiles ? from->tiles->depth(x, y) : *raw_depth(from, x, y);
 }
 
-/* As cover_tiles_compare. */
+/* As `compare` in cover_ground.h. */
 static struct depth_rows compare_rows(const struct edge_surface *from, int x, int y,
                                       int32_t least, int32_t most)
 {
-    if (from->in_tiles)
-        return cover_tiles_compare(x, y, least, most);
+    if (from->tiles)
+        return from->tiles->compare(x, y, least, most);
     struct depth_rows out = {0, 0};
     const uint16_t *depth = raw_depth(from, x, y & ~7);
     for (int row = 0; row < 8; row++, depth += 8) {
@@ -157,8 +156,8 @@ static int fill_missing(const struct edge_surface *to, int x, int row, int32_t o
     uint16_t *pixel = to->color + to->width * row + x;
     for (int i = 0; i < missing; i++, pixel += to->width) {
         *pixel = to->color[to->width * (row + missing) + x];
-        if (to->in_tiles)
-            cover_tiles_set_depth(x, row + i, (uint16_t)own);
+        if (to->tiles)
+            to->tiles->set_depth(x, row + i, (uint16_t)own);
         else
             *raw_depth(to, x, row + i) = (uint16_t)own;
     }

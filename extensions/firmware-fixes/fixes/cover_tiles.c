@@ -45,6 +45,11 @@ struct planes {
 
 enum { S = 4, T = 5 };
 
+/* Hook priorities. INNERMOST runs after the filters of the other extensions, next to
+ * Apple's code. AFTER_COVERS ends the frame once Cover Flow Antialiasing and Appearance,
+ * from 0 on, are done with the depths. */
+enum { INNERMOST = 20, AFTER_COVERS = -10 };
+
 _Static_assert(offsetof(struct plane, across) == GLTileInputVarying_tile_step_x &&
                    offsetof(struct plane, down) == GLTileInputVarying_tile_step_y &&
                    sizeof(struct plane) == GLTileInputVarying_bytes,
@@ -398,7 +403,7 @@ static uint32_t select_functions(void *tile, const void *next)
     return result;
 }
 
-void cover_tiles_begin_quad(void)
+static void begin_quad(void)
 {
     in_quad = cover_tiles_drawing;
     quad.checked = 0;
@@ -410,14 +415,20 @@ void cover_tiles_begin_quad(void)
     }
 }
 
-void cover_tiles_end_quad(void)
+/* A cover or a reflection. */
+static uint32_t draw_quad(uint32_t mesh, const void *next)
 {
+    begin_quad();
+    uint32_t result = rv_hook_next(next, mesh, 0, 0, 0, 0, 0);
     in_quad = 0;
+    return result;
 }
 
-void cover_tiles_end_frame(void)
+static uint32_t draw_frame(uint32_t list, const void *next)
 {
+    uint32_t result = rv_hook_next(next, list, 0, 0, 0, 0, 0);
     cover_tiles_drawing = 0;
+    return result;
 }
 
 /* Which loop in cover_loops.S draws the quad. */
@@ -960,12 +971,35 @@ static uint32_t draw_list(uint32_t list, const void *next)
     return result;
 }
 
+/* Apple's edge blending at rest mixes a pixel with the one above it, so the background
+ * has to be there. */
+static uint32_t smooth_center(uint32_t buffer, const void *next)
+{
+    if (is_open)
+        paint_rest();
+    return rv_hook_next(next, buffer, 0, 0, 0, 0, 0);
+}
+
+static uint32_t smooth_side(uint32_t buffer, uint32_t place, const void *next)
+{
+    if (is_open)
+        paint_rest();
+    return rv_hook_next(next, buffer, place, 0, 0, 0, 0);
+}
+
 static const struct rv_hook hooks[] = {
-    RV_HOOK_FILTER(RV_RAW_SITE(4), clear_color),
-    RV_HOOK_FILTER_AT(RV_SITE_CoverFlowView_DrawList_call, draw_list, 20),
-    RV_HOOK_FILTER(RV_RAW_SITE(3), clear_depth),
+    RV_HOOK_FILTER(RV_SITE_CoverFlowView_RenderFrame_ClearColor_call, clear_color),
+    RV_HOOK_FILTER_AT(RV_SITE_CoverFlowView_DrawList_call, draw_frame, AFTER_COVERS),
+    RV_HOOK_FILTER_AT(RV_SITE_CoverFlowView_DrawList_call, draw_list, INNERMOST),
+    RV_HOOK_FILTER_AT(RV_SITE_ArtworkRenderer_Draw_Cover_call, draw_quad, INNERMOST),
+    RV_HOOK_FILTER_AT(RV_SITE_ArtworkRenderer_Draw_Reflection_call, draw_quad,
+                      INNERMOST),
+    RV_HOOK_FILTER(RV_SITE_CoverFlowView_RenderFrame_ClearDepth_call, clear_depth),
+    RV_HOOK_FILTER_AT(RV_SITE_CoverFlowEdges_SmoothCenter_entry, smooth_center,
+                      INNERMOST),
+    RV_HOOK_FILTER_AT(RV_SITE_CoverFlowEdges_SmoothSide_entry, smooth_side, INNERMOST),
     RV_HOOK_FILTER_AT(RV_SITE_GLContext_BeginDraw_SelectFunctions_call,
-                      select_functions, 20),
+                      select_functions, INNERMOST),
 };
 
 const struct fix cover_tiles = FIX(hooks);

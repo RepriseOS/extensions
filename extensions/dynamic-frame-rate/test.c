@@ -2,7 +2,7 @@
 #include <assert.h>
 #include <stdio.h>
 
-#include "fixes/frame_rate.c"
+#include "main.c"
 
 /* A model of the loop: `now` moves with the waits and the work of a pass. */
 static uint32_t now, period, applied;

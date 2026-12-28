@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #pragma once
 
+#include "../shared/cover_ground.h"
 #include <stdint.h>
 
 enum {
@@ -9,12 +10,13 @@ enum {
 };
 
 /* The picture and the depths behind it. Both have `width` pixels to a row. The
- * depths lie in tiles of 8 by 8, one tile after the other. Where `in_tiles` is set
- * they are read with the functions in cover_tiles.h. */
+ * depths lie in tiles of 8 by 8, one tile after the other. Where `tiles` is set they
+ * are read and written with its functions. */
 struct edge_surface {
     uint16_t *color;
     uint16_t *depth;
-    int width, height, in_tiles;
+    int width, height;
+    const struct cover_ground_service *tiles;
 };
 
 /* A cover in space, all 16.16. Its sides are upright: x and z are those of the
