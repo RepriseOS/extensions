@@ -25,11 +25,37 @@ static uint32_t running_since, played_ms;
 static int running;
 static uint8_t record[ARCADE_SCORES_MAX];
 
+/* The host moves file data by physical address. The program's own memory has
+ * another address there, with cache lines of its own, so the data passes
+ * through a block of the heap, which has one address. */
+static int32_t read_file(const char *file, void *buffer, int32_t capacity)
+{
+    void *copy = eapp_alloc(capacity);
+    if (!copy)
+        return -1;
+    int32_t bytes = eapp_data_read(file, copy, capacity);
+    if (bytes > 0)
+        memcpy(buffer, copy, bytes < capacity ? bytes : capacity);
+    eapp_free(copy);
+    return bytes;
+}
+
+static int write_file(const char *file, const void *buffer, int32_t bytes)
+{
+    void *copy = eapp_alloc(bytes ? bytes : 1);
+    if (!copy)
+        return -1;
+    memcpy(copy, buffer, bytes);
+    int failed = eapp_data_write(file, copy, bytes);
+    eapp_free(copy);
+    return failed;
+}
+
 static void load_save(void)
 {
     static uint8_t bytes[SAVE_BYTES];
     static int32_t values[SAVE_VALUES];
-    if (eapp_data_read(SAVE_FILE, bytes, sizeof bytes) != SAVE_BYTES ||
+    if (read_file(SAVE_FILE, bytes, sizeof bytes) != SAVE_BYTES ||
         memcmp(bytes, "PBGS", 4) != 0)
         return;
     memcpy(values, bytes + 4, sizeof values);
@@ -39,7 +65,7 @@ static void load_save(void)
 static void load_scores(void)
 {
     static struct arcade_scores saved;
-    int bytes = eapp_data_read(SCORES_FILE, record, sizeof record);
+    int bytes = read_file(SCORES_FILE, record, sizeof record);
     if (bytes > 0 && bytes <= (int)sizeof record && arcade_scores_unpack(&saved, record, bytes))
         arcade_scores_restore(vm, &saved);
     arcade_scores(vm, NULL)->plays++;
@@ -54,7 +80,7 @@ void store_load(void)
     played_ms = 0;
     load_save();
     load_scores();
-    int bytes = eapp_data_read(OPTIONS_FILE, options, sizeof options);
+    int bytes = read_file(OPTIONS_FILE, options, sizeof options);
     if (bytes > 0 && bytes <= (int)sizeof options)
         arcade_options_unpack(vm, options, bytes);
     load_names();
@@ -72,7 +98,7 @@ static void write_save(void)
     memcpy(bytes, "PBGS", 4);
     memcpy(bytes + 4, values, SAVE_VALUES * 4);
     memcpy(bytes + 4 + SAVE_VALUES * 4, fractions, 32);
-    save_owed = eapp_data_write(SAVE_FILE, bytes, sizeof bytes) != 0;
+    save_owed = write_file(SAVE_FILE, bytes, sizeof bytes) != 0;
 }
 
 static void write_options(void)
@@ -83,7 +109,7 @@ static void write_options(void)
         return;
     int size = arcade_options_pack(vm, bytes, sizeof bytes);
     if (size > 0)
-        options_owed = eapp_data_write(OPTIONS_FILE, bytes, size) != 0;
+        options_owed = write_file(OPTIONS_FILE, bytes, size) != 0;
 }
 
 static void count_time(void)
@@ -114,7 +140,7 @@ static void write_scores(int leaving)
     played_ms %= 1000;
     int size = arcade_scores_pack(scores, record, sizeof record);
     if (size > 0)
-        scores_owed = eapp_data_write(SCORES_FILE, record, size) != 0;
+        scores_owed = write_file(SCORES_FILE, record, size) != 0;
 }
 
 void store_write(int leaving)
@@ -143,7 +169,7 @@ static int name_count;
 
 static void load_names(void)
 {
-    int bytes = eapp_data_read(NAMES_FILE, names, sizeof names);
+    int bytes = read_file(NAMES_FILE, names, sizeof names);
     name_count = bytes > 0 && bytes <= (int)sizeof names ? bytes / NAME_BYTES : 0;
     for (int i = 0; i < name_count; i++)
         names[i][NAME_BYTES - 1] = 0;
@@ -171,7 +197,7 @@ static int find_name(const char *name)
 
 static int write_names(void)
 {
-    return eapp_data_write(NAMES_FILE, names, name_count * NAME_BYTES);
+    return write_file(NAMES_FILE, names, name_count * NAME_BYTES);
 }
 
 static const char *json_file(const char *name)
@@ -192,7 +218,7 @@ static int32_t on_read(void *ctx, const char *name, void *buffer, int32_t capaci
     (void)ctx;
     if (capacity <= 0)
         return file_bytes(name);
-    int32_t bytes = eapp_data_read(json_file(name), buffer, capacity);
+    int32_t bytes = read_file(json_file(name), buffer, capacity);
     return bytes > capacity ? capacity : bytes;
 }
 
@@ -206,7 +232,7 @@ static int on_write(void *ctx, const char *name, const void *buffer, int32_t byt
         total += held > 0 ? held : 0;
     }
     if (total > ARCADE_STORE_BYTES || (at < 0 && name_count == ARCADE_STORE_FILES) ||
-        eapp_data_write(json_file(name), buffer, bytes) != 0)
+        write_file(json_file(name), buffer, bytes) != 0)
         return 0;
     if (at >= 0)
         return 1;
