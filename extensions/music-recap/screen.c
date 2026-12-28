@@ -483,6 +483,7 @@ static void opened(const struct rv_context *ctx)
     count = 0;
     error = NULL;
     memset(&library, 0, sizeof library);
+    library.self = self;
     MediaPlayer_Stop(MediaPlayer_GetInstance());
     book = rv_alloc(self, sizeof *book);
     current = rv_alloc(self, RV_CANVAS_BMAP_BYTES(WIDTH, HEIGHT));
@@ -566,6 +567,5 @@ static const struct rv_descriptor descriptor = {
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     self = handle;
-    library.self = handle;
     return &descriptor;
 }
