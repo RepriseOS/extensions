@@ -81,6 +81,12 @@ check: check-credits
 	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_cover_arrival.c \
 	    -o "$(OUT)/test-cover-arrival"
 	"$(OUT)/test-cover-arrival"
+	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_cover_motion.c -lm \
+	    -o "$(OUT)/test-cover-motion"
+	"$(OUT)/test-cover-motion"
+	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_cover_motion_hooks.c -lm \
+	    -o "$(OUT)/test-cover-motion-hooks"
+	"$(OUT)/test-cover-motion-hooks"
 	$(CC) $(TEST_FLAGS) extensions/cover-flow-antialiasing/test.c \
 	    extensions/cover-flow-antialiasing/cover_edges_smooth.c -lm \
 	    -o "$(OUT)/test-cover-edges"

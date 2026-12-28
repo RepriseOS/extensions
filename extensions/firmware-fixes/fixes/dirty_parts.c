@@ -162,7 +162,7 @@ void dirty_parts_added(const uint8_t *window)
         unknown_part = 1;
 }
 
-/* A visible cover drawn with GL is among the children. */
+/* Now Playing's cover or Cover Flow is among the children and visible. */
 static int shows_cover(const uint8_t *view)
 {
     uint32_t count = RV_FIELD(view, View_child_count, uint32_t);
@@ -173,7 +173,9 @@ static int shows_cover(const uint8_t *view)
         if (!child || !View_IsVisible((void *)child) ||
             RV_FIELD(child, View_window, const uint8_t *))
             continue;
-        if (RV_FIELD(child, 0, const void *) == (const void *)GLAlbumArtView_vtable ||
+        const void *kind = RV_FIELD(child, 0, const void *);
+        if (kind == (const void *)GLAlbumArtView_vtable ||
+            kind == (const void *)CoverFlowView_vtable ||
             (has_children(child) && shows_cover(child)))
             return 1;
     }
