@@ -196,6 +196,7 @@ static int describe_row(struct track *t)
                                  .stamp = read_le32(h + LS_MARK + 12),
                                  .flags = read_le16(h + LS_MARK + 6),
                                  .rebuild = needs_rebuild(t)};
+    t->own_sound_check = has_own_sound_check(h);
     t->ours = 1;
     return 0;
 }

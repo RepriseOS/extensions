@@ -151,43 +151,32 @@ static void mp4_read_value(struct mp4_ctx *c, long ipos, long iend, int field, e
     }
 }
 
-static int parse_hex(const uint8_t **text, const uint8_t *end, uint64_t *value)
+/* iTunSMPB holds a zero, the start padding, the end padding and the sample count, in hexadecimal. */
+static void mp4_parse_gapless(struct mp4_ctx *c, const uint8_t *text, const uint8_t *end)
 {
-    const uint8_t *p = *text;
-    int digits = 0;
+    uint64_t values[4];
 
-    while (p < end && *p == ' ') {
-        ++p;
-    }
-
-    *value = 0;
-    for (; p < end && digits < 16; ++p, ++digits) {
-        unsigned c = *p;
-
-        if (c >= '0' && c <= '9') {
-            c -= '0';
-        } else if ((c | 32) >= 'a' && (c | 32) <= 'f') {
-            c = (c | 32) - 'a' + 10;
-        } else {
-            break;
+    for (int i = 0; i < 4; ++i) {
+        if (!at_parse_hex(&text, end, &values[i])) {
+            return;
         }
-        *value = *value << 4 | c;
     }
-
-    *text = p;
-    return digits > 0;
+    if (!values[0] && values[1] <= UINT16_MAX && values[2] <= UINT16_MAX && values[3] <= UINT32_MAX) {
+        c->start_padding = (uint32_t)values[1];
+        c->end_padding = (uint32_t)values[2];
+        c->samples = values[3];
+    }
 }
 
-/* iTunSMPB holds a zero, the start padding, the end padding and the sample count, in hexadecimal. */
-static void mp4_parse_gapless(struct mp4_ctx *c, long pos, long end)
+/* A comment with its own name. The start of its text is enough. */
+static void mp4_parse_comment(struct mp4_ctx *c, long pos, long end)
 {
-    static const char name[] = "iTunSMPB";
-    int named = 0;
+    static const char gapless[] = "iTunSMPB";
+    int field = -1, named = 0;
 
     for (int i = 0; i < 8 && end - pos >= 8; ++i) {
         uint8_t type[4], buf[8 + 64];
-        uint64_t next, header, values[4];
-        const uint8_t *text = buf + 8;
+        uint64_t next, header;
         long body, n;
 
         if (!mp4_read_hdr(c->fd, pos, end, &next, &header, type)) {
@@ -207,22 +196,26 @@ static void mp4_parse_gapless(struct mp4_ctx *c, long pos, long end)
             return;
         }
         if (!named) {
-            if (n != 4 + (long)sizeof(name) - 1 || memcmp(buf + 4, name, sizeof(name) - 1)) {
+            if (n < 4) {
                 return;
+            }
+            if (n != 4 + (long)sizeof(gapless) - 1 || memcmp(buf + 4, gapless, sizeof(gapless) - 1)) {
+                field = gain_index(buf + 4, (int)n - 4);
+                if (field < 0) {
+                    return;
+                }
             }
             named = 1;
             continue;
         }
 
-        for (int j = 0; j < 4; ++j) {
-            if (n < 8 || !parse_hex(&text, buf + n, &values[j])) {
-                return;
-            }
+        if (n < 8) {
+            return;
         }
-        if (!values[0] && values[1] <= UINT16_MAX && values[2] <= UINT16_MAX && values[3] <= UINT32_MAX) {
-            c->start_padding = (uint32_t)values[1];
-            c->end_padding = (uint32_t)values[2];
-            c->samples = values[3];
+        if (field >= 0) {
+            at_set_utf8(c->t, field, buf + 8, (uint32_t)n - 8);
+        } else if (!c->samples) {
+            mp4_parse_gapless(c, buf + 8, buf + n);
         }
         return;
     }
@@ -275,8 +268,8 @@ static void mp4_parse_ilst(struct mp4_ctx *c, long pos, long end)
         } else if (!memcmp(fcc, "covr", 4)) {
             kind = MP4_COVER;
         } else {
-            if (!memcmp(fcc, "----", 4) && !c->samples) {
-                mp4_parse_gapless(c, ipos, iend);
+            if (!memcmp(fcc, "----", 4)) {
+                mp4_parse_comment(c, ipos, iend);
             }
             continue;
         }

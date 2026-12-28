@@ -85,6 +85,12 @@ int needs_rebuild(const struct track *t)
     return 0;
 }
 
+/* Anything else in the field is from iTunes. */
+int has_own_sound_check(const uint8_t *header)
+{
+    return read_le32(header + 0x4c) == read_le32(header + LS_MARK + 8);
+}
+
 uint32_t mhod_len(uint32_t n16)
 {
     return 40 + n16;
@@ -282,7 +288,7 @@ int make_track(struct media_file *f, uint32_t id, const struct track *old)
 {
     struct tags tg;
     struct audio_info ai;
-    uint32_t sr = 0, ms, kbps, aid = 0, n, hl = ls_state.tmpl_hl;
+    uint32_t sr = 0, ms, kbps, aid = 0, sound = 0, n, hl = ls_state.tmpl_hl;
     uint64_t ns = 0;
     const uint8_t *title, *ar, *aa;
     int titlen, arn, aan, yl, fromname, kindlen, keep_art;
@@ -407,6 +413,12 @@ int make_track(struct media_file *f, uint32_t id, const struct track *old)
         }
     }
 
+    /* A value from iTunes stays. */
+    if (!read_le32(h + 0x4c) || old->own_sound_check) {
+        sound = sound_check(&tg, ai.filetype == FT_OPUS);
+        write_le32(h + 0x4c, sound);
+    }
+
     /* Match Finder's unplayed, gapless and tail fields. */
     if (!h[0xb2]) {
         h[0xb2] = 2; /* unplayed, unless the old entry said played */
@@ -436,7 +448,7 @@ int make_track(struct media_file *f, uint32_t id, const struct track *old)
         memcpy(h + LS_MARK, "RFS1", 4);
         write_le16(h + LS_MARK + 4, LS_VER);
         write_le16(h + LS_MARK + 6, fl);
-        write_le32(h + LS_MARK + 8, ls_state.options->now);
+        write_le32(h + LS_MARK + 8, sound);
         if (fl & LS_F_NOALBUM) {
             ++ls_state.result->noalbum;
         }

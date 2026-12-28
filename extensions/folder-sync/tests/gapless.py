@@ -235,7 +235,7 @@ def upgrade(root, run, library, jpeg, tagged):
     data = db.read_bytes()
     found = rows(data)
     assert history(data) == history(bytes(old))
-    assert all(data[pos + 0x258 + 4] == 5 for pos in found.values())
+    assert all(data[pos + 0x258 + 4] == 6 for pos in found.values())
     assert padding(data, found["Moved.mp3"])[0] == 576
     assert padding(data, found["Song.m4a"])[0] == 2112
     assert {path.name: path.read_bytes() for path in art.iterdir()} == pictures

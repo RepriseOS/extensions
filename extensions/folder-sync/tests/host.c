@@ -18,7 +18,7 @@
 #include "wav.h"
 
 static int source_db = -1, staged_rows = -1;
-static int staged_db = -1, db_reads;
+static int staged_db = -1, db_reads, song = -1;
 static int staged_art = -1, current_art = -1, art_reads, shard_reads;
 
 int ls_open_r(const char *p)
@@ -43,6 +43,9 @@ int ls_open_r(const char *p)
     }
 
     fd = open(p, O_RDONLY);
+    if (fd >= 0 && (fd == song || strstr(p, ".opus"))) {
+        song = strstr(p, ".opus") ? fd : -1;
+    }
     if (fd >= 0 && strstr(p, "/iTunesDB") && !strstr(p, "/iTunesDB.")) {
         source_db = fd;
     }
@@ -89,6 +92,10 @@ long ls_read(int fd, void *b, long n)
         if (getenv("DB_READ_FAIL") && lseek(fd, 0, SEEK_CUR) > 32768) {
             return -1;
         }
+    }
+    if (fd == song && getenv("SONG_READ_FAIL") &&
+        lseek(fd, 0, SEEK_CUR) >= atoi(getenv("SONG_READ_FAIL"))) {
+        return -1;
     }
     if (fd == staged_art || fd == current_art) {
         assert((uintptr_t)b % 32 == 0);
@@ -405,6 +412,10 @@ static int probe(const char *path, uint32_t *rate, uint64_t *frames)
     int accepted;
 
     ++probes;
+    if (strstr(path, ".ogg") || strstr(path, ".opus") || strstr(path, ".wv")) {
+        *rate = *frames = 48000;
+        return 1;
+    }
     fd = ls_open_r(path);
     if (fd < 0) {
         return 0;
