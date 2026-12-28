@@ -163,7 +163,8 @@ static void bucket_read(void *arg, int result, uint32_t got)
 }
 
 /* 1 when the first tile without pixels is on its way from a sleeping disk. A
- * read on the UI task would hold the screen until the disk spins. */
+ * read on the UI task would hold the screen until the disk spins. A disk that
+ * is spinning up for another reader counts as awake, and the read waits for it. */
 static int load_asleep(void)
 {
     uint32_t powered = 1;
