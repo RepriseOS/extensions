@@ -3,7 +3,7 @@ SDK ?= ../osos-lab/rvx-sdk
 OUT ?= build
 extensions := album-artists album-glow appearance balance bass-enhancement battery-percentage \
               channels chapter-marks chapter-menu clicker-modes codec compressor \
-              cover-grid crossfeed dsp equalizer eu-volume-limit extension-management \
+              cover-grid crossfeed dsp dynamic-frame-rate equalizer eu-volume-limit extension-management \
               fatigue-reduction file-info firmware-fixes flac folder-sync hires-wav homebrew \
               iap-auth-bypass iap2 languages library-sorting \
               music-recap night-shift opus playback-log playback-queue progress-indicator \
@@ -75,7 +75,7 @@ check: check-credits
 	"$(OUT)/test-firmware-fixes"
 	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_music_fade.c -o "$(OUT)/test-music-fade"
 	"$(OUT)/test-music-fade"
-	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_frame_rate.c -o "$(OUT)/test-frame-rate"
+	$(CC) $(TEST_FLAGS) extensions/dynamic-frame-rate/test.c -o "$(OUT)/test-frame-rate"
 	"$(OUT)/test-frame-rate"
 	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_cover_edges.c \
 	    extensions/firmware-fixes/fixes/cover_edges_smooth.c -lm \

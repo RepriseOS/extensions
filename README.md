@@ -54,6 +54,7 @@ Every codec uses the included [Codec library](extensions/codec/).
 | [Album Glow](extensions/album-glow/) | Lights the background behind the covers in Now Playing and Cover Flow in the album's color. |
 | [Appearance](extensions/appearance/) | Adds Dark Mode with Auto, accent colours and themes from `/Reprise/Themes` that recolour the screens and replace the artwork. |
 | [Battery Percentage](extensions/battery-percentage/) | Shows the battery charge percentage beside the status bar battery icon. |
+| [Dynamic Frame Rate](extensions/dynamic-frame-rate/) | Moves menus, lists and Cover Flow more smoothly while you use them. Slows the processor down while you do nothing. |
 | [Night Shift](extensions/night-shift/) | Warms the display, by hand or from sunset to sunrise. Its row sits in the Appearance menu when that extension runs. |
 
 ## System
