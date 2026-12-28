@@ -4,18 +4,29 @@
 #include "rv_api.h"
 #include "rv_libc.h"
 
-/* Shared under rv_irq_save. */
-static struct request requests[REQUESTS];
+static rv_extension_handle self;
+/* Shared under rv_irq_save. The USB task makes the list with the first
+ * request, the UI task takes it. */
+static struct request_list *list;
 static uint32_t count;
 static volatile uint8_t recording;
 
+void requests_init(rv_extension_handle handle)
+{
+    self = handle;
+}
+
+/* USB task, after the request got its answer. */
 static void add(const void *usb, int answered)
 {
     const uint8_t *setup = (const uint8_t *)usb + USBDevice_setup;
     uint32_t ms = Clock_GetMicroseconds() / 1000;
+    struct request_list *fresh = list ? NULL : rv_alloc(self, sizeof *fresh);
     uint32_t irq = rv_irq_save();
-    if (count < REQUESTS) {
-        struct request *r = requests + count;
+    if (!list)
+        list = fresh;
+    if (list && list->kept < REQUESTS) {
+        struct request *r = list->requests + list->kept++;
         r->ms = ms;
         memcpy(r->setup, setup, sizeof r->setup);
         r->answered = answered != 0;
@@ -48,9 +59,10 @@ void requests_record(int on)
 
 void requests_clear(void)
 {
-    uint32_t irq = rv_irq_save();
-    count = 0;
-    rv_irq_restore(irq);
+    uint32_t total;
+    struct request_list *taken = requests_take(&total);
+    if (taken)
+        rv_free(self, taken);
 }
 
 uint32_t requests_count(void)
@@ -61,18 +73,19 @@ uint32_t requests_count(void)
 int requests_get(uint32_t index, struct request *out)
 {
     uint32_t irq = rv_irq_save();
-    int ok = index < count && index < REQUESTS;
+    int ok = list && index < list->kept;
     if (ok)
-        *out = requests[index];
+        *out = list->requests[index];
     rv_irq_restore(irq);
     return ok;
 }
 
-uint32_t requests_take(struct request *out)
+struct request_list *requests_take(uint32_t *total)
 {
     uint32_t irq = rv_irq_save();
-    uint32_t taken = count;
-    memcpy(out, requests, (taken < REQUESTS ? taken : REQUESTS) * sizeof *out);
+    struct request_list *taken = list;
+    *total = count;
+    list = NULL;
     count = 0;
     rv_irq_restore(irq);
     return taken;
@@ -86,8 +99,8 @@ uint32_t requests_take(struct request *out)
 void requests_date(uint32_t now_ms, uint32_t now_day_ms)
 {
     uint32_t irq = rv_irq_save();
-    for (uint32_t i = 0; i < count && i < REQUESTS; i++) {
-        struct request *r = requests + i;
+    for (uint32_t i = 0; list && i < list->kept; i++) {
+        struct request *r = list->requests + i;
         if (r->dated)
             continue;
         uint32_t ago = (now_ms + CLOCK_WRAP_MS - r->ms) % CLOCK_WRAP_MS;
