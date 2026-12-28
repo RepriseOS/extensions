@@ -13,6 +13,7 @@ enum {
     RGB = SIDE * SIDE * 2,
     BUCKET = 384,
     KEY = 32,
+    AWAKE_US = 1000 * 1000,
     CACHE = 32,
     GAP = 4 /* spaces that stand for an emoji in the drawn text */
 };
@@ -32,6 +33,11 @@ static struct tile *head;
 static struct rv_timer *timer;
 static unsigned count, speculative;
 static int style;
+
+/* The end of the last tile read off the UI task, and whether the disk ran
+ * then. It sleeps no sooner than AWAKE_US later. */
+static uint32_t read_at;
+static int ran;
 
 /* A tile read off the UI task: its bucket, then its pixels. No fill runs
  * meanwhile, so the tile stays. */
@@ -128,11 +134,22 @@ static unsigned tile_bytes(void)
 
 static void fill(void *arg);
 
+/* A read off the UI task is back. The disk can still sleep: the firmware keeps
+ * sectors in memory. */
+static void read_ended(void)
+{
+    uint32_t powered = 0;
+    Disk_GetPowerState(&powered);
+    ran = powered != 0;
+    read_at = Clock_GetMicroseconds();
+}
+
 /* The tile has its pixels or is missing; the next ones follow. */
 static void tile_loaded(int ok)
 {
     struct tile *t = loading->tile;
     int redraw = t->state == PENDING;
+    read_ended();
     t->state = MISSING;
     if (ok) {
         t->pixels = loading->pixels;
@@ -163,25 +180,35 @@ static void bucket_read(void *arg, int result, uint32_t got)
         tile_loaded(0);
     } else if (rv_file_read_async(self, loading->file, loading->pixels, bytes,
                                   pixels_read, NULL) != RV_OK) {
-        /* The queue is full. The disk runs now, so the tile can load here. */
+        /* The queue is full. Once the disk runs, the tile can load here. */
         loading_end();
+        read_ended();
         fill(NULL);
     }
 }
 
-/* 1 when the first tile without pixels is on its way from a sleeping disk. A
- * read on the UI task would hold the screen until the disk spins. A disk that
- * is spinning up for another reader counts as awake, and the read waits for it. */
-static int load_asleep(void)
+/* 1 when a read has just come back and the disk is still powered. A disk that
+ * is spinning up is powered too. */
+static int disk_runs(void)
 {
-    uint32_t powered = 1;
+    uint32_t powered = 0;
+    if (ran && Clock_GetMicroseconds() - read_at >= AWAKE_US)
+        ran = 0;
+    if (ran)
+        Disk_GetPowerState(&powered);
+    return powered != 0;
+}
+
+/* 1 when the first tile without pixels is on its way. Unless the disk runs, a
+ * read on the UI task could hold the screen until it has spun up. */
+static int load_ahead(void)
+{
     struct tile *t = head;
     while (t && t->state != PENDING && t->state != PREFETCH)
         t = t->next;
     if (!t)
         return 0;
-    Disk_GetPowerState(&powered);
-    if (powered || !(loading = rv_alloc(self, sizeof *loading)))
+    if (disk_runs() || !(loading = rv_alloc(self, sizeof *loading)))
         return 0;
     loading->tile = t;
     loading->pixels = NULL;
@@ -231,7 +258,7 @@ static void fill(void *arg)
         }
         link = &t->next;
     }
-    if (load_asleep()) {
+    if (load_ahead()) {
         if (redraw)
             rv_ui_redraw(self);
         return;
