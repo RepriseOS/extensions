@@ -35,12 +35,13 @@ Fixes bugs and slowdowns that Apple's firmware has on its own. Each fix is a fil
 | Game sounds | Sound effects in games mix with fewer CPU instructions. They sound the same. |
 | Scrubbing knob | The knob in Now Playing stops at the ends of the bar and stays whole. The stock player cuts off up to half of it at the start and the end of a song. |
 | Time in Title | With Date & Time > Time in Title on, black title bars show the time too, for example on Brightness and in Cover Grid. The stock firmware shows it only in white title bars. |
+| About pages | In Settings > About, Previous slides back to the page before. The stock slide goes forward for every button. |
 
 RepriseOS releases before API 2.42 run only Long audio, Fast seek and Time in Title. Those releases speed up reflections themselves.
 Time in Title needs API 2.21.
 Frame copy, Cache clean and Bitmap drawing need API 2.43.
 Text pages needs API 2.44.
-Menu slide needs API 2.45.
+Menu slide and About pages need API 2.45.
 Memory search needs API 2.46.
 Cover drawing, 3D drawing, Now Playing cover, Menu lists, Font search, Filled areas, Opening files, Sorting and Game sounds need API 2.49.
 Scrubbing knob needs API 2.53.

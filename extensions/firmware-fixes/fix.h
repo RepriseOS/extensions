@@ -49,6 +49,7 @@ extern const struct fix copy_rows;
 extern const struct fix event_tables;
 extern const struct fix cover_paths;
 extern const struct fix menu_cover;
+extern const struct fix about_pages;
 
 /* Notes the UI task. Call it there before text_width binds. */
 void text_width_start(void);
