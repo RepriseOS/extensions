@@ -13,5 +13,5 @@ main_ARM_SOURCES := fixes/music_fade.c fixes/bitmap_blits.c fixes/frame_copy.c f
                     fixes/fill_rows.c fixes/sort_compare.c fixes/voice_mix.S \
                     fixes/gl_blended_textures.S fixes/copy_rows.c fixes/list_slide.c fixes/dirty_parts.c \
                     fixes/cover_edges_smooth.c fixes/cover_tiles.c fixes/cover_loops.S fixes/cover_masks.S \
-                    fixes/gl_soft_texture.S fixes/menu_cover_loops.c fixes/frame_rate.c
+                    fixes/gl_soft_texture.S fixes/menu_cover_loops.c
 include $(SDK)/rv.mk

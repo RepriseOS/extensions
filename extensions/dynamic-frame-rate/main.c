@@ -20,7 +20,9 @@
  * follow each other. At a low speed the panel shows a part of the last one. */
 
 #include "osos-2.0.5.h"
-#include "../fix.h"
+#include "rv_api.h"
+#include "rv_sites.h"
+#include "rv_ui.h"
 
 enum {
     /* The shortest wait. */
@@ -359,4 +361,13 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_DaisyView_BeforeFrame_slot, on_daisy),
 };
 
-const struct fix frame_rate = FIX(hooks);
+static const struct rv_descriptor extension = {
+    .size = sizeof extension,
+    RV_HOOKS(hooks),
+};
+
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
+{
+    (void)handle;
+    return &extension;
+}
