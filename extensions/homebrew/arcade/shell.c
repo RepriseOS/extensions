@@ -196,7 +196,8 @@ static void present(void)
     if (banner < 0 && (banner = arcade_achieved(vm)) >= 0)
         banner_until = now + BANNER_MS;
     if (banner >= 0)
-        covered = arcade_banner(vm, "Achievement", arcade_scores(vm, NULL)->ach[banner].title);
+        covered =
+            arcade_banner(vm, word(WORD_ACHIEVEMENT), arcade_scores(vm, NULL)->ach[banner].title);
 
     const struct arcade_screen *s = arcade_screen(vm);
     unsigned stride = fb->stride_pixels;
@@ -222,8 +223,7 @@ void show_text(const char *text)
     forget_input();
     while (!pressed) {
         eapp_fill_rect(&frame->framebuffer, 0, 0, EAPP_SCREEN_WIDTH, EAPP_SCREEN_HEIGHT, 0);
-        eapp_draw_text_wrapped(&frame->framebuffer, 12, 12, EAPP_SCREEN_WIDTH - 24, 20, text,
-                               0xffff, 2);
+        letters_draw_wrapped(&frame->framebuffer, 12, 12, EAPP_SCREEN_WIDTH - 24, text, 0xffff, 2);
         wait_frame();
     }
     forget_input();
@@ -356,6 +356,7 @@ static const struct arcade_host host = {
     .yield = on_yield,
     .date = on_date,
     .click = on_click,
+    .translate = words_translate,
     .playing = music_playing,
     .control = music_control,
     .beat = &cart_beat,
@@ -461,7 +462,9 @@ static enum outcome check_pauses(void)
         next = pause_menu();
     } else if (menu_tapped && !arcade_menu_is_game(vm)) {
         pause();
-        next = arcade_confirm(vm, "Quit?", "Yes", "No", 1) ? QUIT : PLAYING;
+        next = arcade_confirm(vm, word(WORD_QUIT_QUESTION), word(WORD_YES), word(WORD_NO), 1)
+                   ? QUIT
+                   : PLAYING;
         dialog_shown = 0;
     } else if (hold_is_on()) {
         pause();
@@ -553,6 +556,7 @@ static void cart_entry(void)
 {
     /* The arena first: the host has two blocks of its size. */
     void *arena = eapp_alloc(ARENA_BYTES);
+    words_start();
     cart = eapp_file_open("cart.pbg");
     if (arena && cart) {
         stream = eapp_sound_stream_create(SOUND_RATE, 2, 16, SOUND_RING);
@@ -560,7 +564,7 @@ static void cart_entry(void)
         while (run_cart(arena) == RESTART)
             ;
     } else {
-        show_text(cart ? "Not enough memory for this game." : "The game file is missing.");
+        show_text(word(cart ? WORD_NO_MEMORY : WORD_NO_FILE));
     }
     finished = 1;
     for (;;)

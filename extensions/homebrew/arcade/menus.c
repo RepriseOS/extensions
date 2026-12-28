@@ -28,7 +28,7 @@ static int choose(const char *title, const struct eapp_menu_item *items, unsigne
                 return -1;
         }
         eapp_menu_scroll(&menu, frame);
-        eapp_menu_draw(&menu, &frame->framebuffer);
+        menu_draw(&menu, &frame->framebuffer);
         wait_frame();
     }
     return -1;
@@ -37,7 +37,7 @@ static int choose(const char *title, const struct eapp_menu_item *items, unsigne
 static const char *option_value(const struct arcade_option *option, char *out, unsigned capacity)
 {
     if (option->type == ARCADE_OPT_ONOFF)
-        return option->value ? "On" : "Off";
+        return option->value ? word(WORD_ON) : word(WORD_OFF);
     if (option->type == ARCADE_OPT_CHOICE)
         return option->choice[option->value];
     eapp_format(out, capacity, "%d", (int)option->value);
@@ -66,8 +66,9 @@ static int32_t choose_number(const struct arcade_option *option)
         value = value < option->min ? option->min : value > option->max ? option->max : value;
         eapp_format(text, sizeof text, "%d", (int)value);
         struct eapp_menu_item item = {option->title, text};
-        struct eapp_menu menu = {.title = "Settings", .items = &item, .count = 1, .scale = SCALE};
-        eapp_menu_draw(&menu, &frame->framebuffer);
+        struct eapp_menu menu = {
+            .title = word(WORD_SETTINGS), .items = &item, .count = 1, .scale = SCALE};
+        menu_draw(&menu, &frame->framebuffer);
         wait_frame();
     }
 }
@@ -104,8 +105,9 @@ static void settings_menu(void)
         for (int i = 0; i < count; i++)
             items[i] = (struct eapp_menu_item){
                 options->o[i].title, option_value(&options->o[i], values[i], sizeof values[i])};
-        items[count] = (struct eapp_menu_item){"Game Sound", arcade_muted(vm) ? "Off" : "On"};
-        at = choose("Settings", items, count + 1, at);
+        items[count] = (struct eapp_menu_item){word(WORD_GAME_SOUND),
+                                               word(arcade_muted(vm) ? WORD_OFF : WORD_ON)};
+        at = choose(word(WORD_SETTINGS), items, count + 1, at);
         if (at == count) {
             arcade_mute(vm, !arcade_muted(vm));
             store_options_changed();
@@ -117,10 +119,11 @@ static void settings_menu(void)
 
 static void music_menu(void)
 {
-    static const struct eapp_menu_item items[] = {
-        {"Play/Pause", NULL}, {"Next Song", NULL}, {"Previous Song", NULL}};
+    const struct eapp_menu_item items[] = {{word(WORD_PLAY_PAUSE), NULL},
+                                           {word(WORD_NEXT_SONG), NULL},
+                                           {word(WORD_PREVIOUS_SONG), NULL}};
     int at = 0;
-    while ((at = choose("Music", items, 3, at)) >= 0) {
+    while ((at = choose(word(WORD_MUSIC), items, 3, at)) >= 0) {
         if (at == 0)
             eapp_music_play_pause();
         else if (at == 1)
@@ -132,7 +135,7 @@ static void music_menu(void)
 
 static void show_page(const struct eapp_page_block *blocks, unsigned count)
 {
-    struct eapp_page page = {.blocks = blocks, .count = count, .scale = SCALE, .line_height = 18};
+    struct eapp_page page = {.blocks = blocks, .count = count, .scale = SCALE};
     struct eapp_input_event event;
     for (;;) {
         while (next_event(&event))
@@ -140,7 +143,7 @@ static void show_page(const struct eapp_page_block *blocks, unsigned count)
                 (event.type == EAPP_INPUT_PRESS && event.button == EAPP_BUTTON_CENTER))
                 return;
         eapp_page_scroll(&page, frame);
-        eapp_page_draw(&page, &frame->framebuffer);
+        page_draw(&page, &frame->framebuffer);
         wait_frame();
     }
 }
@@ -189,10 +192,9 @@ static void show_help(void)
 
 static void show_board(int board, int rank)
 {
-    static const struct eapp_table_column columns[] = {
-        {"", 8, 20, EAPP_ALIGN_LEFT},
-        {"Score", 32, 100, EAPP_ALIGN_RIGHT},
-        {"Date", 160, 152, EAPP_ALIGN_LEFT}};
+    const struct eapp_table_column columns[] = {{"", 8, 24, EAPP_ALIGN_LEFT},
+                                                {word(WORD_SCORE), 36, 110, EAPP_ALIGN_RIGHT},
+                                                {word(WORD_DATE), 168, 144, EAPP_ALIGN_LEFT}};
     static char text[ARCADE_RANKS][3][20];
     const struct arcade_scores *scores = arcade_scores(vm, NULL);
     const struct arcade_board *shown = &scores->b[board];
@@ -212,21 +214,21 @@ static void show_board(int board, int rank)
         for (int k = 0; k < 3; k++)
             cells[i * 3 + k] = text[i][k];
     }
-    struct eapp_table table = {.title = shown->title[0] ? shown->title : "High Scores",
+    struct eapp_table table = {.title = shown->title[0] ? shown->title : word(WORD_HIGH_SCORES),
                                .columns = columns,
                                .column_count = 3,
                                .cells = cells,
                                .rows = shown->count,
                                .highlighted = rank - 1,
-                               .scale = SCALE - 1};
+                               .scale = SCALE};
     for (;;) {
         while (next_event(&event))
             if (event.type == EAPP_INPUT_PRESS && event.button != EAPP_BUTTON_WHEEL)
                 return;
-        eapp_table_draw(&table, &frame->framebuffer);
+        table_draw(&table, &frame->framebuffer);
         if (!shown->count)
-            eapp_draw_text_in(&frame->framebuffer, 0, 112, EAPP_SCREEN_WIDTH, "No scores yet",
-                              EAPP_RGB565(0xc0, 0xc0, 0xc0), SCALE, EAPP_ALIGN_CENTER);
+            letters_draw(&frame->framebuffer, 0, 112, EAPP_SCREEN_WIDTH, word(WORD_NO_SCORES),
+                         EAPP_RGB565(0xc0, 0xc0, 0xc0), SCALE, EAPP_ALIGN_CENTER);
         wait_frame();
     }
 }
@@ -238,7 +240,7 @@ static void show_achievements(void)
     const struct arcade_scores *scores = arcade_scores(vm, NULL);
     for (int i = 0; i < scores->nach; i++) {
         const struct arcade_achievement *one = &scores->ach[i];
-        eapp_format(titles[i], sizeof titles[i], "%s%s", one->title, one->date ? " - earned" : "");
+        eapp_format(titles[i], sizeof titles[i], one->date ? word(WORD_EARNED) : "%s", one->title);
         blocks[i * 2] = (struct eapp_page_block){titles[i], !one->date};
         blocks[i * 2 + 1] = (struct eapp_page_block){one->text, 1};
     }
@@ -247,9 +249,9 @@ static void show_achievements(void)
 
 static void clear_scores(void)
 {
-    static const struct eapp_menu_item items[] = {{"Keep", NULL}, {"Clear", NULL}};
+    const struct eapp_menu_item items[] = {{word(WORD_KEEP), NULL}, {word(WORD_CLEAR), NULL}};
     struct arcade_scores *scores = arcade_scores(vm, NULL);
-    if (choose("Clear all scores?", items, 2, 0) != 1)
+    if (choose(word(WORD_CLEAR_QUESTION), items, 2, 0) != 1)
         return;
     for (int i = 0; i < scores->count; i++)
         scores->b[i].count = 0;
@@ -258,7 +260,7 @@ static void clear_scores(void)
 
 static void scores_menu(void)
 {
-    static char played[24], earned[16];
+    static char played[40], earned[32];
     struct eapp_menu_item items[ARCADE_BOARDS + 3];
     const struct arcade_scores *scores = arcade_scores(vm, NULL);
     int at = 0;
@@ -266,22 +268,22 @@ static void scores_menu(void)
         int count = 0, achievements = -1, clear = -1, got = 0;
         for (; count < scores->count; count++)
             items[count] = (struct eapp_menu_item){
-                scores->b[count].title[0] ? scores->b[count].title : "High Scores", NULL};
+                scores->b[count].title[0] ? scores->b[count].title : word(WORD_HIGH_SCORES), NULL};
         for (int i = 0; i < scores->nach; i++)
             got += scores->ach[i].date != 0;
         if (scores->nach) {
-            eapp_format(earned, sizeof earned, "%d of %d", got, scores->nach);
+            eapp_format(earned, sizeof earned, word(WORD_EARNED_OF), got, scores->nach);
             achievements = count;
-            items[count++] = (struct eapp_menu_item){"Achievements", earned};
+            items[count++] = (struct eapp_menu_item){word(WORD_ACHIEVEMENTS), earned};
         }
         if (scores->count) {
             clear = count;
-            items[count++] = (struct eapp_menu_item){"Clear Scores", NULL};
+            items[count++] = (struct eapp_menu_item){word(WORD_CLEAR_SCORES), NULL};
         }
-        eapp_format(played, sizeof played, "%u h %u min", (unsigned)(scores->seconds / 3600),
-                    (unsigned)(scores->seconds / 60 % 60));
-        items[count++] = (struct eapp_menu_item){"Time Played", played};
-        at = choose("Scores", items, count, at);
+        eapp_format(played, sizeof played, word(WORD_HOURS_MINUTES),
+                    (unsigned)(scores->seconds / 3600), (unsigned)(scores->seconds / 60 % 60));
+        items[count++] = (struct eapp_menu_item){word(WORD_TIME_PLAYED), played};
+        at = choose(word(WORD_SCORES), items, count, at);
         if (at < 0)
             return;
         if (at < scores->count)
@@ -311,7 +313,7 @@ enum outcome pause_menu(void)
         const struct arcade_scores *scores = arcade_scores(vm, NULL);
         int count = 0, own = 0;
 #define ROW(kind, text) (kinds[count] = (kind), items[count++] = (struct eapp_menu_item){text, NULL})
-        ROW(RESUME, "Resume");
+        ROW(RESUME, word(WORD_RESUME));
         for (int i = 1; i <= CART_ITEMS; i++) {
             if (!arcade_menu_item(vm, i, labels[own], sizeof labels[own]))
                 continue;
@@ -319,16 +321,16 @@ enum outcome pause_menu(void)
             ROW(ITEM, labels[own]);
             own++;
         }
-        ROW(SETTINGS, "Settings");
+        ROW(SETTINGS, word(WORD_SETTINGS));
         if (scores->count || scores->nach)
-            ROW(SCORES, "Scores");
+            ROW(SCORES, word(WORD_SCORES));
         if (help_blocks(NULL, NULL, 0))
-            ROW(HELP, "Help");
-        ROW(MUSIC, "Music");
-        ROW(START_AGAIN, "Restart");
-        ROW(LEAVE, "Quit");
+            ROW(HELP, word(WORD_HELP));
+        ROW(MUSIC, word(WORD_MUSIC));
+        ROW(START_AGAIN, word(WORD_RESTART));
+        ROW(LEAVE, word(WORD_QUIT));
 #undef ROW
-        at = choose(scores->cart[0] ? scores->cart : "Paused", items, count, at);
+        at = choose(scores->cart[0] ? scores->cart : word(WORD_PAUSED), items, count, at);
         switch (at < 0 ? RESUME : kinds[at]) {
         case RESUME:
             return PLAYING;
