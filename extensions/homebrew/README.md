@@ -2,18 +2,22 @@
 
 Based on [homebrew patch](https://github.com/RepriseOS/repriseos/blob/b9b1c62/payload/homebrew.c), by lgreitis.
 
-Lists apps and games from folders under `/Reprise/` and starts them without an Apple signature. A package is a folder with the program, a `Manifest.plist` and an icon, built with the [eApp SDK](https://github.com/RepriseOS/eapp-sdk).
+Lists apps and games from folders under `/Reprise/` and starts them without an Apple signature. A package is one `.eapp` file or a folder, built with the [eApp SDK](https://github.com/RepriseOS/eapp-sdk). It holds the program, a `Manifest.plist` and an icon.
 
 It also plays [PodBox](https://github.com/anthonyfletcher/podbox) Arcade games. Each of those is one `.pbg` file.
 
 | File or folder | Appears |
 |---|---|
-| `/Reprise/Games/<id>/` or `/Reprise/Games/<name>.pbg` | Extras > Games, with the built-in games and those from iTunes |
-| `/Reprise/Apps/<id>/` or `/Reprise/Apps/<name>.pbg` | Extras > Apps |
+| `/Reprise/Games/<name>.eapp`, `/Reprise/Games/<id>/` or `/Reprise/Games/<name>.pbg` | Extras > Games, with the built-in games and those from iTunes |
+| `/Reprise/Apps/<name>.eapp`, `/Reprise/Apps/<id>/` or `/Reprise/Apps/<name>.pbg` | Extras > Apps |
 
-The id of a package is one folder name. It must not contain `\` or `:` or start with a dot. A package with the id of an iTunes game replaces that game in the list. Games from iTunes keep Apple's signature check.
+The id of a package folder is its name. An `.eapp` file has its id in its manifest, so you can rename the file. An id must not contain `\` or `:` or start with a dot. The one in an `.eapp` file has at most 63 bytes and no `&`. A package with the id of an iTunes game replaces that game in the list. Games from iTunes keep Apple's signature check.
 
-Packages keep their data in these folders:
+An `.eapp` file is an uncompressed ZIP. A file made by packing the folder again, for example in Finder, is compressed and stays out of the list. With Logging on, the log names each file left out and the reason. When two files have the same id, the list shows the one whose file name comes first. A package folder comes before a file of the same id.
+
+To add files to a game in an `.eapp` file, such as a WAD for Doom, put them in a folder named after its id beside it. The game finds them there.
+
+A package's data is the same for both forms. It is in these folders:
 
 | Apple's folder | Game | App |
 |---|---|---|
@@ -50,8 +54,8 @@ New games show up after the iPod leaves disk mode. Apps reads its folder each ti
 | | |
 |---|---|
 | Default | on |
-| Memory | image, plus the list of packages while Games or Apps is open |
-| Settings | none |
+| Memory | image, plus the list of packages while Games or Apps is open, and the list of files of the `.eapp` file started last |
+| Settings | Logging, off by default |
 
 ## Build
 
