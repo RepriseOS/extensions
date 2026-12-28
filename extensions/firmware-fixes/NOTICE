@@ -5,10 +5,10 @@ GPL-3.0-only. Provided as is, without warranty of any kind.
 Source: github.com/RepriseOS/extensions
 
 Contributors:
-kayboll
-lgreitis
-smspiegel
 paviro (Maintainer)
+kayboll
+lgreitis (Maintainer)
+smspiegel
 
 The fix for the slide of the About pages is based on RevisionOS by 0xAu (github.com/aurelian-th/ipod-things, source/firmware/core/core/ui/about.c at e2ced6c).
 
