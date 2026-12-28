@@ -37,6 +37,7 @@ static const struct fix *const fixes[] = {
     &voice_mix,
     &music_fade,
     &scrub_knob,
+    &title_clock,
     &copy_rows,
     &event_tables,
     &cover_paths,
