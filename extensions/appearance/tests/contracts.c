@@ -642,6 +642,13 @@ void rv_free(rv_extension_handle s, void *block)
 
 static void (*during_next)(void); /* what the firmware does then */
 
+/* Firmware Fixes is not there. */
+const void *rv_extension_service(const char *id)
+{
+    (void)id;
+    return NULL;
+}
+
 /* rv_hook_next records what a handler passed on and returns `next_result`. */
 static uint32_t passed[7], next_result = 0x600d;
 
@@ -928,7 +935,8 @@ int rv_asset_set_provider(rv_extension_handle s, const struct rv_asset_provider 
 }
 
 static const struct main_service host_service = {
-    .cover_curve = {COVER_CURVE_ID, cover_corners_drops, cover_corners_blend},
+    .cover_curve = {COVER_CURVE_ID, cover_corners_drops, cover_corners_blend,
+                    cover_corners_quad},
     .state = &look_state,
     .catalog_count = catalog_count,
     .catalog_fingerprint = catalog_fingerprint,
@@ -3790,7 +3798,7 @@ static void set_theme_radius(int radius)
 static int turned_coverage(const struct pose *pose, int x, int y)
 {
     int inside_count = 0;
-    double side = curve, turned = (double)circle / ROUND_STEPS;
+    double side = curve, turned = (double)form.circle / ROUND_STEPS;
     for (int i = 0; i < 256; i++) {
         double dx = x + (i % 16 - 7.5) / 16, dy = y + (i / 16 - 7.5) / 16;
         double s = pose->s + dx * pose->s_right;
@@ -3820,7 +3828,7 @@ static void turned_cover_contracts(void)
                 pose.s = pose.s_right / 2;
                 set_theme_radius(radius);
                 curve = WHOLE / COVER_SIDE * cover_corners_reach();
-                circle = cover_corners_round();
+                form.circle = cover_corners_round();
                 draw_cover_tiles(&pose, 1);
                 for (int y = 0; y < COVER_SIDE; y++)
                     for (int x = 0; x < width; x++) {
@@ -3836,7 +3844,7 @@ static void turned_cover_contracts(void)
     for (int width = 3; width < 16; width++) {
         struct pose pose = {.s_right = WHOLE / width, .t_right = 900, .t_down = 512};
         curve = WHOLE / COVER_SIDE * 23;
-        circle = 0;
+        form.circle = 0;
         pose.s = pose.s_right / 2;
         draw_cover_tiles(&pose, 0);
         for (int y = 0; y < COVER_SIDE; y++)
@@ -3905,7 +3913,7 @@ static void late_blend_contracts(void)
     for (int radius = 4; radius <= RVT_COVER_RADIUS_MAX; radius += 4) {
         set_theme_radius(radius);
         curve = WHOLE / COVER_SIDE * cover_corners_reach();
-        circle = cover_corners_round();
+        form.circle = cover_corners_round();
         draw_cover_tiles(&pose, 0); /* white on black: the part of each pixel */
         RV_FIELD(surface, GameSurface_pixels, uint16_t *) = pixels[0];
         RV_FIELD(surface, GameSurface_depth, uint16_t *) = depths;
@@ -4069,7 +4077,7 @@ static void front_cover_contracts(void)
             for (rounding = ALL_FOUR; rounding <= TOP_TWO; rounding++) {
                 set_theme_radius(radius);
                 int from_corner = cover_corners_reach();
-                circle = cover_corners_round();
+                form.circle = cover_corners_round();
                 int height = rounding == ALL_FOUR ? COVER_SIDE - 1 : COVER_SIDE;
                 curve = step * from_corner;
                 draw_cover_tiles(rounding == ALL_FOUR ? &cover : &reflection, spans);
@@ -4078,7 +4086,7 @@ static void front_cover_contracts(void)
                         int covered = cover_pixels[y][x] >> 11, wanted = 31;
                         if (rounding == ALL_FOUR || y < COVER_SIDE / 2)
                             wanted = (int)eased_coverage(x, y, COVER_SIDE, height,
-                                                         from_corner, circle) >>
+                                                         from_corner, form.circle) >>
                                      3;
                         assert(abs(covered - wanted) <= 7);
                         check_depth(x, y);
@@ -4131,7 +4139,7 @@ static void cover_quad_contracts(void)
     assert(curve == whole / 2);
     set_theme_radius(RVT_COVER_RADIUS_MAX); /* the page has a limit of its own */
     draw_quad(1, renderer, NULL, TOP_TWO);
-    assert(curve == WHOLE / COVER_SIDE * PAGE_REACH / 2 && !circle);
+    assert(curve == WHOLE / COVER_SIDE * PAGE_REACH / 2 && !form.circle);
     style_reset();
     cover_corners_set(CORNERS_ROUNDED);
     texture = 6; /* the page exists, the front is showing */
@@ -4239,7 +4247,8 @@ static void curve_service_contracts(void)
                 for (int past = 0; past < 2; past++, y++) {
                     double eased = side * side * side - x * x * x - y * y * y;
                     double round = side * (side * side - x * x - y * y);
-                    int inside = eased * (ROUND_STEPS - circle) + round * circle >= 0;
+                    int inside =
+                        eased * (ROUND_STEPS - form.circle) + round * form.circle >= 0;
                     assert(past ? !inside || y > side : inside);
                 }
             }

@@ -119,8 +119,8 @@ static int light(const uint8_t *color)
     return color[0] + 2 * color[1] + color[2] > 4 * 127;
 }
 
-void glass_paint(uint16_t *picture, int width, int height, const struct glass_rect *at,
-                 const uint8_t *pane)
+struct glass_rect glass_paint(uint16_t *picture, int width, int height, int across,
+                              const struct glass_rect *at, const uint8_t *pane)
 {
     if (glass->shape_of != pane) {
         memcpy(&glass->look, pane, sizeof glass->look);
@@ -131,8 +131,9 @@ void glass_paint(uint16_t *picture, int width, int height, const struct glass_re
                          pane[RVT_GLASS_FLAGS] >> RVT_GLASS_SOFTNESS_SHIFT & 3);
         glass->shape_of = pane;
     }
-    glass_draw(picture, width, height, width, at, &glass->shape, &glass->look,
+    glass_draw(picture, width, height, across, at, &glass->shape, &glass->look,
                &glass->work);
+    return glass_changes(at, &glass->look, width, height);
 }
 
 static void draw_pane(const uint8_t *pane, const struct glass_rect *at)
@@ -140,7 +141,7 @@ static void draw_pane(const uint8_t *pane, const struct glass_rect *at)
     void *picture = NULL;
     GameGraphics_GetCurrentPixelBuffer(&picture);
     if (picture)
-        glass_paint(picture, WIDTH, HEIGHT, at, pane);
+        glass_paint(picture, WIDTH, HEIGHT, WIDTH, at, pane);
 }
 
 static void *top_view(void *view)

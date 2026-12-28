@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* Packages under /Reprise/Games/ and /Reprise/Apps/ in Apple's Games list. The
+/* Packages and PodBox Arcade carts under /Reprise/Games/ and /Reprise/Apps/ in
+ * Apple's Games list; carts.c lists the carts, arcade.c starts them. The
  * games service builds its one list once, so the build entry clears it whenever
  * what it holds is not what is wanted (games, or apps while the Apps screen is
  * open) and Apple scans again before a screen draws it; Apps scans before its
@@ -13,6 +14,9 @@
 
 #include <stddef.h>
 
+#include "arcade.h"
+#include "carts.h"
+#include "eapp_reprise_abi.h"
 #include "osos-2.0.5.h"
 #include "rv_api.h"
 #include "rv_libc.h"
@@ -33,16 +37,20 @@ struct root {
     const char *content;
     const char *data;
     const char *user_data, *stats, *shared_data;
+    const char *icons; /* of its carts, a folder of this extension's data */
 };
 static const struct root games_root = {"/Reprise/Games/", "Games", "/Reprise/Data/Games/",
-                                       "gamedata_RW/", "gamestats_WO/", "gamedata_ShareRW/"};
+                                       "gamedata_RW/", "gamestats_WO/", "gamedata_ShareRW/",
+                                       "icons/games"};
 static const struct root apps_root = {"/Reprise/Apps/", "Apps", "/Reprise/Data/Apps/",
-                                      "appdata_RW/", "appstats_WO/", "appdata_ShareRW/"};
+                                      "appdata_RW/", "appstats_WO/", "appdata_ShareRW/",
+                                      "icons/apps"};
 
-/* The root the last scan listed and its ids, NUL separated, ending in an empty
- * name; what GameFiles_BuildPath redirects. */
+/* The root the last scan listed, its package ids, NUL separated, ending in an
+ * empty name, and its carts; what GameFiles_BuildPath redirects. */
 static const struct root *listed_root;
 static char *listed_ids;
+static struct carts *listed_carts;
 
 /* What the list is wanted as, and what it holds: games, or apps while the Apps
  * screen is open. A list built before the extension loaded is dropped at the
@@ -53,15 +61,16 @@ static int fresh = 1;
 /* The games service, from its first list build through the hooks; NULL until then. */
 static void *service;
 /* The games list set aside while the Apps screen is open: the words of Apple's
- * list that hold its entries, and its ids. Every reader of the list indexes it
+ * list that hold its entries, its ids and its carts. Every reader of the list indexes it
  * afresh, so exchanging these words swaps the whole list. */
 static const uint32_t list_words[] = {GameList_count, GameList_storage, GameList_capacity};
 static uint32_t kept_words[RV_COUNT(list_words)];
 static char *kept_ids;
+static struct carts *kept_carts;
 static int kept;
 /* The apps scans since the games list was kept. */
 static unsigned apps_scans;
-/* The packages under /Reprise/Apps/, counted again whenever a list build reads
+/* The packages and carts under /Reprise/Apps/, counted again whenever a list build reads
  * the disk anyway, so the Extras pane does not; -1 until first counted. */
 static int apps_count = -1;
 
@@ -77,13 +86,14 @@ static int is_package_id(const char *name, unsigned n)
     return 1;
 }
 
-/* 1 for root + id + "/Manifest.plist" under one of the roots. */
-static int is_homebrew_manifest(const char *path)
+/* The id in root + id + "/Manifest.plist" under one of the roots, its length in
+ * `*bytes`; NULL for another path. */
+static const char *manifest_id(const char *path, unsigned *bytes)
 {
     const struct root *const roots[] = {&games_root, &apps_root};
 
     if (!path)
-        return 0;
+        return NULL;
     for (unsigned r = 0; r < RV_COUNT(roots); r++) {
         unsigned n = strlen(roots[r]->path);
         if (memcmp(path, roots[r]->path, n) != 0)
@@ -91,18 +101,61 @@ static int is_homebrew_manifest(const char *path)
         const char *id = path + n, *end = id;
         while (*end && *end != '/')
             end++;
-        return is_package_id(id, end - id) && strcmp(end, "/Manifest.plist") == 0;
+        *bytes = end - id;
+        return is_package_id(id, end - id) && strcmp(end, "/Manifest.plist") == 0 ? id : NULL;
     }
-    return 0;
+    return NULL;
 }
 
 static uint32_t on_manifest_reader(void *reader, const char *manifest, uint32_t volume,
                                    const char *signature, const void *next)
 {
-    if (volume == FileVolume_Disk && is_homebrew_manifest(manifest))
+    unsigned bytes;
+    if (volume == FileVolume_Disk && manifest_id(manifest, &bytes))
         signature = 0;
     return rv_hook_next(next, (uint32_t)reader, (uint32_t)manifest, volume,
                         (uint32_t)signature, 0, 0);
+}
+
+/* A cart has no manifest file: Apple gets the engine's instead. */
+static uint32_t on_read_manifest(const uint32_t *reader, void *out_manifest, const void *next)
+{
+    const char *path = (const char *)RV_FIELD(reader, GameManifestReader_manifest_path, uint32_t);
+    char id[CART_LISTED_ID_BYTES];
+    unsigned bytes;
+    const char *name = manifest_id(path, &bytes);
+    if (name && bytes < sizeof id) {
+        memcpy(id, name, bytes);
+        id[bytes] = 0;
+        if (carts_file(listed_carts, id))
+            return arcade_read_manifest(self, id, out_manifest);
+    }
+    return rv_hook_next(next, (uint32_t)reader, (uint32_t)out_manifest, 0, 0, 0, 0);
+}
+
+/* An eApp built with REPRISE_ONLY finds the calls of eapp_reprise.h here. */
+static const struct eapp_reprise_host reprise_calls = {.version = EAPP_REPRISE_VERSION};
+
+static void offer_reprise_calls(uint8_t *image, uint32_t bytes)
+{
+    struct eapp_reprise_block *block =
+        (struct eapp_reprise_block *)(image + GameImageHeader_bytes);
+    if (bytes >= GameImageHeader_bytes + sizeof *block &&
+        memcmp(block->text, EAPP_REPRISE_TEXT, sizeof EAPP_REPRISE_TEXT) == 0)
+        block->host = (uint32_t)&reprise_calls;
+}
+
+/* The program of a cart is the engine. */
+static uint32_t on_read_program(void *loader, const char *id, uint32_t capacity, void *buffer,
+                                const void *next, uint32_t *out_bytes)
+{
+    if (carts_file(listed_carts, id))
+        return arcade_read_program(self, buffer, capacity, out_bytes);
+    const uint32_t read = rv_hook_next(next, (uint32_t)loader, (uint32_t)id, capacity,
+                                       (uint32_t)buffer, (uint32_t)out_bytes, 0);
+    if (read)
+        offer_reprise_calls(buffer, *out_bytes);
+    return read;
 }
 
 struct folders {
@@ -149,28 +202,42 @@ static void count_apps(void)
 {
     int count = 0;
     rv_content_list(self, apps_root.content, count_package, &count);
+    struct carts *carts = carts_scan(self, NULL, apps_root.content, apps_root.icons);
+    count += (int)carts_count(carts);
+    if (carts)
+        rv_free(self, carts);
     set_apps_count(count);
 }
 
-/* Remembers the ids under `root`, then lets Apple scan it. Without memory for
- * the ids the root is not scanned, but the list still counts as built from it. */
+static void forget_listed(void)
+{
+    if (listed_ids)
+        rv_free(self, listed_ids);
+    if (listed_carts)
+        rv_free(self, listed_carts);
+    listed_ids = NULL;
+    listed_carts = NULL;
+}
+
+/* Remembers the ids under `root`, lets Apple scan it and adds the carts.
+ * Without memory for the ids the root is not scanned, but the list still
+ * counts as built from it. */
 static void scan_root(void *games, void *list, const struct root *root)
 {
     struct folders f = {1, 0, NULL};
     rv_content_list(self, root->content, count_folder, &f);
-    if (root == &apps_root)
-        set_apps_count(f.ids);
-    char *ids = rv_alloc(self, f.bytes);
-    if (listed_ids)
-        rv_free(self, listed_ids);
-    listed_ids = ids;
+    forget_listed();
+    listed_ids = rv_alloc(self, f.bytes);
     listed_root = root;
-    if (!ids)
-        return;
-    f.out = ids;
-    rv_content_list(self, root->content, copy_folder, &f);
-    *f.out = 0;
-    GamesService_ScanRoot(games, list, FileVolume_Disk, root->path);
+    if (listed_ids) {
+        f.out = listed_ids;
+        rv_content_list(self, root->content, copy_folder, &f);
+        *f.out = 0;
+        GamesService_ScanRoot(games, list, FileVolume_Disk, root->path);
+    }
+    listed_carts = carts_scan(self, list, root->content, root->icons);
+    if (root == &apps_root)
+        set_apps_count(f.ids + carts_count(listed_carts));
 }
 
 static uint32_t on_build_list(void *games, const void *next)
@@ -209,6 +276,8 @@ static uint32_t on_scan_disk_root(void *games, void *list, uint32_t volume, cons
 
 static int listed(const char *id)
 {
+    if (carts_file(listed_carts, id))
+        return 1;
     if (!listed_ids)
         return 0;
     for (const char *name = listed_ids; *name; name += strlen(name) + 1)
@@ -243,6 +312,23 @@ static int append(char **at, char *end, const char *text)
     return 1;
 }
 
+/* The path of a file in the package of `id`. A cart's package has the cart and
+ * its icon; every other name in it leads to a file that does not exist. */
+static int package_path(char **at, char *end, const char *id, const char *leaf)
+{
+    const char *cart = carts_file(listed_carts, id);
+    if (cart && strcmp(leaf, CART_LEAF) == 0)
+        return append(at, end, listed_root->path) && append(at, end, cart);
+    if (cart && strcmp(leaf, CART_ICON_LEAF) == 0) {
+        char icon[CART_ICON_NAME_BYTES];
+        carts_icon(listed_carts, id, icon);
+        return append(at, end, DATA_FOLDER) && append(at, end, listed_root->icons) &&
+               append(at, end, "/") && append(at, end, icon);
+    }
+    return append(at, end, listed_root->path) && append(at, end, id) && append(at, end, "/") &&
+           append(at, end, leaf);
+}
+
 /* A listed id's package is <root><id>/ and its data <data><folder><id>/, the
  * shared folder without the id as on Apple's disk; Apple's games and a path
  * that does not fit stay Apple's. */
@@ -252,20 +338,21 @@ static uint32_t on_build_path(struct NativeString *out, uint32_t kind, struct Na
     const char *name = id ? NativeString_GetUtf8(id) : NULL;
     char path[PATH_BYTES], *at = path, *end = path + sizeof path;
     int fits = 0;
-    if (leaf && *leaf == '/')
-        leaf++;
+    const char *file = leaf ? leaf : "";
+    if (*file == '/')
+        file++;
     if (kind <= GameDirectory_SharedData && storage == GameStorage_Disk && name &&
         listed(name)) {
         if (kind == GameDirectory_Package)
-            fits = append(&at, end, listed_root->path) && append(&at, end, name) &&
-                   append(&at, end, "/");
+            fits = package_path(&at, end, name, file);
         else
             fits = append(&at, end, listed_root->data) &&
                    append(&at, end, data_folder(kind)) &&
                    (kind == GameDirectory_SharedData ||
-                    (append(&at, end, name) && append(&at, end, "/")));
+                    (append(&at, end, name) && append(&at, end, "/"))) &&
+                   append(&at, end, file);
     }
-    if (fits && append(&at, end, leaf ? leaf : "")) {
+    if (fits) {
         *at = 0;
         NativeString_InitUtf8(out, path);
         return 0;
@@ -330,9 +417,7 @@ static uint32_t on_artwork_storage(void *games, uint32_t id, const void *next)
 static void clear_list(void)
 {
     GamesService_ClearList(service);
-    if (listed_ids)
-        rv_free(self, listed_ids);
-    listed_ids = NULL;
+    forget_listed();
 }
 
 /* Exchanges the entries of Apple's list with the kept ones, ids included. */
@@ -347,6 +432,9 @@ static void swap_list(void)
     char *ids = listed_ids;
     listed_ids = kept_ids;
     kept_ids = ids;
+    struct carts *carts = listed_carts;
+    listed_carts = kept_carts;
+    kept_carts = carts;
 }
 
 /* Ends the keeping: Apple's clear frees the entries of the list it holds, the
@@ -405,7 +493,7 @@ static void open_apps(const struct rv_context *ctx)
         end_keeping(1); /* the kept games list is still as built */
 }
 
-/* The Extras pane beside the Apps row: how many packages the folder holds. */
+/* The Extras pane beside the Apps row: how many packages and carts the folder holds. */
 static const char *apps_caption(const struct rv_context *ctx)
 {
     static char caption[16];
@@ -432,6 +520,8 @@ static void unload(void)
 
 static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_GameManifest_InitReader_call, on_manifest_reader),
+    RV_HOOK_FILTER(RV_SITE_GameManifest_ReadWithOptionalSignature_entry, on_read_manifest),
+    RV_HOOK_FILTER(RV_SITE_GameLoader_ReadVerifyAndDecryptExecutable_call, on_read_program),
     RV_HOOK_FILTER(RV_SITE_GamesService_BuildList_entry, on_build_list),
     RV_HOOK_FILTER(RV_SITE_GamesService_ScanBuiltInRoot_call, on_scan_built_in_root),
     RV_HOOK_FILTER(RV_SITE_GamesService_ScanDiskRoot_call, on_scan_disk_root),

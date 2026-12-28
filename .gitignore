@@ -4,3 +4,4 @@ __pycache__/
 .DS_Store
 themes/dist/
 *.rvt
+extensions/homebrew/arcade/arcade.bin

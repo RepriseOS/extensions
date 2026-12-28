@@ -4,6 +4,7 @@
  * own: a fix whose sites this core lacks stays off, and the others bind. */
 
 #include "fix.h"
+#include "fixes/cover_tiles.h"
 
 static const struct fix *const fixes[] = {
     &long_audio,
@@ -12,12 +13,15 @@ static const struct fix *const fixes[] = {
     &idle_clock_backlight,
     &artwork_reflection,
     &menu_slide,
+    &list_slide,
+    &dirty_parts,
     &frame_copy,
     &frame_clean,
     &bitmap_blits,
     &text_width,
     &heap_index,
     &gl_tiles,
+    &cover_tiles,
     &gl_texture_loops,
     &gl_generated_loops,
     &cover_redraw,
@@ -34,6 +38,7 @@ static const struct fix *const fixes[] = {
     &copy_rows,
     &event_tables,
     &cover_paths,
+    &menu_cover,
     &frame_rate,
     NULL,
 };
@@ -59,8 +64,13 @@ static void bind(rv_extension_handle self, const struct fix *fix)
         fix->end(bound);
 }
 
+static const struct cover_ground_service cover_ground = {
+    COVER_GROUND_ID, cover_tiles_paint_with, cover_tiles_has_depths, cover_tiles_depth,
+    cover_tiles_set_depth};
+
 static const struct rv_descriptor extension = {
     .size = sizeof extension,
+    .service = &cover_ground,
 };
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)

@@ -34,8 +34,39 @@ static void fade_tail(struct music *m)
     m->drain = RV_FADE_FRAMES;
 }
 
+typedef uint32_t __attribute__((may_alias)) frame_word;
+
+/* Swaps frames of two word-aligned buffers. */
+static void swap_frames(frame_word *a, frame_word *b, uint32_t frames)
+{
+    for (; frames >= 4; frames -= 4, a += 4, b += 4) {
+        uint32_t a0 = a[0], a1 = a[1], a2 = a[2], a3 = a[3];
+        uint32_t b0 = b[0], b1 = b[1], b2 = b[2], b3 = b[3];
+        a[0] = b0, a[1] = b1, a[2] = b2, a[3] = b3;
+        b[0] = a0, b[1] = a1, b[2] = a2, b[3] = a3;
+    }
+    while (frames--) {
+        uint32_t word = *a;
+        *a++ = *b;
+        *b++ = word;
+    }
+}
+
 static void delay(struct music *m, struct stereo *pcm, uint32_t frames)
 {
+    /* At full gain the block and the ring only trade frames. */
+    if (m->gain == RV_FADE_FRAMES && !((uintptr_t)pcm & 3)) {
+        while (frames) {
+            uint32_t count = RV_FADE_FRAMES - m->head;
+            if (count > frames)
+                count = frames;
+            swap_frames((frame_word *)pcm, (frame_word *)&m->tail[m->head], count);
+            pcm += count;
+            frames -= count;
+            m->head = (m->head + count) & (RV_FADE_FRAMES - 1);
+        }
+        return;
+    }
     unsigned head = m->head;
     while (frames--) {
         struct stereo input = *pcm;
