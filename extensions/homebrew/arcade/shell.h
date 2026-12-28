@@ -16,6 +16,8 @@ void wait_frame(void);
 /* The next button event since the last call, 0 for none. */
 int next_event(struct eapp_input_event *event);
 void forget_input(void);
+/* The clicks the wheel turned since the last call, 96 a turn. */
+int take_wheel(void);
 /* Text over a dark screen until a button goes down. */
 void show_text(const char *text);
 /* Keeps the game's sound going through work that takes long. */

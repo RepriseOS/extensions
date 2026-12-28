@@ -7,10 +7,38 @@
 
 #include "eapp_draw.h"
 #include "eapp_ui.h"
+#include "games/arcade/vm.h"
 #include "shell.h"
 
 #define SCALE 2
 #define CART_ITEMS 5 /* menuitem() of a cart takes 1 to 5 */
+
+#define LIFTED_MS 150 /* the touch can go for a frame as the finger turns */
+
+/* The rows a list moves by this frame's turn of the wheel, as PodBox's lists
+ * count them. Clicks short of a row are dropped when the finger is off and the
+ * last row was LIFTED_MS ago. */
+static int32_t wheel_rows(struct arcade_scroll *scroll)
+{
+    if (!frame->wheel.touched && scroll->quiet >= LIFTED_MS)
+        scroll->carry = 0;
+    const uint32_t ms = frame->delta_ms ? frame->delta_ms : 1;
+    return arcade_scroll(scroll, take_wheel(), ms < 1000 ? 1000 / ms : 1);
+}
+
+/* `at` moved by `rows` among `count`. The first row of a turn goes from one
+ * end to the other, as in PodBox. arcade_scroll leaves no speed after it. */
+static int64_t scrolled(const struct arcade_scroll *scroll, int64_t at, int32_t rows,
+                        int64_t count)
+{
+    const int first = !scroll->vel;
+    at += rows;
+    if (at >= count)
+        return first ? 0 : count - 1;
+    if (at < 0)
+        return first ? count - 1 : 0;
+    return at;
+}
 
 /* Shows a list until a row is chosen; -1 when backed out of or the app ends. */
 static int choose(const char *title, const struct eapp_menu_item *items, unsigned count,
@@ -18,6 +46,7 @@ static int choose(const char *title, const struct eapp_menu_item *items, unsigne
 {
     struct eapp_menu menu = {
         .title = title, .items = items, .count = count, .selected = selected, .scale = SCALE};
+    struct arcade_scroll scroll = {0};
     struct eapp_input_event event;
     while (!leaving) {
         while (next_event(&event)) {
@@ -27,7 +56,7 @@ static int choose(const char *title, const struct eapp_menu_item *items, unsigne
             if (action == EAPP_MENU_BACK)
                 return -1;
         }
-        eapp_menu_scroll(&menu, frame);
+        menu.selected = (unsigned)scrolled(&scroll, menu.selected, wheel_rows(&scroll), count);
         menu_draw(&menu, &frame->framebuffer);
         wait_frame();
     }
@@ -48,11 +77,18 @@ static const char *option_value(const struct arcade_option *option, char *out, u
 static int32_t choose_number(const struct arcade_option *option)
 {
     char text[16];
-    struct eapp_wheel_steps steps = {0};
+    struct arcade_scroll scroll = {0};
     struct eapp_input_event event;
+    const int64_t values = ((int64_t)option->max - option->min) / option->step + 1;
+    const int64_t last = option->min + (values - 1) * option->step;
     int64_t value = option->value;
     for (;;) {
-        int64_t moved = eapp_wheel_steps_consume(&steps, frame, 8);
+        const int32_t rows = wheel_rows(&scroll);
+        int64_t moved = 0;
+        if (rows)
+            value = option->min + option->step * scrolled(&scroll,
+                                                          (value - option->min) / option->step,
+                                                          rows, values);
         while (next_event(&event)) {
             if (event.type != EAPP_INPUT_PRESS)
                 continue;
@@ -63,7 +99,7 @@ static int32_t choose_number(const struct arcade_option *option)
             moved += (event.button == EAPP_BUTTON_NEXT) - (event.button == EAPP_BUTTON_PREVIOUS);
         }
         value += moved * option->step;
-        value = value < option->min ? option->min : value > option->max ? option->max : value;
+        value = value < option->min ? option->min : value > last ? last : value;
         eapp_format(text, sizeof text, "%d", (int)value);
         struct eapp_menu_item item = {option->title, text};
         struct eapp_menu menu = {
@@ -136,13 +172,16 @@ static void music_menu(void)
 static void show_page(const struct eapp_page_block *blocks, unsigned count)
 {
     struct eapp_page page = {.blocks = blocks, .count = count, .scale = SCALE};
+    struct arcade_scroll scroll = {0};
     struct eapp_input_event event;
     for (;;) {
         while (next_event(&event))
             if (eapp_page_input(&page, &event) == EAPP_MENU_BACK ||
                 (event.type == EAPP_INPUT_PRESS && event.button == EAPP_BUTTON_CENTER))
                 return;
-        eapp_page_scroll(&page, frame);
+        page.offset += wheel_rows(&scroll);
+        if (page.offset < 0)
+            page.offset = 0;
         page_draw(&page, &frame->framebuffer);
         wait_frame();
     }
@@ -225,6 +264,7 @@ static void show_board(int board, int rank)
         while (next_event(&event))
             if (event.type == EAPP_INPUT_PRESS && event.button != EAPP_BUTTON_WHEEL)
                 return;
+        take_wheel(); /* the list after this one starts without these clicks */
         table_draw(&table, &frame->framebuffer);
         if (!shown->count)
             letters_draw(&frame->framebuffer, 0, 112, EAPP_SCREEN_WIDTH, word(WORD_NO_SCORES),
