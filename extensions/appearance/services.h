@@ -78,6 +78,8 @@ struct switch_service {
      * until then. A step needs fonts_settled. */
     void (*fonts_begin)(const char *id);
     int (*fonts_step)(void);
+    /* How much of that work is done, in percent. */
+    uint32_t (*fonts_percent)(void);
 };
 
 enum { FONTS_DONE, FONTS_FAILED, FONTS_MORE };

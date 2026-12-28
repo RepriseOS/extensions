@@ -50,6 +50,9 @@ static void end(int loaded, int drawn)
     finished(loaded, drawn);
 }
 
+/* The part of the page's bar for each font file, in percent. The steps have the rest. */
+enum { FILE_PERCENT = 5, FILES_PERCENT = FONT_COUNT * FILE_PERCENT };
+
 static void steps(void *arg);
 static void begin(void);
 
@@ -58,6 +61,7 @@ static void begin(void);
 static void files(void)
 {
     const struct fonts_service *fonts = fonts_part();
+    page_progress((uint32_t)file * FILE_PERCENT);
     while (fonts && file < FONT_COUNT && disk_ours())
         if (fonts->hold(fonts_wanted(), file++, files))
             return;
@@ -90,6 +94,8 @@ static void steps(void *arg)
             end(1, result == FONTS_DONE);
             return;
         }
+        page_progress(FILES_PERCENT +
+                      (100 - FILES_PERCENT) * switcher->fonts_percent() / 100);
         if (Clock_GetMicroseconds() - from >= SLICE_US) {
             if (later(TURN_MS))
                 return;

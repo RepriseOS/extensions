@@ -47,7 +47,7 @@ If a theme fails to load, the row you changed shows the error. Turning the exten
 
 Font changes the text of the menus and screens. It works with every theme, Classic included.
 
-A font change takes about five seconds. A page with a spinner shows until it is done. Theme, Dark Mode and Accent show the page only when the disk takes a while to answer, or when the theme brings another font.
+A font change takes about five seconds. A page with a bar shows how far it is. Theme, Dark Mode and Accent show the page only when the disk takes a while to answer, or when the theme brings another font. For these three, a second line says that the page waits for the disk.
 
 | Value | Draws |
 |---|---|
