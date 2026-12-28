@@ -22,7 +22,8 @@ enum { VISIBLE_MASK = 0x1800, VISIBLE = 0x800 };
 
 /* A view with any of these draws a background or a frame. */
 enum {
-    DRAWS = ViewFlags_FrameColor | ViewFlags_FrameStyle | ViewFlags_BackgroundStyle | 0x4
+    DRAWS = ViewFlags_FrameColor | ViewFlags_FrameStyle | ViewFlags_BackgroundStyle |
+    0x4
 };
 
 struct rect {
@@ -80,8 +81,7 @@ static int contains(const struct rect *outer, const struct rect *inner)
 
 static int visible(const uint8_t *view)
 {
-    return (RV_FIELD(view, View_flags, uint32_t) & VISIBLE_MASK) ==
-           VISIBLE;
+    return (RV_FIELD(view, View_flags, uint32_t) & VISIBLE_MASK) == VISIBLE;
 }
 
 static int same(const struct rect *a, const struct rect *b)
@@ -125,7 +125,8 @@ static void add_change(struct changes *changes, const struct rect *rect)
 int has_children(const uint8_t *view)
 {
     uint32_t clipped = (uint32_t)RV_METHOD(view, View_draw_clipped_method, void *);
-    return clipped == ADDR_CompositeView_DrawClipped || clipped == ADDR_TemplateView_DrawClipped;
+    return clipped == ADDR_CompositeView_DrawClipped ||
+           clipped == ADDR_TemplateView_DrawClipped;
 }
 
 /* A container that draws its children and nothing else. */
@@ -148,7 +149,8 @@ static void search_view(const uint8_t *view, struct search *search);
 static void search_children(const uint8_t *view, struct search *search)
 {
     uint32_t count = RV_FIELD(view, View_child_count, uint32_t);
-    const uint8_t *const *items = RV_FIELD(view, View_child_items, const uint8_t *const *);
+    const uint8_t *const *items =
+        RV_FIELD(view, View_child_items, const uint8_t *const *);
     for (uint32_t i = 0; items && i < count; i++)
         if (items[i])
             search_view(items[i], search);
@@ -164,7 +166,8 @@ static void search_view(const uint8_t *view, struct search *search)
         return;
     else if (plain_container(view))
         search_children(view, search);
-    else if (search->found && overlaps((const struct rect *)(view + View_bounds), search->area))
+    else if (search->found &&
+             overlaps((const struct rect *)(view + View_bounds), search->area))
         unite(&search->cover, (const struct rect *)(view + View_bounds));
 }
 
@@ -184,7 +187,8 @@ typedef int (*match_fn)(const uint8_t *view, const uint8_t *wanted);
 static int any_child(const uint8_t *view, match_fn match, const uint8_t *wanted)
 {
     uint32_t count = RV_FIELD(view, View_child_count, uint32_t);
-    const uint8_t *const *items = RV_FIELD(view, View_child_items, const uint8_t *const *);
+    const uint8_t *const *items =
+        RV_FIELD(view, View_child_items, const uint8_t *const *);
     for (uint32_t i = 0; items && i < count; i++)
         if (items[i] && match(items[i], wanted))
             return 1;
@@ -198,8 +202,10 @@ static int is_view(const uint8_t *view, const uint8_t *wanted)
 
 static int linked_into(const uint8_t *list, const uint8_t *wanted)
 {
-    const uint8_t *linked = RV_METHOD(list, View_linked_view_method, linked_view_fn)(list);
-    const uint8_t *parent = linked ? RV_FIELD(linked, View_parent, const uint8_t *) : NULL;
+    const uint8_t *linked =
+        RV_METHOD(list, View_linked_view_method, linked_view_fn)(list);
+    const uint8_t *parent =
+        linked ? RV_FIELD(linked, View_parent, const uint8_t *) : NULL;
     return parent && RV_FIELD(parent, View_parent, const uint8_t *) == wanted;
 }
 
@@ -220,10 +226,12 @@ static int shows_old_rows(const uint8_t *view)
 
 /* Adds the area of each visible view in this one that covers only a part of
  * `area`. The scroll indicator is one, and the old rows slide without it. */
-static void add_small_views(const uint8_t *view, const struct rect *area, struct rect *to)
+static void add_small_views(const uint8_t *view, const struct rect *area,
+                            struct rect *to)
 {
     uint32_t count = RV_FIELD(view, View_child_count, uint32_t);
-    const uint8_t *const *items = RV_FIELD(view, View_child_items, const uint8_t *const *);
+    const uint8_t *const *items =
+        RV_FIELD(view, View_child_items, const uint8_t *const *);
     for (uint32_t i = 0; items && i < count; i++) {
         const uint8_t *child = items[i];
         if (!child || !visible(child))
@@ -279,7 +287,8 @@ static uint32_t copy_area(uint8_t *to, uint32_t to_stride, const uint8_t *from,
                              "stmia %0!, {r3-r6, r8-r10, r12}"
                              : "+r"(target), "+r"(source), "+r"(all)
                              :
-                             : "r3", "r4", "r5", "r6", "r8", "r9", "r10", "r12", "memory");
+                             : "r3", "r4", "r5", "r6", "r8", "r9", "r10", "r12",
+                               "memory");
 #endif
         while (words--) {
             all &= *source;
@@ -392,12 +401,13 @@ static void on_draw_outgoing(uint8_t *window, const void *next)
         same((const struct rect *)(view + View_bounds), &outgoing_area) &&
         !RV_FIELD(window, Window_redraw_held, uint8_t) &&
         find_surfaces(window, &outgoing_area, &at)) {
-        copy_area(at.list, at.list_stride, at.root, at.root_stride, at.width, at.height);
+        copy_area(at.list, at.list_stride, at.root, at.root_stride, at.width,
+                  at.height);
         if (overlaps(&outgoing_dirty, &outgoing_area)) {
-            struct rect part = {
-                outgoing_dirty.top - outgoing_area.top, outgoing_dirty.left - outgoing_area.left,
-                outgoing_dirty.bottom - outgoing_area.top,
-                outgoing_dirty.right - outgoing_area.left};
+            struct rect part = {outgoing_dirty.top - outgoing_area.top,
+                                outgoing_dirty.left - outgoing_area.left,
+                                outgoing_dirty.bottom - outgoing_area.top,
+                                outgoing_dirty.right - outgoing_area.left};
             clip_to(&part, (const struct rect *)(window + Window_bounds));
             redraw_part(window, &part);
         }
@@ -426,6 +436,7 @@ static void on_invalidate(uint8_t *window, const struct rect *rect, const void *
     if (!in_place)
         dirty_parts_add(window, (const int32_t *)rect);
     rv_hook_next(next, (uint32_t)window, (uint32_t)rect, 0, 0, 0, 0);
+    dirty_parts_added(window);
 }
 
 static void on_redraw(uint8_t *window, const struct rect *rect, const void *next)
@@ -478,9 +489,10 @@ static void on_delete_window(uint8_t *view, const void *next)
     int copied = 0;
     if (RV_FIELD(window, Window_alpha, uint8_t) == 0xff && parent &&
         contains((const struct rect *)(parent + CompositeView_visible_bounds), &area) &&
-        on_top(view, &area) && find_surfaces(window, &area, &at) && bring_up_to_date(window)) {
-        uint32_t all = copy_area(at.root, at.root_stride, at.list, at.list_stride, at.width,
-                                 at.height);
+        on_top(view, &area) && find_surfaces(window, &area, &at) &&
+        bring_up_to_date(window)) {
+        uint32_t all = copy_area(at.root, at.root_stride, at.list, at.list_stride,
+                                 at.width, at.height);
         frame_copy_changed(at.root_bitmap, (const int32_t *)&area);
         copied = all >> 24 == 0xff;
     }
@@ -515,8 +527,10 @@ static void on_delete_window(uint8_t *view, const void *next)
 }
 
 static const struct rv_hook hooks[] = {
-    RV_HOOK_FILTER(RV_SITE_UI_TransitionToLayout_FinishRunningAnimations_call, on_finish_running),
-    RV_HOOK_FILTER(RV_SITE_UI_AnimateSharedInstance_HoldLinkedWindow_call, on_draw_outgoing),
+    RV_HOOK_FILTER(RV_SITE_UI_TransitionToLayout_FinishRunningAnimations_call,
+                   on_finish_running),
+    RV_HOOK_FILTER(RV_SITE_UI_AnimateSharedInstance_HoldLinkedWindow_call,
+                   on_draw_outgoing),
     RV_HOOK_FILTER(RV_SITE_UI_AnimateSharedInstance_HoldWindow_call, on_draw_incoming),
     RV_HOOK_FILTER(RV_SITE_Window_Redraw_entry, on_redraw),
     RV_HOOK_FILTER(RV_SITE_AnimationEndAction_Run_DeleteWindow_call, on_delete_window),

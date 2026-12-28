@@ -8,6 +8,7 @@
 
 #include "cover_edges.h"
 #include "../../shared/cover_curve.h"
+#include "cover_tiles.h"
 #include "gl_texture_loops.h"
 #include "../fix.h"
 #include "osos-2.0.5.h"
@@ -52,6 +53,7 @@ static void smooth(void)
         .depth = RV_FIELD(surface, GameSurface_depth, uint16_t *),
         .width = RV_FIELD(surface, GameSurface_width, int),
         .height = RV_FIELD(surface, GameSurface_height, int),
+        .in_tiles = cover_tiles_has_depths(),
     };
     const struct edge_view view = {
         .scale_x = (-projection[0] * (viewport[2] / 2) + 0x8000) >> 16,
@@ -76,6 +78,7 @@ static uint32_t draw_list(uint32_t list, const void *next)
         curve->blend();
     if (count)
         smooth();
+    cover_tiles_end_frame();
     return result;
 }
 
@@ -101,16 +104,27 @@ static uint32_t draw_cover(uint32_t mesh, const void *next)
         int soft = (apart < 0 ? -apart : apart) >> SOFT_SHIFT;
         gl_soft_textures = soft < SOFTEST ? soft : SOFTEST;
     }
+    cover_tiles_begin_quad();
     uint32_t result = rv_hook_next(next, mesh, 0, 0, 0, 0, 0);
+    cover_tiles_end_quad();
     gl_soft_textures = 0;
     if (cover)
         cover->drops = curve ? curve->drops() : NULL;
     return result;
 }
 
+static uint32_t draw_reflection(uint32_t mesh, const void *next)
+{
+    cover_tiles_begin_quad();
+    uint32_t result = rv_hook_next(next, mesh, 0, 0, 0, 0, 0);
+    cover_tiles_end_quad();
+    return result;
+}
+
 static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_CoverFlowView_DrawList_call, draw_list),
     RV_HOOK_FILTER(RV_SITE_ArtworkRenderer_Draw_Cover_call, draw_cover),
+    RV_HOOK_FILTER(RV_SITE_ArtworkRenderer_Draw_Reflection_call, draw_reflection),
     RV_HOOK_WORD(RV_RAW_SITE(0), NO_OPERATION),
     RV_HOOK_WORD(RV_RAW_SITE(1), NO_OPERATION),
 };

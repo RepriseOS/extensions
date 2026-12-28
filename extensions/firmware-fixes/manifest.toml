@@ -35,3 +35,18 @@ address = "SITE_AnimationEaseOut_Update_slot"
 expected = "ADDR_AnimationEaseOut_Update"
 kind = "vtable"
 argc = 1
+
+# The calls of glClear for a frame of Cover Flow.
+[[site]]
+name = "clear_depth"
+address = "SITE_CoverFlowView_RenderFrame_ClearDepth_call"
+expected = 0xeb063dc1
+kind = "call"
+argc = 1
+
+[[site]]
+name = "clear_color"
+address = "SITE_CoverFlowView_RenderFrame_ClearColor_call"
+expected = 0xeb063dc3
+kind = "call"
+argc = 1

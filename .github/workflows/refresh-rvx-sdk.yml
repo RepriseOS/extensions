@@ -57,6 +57,8 @@ jobs:
           git -C "$source_dir" show "$next:rvx-sdk/osos-2.0.5.h" | cmp - "$RUNNER_TEMP/peer.h"
           sed -i "s/ref: $current\$/ref: $next/" .github/actions/rvx-sdk/action.yml
           grep -q "ref: $next$" .github/actions/rvx-sdk/action.yml
+          # Homebrew's .pbg player builds with the peer; both pins hold the same symbols.
+          echo "$peer" > eapp-sdk.lock
           git diff --check
           echo "revision=$next" >> "$GITHUB_OUTPUT"
       - name: Maintain one update PR
@@ -85,7 +87,7 @@ jobs:
           title='chore: update RVX SDK'
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -- .github/actions/rvx-sdk/action.yml
+          git add -- .github/actions/rvx-sdk/action.yml eapp-sdk.lock
           parents=(-p HEAD)
           if git show-ref --verify --quiet "$previous"; then
             if git diff --cached --quiet "$previous" && [[ -n "$pr" ]]; then exit 0; fi
