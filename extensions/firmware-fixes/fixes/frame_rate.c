@@ -17,10 +17,14 @@
  * speed then, as it does with the backlight off. A drifting cover and the
  * loading picture go on at that speed. raise_cpu makes the request again on
  * input, for an animation, for pictures of another task and for pictures that
- * follow each other. At a low speed the panel shows a part of the last one. */
+ * follow each other. At a low speed the panel shows a part of the last one.
+ *
+ * A canvas with Smooth Motion on gets passes every FAST_MS and the highest CPU
+ * speed without input. */
 
 #include "osos-2.0.5.h"
 #include "../fix.h"
+#include "rv_ui.h"
 
 enum {
     /* The shortest wait. */
@@ -72,6 +76,8 @@ static uint32_t pass_at, picture_at;
 static uint8_t made_picture, recent_picture;
 /* Pictures follow each other without a counting view. */
 static uint8_t steady_pictures;
+/* The last pass a message of a Smooth Motion canvas brought forward. */
+static uint32_t early_at;
 static volatile uint8_t input;
 static uint32_t input_at;
 static uint8_t recent_input;
@@ -125,9 +131,9 @@ static void raise_cpu(void)
 
 /* Milliseconds between two pictures. A pass longer than the wanted interval
  * leaves a gap for other tasks, up to STEADY_MS in all. */
-static uint32_t interval(uint32_t cost_us, int moving)
+static uint32_t interval(uint32_t cost_us, int moving, int smooth)
 {
-    uint32_t want = recent_input ? FAST_MS : moving ? DRIFT_MS : STEADY_MS;
+    uint32_t want = recent_input || smooth ? FAST_MS : moving ? DRIFT_MS : STEADY_MS;
     uint32_t least = cost_us / 1000 + 4;
     if (least > want)
         want = least < STEADY_MS ? least : STEADY_MS;
@@ -147,6 +153,7 @@ static uint32_t choose_wait(uint32_t now)
     uint32_t messages = posted;
     int message = unseen;
     int moving = animating();
+    int smooth = rv_ui_smooth_motion_active();
     unseen = 0;
     if (made_picture) {
         steady_pictures =
@@ -160,7 +167,7 @@ static uint32_t choose_wait(uint32_t now)
      * zero is new. Any other age is old, also after a long sleep. */
     if (foreign && now - foreign_at + STEADY_MS * 1000 > FOREIGN_US + STEADY_MS * 1000)
         foreign = 0;
-    if (steady_pictures)
+    if (steady_pictures || smooth)
         raise_cpu();
     else if (!recent_input && !moving && !foreign && now - input_at > QUIET_US)
         lower_cpu();
@@ -169,13 +176,22 @@ static uint32_t choose_wait(uint32_t now)
         crowd_from = messages;
         crowd_at = now;
     }
-    uint32_t gap = interval(now - pass_at, moving);
-    if (message && (recent_input || !crowded)) {
+    uint32_t gap = interval(now - pass_at, moving, smooth);
+    if (message && (recent_input || smooth || !crowded)) {
         /* The handled message may have changed the screen. */
         uint32_t passed = (now - picture_at) / 1000;
-        return recent_picture && passed < gap ? gap - passed : 0;
+        if (recent_picture && passed < gap)
+            return gap - passed;
+        /* A canvas may tick every millisecond and draw nothing. */
+        if (crowded && !recent_input) {
+            passed = (now - early_at) / 1000;
+            if (passed < FAST_MS)
+                return FAST_MS - passed;
+            early_at = now;
+        }
+        return 0;
     }
-    if (!moving && (!recent_picture || (counting_ms && !recent_input)))
+    if (!smooth && !moving && (!recent_picture || (counting_ms && !recent_input)))
         gap = crowded || steady_work() ? STEADY_MS
               : counting_ms            ? counting_ms
                                        : IDLE_MS;

@@ -28,6 +28,13 @@ void *Process_GetCurrent(void)
     return ui;
 }
 
+static int smooth_motion;
+
+int(rv_ui_smooth_motion_active)(void)
+{
+    return smooth_motion;
+}
+
 static uint32_t task = 7;
 
 uint32_t Kernel_GetCurrentTask_thunk(void)
@@ -110,7 +117,7 @@ uint32_t rv_hook_next(const void *next, uint32_t a, uint32_t b, uint32_t c, uint
     assert(armed || expired); /* the wait ends */
     if (expired)
         return 1;
-    if (message_kind && message_ms < period) {
+    if (message_kind && message_ms <= period) {
         uint32_t kind = message_kind;
         now += message_ms * 1000;
         message_kind = 0;
@@ -141,6 +148,33 @@ static void rest(void)
 {
     for (int i = 0; i < 200; i++)
         pass(0, 100);
+}
+
+/* A canvas for `seconds`: its timer sends a message, the pass that handles it
+ * starts the timer again, and the next pass draws. Returns the passes, and counts
+ * the messages handled and the pictures. */
+static uint32_t handled, made;
+
+static uint32_t canvas(uint32_t tick_ms, int draws, uint32_t seconds)
+{
+    uint32_t passes = 0, due = now, end = now + seconds * 1000000;
+    int dirty = 0;
+    handled = made = 0;
+    for (; (int32_t)(end - now) > 0; passes++) {
+        message_ms = (int32_t)(due - now) > 0 ? (due - now + 999) / 1000 : 0;
+        message_kind = EventMessage_Timer;
+        pass(dirty, dirty ? 5000 : 100);
+        assert(passes < 2 || (requests & CpuSpeedRequest_Backlight));
+        made += (uint32_t)dirty;
+        dirty = 0;
+        if (!message_kind) {
+            handled++;
+            dirty = draws;
+            due = now + tick_ms * 1000;
+        }
+    }
+    message_kind = 0;
+    return passes;
 }
 
 int main(void)
@@ -286,6 +320,23 @@ int main(void)
     /* The first second still answers each of its 50 messages with two passes. */
     assert(passes <= 100 + 4 * 1000 / STEADY_MS + 5);
     rest();
+
+    /* A canvas with Smooth Motion moves without input. The CPU speed stays up. */
+    smooth_motion = 1;
+    canvas(16, 1, 2);
+    canvas(16, 1, 4);
+    assert(made >= 4 * 55 && made <= 4 * 63);
+    canvas(1, 1, 4);
+    assert(made >= 4 * 55 && made <= 4 * 63);
+    /* Ticks that draw nothing cost at most two passes each FAST_MS. */
+    canvas(16, 0, 2);
+    assert(canvas(16, 0, 4) <= 4 * 130 && handled >= 4 * 50);
+    canvas(1, 0, 2);
+    assert(canvas(1, 0, 4) <= 4 * 130);
+    /* Afterwards the loop rests. */
+    smooth_motion = 0;
+    rest();
+    assert(pass(0, 100) == IDLE_MS && !(requests & CpuSpeedRequest_Backlight));
 
     /* The drifting cover gets its ticks at Apple's pace. A slow pass adds none. */
     RV_FIELD(power, PowerController_showcase_enabled, uint8_t) = 1;
