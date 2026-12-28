@@ -11,7 +11,7 @@
  *                                                                  *
  ********************************************************************
 
- Modified by the RevolaOS authors, 2026: the PCM pointer arrays and the
+ Modified by RepriseOS contributors, 2026: the PCM pointer arrays and the
  malloc'd buffers live in each vorbis_dsp_state, so that several streams
  decode side by side.
 

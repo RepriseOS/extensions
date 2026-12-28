@@ -3,8 +3,8 @@
 """Run the host tests with a staged SDK: python3 tests/run.py SDK.
 
 The reference models follow Rockbox lib/rbcodec/dsp/channel_mode.c
-(Copyright (C) 2006 Thom Johansen, 2012 Michael Sevakis). Modified by the
-RepriseOS and RevolaOS authors, 2026. Rockbox is GPL-2.0-or-later; this
+(Copyright (C) 2006 Thom Johansen, 2012 Michael Sevakis). Modified by
+RepriseOS contributors, 2026. Rockbox is GPL-2.0-or-later; this
 version is GPL-3.0-only.
 """
 

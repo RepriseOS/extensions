@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 /*
  * From RevisionOS Car Audio by 0xAu (aurelian-th/ipod-things e2ced6c).
- * Modified by the RepriseOS authors, 2026: the image buffer comes from the
+ * Modified by RepriseOS contributors, 2026: the image buffer comes from the
  * reader at the picture's size, after its JPEG marker.
  */
 #include "artwork.h"

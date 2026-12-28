@@ -5,7 +5,7 @@
 //                          All Rights Reserved.                          //
 ////////////////////////////////////////////////////////////////////////////
 
-// Modified by the RepriseOS authors, 2026: count leading zeros for code lengths
+// Modified by RepriseOS contributors, 2026: count leading zeros for code lengths
 // and hybrid levels, refill three bytes at a time and read the sign with the code.
 
 // words.c
