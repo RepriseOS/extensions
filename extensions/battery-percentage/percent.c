@@ -84,8 +84,8 @@ int battery_voltage_q8_to_percent_x10(int32_t mv_q8, uint8_t mode)
 
     int32_t lo = (int32_t)table[i] << 8;
     int32_t hi = (int32_t)table[i + 1] << 8;
-    int32_t span = hi - lo;
-    int32_t frac = ((mv_q8 - lo) * 100 + span / 2) / span;
+    uint32_t span = (uint32_t)(hi - lo);
+    uint32_t frac = ((uint32_t)(mv_q8 - lo) * 100 + span / 2) / span;
     int pct_x10 = i * 100 + (int)frac;
     return pct_x10 > max_x10 ? max_x10 : pct_x10;
 }
@@ -144,14 +144,14 @@ int battery_estimator_step(struct battery_estimator *est, uint32_t raw_adc,
         uint32_t n =
             est->samples < BATTERY_EMA_WINDOW ? est->samples + 1u : BATTERY_EMA_WINDOW;
         int32_t diff = mv_q8 - est->mv_q8;
-        int32_t half = (int32_t)n / 2;
-        est->mv_q8 += (diff >= 0 ? diff + half : diff - half) / (int32_t)n;
+        uint32_t change = ((uint32_t)(diff >= 0 ? diff : -diff) + n / 2) / n;
+        est->mv_q8 += diff >= 0 ? (int32_t)change : -(int32_t)change;
         if (est->samples < 0xffffffffu)
             est->samples++;
     }
 
     int target_x10 = battery_voltage_q8_to_percent_x10(est->mv_q8, mode);
-    int target_pct = (target_x10 + 5) / 10;
+    int target_pct = (int)((unsigned)(target_x10 + 5) / 10);
     if (mode == BATTERY_MODE_CHARGING && target_pct > 99)
         target_pct = 99;
 
@@ -257,8 +257,8 @@ void battery_percent_format(int percent, int show_symbol, char out[8])
         out[pos++] = '0';
         out[pos++] = '0';
     } else if (percent >= 10) {
-        out[pos++] = (char)('0' + percent / 10);
-        out[pos++] = (char)('0' + percent % 10);
+        out[pos++] = (char)('0' + (unsigned)percent / 10);
+        out[pos++] = (char)('0' + (unsigned)percent % 10);
     } else {
         out[pos++] = (char)('0' + percent);
     }
