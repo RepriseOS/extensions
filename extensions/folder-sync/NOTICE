@@ -8,7 +8,7 @@ Contributors:
 lgreitis (Maintainer)
 paviro (Maintainer)
 
-The PNG reader uses the public-domain tinfl decompressor from miniz v1.15 by Rich Geldreich via Rockbox apps/plugins/xrick/3rd_party/miniz.
+The PNG reader uses the public-domain tinfl decompressor from miniz v1.15 by Rich Geldreich via Rockbox apps/plugins/xrick/3rd_party/miniz. Reading the encoder padding of MP3 and AAC files is based on RenewOS by Gabe Chantayan (github.com/gabrielchantayan/RenewOS, payload/rvx/shared_gapless.h at 7612d69).
 
 TJpgDec R0.03 by ChaN. Source: elm-chan.org/fsw/tjpgd/. Used for decoding JPEG artwork. TJpgDec.
 

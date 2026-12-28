@@ -54,12 +54,79 @@ static struct mpeg_hdr parse_mpeg_hdr(const uint8_t *b)
     return r;
 }
 
-static long read_id3v1(int fd, long fsz, struct tags *t)
-{
-    uint8_t v1[128];
+/* More than ten of the longest Layer III frames. */
+#define TAIL_BYTES 16384
 
-    if (fsz < 128 || ls_seek(fd, fsz - 128) != fsz - 128 || ls_read(fd, v1, 128) != 128 ||
-        memcmp(v1, "TAG", 3)) {
+/* What the first frame tells about the song. */
+struct mp3_header {
+    uint32_t frames;
+    uint32_t bytes; /* From the Xing frame to the end of the last frame */
+    uint32_t start_padding;
+    uint32_t end_padding;
+    uint8_t vbr;
+};
+
+/* The eighth-last frame, by following the frames that end exactly at the end of the data. */
+static long find_gapless_end(const uint8_t *data, long size)
+{
+    for (long start = 0; start + 4 <= size; ++start) {
+        struct mpeg_hdr first;
+        long last[8];
+        unsigned count = 0;
+
+        if (data[start] != 0xff) {
+            continue;
+        }
+
+        first = parse_mpeg_hdr(data + start);
+        for (long pos = start; pos + 4 <= size;) {
+            struct mpeg_hdr frame = parse_mpeg_hdr(data + pos);
+
+            if (!frame.valid || frame.sr != first.sr || (long)frame.frame_len > size - pos) {
+                break;
+            }
+            last[count++ % 8] = pos;
+            pos += (long)frame.frame_len;
+            if (pos == size && count >= 8) {
+                return last[count % 8];
+            }
+        }
+    }
+    return -1;
+}
+
+static long read_gapless_end(int fd, long end)
+{
+    long size = end < TAIL_BYTES ? end : TAIL_BYTES;
+    long pos;
+
+    if (ls_seek(fd, end - size) != end - size || ls_read(fd, ls_state.tagbuf, size) != size) {
+        return -1;
+    }
+
+    pos = find_gapless_end(ls_state.tagbuf, size);
+    return pos < 0 ? -1 : end - size + pos;
+}
+
+/* Returns where the audio ends. The same read finds the eighth-last frame. */
+static long read_tail(int fd, long fsz, struct tags *t, long *gapless_end)
+{
+    long size = fsz < TAIL_BYTES + 128 ? fsz : TAIL_BYTES + 128;
+    const uint8_t *v1 = ls_state.tagbuf + size - 128;
+    int tagged;
+    long pos;
+
+    *gapless_end = -1;
+    if (size < 128 || ls_seek(fd, fsz - size) != fsz - size || ls_read(fd, ls_state.tagbuf, size) != size) {
+        return fsz;
+    }
+
+    tagged = !memcmp(v1, "TAG", 3);
+    pos = find_gapless_end(ls_state.tagbuf, tagged ? size - 128 : size);
+    if (pos >= 0) {
+        *gapless_end = fsz - size + pos;
+    }
+    if (!tagged) {
         return fsz;
     }
 
@@ -80,19 +147,56 @@ static long read_id3v1(int fd, long fsz, struct tags *t)
     return fsz - 128;
 }
 
-static int confirm_frame(const struct mpeg_hdr *frame, const uint8_t *data, long size, uint32_t *frames,
-                         uint8_t *vbr)
+/* The LAME tag follows the optional Xing fields. Lavc and Lavf write the same layout. */
+static void read_lame_tag(const uint8_t *xing, long size, struct mp3_header *header)
+{
+    uint32_t fields = at_be32(xing + 4);
+    long pos = 8;
+    const uint8_t *tag;
+
+    if (fields > 15) {
+        return;
+    }
+    if (fields & 1) {
+        pos += 4;
+    }
+    if (fields & 2) {
+        if (pos + 4 <= size) {
+            header->bytes = at_be32(xing + pos);
+        }
+        pos += 4;
+    }
+    if (fields & 4) {
+        pos += 100;
+    }
+    if (fields & 8) {
+        pos += 4;
+    }
+
+    tag = xing + pos;
+    if (pos + 24 > size || (memcmp(tag, "LAME", 4) && memcmp(tag, "Lavc", 4) && memcmp(tag, "Lavf", 4))) {
+        return;
+    }
+    header->start_padding = (uint32_t)tag[21] << 4 | tag[22] >> 4;
+    header->end_padding = (uint32_t)(tag[22] & 15) << 8 | tag[23];
+}
+
+static int confirm_frame(const struct mpeg_hdr *frame, const uint8_t *data, long size,
+                         struct mp3_header *header)
 {
     long xoff = 4 + (long)frame->side_info;
 
     if (xoff + 12 <= size && (!memcmp(data + xoff, "Xing", 4) || !memcmp(data + xoff, "Info", 4))) {
+        long end = (long)frame->frame_len < size ? (long)frame->frame_len : size;
+
         if (at_be32(data + xoff + 4) & 1u) {
-            *frames = at_be32(data + xoff + 8);
+            header->frames = at_be32(data + xoff + 8);
         }
-        *vbr = (uint8_t)(data[xoff] == 'X');
+        header->vbr = (uint8_t)(data[xoff] == 'X');
+        read_lame_tag(data + xoff, end - xoff, header);
     } else if (54 <= size && !memcmp(data + 36, "VBRI", 4)) {
-        *frames = at_be32(data + 50);
-        *vbr = 1;
+        header->frames = at_be32(data + 50);
+        header->vbr = 1;
     } else if ((long)frame->frame_len + 4 <= size) {
         struct mpeg_hdr next = parse_mpeg_hdr(data + frame->frame_len);
 
@@ -103,14 +207,48 @@ static int confirm_frame(const struct mpeg_hdr *frame, const uint8_t *data, long
     return 1;
 }
 
+/* Apple's decoder delays the song by 529 samples and takes them from the end padding. */
+#define MP3_DECODER_DELAY 529
+
+/* Without usable padding the song keeps every decoded sample. */
+static void set_padding(int fd, const struct mp3_header *header, long first, long audio_end, long gapless_end,
+                        struct audio_info *ai)
+{
+    uint32_t padding = header->start_padding + header->end_padding;
+    long end = audio_end;
+
+    if (header->end_padding < MP3_DECODER_DELAY || ai->ns <= padding || ai->ns > UINT32_MAX) {
+        return;
+    }
+    if (header->bytes) {
+        if (header->bytes > (unsigned long)(audio_end - first)) {
+            return; /* cut off */
+        }
+        end = first + (long)header->bytes;
+    }
+
+    /* An APE or lyrics tag separates the last frame from the end of the file. */
+    if (end != audio_end) {
+        gapless_end = read_gapless_end(fd, end);
+    }
+    if (gapless_end <= first) {
+        return;
+    }
+
+    ai->ns -= padding;
+    ai->start_padding = header->start_padding;
+    ai->end_padding = header->end_padding;
+    ai->gapless_bytes = (uint32_t)(gapless_end - first);
+}
+
 int read_mp3_audio(const char *path, struct audio_info *ai, struct tags *t)
 {
     uint8_t h10[10];
     int fd = open_media(path);
     long fsz, audio_start = 0, audio_end;
     long foff;
-    uint32_t xing_frames;
-    uint8_t is_vbr;
+    long gapless_end;
+    struct mp3_header header = {0};
     long limit;
     uint64_t abytes;
     struct mpeg_hdr mh = {0};
@@ -140,13 +278,11 @@ int read_mp3_audio(const char *path, struct audio_info *ai, struct tags *t)
         }
     }
 
-    audio_end = read_id3v1(fd, fsz, t);
+    audio_end = read_tail(fd, fsz, t, &gapless_end);
 
     /* Look up to 1 MiB past the tag. Overlap windows by more than the
      * longest Layer III frame so the next header can confirm a candidate. */
     foff = -1;
-    xing_frames = 0;
-    is_vbr = 0;
     limit = audio_end - audio_start;
     if (limit < 0) {
         limit = 0;
@@ -178,7 +314,7 @@ int read_mp3_audio(const char *path, struct audio_info *ai, struct tags *t)
             if (!cand.valid || i + (long)cand.frame_len > want) {
                 continue;
             }
-            if (!confirm_frame(&cand, ls_state.tagbuf + i, want - i, &xing_frames, &is_vbr)) {
+            if (!confirm_frame(&cand, ls_state.tagbuf + i, want - i, &header)) {
                 continue;
             }
             mh = cand;
@@ -187,8 +323,8 @@ int read_mp3_audio(const char *path, struct audio_info *ai, struct tags *t)
         }
     }
 
-    finish_tags(fd);
     if (!mh.valid) {
+        finish_tags(fd);
         LS_FORMAT(ls_state.skip_reason, sizeof(ls_state.skip_reason),
                   "MP3 no Layer III frames (size=%u start=%u scanned=%u header=%08x)", (unsigned)fsz,
                   (unsigned)audio_start, (unsigned)limit, (unsigned)at_be32(h10));
@@ -197,22 +333,26 @@ int read_mp3_audio(const char *path, struct audio_info *ai, struct tags *t)
 
     abytes = (audio_end > foff) ? (uint64_t)(audio_end - foff) : 0ULL;
     ai->sr = mh.sr;
-    if (xing_frames > 0) {
-        ai->ns = (uint64_t)xing_frames * (uint64_t)mh.spf;
+    if (header.frames > 0) {
+        ai->ns = (uint64_t)header.frames * (uint64_t)mh.spf;
+        ai->v4_ns = ai->ns;
         ai->ms = (uint32_t)(ai->ns * 1000ULL / mh.sr);
         ai->kbps = ai->ms ? (uint32_t)(abytes * 8ULL / ai->ms) : mh.kbps;
+        set_padding(fd, &header, foff, audio_end, gapless_end, ai);
     } else {
+        /* Apple's decoder stops at the sample count, so an estimate could end the song early. */
         ai->kbps = mh.kbps;
         ai->ms = mh.kbps ? (uint32_t)(abytes * 8ULL / mh.kbps) : 0u;
-        ai->ns = (uint64_t)ai->ms * (uint64_t)mh.sr / 1000ULL;
+        ai->v4_ns = (uint64_t)ai->ms * (uint64_t)mh.sr / 1000ULL;
     }
+    finish_tags(fd);
     if (!ai->ms) {
         ai->ms = 1000u;
     }
 
     ai->filetype = FT_MP3;
     ai->kind = "MPEG audio file";
-    ai->vbr = is_vbr;
+    ai->vbr = header.vbr;
     ai->mpeg_type = 1;
     ai->is_flac = 0;
     ai->is_audiobook = 0;
