@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "eapp_draw.h"
+#include "wheel.h"
 
 /* What a cart gets on every player is 512 KB. The host gives out no larger
  * block, and the SDK's header takes 8 bytes of it. */
@@ -32,8 +33,6 @@
 #define HOLD_CHECK_MS 300 /* reading the switch goes over a slow bus */
 #define BANNER_MS 2500
 #define EVENTS 16
-#define WHEEL_CLICKS 96 /* a turn, for the engine */
-#define WHEEL_POSITIONS 256
 
 /* switch.S */
 void arcade_switch(void **save, void *const *resume);
@@ -61,7 +60,8 @@ static int banner = -1;
 
 static struct eapp_input_event events[EVENTS];
 static unsigned first_event, last_event;
-static int32_t turned;   /* the wheel since the last tick, in clicks */
+static int32_t turned;   /* the wheel since the last take_wheel, in clicks */
+static int wheel_at = -1; /* the finger at the last frame */
 static unsigned pressed; /* EAPP_HELD bits that went down since the last tick */
 static unsigned ignored; /* and those still down from what came before */
 static int menu_down, menu_tapped, menu_used;
@@ -111,6 +111,12 @@ int next_event(struct eapp_input_event *event)
     return 1;
 }
 
+/* The finger on the wheel as the engine counts it, -1 for none. */
+static int wheel_position(void)
+{
+    return frame->wheel.touched ? wheel_engine_position(frame->wheel.position) : -1;
+}
+
 /* What is down now counts for nothing until it is let go. */
 void forget_input(void)
 {
@@ -118,6 +124,7 @@ void forget_input(void)
     pressed = turned = menu_tapped = 0;
     ignored = frame->held;
     menu_used = 1;
+    wheel_at = wheel_position();
     beat_forget_presses();
 }
 
@@ -152,21 +159,11 @@ static unsigned take_buttons(void)
     return held;
 }
 
-static int take_wheel(void)
+int take_wheel(void)
 {
     int clicks = turned;
     turned = 0;
     return clicks;
-}
-
-/* The finger on the wheel as the engine counts it: 0 to 95 clockwise from the
- * top, -1 for none. The host's position runs the other way, from the right. */
-static int wheel_position(void)
-{
-    if (!frame->wheel.touched)
-        return -1;
-    return (uint8_t)(EAPP_WHEEL_TOP_POSITION - frame->wheel.position) * WHEEL_CLICKS /
-           WHEEL_POSITIONS;
 }
 
 /* ---- frames --------------------------------------------------------------- */
@@ -176,7 +173,9 @@ void wait_frame(void)
     arcade_switch(&cart_stack, &host_stack);
     if (leaving)
         return;
-    turned += frame->wheel.delta;
+    /* The motion of frame->wheel comes from a counter the UI task also takes
+     * from. The position is always whole. */
+    turned += wheel_moved(&wheel_at, wheel_position());
     if (frame->wheel.touched)
         touched_ms = eapp_ticks_ms();
 }

@@ -46,4 +46,11 @@ with tempfile.TemporaryDirectory(prefix="arcade-tests-") as name:
         check=True,
     )
     subprocess.run([str(out / "contracts")], check=True)
+    subprocess.run(
+        ["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-g"]
+        + ["-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"]
+        + [f"-I{arcade}", str(arcade / "tests/wheel.c"), "-o", str(out / "wheel")],
+        check=True,
+    )
+    subprocess.run([str(out / "wheel")], check=True)
 print("Arcade contracts passed")
