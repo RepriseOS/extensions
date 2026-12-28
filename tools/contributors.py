@@ -81,34 +81,17 @@ def commit_history(repository, revision, path):
     return commits
 
 
-def repository_maintainers(repository):
-    """The users with push, maintain or admin access to `repository`."""
-    pages = api(
-        "--method",
-        "GET",
-        f"repos/{repository}/collaborators",
-        "--paginate",
-        "--slurp",
-        "-f",
-        "affiliation=all",
-        "-f",
-        "per_page=100",
-    )
-    if not isinstance(pages, list) or not any(pages):
-        raise ValueError(f"{repository}: incomplete collaborator listing")
-    maintainers = []
-    for page in pages:
-        for record in page:
-            permissions = record.get("permissions")
-            if not isinstance(permissions, dict) or not all(
-                type(permissions.get(role)) is bool
-                for role in ("push", "maintain", "admin")
-            ):
-                raise ValueError(f"{repository}: incomplete collaborator permissions")
-            if record.get("type") == "User" and (
-                permissions["push"] or permissions["maintain"] or permissions["admin"]
-            ):
-                maintainers.append(record["login"])
+def repository_maintainers(repository, logins):
+    """Check effective access, including team and organisation grants."""
+    maintainers = set()
+    for login in sorted({name.casefold() for name in logins}):
+        record = api(f"repos/{repository}/collaborators/{login}/permission")
+        permission = record.get("permission") if isinstance(record, dict) else None
+        # GitHub maps maintain to write and triage to read in this field.
+        if permission in ("admin", "write"):
+            maintainers.add(login)
+        elif permission not in ("read", "none"):
+            raise ValueError(f"{repository}: incomplete permission for {login}")
     return maintainers
 
 
@@ -150,7 +133,7 @@ def local_commits(revision):
     return commits
 
 
-def contributors(folder, commits, local, config, roles, unresolved):
+def contributors(folder, commits, local, config, unresolved):
     exclusions = {n.casefold() for n in config["exclude"]}
     emails = {e.casefold() for e in config["exclude_emails"]}
     ignored = tuple(config["ignore_subjects"])
@@ -188,10 +171,13 @@ def contributors(folder, commits, local, config, roles, unresolved):
                 unresolved.append((author["name"], author["email"], commit["oid"]))
         for person in people:
             credit(person)
-    maintainers = {m.casefold() for m in roles}
+    return [names[k] for k in sorted(names, key=lambda k: (-tally[k], k))]
+
+
+def marked(names, maintainers):
     return [
-        names[k] + (" (Maintainer)" if k in maintainers else "")
-        for k in sorted(names, key=lambda k: (-tally[k], k))
+        name + (" (Maintainer)" if name.casefold() in maintainers else "")
+        for name in names
     ]
 
 
@@ -242,7 +228,6 @@ def main():
     repository = config["repository"]
     revision = git("rev-parse", "HEAD").strip()
     local = local_commits(revision)
-    roles = repository_maintainers(repository)
 
     # Everything is read before anything is written.
     lists = {}
@@ -250,14 +235,17 @@ def main():
     for folder in packages():
         unresolved = []
         commits = commit_history(repository, revision, str(folder.relative_to(ROOT)))
-        lists[folder] = contributors(folder, commits, local, config, roles, unresolved)
+        lists[folder] = contributors(folder, commits, local, config, unresolved)
         for name, email, sha in unresolved:
             missing.setdefault((name, email), sha)
 
+    roles = repository_maintainers(
+        repository, (name for names in lists.values() for name in names)
+    )
     for folder, names in lists.items():
         path = folder / "credits.toml"
         text = path.read_text(encoding="utf-8")
-        new = updated(text, names)
+        new = updated(text, marked(names, roles))
         if new != text:
             path.write_text(new, encoding="utf-8")
             print(f"updated: {folder.name}")
