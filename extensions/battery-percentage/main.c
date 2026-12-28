@@ -7,17 +7,12 @@
  * its left edge. Sizing it to the label and optional icon lets Apple position
  * the other views.
  *
- * The estimator averages PCF50635 ADC readings. For a minute after a start, a wake
- * and a charger event it takes one every 2 s, then one as the clock's minute changes,
- * also in the dark.
- * It resets on charger transitions, interpolates the iPod Classic charge and
- * discharge curves and applies hysteresis. */
+ * The core works out the percentage (rv_battery_get) and tells of a change. */
 
 #include "osos-2.0.5.h"
 #include "percent.h"
 #include "../shared/glyphs.h"
 #include "rv_api.h"
-#include "rv_events.h"
 #include "rv_libc.h"
 #include "rv_menus.h"
 #include "rv_sites.h"
@@ -26,10 +21,6 @@
 
 enum {
     FONT_SIZE = 0x36, /* Helvetica bold, matched to the 13 px battery body */
-    CHILD_PLUG = 27,  /* StatusBar*_Battery_Image_Plug (fully charged) */
-    CHARGE_UI_CHARGING = 1,
-    CHARGE_UI_FULL = 3,
-    SETTLE_MS = 2000,
     PROBE_W = 96,
     PROBE_H = 16,
     PROBE_BASELINE = 13,
@@ -38,8 +29,6 @@ enum {
 };
 
 static rv_extension_handle self;
-static struct rv_timer *settle_timer;
-static unsigned settle_left; /* samples of the settle timer */
 static int stopping;
 
 static int show_icon = 1;
@@ -77,7 +66,6 @@ static _Alignas(4) uint8_t glyph_mask[BMap_payload + PROBE_W * PROBE_H];
 static int ink_h;
 static int cap_above;
 
-static struct battery_estimator estimator;
 static int cached_percent = -2;
 static char cached_text[8];
 static int cached_text_w;
@@ -213,82 +201,11 @@ static int layout_text(void *dst, int baseline)
     return x;
 }
 
-static int instance_plug_visible(void *view)
-{
-    if (!view)
-        return 0;
-    int32_t count = RV_FIELD(view, View_child_count, int32_t);
-    void *const *items = RV_FIELD(view, View_child_items, void *const *);
-    if (count <= CHILD_PLUG || !items || !items[CHILD_PLUG])
-        return 0;
-    return View_IsVisible(items[CHILD_PLUG]);
-}
-
-static int any_plug_visible(void)
-{
-    int32_t count = RV_FIELD(PowerStatusView_Instances, Array_count, int32_t);
-    void *const *items =
-        RV_FIELD(PowerStatusView_Instances, Array_storage, void *const *);
-    if (!items)
-        return 0;
-    for (int32_t i = 0; i < count; i++) {
-        if (items[i] && instance_plug_visible(items[i]))
-            return 1;
-    }
-    return 0;
-}
-
-static uint8_t read_charge_mode(void *hint_view)
-{
-    int plug = hint_view ? instance_plug_visible(hint_view) : any_plug_visible();
-    if (plug)
-        return BATTERY_MODE_FULL;
-    uint32_t state = Power_GetChargeState();
-    if (state == CHARGE_UI_FULL)
-        return BATTERY_MODE_FULL;
-    if (state == CHARGE_UI_CHARGING)
-        return BATTERY_MODE_CHARGING;
-    return BATTERY_MODE_DISCHARGING;
-}
-
-/* When to read the voltage: once the charger's state differs, or for the average. */
-enum take { TAKE_CHANGE, TAKE_SETTLE, TAKE_MINUTE };
-
-static void settle_tick(void *arg);
-
-static void settle(void)
-{
-    settle_left = BATTERY_SETTLE_SAMPLES;
-    if (!settle_timer)
-        settle_timer = rv_timer_repeat(self, SETTLE_MS, settle_tick, NULL);
-}
-
-static int read_percent(void *hint_view, enum take take)
-{
-    uint8_t mode = read_charge_mode(hint_view);
-    if (take == TAKE_CHANGE && estimator.initialized && mode == estimator.mode)
-        return estimator.displayed;
-    if (estimator.initialized && mode != estimator.mode)
-        settle();
-
-    uint32_t raw = 0;
-    int adc_ok = (Battery_ReadAdc(&raw) == 0 && raw <= BATTERY_ADC_MAX);
-    int pct = battery_estimator_step(&estimator, raw, adc_ok, mode, take == TAKE_MINUTE);
-    if (pct >= 0)
-        return pct;
-
-    int plug = mode == BATTERY_MODE_FULL;
-    uint32_t cached = RV_FIELD(BatteryGauge_State, BatteryGauge_level, uint32_t);
-    int low = BatteryGauge_LowOverride != 0;
-    uint32_t fallback =
-        (!low && !plug && cached > BATTERY_GAUGE_MAX) ? Battery_GetChargeFraction() : 0;
-    return battery_percent_from_gauge(plug, cached, low, fallback);
-}
-
 /* Updates cached_text and cached_text_w. Returns 1 when either changed. */
-static int update_cached_percent(void *hint_view, enum take take)
+static int update_cached_percent(void)
 {
-    int pct = read_percent(hint_view, take);
+    struct rv_battery battery = {.size = sizeof battery};
+    int pct = rv_battery_get(&battery) == RV_OK ? battery.percent : -1;
     if (pct == cached_percent && (pct < 0 || cached_text_w > 0))
         return 0;
     int prev_pct = cached_percent;
@@ -301,7 +218,6 @@ static int update_cached_percent(void *hint_view, enum take take)
     return pct != prev_pct || cached_text_w != prev_w;
 }
 
-/* Keep the stock children's visibility intact for charge state detection. */
 static void fit_view(void *view)
 {
     int32_t count = RV_FIELD(view, View_child_count, int32_t);
@@ -392,7 +308,7 @@ static uint32_t fit_children_hook(uintptr_t view_addr, const void *next)
     if (stopping)
         return rv_hook_next(next, view_addr, 0, 0, 0, 0, 0);
     if (cached_percent == -2 || (cached_percent >= 0 && cached_text_w <= 0))
-        update_cached_percent(view, TAKE_CHANGE);
+        update_cached_percent();
     fit_view(view);
     return 0;
 }
@@ -403,7 +319,7 @@ static uint32_t on_notify_hook(uintptr_t view_addr, const void *next)
     if (stopping)
         return result;
     void *view = (void *)view_addr;
-    if (update_cached_percent(view, TAKE_CHANGE))
+    if (update_cached_percent())
         refresh_all_views();
     else
         fit_view(view);
@@ -417,7 +333,7 @@ static uint32_t draw_hook(uintptr_t view_addr, uintptr_t draw_arg, uintptr_t cli
     if (stopping || !View_IsVisible(view))
         return rv_hook_next(next, view_addr, draw_arg, clip_addr, 0, 0, 0);
     if (cached_percent == -2 || (cached_percent >= 0 && cached_text_w <= 0))
-        update_cached_percent(view, TAKE_CHANGE);
+        update_cached_percent();
 
     if (cached_text_w <= 0)
         return rv_hook_next(next, view_addr, draw_arg, clip_addr, 0, 0, 0);
@@ -469,40 +385,12 @@ static uint32_t draw_hook(uintptr_t view_addr, uintptr_t draw_arg, uintptr_t cli
     return result;
 }
 
-static void sample(enum take take)
-{
-    if (update_cached_percent(NULL, take))
-        refresh_all_views();
-}
-
-static void settle_tick(void *arg)
-{
-    (void)arg;
-    if (!--settle_left)
-        rv_timer_stop(self, &settle_timer);
-    sample(TAKE_SETTLE);
-}
-
 static void event(uint32_t event, uint32_t value)
 {
-    static int started;
-    static uint32_t last;
-    if (event == RV_EVENT_MINUTE) {
-        /* It also comes as the screen lights up, with the same value. */
-        int same = started && value == last;
-        last = value;
-        if (same)
-            return;
-        if (started) {
-            if (!settle_timer)
-                sample(TAKE_MINUTE);
-            return;
-        }
-        started = 1;
-    }
-    settle();
-    if (event == RV_EVENT_POWER)
-        sample(TAKE_CHANGE);
+    (void)event;
+    (void)value;
+    if (update_cached_percent())
+        refresh_all_views();
 }
 
 static void setting_changed(uint16_t key)
@@ -518,7 +406,7 @@ static void setting_changed(uint16_t key)
 
     int32_t count = RV_FIELD(PowerStatusView_Instances, Array_count, int32_t);
     if (count > 0) {
-        update_cached_percent(NULL, key == RV_SETTING_KEY_ALL ? TAKE_SETTLE : TAKE_CHANGE);
+        update_cached_percent();
         refresh_all_views();
     }
 }
@@ -526,7 +414,6 @@ static void setting_changed(uint16_t key)
 static void unload(void)
 {
     stopping = 1;
-    rv_timer_stop(self, &settle_timer);
     refresh_all_views();
 }
 
@@ -544,6 +431,7 @@ RV_DESCRIPTOR(descriptor, RV_HOOKS(hooks), RV_SETTINGS(settings), RV_SCREENS(scr
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     self = handle;
-    battery_estimator_init(&estimator);
+    /* The first call starts the event. */
+    (void)!rv_battery_get(&(struct rv_battery){.size = sizeof(struct rv_battery)});
     return &descriptor;
 }

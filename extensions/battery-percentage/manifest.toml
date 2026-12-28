@@ -8,12 +8,11 @@ repository = "https://github.com/RepriseOS/extensions"
 api = "3.0"
 stability = "beta"
 category = "system"
-capabilities = ["background"]
 
 [[module]]
 name = "main"
 trigger = "always"
-events = ["minute", "power", "wake"]
+events = ["battery"]
 
 [[asset]]
 name = "settings-battery-percentage"
