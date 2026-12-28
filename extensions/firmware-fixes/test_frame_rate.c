@@ -18,22 +18,78 @@ static uint8_t power[PowerController_showcase_enabled + 1];
 static uint8_t showcase[BitmapShowcaseView_stopped + 1];
 static char ui[ProcessRecord_queue + sizeof(void *)], queue, other, timer;
 
-uint32_t Clock_GetMicroseconds(void) { return now; }
-void *Process_GetCurrent(void) { return ui; }
+uint32_t Clock_GetMicroseconds(void)
+{
+    return now;
+}
+
+void *Process_GetCurrent(void)
+{
+    return ui;
+}
+
 static uint32_t task = 7;
-uint32_t Kernel_GetCurrentTask_thunk(void) { return task; }
-void *PowerController_Get(void) { return power; }
-void *GamesService_Get(void) { return NULL; }
-uint8_t GamesService_IsGameActive(void *service) { return game; }
-uint32_t CpuSpeed_Apply_thunk(void) { return ++applied; }
+
+uint32_t Kernel_GetCurrentTask_thunk(void)
+{
+    return task;
+}
+
+uint32_t(rv_irq_save)(void)
+{
+    return 0;
+}
+
+void(rv_irq_restore)(uint32_t state)
+{
+}
+
+void *PowerController_Get(void)
+{
+    return power;
+}
+
+void *GamesService_Get(void)
+{
+    return NULL;
+}
+
+uint8_t GamesService_IsGameActive(void *service)
+{
+    return game;
+}
+
+uint32_t CpuSpeed_Apply_thunk(void)
+{
+    return ++applied;
+}
+
 void CpuSpeed_SetRequest_thunk(int set, uint32_t bits)
 {
     requests = set ? requests | bits : requests & ~bits;
 }
-void Timer_SetPeriod(void *t, uint32_t ms) { period = ms; armed = 0; }
-void Timer_Start(void *t) { armed = 1; expired = 0; }
-void Timer_Stop(void *t) { armed = expired = 0; }
-void Timer_PostExpiry(void *t) { expired = 1; }
+
+void Timer_SetPeriod(void *t, uint32_t ms)
+{
+    period = ms;
+    armed = 0;
+}
+
+void Timer_Start(void *t)
+{
+    armed = 1;
+    expired = 0;
+}
+
+void Timer_Stop(void *t)
+{
+    armed = expired = 0;
+}
+
+void Timer_PostExpiry(void *t)
+{
+    expired = 1;
+}
 
 /* What happens during the next wait: a message `message_ms` into it. */
 static uint32_t message_ms, message_kind;
@@ -117,9 +173,55 @@ int main(void)
 
     /* A sender that blocks never waits longer than Apple's pass, even when the
      * pass it causes comes before its message. */
-    blocked_sender = unseen = 1;
-    assert(pass(0, 100) <= STEADY_MS && pass(0, 100) <= STEADY_MS && pass(0, 100) <= STEADY_MS);
-    blocked_sender = 0;
+    blocked_senders = unseen = 1;
+    assert(pass(0, 100) <= STEADY_MS && pass(0, 100) <= STEADY_MS &&
+           pass(0, 100) <= STEADY_MS);
+    blocked_senders = 0;
+    rest();
+
+    /* The same holds for a second sender while the first one is handled. */
+    count_blocked(1);
+    count_blocked(1);
+    count_blocked(-1);
+    assert(pass(0, 100) <= STEADY_MS && pass(0, 100) <= STEADY_MS);
+    count_blocked(-1);
+    rest();
+    assert(pass(0, 100) == IDLE_MS);
+
+    /* A screen that moves by itself draws on timer messages. The CPU speed is up
+     * from its second picture on, and goes down after the last one. */
+    assert(!(requests & CpuSpeedRequest_Backlight));
+    for (int i = 0; i < 100; i++) {
+        message_ms = 16;
+        message_kind = EventMessage_Timer;
+        pass(1, 5000);
+        assert(i < 2 || (requests & CpuSpeedRequest_Backlight));
+    }
+    message_kind = 0;
+    rest();
+    assert(!(requests & CpuSpeedRequest_Backlight));
+    /* A single picture leaves it down. */
+    pass(1, 5000);
+    for (int i = 0; i < 20; i++) {
+        pass(0, 100);
+        assert(!(requests & CpuSpeedRequest_Backlight));
+    }
+
+    /* A picture of another task ends the wait and raises the CPU speed. */
+    assert(!(requests & CpuSpeedRequest_Backlight));
+    task = 8;
+    waiting = ANY_MESSAGE;
+    expired = 0;
+    on_commit(&other, NULL);
+    assert(expired && waiting == NOTHING);
+    task = 7;
+    pass(0, 100);
+    assert(requests & CpuSpeedRequest_Backlight);
+    /* One drawn just before a sleep of 40 minutes is old after it. */
+    now += 40u * 60 * 1000000;
+    pass(0, 100);
+    pass(0, 100);
+    assert(!foreign && !(requests & CpuSpeedRequest_Backlight));
     rest();
 
     /* The backlight went off and on: Apple has set the request again. */

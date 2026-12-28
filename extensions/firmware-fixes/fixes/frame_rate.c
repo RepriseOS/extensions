@@ -16,7 +16,8 @@
  * drops that request a second after the last input. Apple's governor picks the
  * speed then, as it does with the backlight off. A drifting cover and the
  * loading picture go on at that speed. raise_cpu makes the request again on
- * input, for an animation and for pictures of another task. */
+ * input, for an animation, for pictures of another task and for pictures that
+ * follow each other. At a low speed the panel shows a part of the last one. */
 
 #include "osos-2.0.5.h"
 #include "../fix.h"
@@ -52,13 +53,15 @@ enum {
 static void *loop_timer;
 static void *ui_queue;
 static uint32_t ui_task;
+
 /* What may end the current wait early. */
 enum { NOTHING, ONLY_INPUT, ANY_MESSAGE };
+
 static volatile uint8_t waiting;
 /* A message was sent since the last wait began. */
 static volatile uint8_t unseen;
-/* A task blocks until the UI handles its message. */
-static volatile uint8_t blocked_sender;
+/* Tasks that block until the UI handles their message. */
+static volatile uint32_t blocked_senders;
 /* Messages sent to the UI. Senders on several tasks may lose a count. */
 static volatile uint32_t posted;
 /* `posted` at the start of the current second. `crowded` rates the last one. */
@@ -67,6 +70,8 @@ static uint8_t crowded;
 /* Start of the current pass and of the last one that made a picture. */
 static uint32_t pass_at, picture_at;
 static uint8_t made_picture, recent_picture;
+/* Pictures follow each other without a counting view. */
+static uint8_t steady_pictures;
 static volatile uint8_t input;
 static uint32_t input_at;
 static uint8_t recent_input;
@@ -133,7 +138,8 @@ static uint32_t interval(uint32_t cost_us, int moving)
  * its events in each pass. */
 static int steady_work(void)
 {
-    return blocked_sender || RV_FIELD(PowerController_Get(), PowerController_event_count, uint32_t);
+    return blocked_senders ||
+           RV_FIELD(PowerController_Get(), PowerController_event_count, uint32_t);
 }
 
 static uint32_t choose_wait(uint32_t now)
@@ -143,15 +149,20 @@ static uint32_t choose_wait(uint32_t now)
     int moving = animating();
     unseen = 0;
     if (made_picture) {
+        steady_pictures =
+            recent_picture && pass_at - picture_at <= SETTLE_US && !counting_ms;
         recent_picture = 1;
         picture_at = pass_at;
     } else if (recent_picture && now - picture_at > SETTLE_US) {
-        recent_picture = 0;
+        recent_picture = steady_pictures = 0;
     }
-    /* Signed: another task may have drawn after `now` was read. */
-    if (foreign && (int32_t)(now - foreign_at) > FOREIGN_US)
+    /* Another task may have drawn after `now` was read, so an age just below
+     * zero is new. Any other age is old, also after a long sleep. */
+    if (foreign && now - foreign_at + STEADY_MS * 1000 > FOREIGN_US + STEADY_MS * 1000)
         foreign = 0;
-    if (!recent_input && !moving && !foreign && now - input_at > QUIET_US)
+    if (steady_pictures)
+        raise_cpu();
+    else if (!recent_input && !moving && !foreign && now - input_at > QUIET_US)
         lower_cpu();
     if (now - crowd_at >= CROWD_US) {
         crowded = messages - crowd_from >= CROWD && now - crowd_at < 2 * CROWD_US;
@@ -165,7 +176,9 @@ static uint32_t choose_wait(uint32_t now)
         return recent_picture && passed < gap ? gap - passed : 0;
     }
     if (!moving && (!recent_picture || (counting_ms && !recent_input)))
-        gap = crowded || steady_work() ? STEADY_MS : counting_ms ? counting_ms : IDLE_MS;
+        gap = crowded || steady_work() ? STEADY_MS
+              : counting_ms            ? counting_ms
+                                       : IDLE_MS;
     if (gap == SHOWCASE_MS)
         planned_ticks = SHOWCASE_MS / STEADY_MS;
     uint32_t passed = (now - pass_at) / 1000;
@@ -180,9 +193,12 @@ static void on_wait(void *queue, void *out, void **node, const void *next)
             wait = YIELD_MS;
         Timer_SetPeriod(loop_timer, wait);
         Timer_Start(loop_timer);
-        /* Starting the timer drops an expiry end_wait has posted. The check
-         * below catches a message sent before `waiting` is set. */
-        waiting = wait <= FAST_MS ? NOTHING : wait <= STEADY_MS ? ONLY_INPUT : ANY_MESSAGE;
+        /* An expiry end_wait has posted can outlast this start and costs one
+         * early pass. The check below catches a message sent before `waiting`
+         * is set. */
+        waiting = wait <= FAST_MS     ? NOTHING
+                  : wait <= STEADY_MS ? ONLY_INPUT
+                                      : ANY_MESSAGE;
         if (waiting && unseen) {
             waiting = NOTHING;
             Timer_Stop(loop_timer);
@@ -241,8 +257,15 @@ static void end_wait(int is_input)
     Timer_PostExpiry(loop_timer);
 }
 
-static uint32_t on_message(void *manager, void *queue, const uint32_t *message, int synchronous,
-                           const void *next, uint32_t last)
+static void count_blocked(int change)
+{
+    uint32_t state = rv_irq_save();
+    blocked_senders += (uint32_t)change;
+    rv_irq_restore(state);
+}
+
+static uint32_t on_message(void *manager, void *queue, const uint32_t *message,
+                           int synchronous, const void *next, uint32_t last)
 {
     int for_ui = ui_queue && queue == ui_queue, is_input = 0;
     if (for_ui) {
@@ -253,15 +276,15 @@ static uint32_t on_message(void *manager, void *queue, const uint32_t *message, 
         /* The send returns after the UI has handled the message. The pass that
          * ends the wait can come before the message is in the queue. */
         if (synchronous) {
-            blocked_sender = 1;
+            count_blocked(1);
             unseen = 1;
             end_wait(is_input);
         }
     }
-    uint32_t sent = rv_hook_next(next, (uint32_t)manager, (uint32_t)queue, (uint32_t)message,
-                                 (uint32_t)synchronous, last, 0);
+    uint32_t sent = rv_hook_next(next, (uint32_t)manager, (uint32_t)queue,
+                                 (uint32_t)message, (uint32_t)synchronous, last, 0);
     if (for_ui && synchronous) {
-        blocked_sender = 0;
+        count_blocked(-1);
     } else if (for_ui) {
         unseen = 1;
         end_wait(is_input);
@@ -287,6 +310,11 @@ static void *on_commit(void *layer, const void *next)
     } else {
         foreign_at = Clock_GetMicroseconds();
         foreign = 1;
+        /* The next pass raises the CPU speed. */
+        if (lowered) {
+            unseen = 1;
+            end_wait(0);
+        }
     }
     return (void *)rv_hook_next(next, (uint32_t)layer, 0, 0, 0, 0, 0);
 }
@@ -308,9 +336,10 @@ static void on_showcase(void *client, const void *next)
         (RV_FIELD(view, BitmapShowcaseView_windows, void *) ||
          RV_FIELD(view, BitmapShowcaseView_next_window, void *)) &&
         !counting_ms)
-        counting_ms = RV_FIELD(view, BitmapShowcaseView_step, uint32_t) < Showcase_Fade_Step
-                          ? SHOWCASE_MS
-                          : STEADY_MS;
+        counting_ms =
+            RV_FIELD(view, BitmapShowcaseView_step, uint32_t) < Showcase_Fade_Step
+                ? SHOWCASE_MS
+                : STEADY_MS;
 }
 
 /* The loading picture: one turn is 60 passes. */
