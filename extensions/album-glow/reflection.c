@@ -77,9 +77,9 @@ FAST static inline void add_row(uint16_t *row, uint32_t bits, uint32_t lift,
                      : "r3", "r4", "r5", "r12", "memory");
 }
 
-/* What the pixels of a tile get added: a word to a row, for two pixels side by side. The
- * two halves swap places in every other row. Returns 0 where it is nothing. The sides of a turned cover differ by less than a
- * row within a tile. */
+/* What the pixels of a tile get added: a word to a row, for two pixels side by
+ * side. The two halves swap places in every other row. Returns 0 where it is
+ * nothing. The sides of a turned cover differ by less than a row within a tile. */
 FAST static int find_lift(const uint16_t *color, const int32_t t[4],
                           uint32_t rows[TILE])
 {

@@ -5,9 +5,10 @@
  * void cover_loop_soft(struct cover_run *run)
  * void cover_loop_wide(struct cover_run *run)
  *
- * Draw a tile of 8 by 8 pixels of an upright picture with 128 texels to a row. The columns of texels are the
- * same in each row, so `run` has the first texel of each. A soft pixel is the average of
- * two texels, a wide one of four. The picture has 128 rows, for
+ * Draw a tile of 8 by 8 pixels of an upright picture with 128 texels to a row.
+ * The columns of texels are the same in each row, so `run` has the first texel
+ * of each. A soft pixel is the average of two texels, a wide one of four. The
+ * picture has 128 rows, for
  * cover_loop_nearest_low 64. The places of all covered rows have to lie inside it.
  *
  * Two pixels are worked out together. Their places in t have 16 bits and share a
