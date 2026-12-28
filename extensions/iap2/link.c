@@ -4,8 +4,7 @@
  * Adapted from PodBox firmware/usbstack/usb_iap2.c
  * (commit 7a89c33d0ed49c93ba49a8198e822b8adb72d0a5).
  * PodBox is GPL-2.0-or-later; this version is GPL-3.0-only.
- * Modified by the RevolaOS authors, 2026.
- * Modified by the RepriseOS authors, 2026: lost packets of a car that never
+ * Modified by RepriseOS contributors, 2026: lost packets of a car that never
  * resends, ACKs for resent packets, data on other sessions, the handshake
  * count and SYN limits.
  */

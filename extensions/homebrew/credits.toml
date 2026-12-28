@@ -73,4 +73,4 @@ by = "RepriseOS contributors"
 source = "github.com/RepriseOS/eapp-sdk"
 used_for = "the program that runs .pbg games"
 license = "MIT"
-copyright = ["2026 lgreitis and the RepriseOS and RevolaOS authors"]
+copyright = ["2026 RepriseOS contributors"]

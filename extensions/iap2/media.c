@@ -3,7 +3,7 @@
  * Adapted from RevisionOS Car Audio main.c by 0xAu
  * (aurelian-th/ipod-things e2ced6c): the media bridge between the iAP2
  * session and Apple's player and library.
- * Modified by the RepriseOS authors, 2026: RepriseOS SDK calls and symbol
+ * Modified by RepriseOS contributors, 2026: RepriseOS SDK calls and symbol
  * names, cover art at its own size, the accessory task in place of the USB
  * task.
  */

@@ -12,7 +12,7 @@ Podcasts and audiobooks reach the car following the research of JoshuaMunoz in R
 
 RevisionOS Car Audio by 0xAu. Source: github.com/aurelian-th/ipod-things, source/firmware/extensions/iap2 at e2ced6c. Used for the iAP2 link, control session, library, Now Playing, artwork and their tests. GPL-3.0-only. Modified by RepriseOS contributors, 2026.
 
-PodBox iAP2 by AnthonyF. Source: github.com/anthonyfletcher/podbox, firmware/usbstack/usb_iap2.c and usb_iap2_control.c at 7a89c33. Used for the iAP2 packet framing, link and control session, through RevisionOS Car Audio. GPL-2.0-or-later, used here under GPL-3.0-only. Modified by the RevolaOS authors and by RepriseOS contributors, 2026.
+PodBox iAP2 by AnthonyF. Source: github.com/anthonyfletcher/podbox, firmware/usbstack/usb_iap2.c and usb_iap2_control.c at 7a89c33. Used for the iAP2 packet framing, link and control session, through RevisionOS Car Audio. GPL-2.0-or-later, used here under GPL-3.0-only. Modified by RepriseOS contributors, 2026.
 
 PodBox iAP2 fixes by AnthonyF. Source: github.com/anthonyfletcher/podbox, commits 76ca084, d3eaaae, a97559a, 1798a4e and e4e71c6. Used for a car that never resends a lost packet, repeated Now Playing requests, the library revision, a blank cover's last piece and HID report 255, in new code. GPL-2.0-or-later, used here under GPL-3.0-only. d3eaaae is co-authored by hirparak.
 

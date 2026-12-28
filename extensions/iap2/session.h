@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 /*
  * From RevisionOS Car Audio by 0xAu (aurelian-th/ipod-things e2ced6c).
- * Modified by the RepriseOS authors, 2026: the media type of each item, the
+ * Modified by RepriseOS contributors, 2026: the media type of each item, the
  * handshake and gap counts, the charge state and the owed updates.
  */
 #ifndef IAP2_SESSION_H

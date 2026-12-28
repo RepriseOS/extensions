@@ -4,7 +4,7 @@
  * Adapted from PodBox firmware/usbstack/usb_iap2_control.c
  * (commit 7a89c33d0ed49c93ba49a8198e822b8adb72d0a5).
  * PodBox is GPL-2.0-or-later; this version is GPL-3.0-only.
- * Modified by the RevolaOS authors, 2026.
+ * Modified by RepriseOS contributors, 2026.
  */
 
 #include "control.h"

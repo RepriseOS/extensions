@@ -3,9 +3,8 @@
  * Adapted from PodBox firmware/usbstack/usb_iap2_control.c
  * (commit 7a89c33d0ed49c93ba49a8198e822b8adb72d0a5).
  * PodBox is GPL-2.0-or-later; this version is GPL-3.0-only.
- * Modified by the RevolaOS authors, 2026.
  * From RevisionOS Car Audio by 0xAu (aurelian-th/ipod-things e2ced6c).
- * Modified by the RepriseOS authors, 2026: the media type of each item, a new
+ * Modified by RepriseOS contributors, 2026: the media type of each item, a new
  * session per handshake, the battery, Now Playing per request, the car's
  * library revision, the challenge length by key and
  * AccessoryAuthenticationSerialNumber.

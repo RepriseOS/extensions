@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 /* From RevisionOS Car Audio by 0xAu (aurelian-th/ipod-things e2ced6c).
- * Modified by the RepriseOS authors, 2026: the expectations follow the
+ * Modified by RepriseOS contributors, 2026: the expectations follow the
  * code: every offered session echoed, one PowerUpdate. */
 /*
  * Unit and integration tests for iAP2 link layer state machine.
- * RevolaOS authors, 2026.
  */
 
 #include <assert.h>

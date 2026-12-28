@@ -20,7 +20,7 @@ by = "AnthonyF"
 source = "github.com/anthonyfletcher/podbox, firmware/usbstack/usb_iap2.c and usb_iap2_control.c at 7a89c33"
 used_for = "the iAP2 packet framing, link and control session, through RevisionOS Car Audio"
 license = "GPL-2.0-or-later"
-notice = "Modified by the RevolaOS authors and by RepriseOS contributors, 2026."
+notice = "Modified by RepriseOS contributors, 2026."
 
 [[part]]
 name = "PodBox iAP2 fixes"

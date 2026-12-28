@@ -4,7 +4,7 @@
 
 The reference models follow Rockbox lib/rbcodec/dsp/crossfeed.c and
 dsp_filter.c (Copyright (C) 2006-2007 Thom Johansen, 2010 Bertrik Sikken, 2012
-Michael Sevakis). Modified by the RepriseOS and RevolaOS authors, 2026.
+Michael Sevakis). Modified by RepriseOS contributors, 2026.
 Rockbox is GPL-2.0-or-later; this version is GPL-3.0-only.
 """
 
