@@ -272,6 +272,43 @@ int main(void)
     message_kind = EventMessage_Wheel;
     assert(pass(1, 5000) == FAST_MS);
 
+    uint32_t end;
+    /* Covers that follow the wheel are drawn at even times, though their cost varies.
+     * The rate rises once they stay cheap. */
+    rest();
+    lists[0] = &other;
+    message_ms = 1;
+    message_kind = EventMessage_Wheel;
+    pass(1, 27000);
+    pass(1, 27000);
+    for (int i = 0; i < 25; i++) {
+        message_kind = EventMessage_Wheel;
+        assert(pass(1, i % 5 ? 21000 : 27000) == 31);
+    }
+    for (end = now + EVEN_US; (int32_t)(end - now) > 0;) {
+        message_kind = EventMessage_Wheel;
+        pass(1, 10000);
+    }
+    pass(1, 10000);
+    assert(pass(1, 10000) == FAST_MS);
+    /* A slow picture from before the turn does not hold the rate down. */
+    message_kind = EventMessage_KeyDown;
+    pass(1, 10000);
+    pass(1, 29000);
+    message_kind = EventMessage_Wheel;
+    pass(1, 10000);
+    message_kind = 0;
+    pass(1, 10000);
+    assert(pass(1, 10000) == FAST_MS);
+    /* A slide after a key follows the cost of each picture. */
+    message_kind = EventMessage_KeyDown;
+    pass(1, 27000);
+    pass(1, 27000);
+    pass(1, 15000);
+    assert(pass(1, 15000) == 19);
+    message_kind = 0;
+    lists[0] = NULL;
+
     /* A running animation without input. */
     rest();
     lists[0] = &other;
@@ -291,7 +328,8 @@ int main(void)
     assert(pass(0, 100) == IDLE_MS);
 
     /* A crowd of timer messages gets Apple's rhythm. */
-    uint32_t passes = 0, end = now + 5000000;
+    uint32_t passes = 0;
+    end = now + 5000000;
     for (; (int32_t)(end - now) > 0; passes++) {
         message_ms = 20;
         message_kind = EventMessage_Timer;

@@ -3,6 +3,7 @@
 The screen's update rate and the processor's speed follow what you do.
 
 - Menus, lists and Cover Flow show up to 60 pictures a second while you use them. Apple's firmware shows 30 at most.
+- While you turn through Cover Flow, its pictures come at even times.
 - While nothing moves, the screen checks for changes once a second.
 - The processor slows down a second after your last input, also with the backlight on.
 - A key press or a turn of the wheel ends both at once.
