@@ -207,6 +207,18 @@ uint32_t sm1_advance_noise(uint32_t seed, uint32_t steps)
 
 #include "../decode.c"
 
+struct sm1_pcm *sm1_pcm_hold(void)
+{
+    return 0;
+}
+
+void sm1_pcm_release(void)
+{
+}
+
+static _Alignas(32) union sm1_packet test_packet;
+static uint8_t test_stash[SM1_FRAMES * 6];
+
 static void test_delayed_first_frame(void)
 {
     const uint8_t sample[] = {42};
@@ -364,6 +376,8 @@ static uint32_t run_case(int is_raw, uint64_t declared_frames, uint32_t actual_f
     d.shift = 8;
     d.dither = 0;
     d.sm1_fir = 1;
+    d.packet = &test_packet;
+    d.stash = test_stash;
     d.target = target_frame;
     d.stream_id = 1;
     native_id = 1;
@@ -420,6 +434,8 @@ static void test_mono_packet(void)
 {
     const int16_t samples[] = {-32768, 0, 32767, 55, -66};
     struct decoder d = {
+        .packet = &test_packet,
+        .stash = test_stash,
         .format = {.frames = 5, .channels = 1, .rate = 48000, .depth = 16, .bits = 16},
         .decode_pcm16 = mock_mono,
         .per_read = 4,
@@ -454,6 +470,8 @@ static void test_wide_packet(void)
     for (unsigned i = 0; i < 2 * 1030; ++i)
         input[i] = (int32_t)i * 501911 - 500000000;
     struct decoder d = {
+        .packet = &test_packet,
+        .stash = test_stash,
         .format = {.frames = 1029, .channels = 2, .rate = 48000, .depth = 29, .bits = 24},
         .decode_wide = mock_wide, .shift = 13, .dither = 1, .per_read = SM1_WIDE_FRAMES,
         .target = 3, .noise = 111,
@@ -488,6 +506,8 @@ static void test_planar_packet(void)
     for (unsigned ch = 1; ch <= 2; ++ch) {
         struct mock_dec state;
         struct decoder d = {
+            .packet = &test_packet,
+            .stash = test_stash,
             .codec = &mock_codec, .state = &state, .per_read = 4, .target = 1,
             .format = {.frames = 7, .channels = ch, .depth = 25, .bits = 16},
             .shift = 9, .rate = {.channels = ch},
@@ -504,7 +524,7 @@ static void test_planar_packet(void)
             assert(bytes == SM1_HEADER + n * ch * 4);
             for (unsigned c = 0; c < ch; ++c)
                 for (unsigned i = 0; i < n; ++i)
-                    assert(native_packet.wide.samples[c * n + i] ==
+                    assert(d.packet->wide.samples[c * n + i] ==
                            (int32_t)(10 * (c + 1) + i + d.position));
             d.position += n;
         }
