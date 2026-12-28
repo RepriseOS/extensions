@@ -305,7 +305,7 @@ enum scan_result scan_step(struct library *db, struct recap *out,
             return failed(db, "Allocation");
         memset(s, 0, sizeof *s);
         s->today = today;
-        if (!reader_open(&s->reader, db->buffered, db->detail) || !tracks(s))
+        if (!reader_open(&s->reader, db->self, db->buffered, db->detail) || !tracks(s))
             return failed(db, "Invalid header");
     }
 

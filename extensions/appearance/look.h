@@ -8,22 +8,26 @@
 #ifndef LOOK_H
 #define LOOK_H
 #include "catalog.h"
+#include "menu_covers.h"
 #include "rv_api.h"
 #include <stdint.h>
+
+/* A section of a theme file as its table places it: where it starts, its size
+ * and its CRC-32. */
+struct section {
+    uint32_t offset, bytes, crc;
+};
 
 struct look {
     char id[RVT_ID_BYTES]; /* empty for Classic */
     char name[RVT_NAME_BYTES];
     uint32_t appearances; /* RVT_APPEARANCE_* bits the theme file has */
+    uint32_t fonts;       /* bit FONT_REGULAR, FONT_BOLD: the fonts it has */
     int dark;
     unsigned accent;
     uint32_t header_crc; /* the header checksum word of the look's file */
-};
-
-/* Where a look's pack is in its file: the pack header's offset and the
- * pack's size, header included. */
-struct pack_place {
-    uint32_t offset, bytes;
+    /* Where the appearance's glass is in the file; no bytes without any. */
+    struct section glass;
 };
 
 enum switch_result {
@@ -51,25 +55,39 @@ const struct look *look_active(void);
 const char *look_appearance_note(void);
 
 /* The pane an action came from, which is where its failure is shown. */
-enum look_pane { PANE_THEME, PANE_DARK, PANE_ACCENT };
+enum look_pane { PANE_THEME, PANE_DARK, PANE_ACCENT, PANE_FONT };
 
 /* What the last switch could not do, or NULL; shown under `pane` only. */
 const char *look_problem(enum look_pane pane);
 
-/* Theme `id` ("" for Classic) in the current appearance and accent, from the
- * picker. */
+/* Theme `id` ("" for Classic) in the current appearance with its own choices,
+ * from the picker. */
 void look_select(const char *id);
 /* Theme `id`, or Classic in the `dark` or light appearance, with `accent`.
+ * A theme other than the stored one takes the accent kept for it instead.
  * A theme whose file is missing shows Classic and says so under Theme; the
  * stored id stays, so the theme returns when its file does. The file's
  * header is read on the core's reader task while the latch holds presses
- * off; the switch finishes in the read's callback. */
+ * off. The switch finishes after the read, once the progress page is still. */
 void look_switch(const char *id, int dark, unsigned accent, enum look_pane pane);
+/* look_switch at sunset and sunrise, without the progress page: the listener may be
+ * anywhere. */
+void look_switch_quietly(const char *id, int dark, unsigned accent);
 /* look_switch reading on the UI task, for the look at load: the first screen
  * shows it. */
 void look_switch_at_load(const char *id, int dark, unsigned accent);
+/* Menu Layout and Menu Covers follow the look and their settings, after the
+ * switch that still waits for its file if there is one. */
+void look_follow(enum follow_cause cause);
 /* Another accent on the current look. */
 void look_accent(unsigned accent);
+/* The fonts the Font setting and the look ask for, put on the screen: after a
+ * running glyph pass or accent change, or by a switch waiting for its file when it
+ * finishes.
+ * Without the memory for it the fonts stay and the Font pane says so. */
+void look_font(void);
+/* look_font for a choice on the Font screen: the fonts change behind the progress page. */
+void look_font_chosen(void);
 /* A switch is writing settings; their change callbacks are its own. */
 int look_busy(void);
 /* A restore failed this session: theming stays off until the next boot. */

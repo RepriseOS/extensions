@@ -17,4 +17,7 @@ uint32_t flat_cover_view_draw(uint32_t view, uint32_t argument, uint32_t clip,
 uint32_t flat_cover_renderer_draw(uint32_t renderer, const void *next);
 uint32_t flat_cover_edge_lines(uint32_t buffer, const void *next);
 
+/* The album art view while it draws, NULL outside. */
+void *flat_cover_view(void);
+
 #endif

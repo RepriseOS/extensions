@@ -8,7 +8,7 @@ import zlib
 from pathlib import Path
 
 import fixtures
-from rvt import bitmaps, lz
+from rvt import bitmaps, lz, rvtfile
 
 # The SDK checkout the extensions build uses (the root Makefile default).
 SDK = Path(
@@ -258,7 +258,7 @@ class LzTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "outside the output"):
             lz.lz_decode(bytes([0x01, 0x00, 0x05]), 4)
 
-    def test_matches_the_rvx_encoder(self):
+    def test_matches_the_rvx_encoder_and_hash(self):
         if not RVX.is_file():
             self.skipTest("set SDK to the RVX SDK checkout")
         namespace = {}
@@ -268,6 +268,7 @@ class LzTests(unittest.TestCase):
         exec(source[start:end], namespace)  # noqa: S102
         for data in (b"abcabcabcabcx", bytes(range(256)) * 4, bytes(300)):
             self.assertEqual(namespace["lz_encode"](data), lz.lz_encode(data))
+            self.assertEqual(namespace["fnv1a"](data), rvtfile.fnv1a(data))
         self.assertEqual(
             (namespace["WINDOW"], namespace["MIN_MATCH"], namespace["CHAIN"]),
             (lz.WINDOW, lz.MIN_MATCH, lz.CHAIN),

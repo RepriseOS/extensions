@@ -243,7 +243,7 @@ class CatalogHistoryTests(unittest.TestCase):
         dsp = entries["dsp"]
         self.assertEqual(effect["requires"], ["dsp"])
         self.assertEqual(effect["status"], "available")
-        self.assertEqual(entries["appearance"]["rvx"]["content"], ["Themes"])
+        self.assertEqual(entries["appearance"]["rvx"]["content"], ["Themes", "Fonts"])
         self.assertIn("reprise", entries["appearance"]["rvx"]["optional"])
         self.assertEqual(effect["rvx"]["manifest_version"], 5)
         self.assertGreater(effect["rvx"]["modules"][0]["image_bytes"], 0)

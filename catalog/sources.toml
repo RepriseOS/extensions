@@ -73,6 +73,11 @@ repo = "RepriseOS/repriseos-extensions"
 path = "extensions/iap-auth-bypass"
 tag_prefix = "iap-auth-bypass/v"
 
+[iap2]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/iap2"
+tag_prefix = "iap2/v"
+
 [eu-volume-limit]
 repo = "RepriseOS/repriseos-extensions"
 path = "extensions/eu-volume-limit"
@@ -154,6 +159,21 @@ repo = "RepriseOS/repriseos-extensions"
 path = "extensions/extension-info"
 tag_prefix = "extension-info/v"
 
+[extension-management]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/extension-management"
+tag_prefix = "extension-management/v"
+
+[firmware-fixes]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/firmware-fixes"
+tag_prefix = "firmware-fixes/v"
+
+[usb-audio-in]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/usb-audio-in"
+tag_prefix = "usb-audio-in/v"
+
 [usb-debug]
 repo = "RepriseOS/repriseos-extensions"
 path = "extensions/usb-debug"
@@ -209,3 +229,23 @@ repo = "DrRetroMod/lock-screen"
 
 [skip]
 repo = "matteosandrin/ipod-skip"
+
+[album-glow]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/album-glow"
+tag_prefix = "album-glow/v"
+
+[dynamic-frame-rate]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/dynamic-frame-rate"
+tag_prefix = "dynamic-frame-rate/v"
+
+[cover-flow-antialiasing]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/cover-flow-antialiasing"
+tag_prefix = "cover-flow-antialiasing/v"
+
+[cover-flow-quick-scroll]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/cover-flow-quick-scroll"
+tag_prefix = "cover-flow-quick-scroll/v"

@@ -381,8 +381,7 @@ static int take_block(struct wv_decoder *d, const uint8_t *chunk, uint32_t bytes
     return open_block(d, d->block, h.size);
 }
 
-int wv_decode(struct wv_decoder *d, const uint8_t *chunk, uint32_t bytes, int32_t **planes,
-              int *more)
+static int decode_slice(struct wv_decoder *d, const uint8_t *chunk, uint32_t bytes, int *more)
 {
     WavpackStream *wps = &d->context.stream;
     if (chunk ? take_block(d, chunk, bytes) : !d->left)
@@ -401,6 +400,44 @@ int wv_decode(struct wv_decoder *d, const uint8_t *chunk, uint32_t bytes, int32_
     }
     d->left -= got;
     *more = d->left > 0;
+    return (int)got;
+}
+
+int wv_decode_interleaved(struct wv_decoder *d, const uint8_t *chunk, uint32_t bytes,
+                          const int32_t **pcm, int *more)
+{
+    int got = decode_slice(d, chunk, bytes, more);
+    if (got > 0)
+        *pcm = d->interleaved;
+    return got;
+}
+
+static inline int32_t pcm16(int32_t x)
+{
+    /* Include rounding in the range test so the signed addition stays in range. */
+    if ((uint32_t)x + (1u << 28) + 4096 >= (1u << 29))
+        return 32767 ^ (x >> 31);
+    return (x + 4096) >> 13;
+}
+
+int wv_decode_pcm16(struct wv_decoder *d, const uint8_t *chunk, uint32_t bytes,
+                    const int16_t **pcm, int *more)
+{
+    int got = decode_slice(d, chunk, bytes, more);
+    if (got <= 0)
+        return got;
+    for (int i = 0; i < got * d->channels; ++i)
+        d->packed[i] = pcm16(d->interleaved[i]);
+    *pcm = d->packed;
+    return got;
+}
+
+int wv_decode(struct wv_decoder *d, const uint8_t *chunk, uint32_t bytes, int32_t **planes,
+              int *more)
+{
+    int got = decode_slice(d, chunk, bytes, more);
+    if (got <= 0)
+        return got;
     if (d->channels == 1) {
         planes[0] = planes[1] = d->interleaved;
         return (int)got;

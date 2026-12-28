@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Validate an .rvt and describe it, against the catalog when one is given."""
 
-from rvt import assets, bitmaps, credits, derive, lz, rvtfile, style
+from rvt import assets, bitmaps, credits, derive, fonts, glass, lz, rvtfile, style
 from rvt.catalog import Catalog
 from rvt.errors import fail
 
@@ -101,7 +101,10 @@ def inspect_pack(
         record = by_index.get(index)
         if record is not None and record["kind"] not in rvtfile.PIXEL_KINDS:
             fail(where, f"tinted {label(index)} has a derived record")
-        if record is not None and coverage != "alpha":
+        if coverage == "shading":
+            if record is None:
+                fail(where, f"tinted {label(index)} has no art to keep the shading of")
+        elif record is not None and coverage != "alpha":
             fail(where, f"tinted {label(index)} takes its coverage from stock art")
         if entries is None:
             continue
@@ -162,18 +165,31 @@ def inspect(
                 key.replace("_", " "),
                 f"has characters a text page cannot draw: {shown}",
             )
+    font_info = {}
+    for key in rvtfile.FONTS:
+        font = header[f"{key}_font"]
+        if font is not None:
+            info = fonts.check(font, f"{key} font")
+            font_info[key] = {k: info[k] for k in ("family", "outlines", "bytes")}
+    panes = {
+        appearance: glass.decode(header["glass"][appearance], f"{appearance} glass")
+        for appearance in header["glass"]
+    }
     return {
         "id": header["id"],
         "name": header["name"],
         **{key: header[key] for key in rvtfile.METADATA},
         "notice_bytes": len(header["notice"] or b""),
         "license_text_bytes": len(header["license_text"]),
+        "fonts": font_info,
+        "font_family": header["font_family"],
         "format": header["format"],
         "fingerprint": header["fingerprint"].hex(),
         "appearances": {
             appearance: inspect_pack(
                 body, count, bitmap_count, catalog, appearance, names
             )
+            | {"glass": panes.get(appearance, {})}
             for appearance, (body, count, bitmap_count) in header["packs"].items()
         },
     }
@@ -207,6 +223,16 @@ def describe(result: dict) -> str:
     for key, where in (("notice", "notice page"), ("license_text", "licence page")):
         size = result[f"{key}_bytes"]
         lines.append(f"{where}: {f'{size:,} bytes' if size else 'none'}")
+    if result["font_family"]:
+        lines.append(f"font family: {result['font_family']}")
+    for key in () if result["font_family"] else rvtfile.FONTS:
+        font = result["fonts"].get(key)
+        shown = (
+            f"{font['family'] or 'unnamed'}, {font['outlines']}, {font['bytes']:,} bytes"
+            if font
+            else "Helvetica" + (" Bold" if key == "bold" else "")
+        )
+        lines.append(f"{key} font: {shown}")
     names = {value: key for key, value in rvtfile.FLAGS.items()}
     for appearance, pack in result["appearances"].items():
         flags = [names[bit] for bit in names if pack["rendering"] & bit] or ["none"]
@@ -214,6 +240,16 @@ def describe(result: dict) -> str:
         for role, value in pack["colors"].items():
             lines.append(f"  {role:13} {value}")
         lines.append(f"  rendering     {', '.join(flags)}")
+        radii = pack["radii"]
+        artwork = (
+            "as the selection bar" if radii["artwork"] is None else radii["artwork"]
+        )
+        lines.append(
+            f"  corners       selection bar {radii['selection']}, "
+            f"playback bar {radii['playback']}, list artwork {artwork}, "
+            f"covers {radii['cover']}"
+        )
+        lines.append(f"  glass         {', '.join(pack['glass']) or 'none'}")
         kinds = ", ".join(f"{n} {kind}" for kind, n in counts(pack["records"]).items())
         lines.append(
             f"  bitmaps       {len(pack['records'])} records"

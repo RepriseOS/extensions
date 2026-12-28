@@ -18,6 +18,7 @@
 #include "osos-2.0.5.h"
 #include "rv_api.h"
 #include "rv_debug.h"
+#include "rv_usb.h"
 #include "rv_firmware.h"
 #include "rv_menus.h"
 #include "rv_sites.h"
@@ -128,7 +129,7 @@ static volatile uint8_t pending_stack, pending_fault, pending_reset, pending_flu
     pending_time, pending_hold, pending_extension, pending_events, pending_disk_mode;
 static uint8_t fault_kind;
 static uint8_t disk_mode_request;
-static uint8_t disk_mode; /* a computer may mount the iPod: the yield is not refused */
+static uint8_t disk_mode; /* a computer may mount the iPod: nothing is held */
 static volatile uint8_t debugging; /* DEBUG_KEY */
 static volatile uint8_t busy;      /* the USB task is inside handle() */
 static uint8_t stop_generation; /* counts switches to off; a stale stop timer skips */
@@ -320,8 +321,11 @@ RV_ARM static void reset_now(void)
     ResetSocAndWait();
 }
 
+/* Runs on the 512-byte interrupt stack. The core runs IRQ_Dispatch after it
+ * returns. */
 static uint32_t on_irq(uint32_t *frame, const void *next)
 {
+    (void)next;
     uint32_t now = Clock_GetMicroseconds();
     if (reset_armed && (int32_t)(now - reset_at) >= 0)
         reset_now();
@@ -342,7 +346,7 @@ static uint32_t on_irq(uint32_t *frame, const void *next)
             }
         }
     }
-    return rv_hook_next(next, (uint32_t)frame, 0, 0, 0, 0, 0);
+    return 0;
 }
 
 static const struct rv_hook irq_hook =
@@ -1277,29 +1281,14 @@ static uint32_t on_no_data(uint8_t *usb, const void *next)
     return result;
 }
 
-static uint32_t refuse_yield(void *client)
-{
-    (void)client;
-    return 0;
-}
-
-/* Disk mode stays out while the yield is refused: the OS disk client keeps
- * the volume and SCSI answers "medium not present". Allowing it unbinds the
- * refusal, so the next computer that asks for the volume mounts the iPod. */
-static const struct rv_hook yield_hook =
-    RV_HOOK_REPLACE(RV_SITE_DiskClient_Yield_slot, refuse_yield);
-
-/* When the refusal cannot bind, for example because another extension holds
- * the site, `disk_mode` reads 1: this extension keeps nothing out. */
+/* While disk mode is not allowed, the OS disk client keeps the volume and SCSI
+ * answers "medium not present". Once it is allowed, the next computer that asks
+ * for the volume mounts the iPod. When the hold cannot start, for example while
+ * a computer has the disk, `disk_mode` reads 1: this extension keeps nothing
+ * out until the switch is set again. */
 static void disk_mode_apply(int allowed)
 {
-    if (allowed) {
-        rv_hook_unbind(self, &yield_hook);
-        disk_mode = 1;
-        return;
-    }
-    int result = rv_hook_bind(self, &yield_hook);
-    disk_mode = result != RV_OK && result != RV_ALREADY_BOUND;
+    disk_mode = rv_usb_hold_disk(self, !allowed) == RV_OK ? allowed : 1;
 }
 
 /* UI task. Ends everything a computer started: queued work, the heap watch,

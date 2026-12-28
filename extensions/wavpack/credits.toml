@@ -3,6 +3,8 @@ copyright = ["RepriseOS contributors"]
 contributors = ["paviro (Maintainer)", "lgreitis (Maintainer)"]
 notice = """
 The catalog icon adapts the monochrome WavPack logo by rjamorim, SVG by Denisko (https://www.wavpack.com/wavpacklogo.svg). Wikimedia Commons classifies the design as public domain and notes possible trademark restrictions (https://commons.wikimedia.org/wiki/File:WavPack_logo.svg).
+
+Playback through Apple's player is based on native codec playback by morgenman (RepriseOS pull request #110).
 """
 
 [[part]]

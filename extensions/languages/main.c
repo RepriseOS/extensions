@@ -40,7 +40,7 @@ static uint32_t chosen_code;
 struct kept {
     struct kept *next;
     uint32_t record; /* of languages_record */
-    uint8_t bank[RESOURCE_BANK_BYTES];
+    uint8_t bank[ResourceBank_bytes];
     uint8_t image[]; /* 4-aligned: the header above is a multiple of 4 */
 };
 static struct kept *kept;

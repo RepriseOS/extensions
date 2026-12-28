@@ -1,19 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 #include "percent.h"
+#include "osos-2.0.5.h"
 #include <stddef.h>
 
 enum {
-    BMAP_FORMAT = 0x00,
-    BMAP_STRIDE = 0x04,
-    BMAP_DEPTH = 0x06,
-    BMAP_BOUNDS = 0x08,
-    BMAP_PAYLOAD = 0x1c,
-    BMAP_FORMAT_INDEXED8 = 0x64,
-    BMAP_FORMAT_INDEXED16 = 0x65,
-    BMAP_FORMAT_RGB565 = 0x565,
-    BMAP_FORMAT_BGRA8888 = 0x1888,
-    BMAP_FORMAT_SWAPPED = 0x2000,
     SAMPLE_X = 270,
     SAMPLE_Y = 10,
     LOW_BATTERY_PCT = 8,
@@ -93,8 +84,8 @@ int battery_voltage_q8_to_percent_x10(int32_t mv_q8, uint8_t mode)
 
     int32_t lo = (int32_t)table[i] << 8;
     int32_t hi = (int32_t)table[i + 1] << 8;
-    int32_t span = hi - lo;
-    int32_t frac = ((mv_q8 - lo) * 100 + span / 2) / span;
+    uint32_t span = (uint32_t)(hi - lo);
+    uint32_t frac = ((uint32_t)(mv_q8 - lo) * 100 + span / 2) / span;
     int pct_x10 = i * 100 + (int)frac;
     return pct_x10 > max_x10 ? max_x10 : pct_x10;
 }
@@ -153,14 +144,14 @@ int battery_estimator_step(struct battery_estimator *est, uint32_t raw_adc,
         uint32_t n =
             est->samples < BATTERY_EMA_WINDOW ? est->samples + 1u : BATTERY_EMA_WINDOW;
         int32_t diff = mv_q8 - est->mv_q8;
-        int32_t half = (int32_t)n / 2;
-        est->mv_q8 += (diff >= 0 ? diff + half : diff - half) / (int32_t)n;
+        uint32_t change = ((uint32_t)(diff >= 0 ? diff : -diff) + n / 2) / n;
+        est->mv_q8 += diff >= 0 ? (int32_t)change : -(int32_t)change;
         if (est->samples < 0xffffffffu)
             est->samples++;
     }
 
     int target_x10 = battery_voltage_q8_to_percent_x10(est->mv_q8, mode);
-    int target_pct = (target_x10 + 5) / 10;
+    int target_pct = (int)((unsigned)(target_x10 + 5) / 10);
     if (mode == BATTERY_MODE_CHARGING && target_pct > 99)
         target_pct = 99;
 
@@ -266,8 +257,8 @@ void battery_percent_format(int percent, int show_symbol, char out[8])
         out[pos++] = '0';
         out[pos++] = '0';
     } else if (percent >= 10) {
-        out[pos++] = (char)('0' + percent / 10);
-        out[pos++] = (char)('0' + percent % 10);
+        out[pos++] = (char)('0' + (unsigned)percent / 10);
+        out[pos++] = (char)('0' + (unsigned)percent % 10);
     } else {
         out[pos++] = (char)('0' + percent);
     }
@@ -308,6 +299,11 @@ int battery_glyph_mask(const uint8_t *bgra, uint8_t *mask, int width, int height
     return last - first + 1;
 }
 
+int battery_percent_engraved(uint32_t view_id, uint32_t background)
+{
+    return view_id == RES_StatusBarWhite_Battery && luminance_argb(background) >= 128;
+}
+
 int battery_percent_baseline(int view_h, int ink_h, int cap_above)
 {
     if (ink_h <= 0 || cap_above <= 0)
@@ -332,53 +328,55 @@ static int sample_bmap_luminance(const uint8_t *bmap)
 {
     if (!bmap)
         return -1;
-    uint16_t raw_fmt = u16_le(bmap + BMAP_FORMAT);
-    uint16_t fmt = (uint16_t)(raw_fmt & ~BMAP_FORMAT_SWAPPED);
-    uint16_t stride = u16_le(bmap + BMAP_STRIDE);
-    int32_t top = (int32_t)u32_le(bmap + BMAP_BOUNDS);
-    int32_t left = (int32_t)u32_le(bmap + BMAP_BOUNDS + 4);
-    int32_t h = (int32_t)u32_le(bmap + BMAP_BOUNDS + 8) - top;
-    int32_t w = (int32_t)u32_le(bmap + BMAP_BOUNDS + 12) - left;
+    uint16_t raw_fmt = u16_le(bmap + BMap_format);
+    uint16_t fmt = (uint16_t)(raw_fmt & ~BMapFormat_ByteSwapped);
+    uint16_t stride = u16_le(bmap + BMap_stride);
+    int32_t top = (int32_t)u32_le(bmap + BMap_bounds + Rect_top);
+    int32_t left = (int32_t)u32_le(bmap + BMap_bounds + Rect_left);
+    int32_t h = (int32_t)u32_le(bmap + BMap_bounds + Rect_bottom) - top;
+    int32_t w = (int32_t)u32_le(bmap + BMap_bounds + Rect_right) - left;
     if (w <= 0 || h <= 0 || !stride)
         return -1;
     int32_t x = SAMPLE_X < w ? SAMPLE_X : w - 1;
     int32_t y = SAMPLE_Y < h ? SAMPLE_Y : h / 2;
-    const uint8_t *payload = bmap + BMAP_PAYLOAD;
+    const uint8_t *payload = bmap + BMap_payload;
+    enum { palette_offset = BMap_palette - BMap_payload };
+    _Static_assert(BMap_colors == BMap_payload, "indexed bitmap color count");
 
-    if (fmt == BMAP_FORMAT_INDEXED8) {
+    if (fmt == BMapFormat_Indexed8) {
         uint32_t colors = u32_le(payload);
         if (!colors || colors > 256u)
             return -1;
-        uint8_t idx = payload[4u + colors * 4u + (uint32_t)y * stride + (uint32_t)x];
+        uint8_t idx = payload[palette_offset + colors * 4u + (uint32_t)y * stride + (uint32_t)x];
         if (idx >= colors)
             return -1;
-        const uint8_t *bgra = payload + 4u + (uint32_t)idx * 4u;
+        const uint8_t *bgra = payload + palette_offset + (uint32_t)idx * 4u;
         return luminance_rgb(bgra[2], bgra[1], bgra[0]);
     }
-    if (fmt == BMAP_FORMAT_INDEXED16) {
+    if (fmt == BMapFormat_Indexed16) {
         uint32_t colors = u32_le(payload);
         if (!colors || colors > 65536u)
             return -1;
         const uint8_t *p =
-            payload + 4u + colors * 4u + (uint32_t)y * stride + (uint32_t)x * 2u;
+            payload + palette_offset + colors * 4u + (uint32_t)y * stride + (uint32_t)x * 2u;
         uint16_t idx = u16_le(p);
-        if (raw_fmt & BMAP_FORMAT_SWAPPED)
+        if (raw_fmt & BMapFormat_ByteSwapped)
             idx = (uint16_t)((idx >> 8) | (idx << 8));
         if (idx >= colors)
             return -1;
-        const uint8_t *bgra = payload + 4u + (uint32_t)idx * 4u;
+        const uint8_t *bgra = payload + palette_offset + (uint32_t)idx * 4u;
         return luminance_rgb(bgra[2], bgra[1], bgra[0]);
     }
-    if (fmt == BMAP_FORMAT_RGB565) {
+    if (fmt == BMapFormat_RGB565) {
         uint16_t px = u16_le(payload + (uint32_t)y * stride + (uint32_t)x * 2u);
-        if (raw_fmt & BMAP_FORMAT_SWAPPED)
+        if (raw_fmt & BMapFormat_ByteSwapped)
             px = (uint16_t)((px >> 8) | (px << 8));
         unsigned r = ((px >> 11) & 31u) * 255u / 31u;
         unsigned g = ((px >> 5) & 63u) * 255u / 63u;
         unsigned b = (px & 31u) * 255u / 31u;
         return luminance_rgb(r, g, b);
     }
-    if (fmt == BMAP_FORMAT_BGRA8888) {
+    if (fmt == BMapFormat_BGRA8888) {
         const uint8_t *bgra = payload + (uint32_t)y * stride + (uint32_t)x * 4u;
         return luminance_rgb(bgra[2], bgra[1], bgra[0]);
     }

@@ -69,7 +69,8 @@ static const struct rv_menu_entry entries[] = {
 static uint32_t font[2];
 static const char glyphs[] = "0123456789%";
 static uint8_t glyph_x[sizeof glyphs];
-static _Alignas(4) uint8_t glyph_mask[BMap_payload + PROBE_W * PROBE_H];
+static uint8_t *glyph_mask; /* a bitmap of the glyphs' rows from mask_top on */
+static int mask_top, mask_h;
 static int ink_h;
 static int cap_above;
 
@@ -92,16 +93,44 @@ static void put_u32(uint8_t *p, uint32_t v)
     p[3] = (uint8_t)(v >> 24);
 }
 
-static void init_bitmap(uint8_t *b, uint16_t format, int depth)
+static void init_bitmap(uint8_t *b, uint16_t format, int depth, int width, int height)
 {
-    int stride = PROBE_W * depth / 8;
+    int stride = width * (depth >> 3);
     memset(b, 0, BMap_payload);
     put_u16(b + BMap_format, format);
     put_u16(b + BMap_stride, stride);
     b[BMap_depth] = depth;
-    put_u32(b + BMap_bounds + 8, PROBE_H);
-    put_u32(b + BMap_bounds + 12, PROBE_W);
-    put_u32(b + BMap_payload_bytes, stride * PROBE_H);
+    put_u32(b + BMap_bounds + 8, height);
+    put_u32(b + BMap_bounds + 12, width);
+    put_u32(b + BMap_payload_bytes, stride * height);
+}
+
+/* Keeps the rows of `mask`, a PROBE_W by PROBE_H one, that hold coverage. */
+static int keep_mask(const uint8_t *mask, int width)
+{
+    int first = PROBE_H, last = -1;
+    for (int y = 0; y < PROBE_H; y++) {
+        for (int x = 0; x < width; x++) {
+            if (!mask[y * PROBE_W + x])
+                continue;
+            if (y < first)
+                first = y;
+            last = y;
+            break;
+        }
+    }
+    const int height = last - first + 1;
+    const int stride = (width + 3) & ~3;
+    if (height <= 0 || !(glyph_mask = rv_alloc(self, BMap_payload + stride * height)))
+        return 0;
+    init_bitmap(glyph_mask, BMapFormat_Mask8, 8, stride, height);
+    uint8_t *row = glyph_mask + BMap_payload;
+    memset(row, 0, stride * height);
+    for (int y = first; y <= last; y++, row += stride)
+        memcpy(row, mask + y * PROBE_W, width);
+    mask_top = first;
+    mask_h = height;
+    return 1;
 }
 
 /* Disk mode closes Apple's fonts. Keep each glyph's coverage and advance so
@@ -130,10 +159,10 @@ static int cache_glyphs(void)
     GraphicsContext_Destroy(gc);
 
     const uint32_t payload = PROBE_W * PROBE_H * 4u;
-    uint8_t *scratch = rv_alloc(self, BMap_payload + payload);
+    uint8_t *scratch = rv_alloc(self, BMap_payload + payload + PROBE_W * PROBE_H);
     if (!scratch)
         return 0;
-    init_bitmap(scratch, BMapFormat_BGRA8888, 32);
+    init_bitmap(scratch, BMapFormat_BGRA8888, 32, PROBE_W, PROBE_H);
     uint8_t *pixels = scratch + BMap_payload;
     memset(pixels, 0xff, payload);
 
@@ -152,10 +181,12 @@ static int cache_glyphs(void)
     GraphicsContext_Destroy(gc);
     Bitmap_Destroy(bmp);
 
-    init_bitmap(glyph_mask, BMapFormat_Mask8, 8);
+    uint8_t *mask = pixels + payload;
     int top;
-    int height = battery_glyph_mask(pixels, glyph_mask + BMap_payload, PROBE_W, PROBE_H,
-                                    glyph_x, sizeof glyphs - 1, &top);
+    int height = battery_glyph_mask(pixels, mask, PROBE_W, PROBE_H, glyph_x,
+                                    sizeof glyphs - 1, &top);
+    if (height && !keep_mask(mask, width))
+        height = 0;
     rv_free(self, scratch);
     if (!height)
         return 0;
@@ -175,7 +206,7 @@ static uint32_t preload_digits(uint32_t preloader, uint32_t kind, uint32_t incre
                                const void *next)
 {
     if (!font[0])
-        Font_Construct(font, "Helvetica", FONT_SIZE, 1);
+        Font_Construct(font, "Helvetica", FONT_SIZE, FontStyle_Bold);
     if (font[0] && !ink_h)
         preload_glyphs((void *)preloader, incremental, (void *)font[0], add_digits);
     return rv_hook_next(next, preloader, kind, incremental, 0, 0, 0);
@@ -191,13 +222,13 @@ static int layout_text(void *dst, int baseline)
     }
 
     int x = 0;
-    int y = baseline - PROBE_BASELINE;
+    int y = baseline - PROBE_BASELINE + mask_top;
     for (const char *p = cached_text; *p; p++) {
         int i = *p == '%' ? 10 : *p - '0';
         int w = glyph_x[i + 1] - glyph_x[i];
         if (dst) {
-            int32_t from[] = {0, glyph_x[i], PROBE_H, glyph_x[i + 1]};
-            int32_t to[] = {y, x, y + PROBE_H, x + w};
+            int32_t from[] = {0, glyph_x[i], mask_h, glyph_x[i + 1]};
+            int32_t to[] = {y, x, y + mask_h, x + w};
             GraphicsContext_CopyRect(dst, src, from, to, 255, 0);
         }
         x += w;
@@ -222,9 +253,9 @@ static int instance_plug_visible(void *view)
 
 static int any_plug_visible(void)
 {
-    int32_t count = RV_FIELD(PowerStatusView_Instances, PtrArray_count, int32_t);
+    int32_t count = RV_FIELD(PowerStatusView_Instances, Array_count, int32_t);
     void *const *items =
-        RV_FIELD(PowerStatusView_Instances, PtrArray_items, void *const *);
+        RV_FIELD(PowerStatusView_Instances, Array_storage, void *const *);
     if (!items)
         return 0;
     for (int32_t i = 0; i < count; i++) {
@@ -239,7 +270,7 @@ static uint8_t read_charge_mode(void *hint_view)
     int plug = hint_view ? instance_plug_visible(hint_view) : any_plug_visible();
     if (plug)
         return BATTERY_MODE_FULL;
-    uint32_t state = Power_GetChargeUiState();
+    uint32_t state = Power_GetChargeState();
     if (state == CHARGE_UI_FULL)
         return BATTERY_MODE_FULL;
     if (state == CHARGE_UI_CHARGING)
@@ -254,8 +285,8 @@ static int read_percent(void *hint_view, int force_sample)
         return estimator.displayed;
 
     uint32_t raw = 0;
-    int adc_ok = (Battery_ReadRawAdc(&raw) == 0 && raw <= BATTERY_ADC_MAX);
-    int high_load = Battery_IsHighLoadActive() != 0;
+    int adc_ok = (Battery_ReadAdc(&raw) == 0 && raw <= BATTERY_ADC_MAX);
+    int high_load = Battery_IsPmuReg1aBit0Set() != 0;
     int pct = battery_estimator_step(&estimator, raw, adc_ok, mode, high_load);
     if (pct >= 0)
         return pct;
@@ -339,9 +370,9 @@ static void fit_view(void *view)
 
 static void refresh_all_views(void)
 {
-    int32_t count = RV_FIELD(PowerStatusView_Instances, PtrArray_count, int32_t);
+    int32_t count = RV_FIELD(PowerStatusView_Instances, Array_count, int32_t);
     void *const *items =
-        RV_FIELD(PowerStatusView_Instances, PtrArray_items, void *const *);
+        RV_FIELD(PowerStatusView_Instances, Array_storage, void *const *);
     if (!items)
         return;
     for (int32_t i = 0; i < count; i++) {
@@ -356,12 +387,11 @@ static void refresh_all_views(void)
     }
 }
 
-static rv_color resolve_text_color(void *view)
+static rv_color resolve_text_color(uint32_t id)
 {
-    uint32_t id = RV_FIELD(view, View_id, uint32_t);
-    if (id == RES_StatusBarWhite_Battery_View)
+    if (id == RES_StatusBarWhite_Battery)
         return rv_gfx_stock_text(0xff000000u);
-    if (id == RES_StatusBar_Battery_View) {
+    if (id == RES_NowPlaying_Battery_ImageView) {
         const uint8_t *bar = ResourceService_GetBitmap(UI_GetResourceService(),
                                                        RES_NowPlaying_StatusBar_Image);
         return battery_percent_dark_bar_color(bar, rv_gfx_color(RV_COLOR_TEXT),
@@ -435,12 +465,19 @@ static uint32_t draw_hook(uintptr_t view_addr, uintptr_t draw_arg, uintptr_t cli
         }
     }
 
-    rv_color c = resolve_text_color(view);
+    uint32_t id = RV_FIELD(view, View_id, uint32_t);
+    rv_color c = resolve_text_color(id);
     uint8_t rgba[4] = {(uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c,
                        (uint8_t)(c >> 24)};
     int baseline = battery_percent_baseline(view_h, ink_h, cap_above);
-    GraphicsContext_SetColor(gc, rgba);
     GraphicsContext_SetDrawMode(gc, GraphicsDrawMode_Text);
+    if (battery_percent_engraved(id, rv_gfx_color(RV_COLOR_BACKGROUND))) {
+        /* TextView_DrawString paints the engraved underlay one pixel lower. */
+        static const uint8_t highlight[4] = {0xdd, 0xdd, 0xdd, 0xff};
+        GraphicsContext_SetColor(gc, highlight);
+        layout_text(gc, baseline + 1);
+    }
+    GraphicsContext_SetColor(gc, rgba);
     layout_text(gc, baseline);
     GraphicsContext_Destroy(gc);
     return result;
@@ -468,7 +505,7 @@ static void setting_changed(uint16_t key)
 
     if (!poll_timer)
         poll_timer = rv_timer_start(self, POLL_MS, 1, poll_tick, NULL);
-    int32_t count = RV_FIELD(PowerStatusView_Instances, PtrArray_count, int32_t);
+    int32_t count = RV_FIELD(PowerStatusView_Instances, Array_count, int32_t);
     if (count > 0) {
         update_cached_percent(NULL, key == RV_SETTING_KEY_ALL);
         refresh_all_views();

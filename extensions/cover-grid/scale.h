@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* Box filter from a 128 px RGB565 cover to the grid's sizes. */
+/* Scalers for a 128 px RGB565 cover: a box filter to the grid's sizes, and a
+ * linear one to the sizes the card grows through. */
 
 #ifndef COVER_GRID_SCALE_H
 #define COVER_GRID_SCALE_H
@@ -21,5 +22,29 @@ void scale_init(struct scale *scale, int size);
  * rows `row_bytes` apart. */
 void scale_row(uint16_t *out, const struct scale *scale, const uint8_t *pixels,
                uint32_t row_bytes, int y, int x0, int x1);
+
+/* A cover that fills an output of any shape, its overhang cut evenly from both
+ * sides. Positions are 16.16 source pixels. */
+struct zoom {
+    int32_t step, x, y;
+};
+
+void zoom_init(struct zoom *zoom, int width, int height);
+
+/* Output row `y`, `width` opaque pixels, each moved toward its pixel of the
+ * RGB565 row `over` by weight/32. `over` is unread at weight 0. */
+void zoom_row(uint32_t *out, const struct zoom *zoom, const uint8_t *pixels,
+              uint32_t row_bytes, int y, int width, const uint16_t *over,
+              uint32_t weight);
+
+/* The 32-bit parts of an RGB565 pixel's low and high byte, at keep/256 of their
+ * brightness. */
+struct tones {
+    uint32_t low[256], high[256];
+};
+
+void tones_init(struct tones *tones, uint32_t keep);
+/* `count` RGB565 pixels as opaque 32-bit ones. */
+void widen(uint32_t *out, const uint16_t *in, int count, const struct tones *tones);
 
 #endif

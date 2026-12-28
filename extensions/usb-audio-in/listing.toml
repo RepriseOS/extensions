@@ -1,0 +1,14 @@
+details = "Choose how to connect to a computer in Settings > Computer. In USB Audio mode, select iPod as the computer's audio output and turn the click wheel to adjust the volume. Unplug to leave USB Audio."
+icon = "assets/settings-computer.png"
+
+[[screenshots]]
+file = "screenshots/settings.png"
+alt = "The Settings menu with the Computer row highlighted and set to Ask."
+
+[[screenshots]]
+file = "screenshots/ask.png"
+alt = "The Computer Connected dialog with the buttons Disk and USB Audio."
+
+[[screenshots]]
+file = "screenshots/usb-audio.png"
+alt = "The USB Audio screen: headphones on an orange disc, Computer Connected and 48 kHz."

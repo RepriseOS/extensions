@@ -8,3 +8,15 @@
 # exclude_repriseos = ["0.5.1"]
 # minimum_versions = { dsp = "0.1.8" }
 # withdrawn = "Crashes on startup."
+
+[extension-info]
+deprecated = "Renamed to Extensions."
+replacement = "extension-management"
+
+[fast-seek]
+deprecated = "Part of Firmware Fixes."
+replacement = "firmware-fixes"
+
+[long-audio-fix]
+deprecated = "Part of Firmware Fixes."
+replacement = "firmware-fixes"

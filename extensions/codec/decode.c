@@ -36,8 +36,13 @@ struct decoder {
     const struct codec_sm1_decoder *native;
     codec_pcm16_decoder decode_pcm16;
     const int16_t *pcm16;
+    codec_interleaved_decoder decode_wide;
+    const int32_t *wide;
     uint32_t pending, used;
     uint8_t more;          /* the codec has more output from the last chunk */
+    /* Of the held sm1_pcm; NULL for a codec with packets of its own. */
+    union sm1_packet *packet;
+    uint8_t *stash;
 };
 
 static struct decoder live;
@@ -45,19 +50,7 @@ static uint32_t native_id = UINT32_MAX;
 static int raw_order;
 static volatile uint8_t fetching;
 static uint32_t synthetic_id = UINT32_MAX;
-static uint8_t raw_stash[SM1_FRAMES * 6];
 static uint32_t raw_pending, raw_used;
-static union {
-    uint8_t bytes[SM1_PACKET_MAX];
-    struct {
-        uint8_t header[SM1_HEADER];
-        int32_t samples[SM1_WIDE_FRAMES * CODEC_PLANES];
-    } wide;
-    struct {
-        uint8_t header[SM1_HEADER];
-        int16_t samples[SM1_FRAMES * 2];
-    } packed;
-} native_packet __attribute__((aligned(32)));
 
 static void cache_seek(struct decoder *d, uint32_t ms);
 
@@ -78,9 +71,9 @@ static int fetch(struct decoder *d, const uint8_t **chunk, uint32_t *bytes, uint
             break;
         if (!status)
             StreamController_ReleaseFrame(controller, d->stream_id, 0);
-        /* MeCCA interprets an empty packet as end-of-track. Give a newly
-         * opened nonempty stream a bounded chance to produce its first frame. */
-        if (d->fetched || retry == 6 || !decoder_sm1_stream(d->stream_id))
+        /* A repositioned stream can still be waiting for its first block.
+         * MeCCA interprets an empty packet as end-of-track. */
+        if ((d->fetched && !d->mark_seek) || retry == 6 || !decoder_sm1_stream(d->stream_id))
             break;
         ++retry;
         Scheduler_YieldOrDelay(10);
@@ -114,10 +107,25 @@ static void stop_codec(struct decoder *d)
     if (!d->native && !d->sm1_fir)
         rate_free(&d->rate);
     d->native = 0;
+    if (d->packet)
+        sm1_pcm_release();
+    d->packet = 0;
     d->sm1_fir = d->fir_primed = 0;
     raw_pending = raw_used = 0;
     d->pending = d->used = 0;
     d->codec = 0;
+}
+
+static const struct codec_sm1_decoder *native_for(const struct codec *codec,
+                                                  const struct codec_format *f)
+{
+    const struct codec_sm1_decoder *native = codec_sm1_for(codec);
+    return native && native->supports && !native->supports(f) ? 0 : native;
+}
+
+int decoder_plays_pcm(const struct codec *codec, const struct codec_format *format)
+{
+    return !native_for(codec, format);
 }
 
 /* 1 for an extension stream, 0 for Apple, -1 if the extension failed to start.
@@ -136,9 +144,7 @@ static int configure_source(struct decoder *d, const uint8_t *format)
     if (!d->per_read || d->per_read > STREAM_OUTPUT_FRAMES_MAX)
         d->per_read = STREAM_OUTPUT_FRAMES_MAX;
     int stages = rate_stages(f.rate);
-    d->native = codec_sm1_for(codec);
-    if (d->native && d->native->supports && !d->native->supports(&f))
-        d->native = 0;
+    d->native = native_for(codec, &f);
     d->sm1_fir = !d->native && stages == 1;
     if (stages < 0 || (!d->native && !d->sm1_fir && rate_init(&d->rate, f.channels, (uint8_t)stages))) {
         rv_log("codec: configure: rate stage");
@@ -149,14 +155,20 @@ static int configure_source(struct decoder *d, const uint8_t *format)
     if (d->native || d->sm1_fir)
         d->rate = (struct rate){.stages = (uint8_t)stages};
     d->decode_pcm16 = !stages && f.depth == 16 && f.bits <= 16 ? decoder_pcm16_for(codec) : 0;
-    int started = codec->decoder.start(&d->state, &f, framer);
+    d->decode_wide = !stages && f.channels == 2 && f.bits > 16 ? decoder_interleaved_for(codec) : 0;
+    struct sm1_pcm *pcm = d->native ? 0 : sm1_pcm_hold();
+    int started = d->native || pcm ? codec->decoder.start(&d->state, &f, framer) : -1;
     stream_unhold(d->stream_id);
     if (started) {
         rv_log("codec: configure: the codec's start failed");
+        if (pcm)
+            sm1_pcm_release();
         rate_free(&d->rate);
         return -1;
     }
     d->codec = codec;
+    d->packet = pcm ? pcm->packet : 0;
+    d->stash = pcm ? pcm->stash : 0;
     d->format = f;
     d->shift = (uint8_t)(f.depth - 16);
     d->dither = f.bits > 16;
@@ -230,6 +242,8 @@ static int feed_next(struct decoder *d)
         int frames;
         if (d->decode_pcm16)
             frames = d->decode_pcm16(d->state, chunk, bytes, &d->pcm16, &more);
+        else if (d->decode_wide)
+            frames = d->decode_wide(d->state, chunk, bytes, &d->wide, &more);
         else
             frames = d->codec->decoder.decode(d->state, chunk, bytes, d->decoded, &more);
         if (fetched)
@@ -237,7 +251,7 @@ static int feed_next(struct decoder *d)
         d->more = (uint8_t)(more && frames > 0);
         if (frames <= 0)
             continue; /* a chunk without output, or a damaged one */
-        if (d->decode_pcm16) {
+        if (d->decode_pcm16 || d->decode_wide) {
             d->pending = (uint32_t)frames;
         } else if (d->sm1_fir) {
             for (uint32_t c = 0; c < d->format.channels; ++c)
@@ -248,6 +262,11 @@ static int feed_next(struct decoder *d)
         }
         return 1;
     }
+}
+
+static int planar_packet(const struct decoder *d)
+{
+    return !d->dither && d->shift >= 9 && d->shift <= 14;
 }
 
 static uint32_t render(struct decoder *d, uint32_t limit)
@@ -295,19 +314,19 @@ static uint32_t render(struct decoder *d, uint32_t limit)
         uint32_t channels = d->format.channels;
         if (d->decode_pcm16) {
             const int16_t *src = d->pcm16 + channels * d->used;
-            int16_t *dest = native_packet.packed.samples + frames * 2;
-            if (channels == 2) {
-                memcpy(dest, src, take * 2 * sizeof *src);
-            } else {
-                for (uint32_t i = 0; i < take; ++i) {
-                    dest[2 * i] = src[i];
-                    dest[2 * i + 1] = src[i];
-                }
-            }
+            int16_t *dest = d->packet->packed.samples + frames * channels;
+            memcpy(dest, src, take * channels * sizeof *src);
+        } else if (d->decode_wide) {
+            memcpy(d->packet->wide.samples + frames * 2, d->wide + d->used * 2,
+                   take * 2 * sizeof *d->wide);
+        } else if (planar_packet(d)) {
+            for (uint32_t c = 0; c < channels; ++c)
+                memcpy(d->packet->wide.samples + c * limit + frames,
+                       d->planes[c] + d->used, take * sizeof(int32_t));
         } else {
             const int32_t *left = d->planes[0] + d->used;
             const int32_t *right = d->planes[channels - 1] + d->used;
-            int32_t *dest = native_packet.wide.samples + frames * 2;
+            int32_t *dest = d->packet->wide.samples + frames * 2;
             uint32_t i = 0;
             for (; i + 4 <= take; i += 4, dest += 8) {
                 int32_t l0 = left[i], r0 = right[i];
@@ -330,6 +349,10 @@ static uint32_t render(struct decoder *d, uint32_t limit)
         }
         d->used += take;
         frames += take;
+    }
+    if (frames && frames < limit && planar_packet(d) && d->format.channels == 2) {
+        int32_t *dest = d->packet->wide.samples;
+        memmove(dest + frames, dest + limit, frames * sizeof *dest);
     }
     return frames;
 }
@@ -414,7 +437,7 @@ restart:;
     uint32_t n_out = limit < avail_out ? limit : avail_out;
     uint32_t prime = !d->fir_primed ? (15u + skip) * 2u : 0u;
     uint32_t src_need = prime + n_out * 2u;
-    uint8_t *dest = native_packet.bytes + SM1_HEADER;
+    uint8_t *dest = d->packet->bytes + SM1_HEADER;
     uint32_t packed = 0, channels = d->format.channels;
     uint8_t shift = d->shift;
     while (packed < src_need) {
@@ -509,7 +532,7 @@ static uint32_t pull_raw(struct decoder *d, uint8_t *dest, uint32_t need)
             uint32_t avail = raw_pending - raw_used;
             uint32_t take = need - got < avail ? need - got : avail;
             if (dest)
-                memcpy(dest + got * 6u, raw_stash + raw_used * 6u, take * 6u);
+                memcpy(dest + got * 6u, d->stash + raw_used * 6u, take * 6u);
             raw_used += take;
             got += take;
             continue;
@@ -525,7 +548,7 @@ static uint32_t pull_raw(struct decoder *d, uint8_t *dest, uint32_t need)
             break;
         }
         if (epoch != d->seek_epoch) {
-            memcpy(raw_stash, chunk, frames * 6u);
+            memcpy(d->stash, chunk, frames * 6u);
             raw_used = 0;
             raw_pending = frames;
             release(d);
@@ -536,7 +559,7 @@ static uint32_t pull_raw(struct decoder *d, uint8_t *dest, uint32_t need)
             memcpy(dest + got * 6u, chunk, take * 6u);
         uint32_t rem = frames - take;
         if (rem)
-            memcpy(raw_stash, chunk + take * 6u, rem * 6u);
+            memcpy(d->stash, chunk + take * 6u, rem * 6u);
         raw_used = 0;
         raw_pending = rem;
         release(d);
@@ -583,7 +606,7 @@ restart:;
     uint32_t n_out = limit < avail_out ? limit : avail_out;
     uint32_t prime = !d->fir_primed ? (15u + skip) * 2u : 0u;
     uint32_t src_need = prime + n_out * 2u;
-    uint8_t *dest = native_packet.bytes + SM1_HEADER;
+    uint8_t *dest = d->packet->bytes + SM1_HEADER;
     uint32_t got = 0;
     if (!d->fir_eof) {
         got = pull_raw(d, dest, src_need);
@@ -630,7 +653,7 @@ static uint32_t raw_packet(struct decoder *d)
             frames = 0;
         else if (frames > d->format.frames - d->position)
             frames = (uint32_t)(d->format.frames - d->position);
-        memcpy(native_packet.bytes + SM1_HEADER, chunk + skip * 6, frames * 6);
+        memcpy(d->packet->bytes + SM1_HEADER, chunk + skip * 6, frames * 6);
         release(d);
         if (frames || d->position >= d->format.frames)
             return frames;
@@ -658,7 +681,7 @@ static uint32_t make_pcm_packet(struct decoder *d, uint32_t *bytes, uint8_t **ou
 {
     uint32_t frames, width, mode, src_frames = 0;
     uint8_t fir_flags = 0;
-    uint8_t *packet = native_packet.bytes;
+    uint8_t *packet = d->packet->bytes;
     if (d->sm1_fir) {
         frames = raw_order ? raw_packet_fir(d, d->per_read, &fir_flags)
                            : render_fir(d, d->per_read, &fir_flags);
@@ -672,10 +695,17 @@ static uint32_t make_pcm_packet(struct decoder *d, uint32_t *bytes, uint8_t **ou
         mode = (uint32_t)(raw_order - 1);
     } else {
         frames = render(d, d->per_read);
-        width = d->decode_pcm16 ? 2 : 4;
-        mode = d->decode_pcm16 ? SM1_PACKED16 : SM1_WIDE + d->shift;
-        if (!d->decode_pcm16 && d->shift && d->dither)
-            mode |= SM1_DITHER;
+        if (d->decode_pcm16) {
+            mode = d->format.channels == 1 ? SM1_MONO16 : SM1_PACKED16;
+            width = 2;
+        } else {
+            width = 4;
+            mode = SM1_WIDE + d->shift;
+            if (planar_packet(d))
+                mode = (d->format.channels == 1 ? SM1_SINGLE : SM1_PLANAR) + d->shift;
+            if (d->shift && d->dither)
+                mode |= SM1_DITHER;
+        }
     }
     if (!frames)
         return 0;
@@ -691,7 +721,8 @@ static uint32_t make_pcm_packet(struct decoder *d, uint32_t *bytes, uint8_t **ou
     packet[7] = (uint8_t)(seed >> 16);
     if (raw_order || (mode & SM1_DITHER) || (d->sm1_fir && d->dither))
         d->noise = sm1_advance_noise(seed, 2 * samples);
-    *bytes = SM1_HEADER + (d->sm1_fir ? src_frames * 2u : samples) * width;
+    uint32_t inputs = d->sm1_fir ? src_frames * 2u : samples;
+    *bytes = SM1_HEADER + (mode == SM1_MONO16 || mode >= SM1_SINGLE ? frames : inputs) * width;
     *out = packet;
     return frames;
 }
@@ -709,7 +740,7 @@ static int make_packet(struct decoder *d, uint32_t *bytes, void **data, uint32_t
     uint32_t started = startup_measuring ? Clock_GetMicroseconds() : 0;
     int first_packet = !d->fetched;
     uint32_t frames = 0;
-    uint8_t *packet = native_packet.bytes;
+    uint8_t *packet = 0;
     if (d->native) {
         struct codec_packet_source source = {
             d, native_source_fetch, native_source_release, &d->target, d->per_read, d->noise,
@@ -780,9 +811,9 @@ uint32_t decoder_sm1_controller(const void *next)
     static const void *const methods[] = {[7] = native_fetch, [8] = native_release};
     static const void *const *const proxy = methods;
     uint32_t lr = rv_hook_added(next);
-    uint32_t id = *(const volatile uint32_t *)0x220106f4;
-    if ((lr == 0x22006220 && decoder_sm1_stream(id)) ||
-        (lr == 0x22006594 && id != UINT32_MAX && id == synthetic_id))
+    uint32_t id = *(const volatile uint32_t *)(ADDR_MeCCADecoder_instance + MeCCADecoder_stream_id);
+    if ((lr == (SITE_MeCCADecoder_StreamControllerFirst_call + 4) && decoder_sm1_stream(id)) ||
+        (lr == (SITE_MeCCADecoder_StreamControllerSecond_call + 4) && id != UINT32_MAX && id == synthetic_id))
         return (uint32_t)(uintptr_t)&proxy;
     return rv_hook_next(next, 0, 0, 0, 0, 0, 0);
 }
@@ -812,10 +843,10 @@ uint32_t decoder_on_select(uint32_t slot, uint32_t format, const void *hook)
         return (uint32_t)-1;
     startup_format(live.format.rate, live.format.bits, live.format.rate >> live.rate.stages);
 
-    uint32_t native[0x54 / sizeof(uint32_t)] = {0};
-    memcpy(native, (const void *)format, 0x2c);
+    uint32_t native[AudioDecodeFormat_bytes / sizeof(uint32_t)] = {0};
+    memcpy(native, (const void *)format, AudioDecodeFormat_alac_config);
     uint8_t *fields = (uint8_t *)native;
-    native[0] = 3;
+    native[AudioDecodeFormat_codec / 4] = MediaTrackCodec_ALAC;
     raw_order = stream_pcm_order(live.stream_id);
     if (!live.native) {
         uint32_t cap = live.sm1_fir      ? SM1_FIR_FRAMES
@@ -825,11 +856,11 @@ uint32_t decoder_on_select(uint32_t slot, uint32_t format, const void *hook)
         if (live.per_read > cap)
             live.per_read = cap;
     }
-    native[0x28 / 4] = live.per_read;
-    fields[0x2c] = 16;
-    fields[0x2d] = 40;
-    fields[0x2e] = 10;
-    fields[0x2f] = 14;
+    native[AudioDecodeFormat_frames_per_read / 4] = live.per_read;
+    fields[AudioDecodeFormat_alac_bit_depth] = 16;
+    fields[AudioDecodeFormat_alac_pb] = 40;
+    fields[AudioDecodeFormat_alac_mb] = 10;
+    fields[AudioDecodeFormat_alac_kb] = 14;
     native_id = live.stream_id;
     uint32_t result = rv_hook_next(hook, slot, (uint32_t)native, 0, 0, 0, 0);
     if (result)

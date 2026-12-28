@@ -1,6 +1,9 @@
 [package]
 copyright = ["RepriseOS contributors"]
 contributors = ["lgreitis (Maintainer)", "paviro (Maintainer)"]
+notice = """
+Playback through Apple's player is based on native codec playback by morgenman (RepriseOS pull request #110).
+"""
 
 [[part]]
 name = "libopus"
@@ -18,13 +21,6 @@ source = "github.com/Rockbox/rockbox, lib/rbcodec/codecs/libopus"
 used_for = "the CELT decoder, KISS FFT, ARM routines and shared headers"
 license = "BSD-2-Clause"
 license_file = "assets/LICENSE.celt"
-
-[[part]]
-name = "Native codec playback"
-by = "morgenman"
-source = "github.com/RepriseOS/repriseos/pull/110"
-used_for = "reading Ogg Opus files through Apple's player"
-license = "GPL-3.0-only"
 
 [[part]]
 name = "Opus logo"

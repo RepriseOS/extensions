@@ -1,6 +1,9 @@
 [package]
 copyright = ["RepriseOS contributors"]
 contributors = ["paviro (Maintainer)", "lgreitis (Maintainer)"]
+notice = """
+Playback through Apple's player is based on native codec playback by morgenman (RepriseOS pull request #110).
+"""
 
 [[part]]
 name = "FFmpeg FLAC decoder"
@@ -26,13 +29,6 @@ by = "Thom Johansen, Michael Giacomelli and Ciro Iriarte"
 source = "github.com/Rockbox/rockbox, lib/rbcodec/codecs/libffmpegFLAC/arm.S"
 used_for = "the LPC filters"
 license = "GPL-2.0-or-later"
-
-[[part]]
-name = "Native codec playback"
-by = "morgenman"
-source = "github.com/RepriseOS/repriseos/pull/110"
-used_for = "reading FLAC files through Apple's player"
-license = "GPL-3.0-only"
 
 [[part]]
 name = "FLAC logo"

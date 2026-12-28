@@ -90,7 +90,9 @@ static ogg_uint32_t *_make_words(long *l,long n,long sparsecount){
         _ogg_free(r);
         return(NULL);
       }
-      r[count++]=entry;
+      /* The decoder sorts by MSB-first codeword. Left-align it directly
+         instead of reversing length bits here and all 32 bits later. */
+      r[count++]=entry<<(32-length);
     
       /* Look to see if the next shorter marker points to the node
          above. if so, update it and repeat.  */
@@ -134,22 +136,6 @@ static ogg_uint32_t *_make_words(long *l,long n,long sparsecount){
        _ogg_free(r);
        return(NULL);
       }
-  }
-
-  /* bitreverse the words because our bitwise packer/unpacker is LSb
-     endian */
-  for(i=0,count=0;i<n;i++){
-    ogg_uint32_t temp=0;
-    for(j=0;j<l[i];j++){
-      temp<<=1;
-      temp|=(r[count]>>j)&1;
-    }
-
-    if(sparsecount){
-      if(l[i])
-        r[count++]=temp;
-    }else
-      r[count++]=temp;
   }
 
   return(r);
@@ -323,9 +309,16 @@ static ogg_uint32_t bitreverse(ogg_uint32_t x){
   return((x>> 1)&0x55555555UL) | ((x<< 1)&0xaaaaaaaaUL);
 }
 
-static int sort32a(const void *a,const void *b){
-  return (**(ogg_uint32_t **)a>**(ogg_uint32_t **)b)-
-    (**(ogg_uint32_t **)a<**(ogg_uint32_t **)b);
+/* Same in-place heap as qsort.c, with typed pointer moves and comparisons. */
+static void sift_codes(ogg_uint32_t **codes,int root,int n,ogg_uint32_t *value){
+  int child;
+  while((child=2*root+1)<n){
+    if(child+1<n && *codes[child]<*codes[child+1]) child++;
+    if(*value>=*codes[child]) break;
+    codes[root]=codes[child];
+    root=child;
+  }
+  codes[root]=value;
 }
 
 /* decode codebook arrangement is more heavily optimized than encode */
@@ -364,12 +357,16 @@ int vorbis_book_init_decode(codebook *c,const static_codebook *s){
         goto err_out;
     }
 
-    for(i=0;i<n;i++){
-      codes[i]=bitreverse(codes[i]);
+    for(i=0;i<n;i++)
       codep[i]=codes+i;
-    }
 
-    qsort(codep,n,sizeof(*codep),sort32a);
+    for(i=n/2;i-- > 0;)
+      sift_codes(codep,i,n,codep[i]);
+    for(i=n-1;i>0;i--){
+      ogg_uint32_t *last=codep[i];
+      codep[i]=codep[0];
+      sift_codes(codep,0,i,last);
+    }
 
     sortindex=(int *)_ogg_malloc(n*sizeof(*sortindex));
     c->codelist=(ogg_uint32_t *)_ogg_malloc(n*sizeof(*c->codelist));
@@ -377,10 +374,8 @@ int vorbis_book_init_decode(codebook *c,const static_codebook *s){
     for(i=0;i<n;i++){
       int position=codep[i]-codes;
       sortindex[position]=i;
+      c->codelist[i]=*codep[i];
     }
-
-    for(i=0;i<n;i++)
-      c->codelist[sortindex[i]]=codes[i];
     _ogg_free(codep);
     _ogg_free(codes);
     
@@ -389,14 +384,13 @@ int vorbis_book_init_decode(codebook *c,const static_codebook *s){
     c->valuelist=_book_unquantize(s,n,sortindex,&c->binarypoint);
     c->dec_index=(int *)_ogg_malloc(n*sizeof(*c->dec_index));
     
-    for(n=0,i=0;i<s->entries;i++)
-      if(s->lengthlist[i]>0)
-        c->dec_index[sortindex[n++]]=i;
-    
     c->dec_codelengths=(char *)_ogg_malloc(n*sizeof(*c->dec_codelengths));
     for(n=0,i=0;i<s->entries;i++)
-      if(s->lengthlist[i]>0)
-        c->dec_codelengths[sortindex[n++]]=s->lengthlist[i];
+      if(s->lengthlist[i]>0){
+        int position=sortindex[n++];
+        c->dec_index[position]=i;
+        c->dec_codelengths[position]=s->lengthlist[i];
+      }
     
     _ogg_free(sortindex);
 /* Use a larger cache size when we have a large codec buffer, helps decoding
@@ -418,8 +412,9 @@ int vorbis_book_init_decode(codebook *c,const static_codebook *s){
         c->dec_maxlength=c->dec_codelengths[i];
       if(c->dec_codelengths[i]<=c->dec_firsttablen){
         ogg_uint32_t orig=bitreverse(c->codelist[i]);
-        for(j=0;j<(1<<(c->dec_firsttablen-c->dec_codelengths[i]));j++)
-          c->dec_firsttable[orig|(j<<c->dec_codelengths[i])]=i+1;
+        int length=c->dec_codelengths[i];
+        for(j=0;j<(1<<(c->dec_firsttablen-length));j++)
+          c->dec_firsttable[orig|(j<<length)]=(i<<4)|length;
       }
     }
     

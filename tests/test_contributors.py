@@ -35,6 +35,7 @@ class ContributorTests(unittest.TestCase):
             commit(
                 "c1",
                 author("Paul", "paul@example.test", "paviro"),
+                author("Credits", "credits@example.test", "credits[bot]"),
                 author("Claude", "noreply@anthropic.com"),
                 author("aider (gpt-5.4)", "aider@aider.chat"),
             ),

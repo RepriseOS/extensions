@@ -21,6 +21,9 @@ void stream_finish_probe(struct codec_stream *stream, struct codec_format *out);
 struct codec_stream *stream_create_silent(void);
 /* Frees a stream before any codec has started it. */
 void stream_free(struct codec_stream *stream);
+/* For a started parser that is to play: gets what the decoder needs of the
+ * heap for its format. 0 when memory runs out. */
+int stream_prepare(struct codec_stream *stream);
 /* Around MediaStream_Open: from the factory filter's handover until the
  * OpenStream call returns, the parser's open waits. `id` is the stream id
  * Apple gave the stream. */

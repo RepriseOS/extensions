@@ -4,20 +4,11 @@
 #include "rv_debug.h"
 #include "osos-2.0.5.h"
 
-/* Firmware 2.0.5 clock symbols missing from the pinned SDK. */
-#ifndef ADDR_Power_RequestTimedPerformance
-#if !__STDC_HOSTED__
-#define Power_RequestTimedPerformance ((void (*)(uint32_t))0x2200443c)
-#define Power_ApplyClockProfile ((void (*)(void))0x220029ac)
-#define Power_CurrentState (*(volatile uint32_t *)0x2200add4)
-#define Power_ActivityFlags (*(volatile uint32_t *)0x2200af7c)
-#define Power_AudioLimit (*(volatile uint32_t *)0x2200af8c)
-#else
-void Power_RequestTimedPerformance(uint32_t hold);
-void Power_ApplyClockProfile(void);
-extern volatile uint32_t Power_CurrentState, Power_ActivityFlags, Power_AudioLimit;
-#endif
-#endif
+/* Apple's code changes these outside this module. */
+#define CPU_LEVEL (*(volatile uint32_t *)&CpuSpeed_level)
+#define CPU_REQUESTS (*(volatile uint32_t *)&CpuSpeed_state[CpuSpeedState_requests / 4])
+#define CPU_QUEUE_LEVEL                                                                \
+    (*(volatile uint32_t *)&CpuSpeed_state[CpuSpeedState_queue_level / 4])
 
 static rv_trace_probe volatile *probe;
 static uint32_t last_underruns, remaining;
@@ -141,8 +132,8 @@ void startup_boost(void)
     power.primed = 0;
     power.healthy_since = power.states = 0;
     power.min_frames = UINT32_MAX;
-    startup_trace(STARTUP_BOOST_FROM, Power_CurrentState);
-    Power_RequestTimedPerformance(START_HOLD);
+    startup_trace(STARTUP_BOOST_FROM, CPU_LEVEL);
+    CpuSpeed_Boost(START_HOLD);
 }
 
 /* AudioOutputQueue_Read asks for speed below 1/4 and relaxes its limit
@@ -153,26 +144,26 @@ static void request_limit(unsigned limit, uint32_t now)
     /* With ordinary playback flags Apple's audio vote stops at /2.
      * Use an expiring hold for /1, without touching shared activity bits. */
     if (!limit) {
-        if ((Power_ActivityFlags & 1) && Power_CurrentState &&
+        if ((CPU_REQUESTS & 1) && CPU_LEVEL &&
             now - power.boosted >= 400000) {
             power.boosted = now;
-            Power_RequestTimedPerformance(START_HOLD);
+            CpuSpeed_Boost(START_HOLD);
         }
         return;
     }
     uint32_t irq = rv_irq_save();
-    int tighten = (Power_ActivityFlags & 1) && Power_AudioLimit > limit;
+    int tighten = (CPU_REQUESTS & 1) && CPU_QUEUE_LEVEL > limit;
     if (tighten)
-        Power_AudioLimit = limit;
+        CPU_QUEUE_LEVEL = limit;
     rv_irq_restore(irq);
-    if (tighten && Power_CurrentState > limit)
-        Power_ApplyClockProfile();
+    if (tighten && CPU_LEVEL > limit)
+        CpuSpeed_Apply();
 }
 
 void startup_check_queue(void)
 {
     uint32_t now = Clock_GetMicroseconds();
-    unsigned state = Power_CurrentState;
+    unsigned state = CPU_LEVEL;
     if (state > SLOWEST)
         return;
     power.states |= 1u << state;

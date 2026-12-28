@@ -50,7 +50,7 @@ static void redraw_play_state(void)
     if (!service)
         return;
     void *(*interface)(void *, uint32_t) =
-        RV_FIELD(RV_FIELD(service, 0, void **), Service_interface_method, void *);
+        RV_METHOD(service, Service_interface_method, void *);
     void *model = interface(service, Interface_Model);
     if (!model)
         return;

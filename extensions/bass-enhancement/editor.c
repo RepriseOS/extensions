@@ -115,7 +115,7 @@ static int input(const struct rv_context *ctx, const struct rv_input *input)
     case RV_EDITOR_CONSUMED:
         return 1;
     case RV_EDITOR_WHEEL:
-        set_strength(rv_clamp(strength() + input->delta, BASS_OFF, BASS_100));
+        set_strength(rv_canvas_step(strength(), input->delta, BASS_100));
         break;
     case RV_EDITOR_RESET:
         set_strength(STRENGTH_DEFAULT);

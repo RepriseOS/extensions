@@ -176,7 +176,10 @@ def contributors(folder, commits, local, config, roles, unresolved):
             if author["email"].casefold() in emails:
                 continue
             if login:
-                if login.casefold() not in exclusions:
+                if (
+                    not login.casefold().endswith("[bot]")
+                    and login.casefold() not in exclusions
+                ):
                     people.add(login)
             elif not (
                 BOT_EMAIL.search(author["email"])

@@ -29,5 +29,5 @@ The Crossfeed row sits after Sound Check and shows the mode.
 | | |
 |---|---|
 | Default | off |
-| Memory | image only |
+| Memory | about 1 KB while on |
 | Settings | mode, the four shape values and the precut |

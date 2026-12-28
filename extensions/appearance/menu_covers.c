@@ -8,11 +8,14 @@
  * session, no paging. Turned off later, the showcase is taken apart much as
  * MediaArtworkProvider_UnloadShowcases does it, for slot 0 alone. The album
  * lists exist only during a load, so covers turned on again come back with
- * the next load. The core's reload dialog offers one. Without it, the
- * library reloads once the main menu has sat idle for a minute. */
+ * the next load. The core's reload dialog offers one. Without it, the library
+ * reloads once the main menu has sat idle for a minute. Full-width menus hide
+ * the covers and keep the showcase until the next load leaves it out. A change
+ * to full width and back before that needs no reload. */
 
 #include "ext.h"
 #include "menu_covers.h"
+#include "menu_layout.h"
 #include "osos-2.0.5.h"
 #include "rv_media.h"
 #include "rvt.h"
@@ -29,8 +32,8 @@ const rv_text_id menu_covers_captions[3] = {RV_TEXT(covers, use_theme_default),
                                             RV_TEXT(covers, in_main_and_music),
                                             RV_TEXT(covers, icons_in_main_and_music)};
 static int choice; /* the setting */
-static int8_t shown =
-    -1; /* menu_covers_enabled() at the last follow, -1 before the first */
+/* covers_shown() and menu_covers_enabled() at the last follow, -1 before the first */
+static int8_t shown = -1, enabled = -1;
 static uint8_t dropped; /* slot 0's albums left out of the last load or freed since */
 static struct rv_timer *idle_timer; /* while covers wait for an idle reload */
 
@@ -46,9 +49,15 @@ int menu_covers_enabled(void)
     return choice == COVERS_ON;
 }
 
+/* The menus have a pane and its covers are on. */
+static int covers_shown(void)
+{
+    return menu_covers_enabled() && !menu_layout_full();
+}
+
 uint32_t menu_covers_query(uint32_t provider, uint32_t slot, const void *next)
 {
-    if (slot == 0 && !menu_covers_enabled())
+    if (slot == 0 && !covers_shown())
         return 0;
     return rv_hook_next(next, provider, slot, 0, 0, 0, 0);
 }
@@ -91,7 +100,7 @@ uint32_t menu_covers_load(uint32_t provider, const void *next)
     uint8_t *p = (uint8_t *)provider;
     void *source =
         MediaArtworkAlbumSourceRef_Get(p + MediaArtworkProvider_album_source);
-    if (menu_covers_enabled() || !source) {
+    if (covers_shown() || !source) {
         dropped = 0;
         return rv_hook_next(next, provider, 0, 0, 0, 0, 0);
     }
@@ -151,14 +160,14 @@ static int on_main_menu(void)
 {
     uint8_t *top = RV_FIELD(Navigator_Get(), Navigator_top_controller, uint8_t *);
     return top &&
-           RV_FIELD(top + MainMediaMenuController_screen_definition,
+           RV_FIELD(top + MainMediaMenuScreenController_screen_definition,
                     ScreenDefinition_screen, uint32_t) == RES_MainMenus_Main_Screen;
 }
 
 static void idle_check(void *arg)
 {
     (void)arg;
-    if (!menu_covers_enabled() || !dropped) {
+    if (!covers_shown() || !dropped) {
         rv_timer_cancel(self, &idle_timer);
         return;
     }
@@ -172,16 +181,17 @@ static const rv_text_id offers[] = {RV_TEXT(covers, offer),
 
 void menu_covers_follow(enum follow_cause cause)
 {
-    int on = menu_covers_enabled();
+    int on = covers_shown(), keep = menu_covers_enabled();
+    uint8_t *provider = MediaArtworkProvider;
+    if (keep != enabled && !keep && audio_loaded(provider))
+        free_audio(provider);
+    enabled = (int8_t)keep;
     if (on == shown)
         return;
     int first = shown < 0;
     shown = (int8_t)on;
-    uint8_t *provider = MediaArtworkProvider;
     if (!on) {
         rv_timer_cancel(self, &idle_timer);
-        if (audio_loaded(provider))
-            free_audio(provider);
         return;
     }
     if (first || !dropped)

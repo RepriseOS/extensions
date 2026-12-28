@@ -17,10 +17,18 @@ enum {
     KEY_MENU_COVERS,       /* choice: Theme, On, Off */
     KEY_AVAILABLE,         /* bool without a row */
     KEY_NOW_PLAYING_COVER, /* choice: Theme, Tilted, Flat */
-};
+    KEY_FONT,              /* choice: font_labels in fonts.h */
+    KEY_FONT_FILES,        /* blob: the chosen font of the folder, font_folder.c */
+    KEY_MENU_LAYOUT,       /* choice: Theme, Split, Full */
+    KEY_SELECTION_BAR,     /* choice: Theme, Square, Rounded, Pill */
+    KEY_COVER_CORNERS,     /* choice: Theme, Square, Rounded */
+    KEY_GLASS,             /* choice: Theme, On, Off */
 
-/* The manual module that streams a switch, by its index in the manifest. */
-#define SWITCH_MODULE 1
+    /* A range of settings each for the choices of the themes that are not on,
+     * choices.c. */
+    KEY_CHOICES = 0x4000,      /* blobs: the choices */
+    KEY_CHOICES_FONT = 0x8000, /* blobs: KEY_FONT_FILES */
+};
 
 /* Exactly `bytes` of `file` into `out`. */
 static inline int read_exact(struct rv_file *file, void *out, uint32_t bytes)

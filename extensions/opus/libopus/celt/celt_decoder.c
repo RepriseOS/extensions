@@ -216,6 +216,42 @@ OPUS_CUSTOM_NOSTATIC int opus_custom_decoder_init(CELTDecoder *st, const CELTMod
    return OPUS_OK;
 }
 
+#ifdef OPUS_SM1_DEEMPHASIS
+int opus_sm1_mode(void)
+{
+#ifdef OPUS_ARM_ASM_ARMV5E_AND_LATER
+   return 34;
+#else
+   return 35;
+#endif
+}
+
+/* The recurrence is monotone until a 32-bit wrap. If both possible
+   extremes converge, the tail alone determines the next frame's seed.
+   On wrap or disagreement replay the full history, including silence. */
+opus_int32 opus_sm1_history(const opus_int32 *x, opus_uint32 n, opus_int32 seed)
+{
+   opus_uint32 i, first = 0;
+   if (n > 320) {
+      opus_int32 lo = -27853 * 65536, hi = 27853 * 65536;
+      for (i=n-160;i<n;i++) {
+         opus_int32 a = ADD32_ovflw(x[i],lo), b = ADD32_ovflw(x[i],hi);
+         if (a > b) break;
+         lo = MULT16_32_Q15(27853,a);
+         hi = MULT16_32_Q15(27853,b);
+         if (lo == hi) {
+            seed = lo;
+            first = i + 1;
+            break;
+         }
+      }
+   }
+   for (i=first;i<n;i++)
+      seed = MULT16_32_Q15(27853,ADD32_ovflw(x[i],seed));
+   return seed;
+}
+#endif
+
 #ifdef CUSTOM_MODES
 void opus_custom_decoder_destroy(CELTDecoder *st)
 {
@@ -834,6 +870,13 @@ static void celt_decode_lost(CELTDecoder * OPUS_RESTRICT st, int N, int LM)
 ICODE_ATTR_OPUS int celt_decode_with_ec(CELTDecoder * OPUS_RESTRICT st, const unsigned char *data,
       int len, opus_val16 * OPUS_RESTRICT pcm, int frame_size, ec_dec *dec, int accum)
 {
+   return celt_decode_output(st, data, len, pcm, frame_size, dec, accum, NULL);
+}
+
+ICODE_ATTR_OPUS int celt_decode_output(CELTDecoder * OPUS_RESTRICT st, const unsigned char *data,
+      int len, opus_val16 * OPUS_RESTRICT pcm, int frame_size, ec_dec *dec, int accum,
+      opus_int32 **q12)
+{
    int c, i, N;
    int spread_decision;
    opus_int32 bits;
@@ -933,7 +976,11 @@ ICODE_ATTR_OPUS int celt_decode_with_ec(CELTDecoder * OPUS_RESTRICT st, const un
    }
    M=1<<LM;
 
-   if (len<0 || len>1275 || pcm==NULL)
+   if (len<0 || len>1275 || (!pcm && !q12) ||
+#ifndef OPUS_SM1_DEEMPHASIS
+       (q12 && CC!=2) ||
+#endif
+       (q12 && (accum || st->downsample!=1 || !data || len<=1)))
       return OPUS_BAD_ARG;
 
    N = M*mode->shortMdctSize;
@@ -1188,7 +1235,33 @@ ICODE_ATTR_OPUS int celt_decode_with_ec(CELTDecoder * OPUS_RESTRICT st, const un
    } while (++c<2);
    st->rng = dec->rng;
 
-   deemphasis(out_syn, pcm, N, CC, st->downsample, mode->preemph, st->preemph_memD, accum);
+   if (q12) {
+#ifdef OPUS_SM1_DEEMPHASIS
+      for (i=0;i<CC;i++) {
+         q12[2][i] = st->preemph_memD[i];
+         st->preemph_memD[i] = opus_sm1_history(out_syn[i], N, q12[2][i]);
+         q12[i] = out_syn[i]; /* Borrow decode_mem until the next decode. */
+      }
+#else
+      /* Keep the predictor at libopus precision across packets. SM1 does
+         the final SIG2WORD16 when it drains the two Q12 planes. */
+      celt_sig m0 = st->preemph_memD[0], m1 = st->preemph_memD[1];
+      opus_val16 coef = mode->preemph[0];
+      opus_int32 *left = q12[0], *right = q12[1];
+      const celt_sig *x0 = out_syn[0], *x1 = out_syn[1];
+      for (i=0;i<N;i++) {
+         celt_sig l = ADD32_ovflw(x0[i], m0);
+         celt_sig r = ADD32_ovflw(x1[i], m1);
+         m0 = MULT16_32_Q15(coef, l);
+         m1 = MULT16_32_Q15(coef, r);
+         left[i] = l;
+         right[i] = r;
+      }
+      st->preemph_memD[0] = m0;
+      st->preemph_memD[1] = m1;
+#endif
+   } else
+      deemphasis(out_syn, pcm, N, CC, st->downsample, mode->preemph, st->preemph_memD, accum);
    st->loss_count = 0;
    RESTORE_STACK;
    if (ec_tell(dec) > 8*len)

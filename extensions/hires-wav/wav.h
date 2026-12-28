@@ -57,6 +57,8 @@ struct wav_decoder {
 };
 
 /* One chunk into planes: its frames. */
+int wav_decode_pcm16(struct wav_decoder *d, const uint8_t *chunk, uint32_t bytes,
+                     const int16_t **pcm);
 int wav_decode(struct wav_decoder *d, const uint8_t *chunk, uint32_t bytes, int32_t **planes);
 
 #endif

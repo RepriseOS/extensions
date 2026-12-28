@@ -24,6 +24,9 @@ struct outline {
 
 /* Reads the outlines of script `script`; 1 when they are loaded. */
 int outlines_load(rv_extension_handle self, int script);
+/* Takes over the rv_alloc block `data` with the asset of script `script`, whose
+ * outlines are not loaded. 0 for a damaged asset, whose block is freed. */
+int outlines_keep(rv_extension_handle self, int script, uint8_t *data, uint32_t bytes);
 int outlines_loaded(int script);
 /* The glyph of `codepoint` in script `script`, or -1. */
 int outlines_glyph(int script, uint32_t codepoint);

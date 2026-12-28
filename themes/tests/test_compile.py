@@ -133,7 +133,16 @@ class CompileTests(unittest.TestCase):
         )
         self.assertEqual(
             sorted(report),
-            ["appearances", "author", "id", "license", "name", "repository", "version"],
+            [
+                "appearances",
+                "author",
+                "fonts",
+                "id",
+                "license",
+                "name",
+                "repository",
+                "version",
+            ],
         )
         self.assertEqual(
             sorted(report["appearances"]["light"]),
@@ -143,6 +152,7 @@ class CompileTests(unittest.TestCase):
                 "contrast",
                 "extension_bitmaps",
                 "extension_tinted",
+                "glass",
                 "palette_reduced",
                 "records",
             ],
@@ -191,6 +201,32 @@ class CompileTests(unittest.TestCase):
         data, _ = self.compile(THEME + '[light.tint]\nicon_tint = ["Delta"]\n')
         pack = inspector.inspect(data, self.catalog)["appearances"]["light"]
         self.assertEqual((list(pack["tinted"]), pack["records"]), ([3], []))
+
+    def test_shading_is_kept_as_greys(self):
+        tint = '[light.tint]\nicon_tint = ["{0}"]\nkeep_shading = ["{0}"]\n'
+        self.art["shades"] = rgba_png(
+            4, 1, bytes((255, 255, 255, 90)) * 2 + bytes((64, 64, 64, 255)) * 2
+        )
+        data, _ = self.compile(
+            THEME + tint.format("Alpha"), **{"light/apple/Alpha": "shades"}
+        )
+        pack = inspector.inspect(data, self.catalog)["appearances"]["light"]
+        self.assertEqual(
+            pack["tinted"][0],
+            {"name": "Alpha", "role": "icon_tint", "coverage": "shading"},
+        )
+        self.assertEqual(
+            set(pack["records"][0]["payload"][i : i + 4] for i in range(0, 8, 4)),
+            {bytes((255, 255, 255, 90)), bytes((64, 64, 64, 255))},
+        )
+        for name, art, pattern in (
+            ("Alpha", None, "keep_shading needs light/apple/Alpha.png"),
+            ("Alpha", "alpha", "must be grey"),
+            ("Delta", "gray-ramp", "Delta is a mask"),
+        ):
+            with self.subTest(pattern):
+                files = {f"light/apple/{name}": art} if art else {}
+                self.rejects(pattern, THEME + tint.format(name), **files)
 
     def test_output_is_deterministic_and_accepted_without_catalog(self):
         first, _ = self.compile(THEME + "[light]\n", **{"light/apple/Alpha": "alpha"})
@@ -386,7 +422,8 @@ class CompileTests(unittest.TestCase):
             "homepage: unknown key": THEME + 'homepage = "x"\n[light]\n',
             r"declare \[light\]": THEME,
             "extra: unknown key": THEME + "extra = 1\n[light]\n",
-            "fonts: unsupported capability": THEME + "[light.fonts]\n",
+            "layouts: unsupported capability": THEME + "[light.layouts]\n",
+            "light.font: unknown key": THEME + "[light.font]\n",
             "light.colours: unknown key": THEME + "[light.colours]\n",
             "light.colors.accent: unknown key": THEME
             + '[light.colors]\naccent = "#000000"\n',
@@ -601,7 +638,7 @@ class CompileTests(unittest.TestCase):
         before = (out / "test" / "test.rvt").read_bytes()
         report = json.loads((out / "test" / "report.json").read_text())
         self.assertEqual(list(report["appearances"]), ["light"])
-        (self.root / "theme.toml").write_text(THEME + "[light.fonts]\n")
+        (self.root / "theme.toml").write_text(THEME + "[light.layouts]\n")
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             cli.main(args)
         self.assertEqual((out / "test" / "test.rvt").read_bytes(), before)

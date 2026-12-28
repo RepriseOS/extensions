@@ -1,4 +1,4 @@
-details = "Browse albums as a grid of covers from a Cover Grid row in Music after Cover Flow, and on the main menu once that row is switched on in Settings > Main Menu. Turn the wheel to move across the covers, press Select to open the album's songs."
+details = "Browse albums as a grid of covers from a Cover Grid row in Music after Cover Flow, and on the main menu once that row is switched on in Settings > Main Menu. Turn the wheel to move across the covers, press Select to open an album. Its cover grows into a card with the track list. Select plays a track, and holding Select opens the song menu."
 
 icon = "assets/settings-cover-grid.png"
 
@@ -8,4 +8,4 @@ alt = "The Cover Grid: four columns of album covers, the top-left cover lifted w
 
 [[screenshots]]
 file = "screenshots/album.png"
-alt = "An album's songs opened from the grid, in Apple's Songs list."
+alt = "An album's card over the dimmed grid: its name and artist at the top and its tracks with their lengths below, the first one selected."

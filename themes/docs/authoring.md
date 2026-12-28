@@ -1,6 +1,6 @@
 # Authoring a theme
 
-A theme is a folder compiled into one `.rvt` file. It sets colours, a palette per accent and a few rendering options, and replaces Apple's bitmaps with same-size art or with rules that derive them. Keys in `theme.toml` and the rule files use American spelling (`colors`, `recolor`).
+A theme is a folder compiled into one `.rvt` file. It sets colours, a palette per accent, the font and a few rendering options, and replaces Apple's bitmaps with same-size art or with rules that derive them. Keys in `theme.toml` and the rule files use American spelling (`colors`, `recolor`).
 
 ## Quickstart
 
@@ -16,6 +16,7 @@ The iPod derives the theme's art from `/Reprise/Firmware/reprise.bin`, so that f
 mytheme/
   theme.toml
   credits.toml      the copyright lines, the licence and the outside work the theme contains
+  fonts/            optional: the theme's font files, see Fonts
   light/
     apple/          art for the light appearance: a PNG per replaced Apple bitmap, a TOML per derived one
     extensions/     one folder per extension id, with a PNG per bitmap asset it replaces
@@ -35,6 +36,10 @@ version = "1.0"         # up to 31 printable ASCII characters
 author = "Your Name"      # up to 63 UTF-8 bytes
 repository = "https://github.com/you/themes"  # an https:// URL of up to 167 characters
 
+[fonts]                 # optional, for light and dark; see Fonts
+regular = "fonts/Inter-Regular.ttf"
+bold = "fonts/Inter-Bold.ttf"
+
 [light]
 menu_covers_default = true  # the Menu Covers setting until the listener chooses one
 
@@ -49,6 +54,10 @@ yellow = { accent = "#ffcc00", on_accent = "#000000" }
 [light.rendering]
 flat_selection = false
 flat_now_playing = false
+selection_bar_radius = 6
+playback_bar_radius = 5
+
+[light.glass]           # glass panes; see Glass
 
 [light.tint]            # role = [catalog names, globs or id/asset]; see Tint
 icon_tint = ["Settings_EQ_*_Image", "Media_*Proxy_Image"]
@@ -64,7 +73,7 @@ solid_coverage = ["Settings_AppleLogo_Image"]
 
 `version`, `author` and `repository` are required. The compiler writes them into the file's header. One repository can hold several themes.
 
-Declare `[light]`, `[dark]` or both. For a missing appearance the iPod keeps Classic, and turning Dark Mode on with a light-only theme says the theme has no dark appearance. Unknown keys are rejected. `fonts`, `layouts`, `metrics`, `animations`, `sounds`, `strings` and `wallpapers` are rejected as unsupported.
+Declare `[light]`, `[dark]` or both. For a missing appearance the iPod keeps Classic, and turning Dark Mode on with a light-only theme says the theme has no dark appearance. Unknown keys are rejected. `layouts`, `metrics`, `animations`, `sounds`, `strings` and `wallpapers` are rejected as unsupported.
 
 ### Colour roles
 
@@ -76,10 +85,10 @@ Roles left out keep their Classic value, except `icon_tint`, which follows `acce
 | `text` | `#000000` | `#e8e8e8` | Native text; labels on dark art |
 | `accent_fill` | `#236cc5` | `#00a1ff` | Native accent fills; stock progress, dot, star and playback art the theme leaves stock |
 | `accent_text` | `#3185d0` | `#00a1ff` | Native accent text, the Search caret |
-| `on_accent` | `#ffffff` | `#ffffff` | Selected-row text and tinted icons on the selection bar, the highlighted Search key, the selected calendar day |
+| `on_accent` | `#ffffff` | `#ffffff` | Selected-row text and tinted icons on the selection bar, the Settings icons of extensions under `icons_on_accent`, the highlighted Search key, the selected calendar day |
 | `selection` | `#236cc5` | `#00a1ff` | The list selection bar; stock selection and focus art the theme leaves stock |
 | `cover_border` | `#7e8183` | `#383838` | Cover Flow border |
-| `icon_tint` | `#3185d0` | `#00a1ff` | Tinted icons: the Settings icons of extensions and the bitmaps `[tint]` lists under it |
+| `icon_tint` | `#3185d0` | `#00a1ff` | Tinted icons: the Settings icons of extensions, unless `icons_on_accent` is on, and the bitmaps `[tint]` lists under it |
 | `selection_start` | derived | derived | The top row of the selection bar's gradient |
 | `selection_end` | derived | derived | The bottom row of the selection bar's gradient |
 | `selection_top_line` | derived | derived | The line above the selection bar's gradient |
@@ -145,9 +154,13 @@ From Classic light's black text, `dim` and `paragraph` are the greys of Apple's 
 
 A role the theme sets keeps that colour. The zero line of an editor's plot is halfway between `separator` and `dim`.
 
+### The listener's choices
+
+The iPod keeps the choices in Settings > Appearance for each theme. A listener who chooses your theme for the first time sees it as you made it. A choice made in another theme does not change yours. Dark Mode applies to every theme.
+
 ### Menu Covers
 
-`menu_covers_default`, directly in `[light]` or `[dark]`, sets whether the Main and Music menus show the highlighted row's cover until the listener changes Menu Covers. The default is `true`.
+`menu_covers_default`, directly in `[light]` or `[dark]`, sets whether the Main and Music menus show the highlighted row's cover until the listener changes Menu Covers. The default is `true`. Full-width menus show no covers.
 
 ### Rendering
 
@@ -155,13 +168,197 @@ A role the theme sets keeps that colour. The zero line of an editor's plot is ha
 |---|---|---|
 | `flat_selection` | `false` | `true`: the derived selection bar roles are `selection`, so the bar is one colour. `false`: they are the gradient [Selection bar](#selection-bar) describes. Roles the theme sets keep their colour either way |
 | `flat_now_playing` | `false` | `true`: the cover face-on, no reflection; Cover Flow is unchanged. `false`: the tilted cover with its reflection. The flag holds until the listener changes Now Playing Cover |
-| `flat_icons` | `false` | `true`: the Settings icons of [extensions](#extension-bitmaps) the theme does not replace are drawn without their reflection. `false`: they keep it |
+| `flat_icons` | `false` | `true`: the Settings icons the theme does not replace are drawn without their reflection. This covers Apple's icons, those of [extensions](#extension-bitmaps) and the tiles behind them. Your own PNGs are drawn as they are. `false`: the icons keep their reflection |
+| `icons_on_accent` | `false` | `true`: the Settings icons of extensions take `on_accent`. Use it when the tile behind them has the accent colour. In Mono they take `background`. Small icons in rows keep `icon_tint`. `false`: the Settings icons of extensions take `icon_tint` |
+| `full_width_menus` | `false` | `true`: the menus are full width and show no preview. The [Appearance README](../../extensions/appearance/README.md) lists the menus that stay split. `false`: the menus are split. The flag holds until the listener changes Menu Layout |
+| `selection_bar_radius` | `0` | the corner radius of the selection bar in pixels, 0 to 11. `0`: Apple's square bar. Rounded in the Bar Corners row is `6`, Pill is `11`. With a radius the bar leaves a gap to the edges of the screen, and the text moves in for the larger ones. Applies until the listener changes Bar Corners |
+| `playback_bar_radius` | `0` | the corner radius in pixels, 0 to 14, of the bar in Now Playing and in the video player. It shows playback, scrubbing, volume and, for videos, brightness. The bar uses at most half its height, `7` with Apple's art. `0`: square. Rounded in the Bar Corners row is `5`, Pill is half the height. The reflection under the bar gets the same corners. It works without `selection_bar_radius`. Applies until the listener changes Bar Corners |
+| `list_artwork_radius` | follows the selection bar | the corner radius of the pictures in tall list rows, 0 to 22: covers, film posters, podcasts, game icons and the All Songs icon. The pictures are 44 pixels wide. `22` makes them circles. Needs a `selection_bar_radius` above 0. Applies until the listener changes Bar Corners |
+| `cover_radius` | `0` | the corner radius of the covers in Now Playing and Cover Flow, 0 to 64. It is measured on a cover 128 pixels wide and scales with the cover. Up to `44` the corners ease into the edges and look as round as a circle of this radius. Above that they turn into a circle. The cover is round at `64`. `0`: square. Rounded in the Cover Corners row is `12`. The page with an album's tracks in Cover Flow has corners of at most `24`. It works with the tilted and with the flat cover. Applies until the listener changes Cover Corners |
 
 Stock blue art for selection, focus and progress that the theme leaves stock is recoloured with `selection` or `accent_fill`, keeping its shading. This covers option bar thumbs, the active button, picker and calendar highlights, the Settings checkmark, the progress and Genius sliders, new-item dots, rating stars and playback glyphs. The bluish calendar day cell takes the hue of `accent_fill` and keeps its lightness. Classic's dark appearance gives the day cells of the shown month the same hue under every accent but Mono. Replaced art is not recoloured.
 
 Stock white art of highlighted rows that the theme leaves stock and untinted takes `on_accent` while `on_accent` differs from white. This covers the submenu chevron, the Settings checkmark, the playing and video icons, the Genius icons, the Genius slider icon and the podcast new-item dots.
 
 Screens RepriseOS draws itself use `dim`, `paragraph`, `fill`, `separator` and `accent_wash` for their greys and the selected cell. They draw the highlighted row or the cell being edited on the lists' selection bar with `on_accent` text, and use `accent_text` for accent text.
+
+### Glass
+
+`[light.glass]` and `[dark.glass]` put glass panes behind the controls of Now Playing, the title in Cover Flow, the letter shown while scrolling fast and the Search box. An empty table is enough. Without the table there is no glass. The listener can choose On or Off in the Glass row. On shows the default look in every theme. Off shows no panes. The row does not change the selection bar. Glass works with tilted, flat and round covers and with Album Glow.
+
+```toml
+[light.glass]           # all four panes, with the default look
+clearness = 40          # a value for all four
+
+[light.glass.now_playing]
+round_scrubber = true   # a value for one
+
+[dark.glass]
+cover_flow = false      # no pane in Cover Flow
+selection_bar = true    # and a glass bar in lists
+```
+
+| Element | Default | What it is |
+|---|---|---|
+| `now_playing` | on | a pane behind the times, the volume, the rating, the shuffle choice and Genius. The playback and volume bars are slim. Chapters are gaps in the playback bar. The pane slides with its controls |
+| `cover_flow` | on | a pane behind the album and the artist. It is as wide as the longer line needs, up to `max_width`. A line that does not fit scrolls between the round corners |
+| `quick_scroll` | on | a pane behind the letter shown while scrolling fast. It takes the place of the dark tile |
+| `search` | on | a pane behind the letters of Search and the field with the typed text |
+| `selection_bar` | off | light and shade on the bar behind the highlighted row in lists |
+
+An element is `true`, `false` or a table of its own values. A value in `[<appearance>.glass]` applies to the four panes. A value in the element's table comes first. The selection bar only takes values from its own table.
+
+The panes blur what lies behind them. Where that is too bright or too dark for the `text` colour, the pane is made darker or lighter. The accent colours the playback bar and the chosen shuffle mode. The theme's own art is used for the scrubber, the volume icons, the stars, the shuffle icon and the knob of Genius, so draw it for a pane.
+
+**All four panes**
+
+| Key | Values | Light | Dark | |
+|---|---|---|---|---|
+| `tint` | a colour or `"accent"` | `"#c8c8c8"` | `"#ffffff"` | the colour of the glass |
+| `tint_top` | 0 to 100 | `40` | `4` | percent of the tint at the top. More makes the pane more even and less see-through |
+| `tint_bottom` | 0 to 100 | `40` | `1` | percent of the tint at the bottom |
+| `clearness` | 0 to 100 | `50`, Search `34` | `50`, Search `34` | percent of the picture behind that shows less blurred. `0` is frosted glass |
+| `softness` | 0 to 3 | `3` | `3` | how blurred that part is. `0` shows it sharp |
+| `saturation` | 0 to 200 | `141` | `125` | strength of the colours behind, in percent. `100` leaves them |
+| `bend` | 0 to 10 | `9` | `9` | how far the edge bends the picture, in pixels |
+| `light_top` | 0 to 100 | `100` | `55` | light on the upper edge, in percent |
+| `light_side` | 0 to 100 | `80` | `16` | light on the round ends |
+| `light_bottom` | 0 to 100 | `90` | `31` | light on the lower edge |
+| `edge_reflection` | 0 to 100 | `90` | `90` | percent of that light that takes the colours around the pane. `0` is white light |
+| `edge_min_brightness` | 0 to 100 | `100` | `35` | the least brightness of these colours, in percent |
+| `edge_spill` | 0 to 100 | `26`, Cover Flow `39` | `26`, Cover Flow `39` | percent of these colours that runs into the pane |
+| `edge_shade` | 0 to 100 | `0` | `0` | percent of shade just inside the edge |
+| `shadow` | 0 to 100 | `12` | `0` | percent of shadow around the pane |
+
+**`now_playing`**
+
+| Key | Values | Light | Dark | |
+|---|---|---|---|---|
+| `corner_radius` | 0 to 15 | `15` | `15` | of the pane, in pixels. `15` makes round ends |
+| `fit_controls` | `true`, `false` | `true` | `true` | `true`: the panes of the rating, the shuffle choice and Genius are as wide as these. `false`: all are as wide as the playback pane |
+| `round_scrubber` | `true`, `false` | `false` | `false` | `true`: a white round scrubber in place of the art |
+| `bar_height` | 2 to 9 | `5` | `5` | of the playback and volume bars, in pixels |
+| `bar_corner_radius` | 0 to 5 | `5` | `5` | of these bars. From half of `bar_height` on, the ends are round |
+| `control_corner_radius` | 0 to 12 | `12` | `12` | of the field behind the chosen shuffle mode, and of the slider of Genius |
+| `groove_color` | a colour | `"#000000"` | `"#ffffff"` | of the empty part of the bars and of the slider of Genius |
+| `groove_opacity` | 0 to 100 | `15` | `20` | of the groove, in percent |
+
+**`cover_flow`**
+
+| Key | Values | Light | Dark | |
+|---|---|---|---|---|
+| `corner_radius` | 0 to 22 | `22` | `22` | of the pane, in pixels. `22` makes round ends |
+| `min_width` | 60 to 300 | `170` | `170` | the least width, in pixels. Odd values round down |
+| `max_width` | 60 to 300 | `300` | `300` | the greatest width |
+
+**`quick_scroll`**
+
+| Key | Values | Light | Dark | |
+|---|---|---|---|---|
+| `corner_radius` | 0 to 33 | `18` | `18` | of the pane, in pixels |
+
+**`search`**
+
+| Key | Values | Light | Dark | |
+|---|---|---|---|---|
+| `corner_radius` | 0 to 21 | `21` | `21` | of the pane, in pixels. `21` makes round ends |
+| `field_color` | a colour | `"#ffffff"` | `"#ffffff"` | of the field with the typed text |
+| `field_opacity` | 0 to 100 | `92` | `24` | of the field, in percent |
+| `field_corner_radius` | 0 to 13 | `13` | `13` | of the field. `13` makes round ends |
+
+**`selection_bar`**
+
+| Key | Values | Light | Dark | |
+|---|---|---|---|---|
+| `tint` | a colour or `"accent"` | `"accent"` | `"accent"` | of the bar. A grey gives one bar for every accent |
+| `tint_top` | 0 to 100 | `78` | `78` | percent of the tint at the top, the rest is `background` |
+| `tint_bottom` | 0 to 100 | `90` | `90` | percent of the tint at the bottom |
+| `light_top` | 0 to 100 | `90` | `90` | light on the upper edge, in percent |
+| `light_side` | 0 to 100 | `35` | `35` | light on the ends |
+| `light_bottom` | 0 to 100 | `55` | `55` | light on the lower edge |
+| `edge_shade` | 0 to 100 | `4` | `4` | percent of shade just inside the edge |
+
+A glass bar needs round corners. `selection_bar_radius` is `11` when the theme leaves it out, and `0` is an error. With Square in the Bar Corners row the bar is Apple's. The text on the bar is `on_accent`. For a flat bar leave `selection_bar` out and set `flat_selection`.
+
+### Round shapes
+
+A key rounds the shapes in the first row. Art rounds the others.
+
+| Shape | Rounded by |
+|---|---|
+| Selection bar, pictures in lists, covers, the bar in Now Playing and in the video player | the [rendering keys](#rendering) |
+| Dialog buttons and their tray, option bars, the shuffle selector, the Search field, the Brightness slider, the bars of TV output, storage, disk mode and the charging screen | their `Left` and `Right` art |
+| Pickers, lock digits, calendar days, the Quick Scroll letter | the whole picture |
+| Title bar | keep it square: split menus show only a part of it |
+
+### Fonts
+
+`[fonts]` gives the theme a font for both appearances. `regular` draws the text the iPod draws in Helvetica. `bold`, which needs `regular`, draws the text in Helvetica Bold. Without `bold`, bold text stays Helvetica Bold. Each is a `.ttf` or `.otf` file inside the theme folder: TrueType, or OpenType with CFF outlines, one font per file. Collections, WOFF, CFF2 and fonts with embedded bitmaps are refused. A variable font draws its default weight. [Preparing a font](#preparing-a-font) shows how to pick another.
+
+`family` uses a font that ships with the Appearance extension, regular and bold. The theme file then holds no font and `credits.toml` needs no entry for it. `family` goes without `regular` and `bold`:
+
+```toml
+[fonts]
+family = "inter"
+```
+
+| `family` | Font | Greek | Cyrillic | Vietnamese |
+|---|---|---|---|---|
+| `inter` | Inter | yes | yes | yes |
+| `roboto` | Roboto | yes | yes | yes |
+| `opensans` | Open Sans | yes | yes | yes |
+| `figtree` | Figtree | no | no | no |
+| `lexend` | Lexend | no | no | yes |
+| `atkinson` | Atkinson Hyperlegible Next | no | no | no |
+| `nunito` | Nunito | no | yes | yes |
+| `varelaround` | Varela Round, without a bold weight | no | no | yes |
+| `comfortaa` | Comfortaa | yes | yes | yes |
+| `baloo2` | Baloo 2 | no | no | yes |
+| `orbitron` | Orbitron | no | no | no |
+| `literata` | Literata | yes | yes | yes |
+| `gelasio` | Gelasio, with the proportions of Georgia | no | no | yes |
+| `comicneue` | Comic Neue, a handwritten font | no | no | no |
+
+Varela Round's regular font draws bold text too. Orbitron lacks `ø`, most accented letters of central and eastern European languages and signs such as `« » ^ „ ™ ©`. Comic Neue lacks some Turkish, Romanian and Baltic letters, such as `ğ`, `ș` and `ē`. Those characters draw in Helvetica.
+
+An Appearance version without the named font draws Helvetica.
+
+Characters a font lacks draw in Helvetica. The compiler warns when a font lacks any of Basic Latin. It notes the Latin-1, Latin Extended-A, Greek, Cyrillic and punctuation characters of Apple's languages it lacks. Chinese, Japanese and Korean characters it lacks draw in Apple's CJK fonts.
+
+Text in the font sits where Helvetica's would: the font takes Helvetica's ascent, descent and line height at every size. Glyphs taller than Helvetica's line lose their top.
+
+The iPod reads the font from the theme file while it builds glyphs, and the file stays on disk. Settings > Appearance > Font on Theme draws the theme's font. Its other values draw Helvetica, a font of the extension or one the listener copied to `/Reprise/Fonts/`. Credit a font in the theme folder as a `[[part]]` of `credits.toml` with its licence, such as `OFL-1.1`, and the copyright line of its `OFL.txt`, reserved font name included.
+
+#### Preparing a font
+
+[fonttools](https://github.com/fonttools/fonttools) makes the files. Install it with `pip install fonttools`, and create the `fonts` folder in the theme folder. Run the commands in the theme folder.
+
+1. Make a file per weight from a variable font. Its default weight is Light or ExtraLight in some families. Set every axis of the font. `fonttools varLib.instancer Font.ttf --help` explains the axes:
+
+```sh
+fonttools varLib.instancer Figtree.ttf wght=400 -o Figtree-Regular.ttf
+fonttools varLib.instancer Figtree.ttf wght=700 -o Figtree-Bold.ttf
+```
+
+2. Reduce each weight to the characters the theme needs:
+
+```sh
+pyftsubset Figtree-Regular.ttf --no-hinting --recalc-bounds --layout-features='' --drop-tables+=kern --unicodes="U+0020-007E,U+00A0-017F,U+0218-021B,U+0386-03CE,U+0400-045F,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+20AC,U+2122" --output-file=fonts/Figtree-Regular.ttf
+pyftsubset Figtree-Bold.ttf --no-hinting --recalc-bounds --layout-features='' --drop-tables+=kern --unicodes="U+0020-007E,U+00A0-017F,U+0218-021B,U+0386-03CE,U+0400-045F,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+20AC,U+2122" --output-file=fonts/Figtree-Bold.ttf
+```
+
+The list covers Apple's languages outside Chinese, Japanese and Korean. `U+0218-021B` is for Romanian. Add `U+01A0-01A1,U+01AF-01B0,U+1EA0-1EF9` for Vietnamese. The font can lack characters of the list.
+
+| Option | Why |
+|---|---|
+| `--no-hinting` | Removes the hinting tables and `hdmx`. The iPod draws without hinting. A font's `hdmx` table would stay in memory |
+| `--recalc-bounds` | Updates the font's widest letter. The iPod spaces every letter of a fixed-width font by it |
+| `--layout-features=''` | Removes ligatures and alternate letters. The iPod does not draw them |
+| `--drop-tables+=kern` | Removes the `kern` table. The iPod does not apply kerning. The table would stay in memory |
+
+The iPod keeps the font's character map and letter widths in memory while the font is in use. Fewer characters use less memory.
+
+Some fonts under the OFL reserve their name. The first lines of `OFL.txt` say so. A subset is a changed font. A changed font cannot use the reserved name. `pyftsubset --obfuscate-names` takes the name out of the file. Leave it out of the theme's name too.
 
 ## credits.toml
 
@@ -187,7 +384,7 @@ license_file = "LICENSE.example-icons"   # optional: the upstream licence file
 The SDK's `docs/credits.md` is the full reference: every key, the rules and the layout of both pages. Extensions and eApps use the same file. In short:
 
 - A copyright value is the text after "Copyright (C)", which the compiler writes.
-- The compiler has the texts of the GPL and LGPL family, MPL-2.0, Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, 0BSD, Zlib, CC-BY-3.0, CC-BY-4.0, CC-BY-SA-4.0 and CC0-1.0. Any other licence and every `LicenseRef-<Name>` need `license_file`, a file in the theme folder. Set `license_file` too when the upstream wording differs from the template, such as a named organisation in BSD-3-Clause.
+- The compiler has the texts of the GPL and LGPL family, MPL-2.0, Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, 0BSD, Zlib, OFL-1.1, CC-BY-3.0, CC-BY-4.0, CC-BY-SA-4.0 and CC0-1.0. Any other licence and every `LicenseRef-<Name>` need `license_file`, a file in the theme folder. Set `license_file` too when the upstream wording differs from the template, such as a named organisation in BSD-3-Clause.
 - The header's licence field holds 31 characters. A `WITH` exception does not fit: write the licence's id and put the exception in its `license_file`.
 - The Notice page starts with the copyright lines, the licence and the repository. The package's `notice` follows, then one paragraph per part and a pointer to the Licence page.
 - The Licence page starts with the package licence. Other licence texts follow from smallest to largest. Each section shows the text's title, the names it covers with their copyright lines, then the text.
@@ -222,7 +419,18 @@ Coverage comes from the PNG if there is one (its alpha, else its gray level; col
 | BGRA8888 | No | Pixels rewritten, alpha kept |
 | RGB565 | Cannot be tinted | |
 
-`darkness_coverage` lists tinted bitmaps whose coverage is their darkness instead of their alpha, for stock glyphs drawn black on transparent. `solid_coverage` lists tinted bitmaps drawn flat: coverage levels from 150 of 255 up become full and lower levels stay, for stock masks with gloss in their levels, such as the Apple logo. A bitmap can be in only one of the two, and both apply to stock bitmaps only, not to a PNG. A tinted bitmap cannot also be derived.
+`darkness_coverage` lists tinted bitmaps whose coverage is their darkness instead of their alpha, for stock glyphs drawn black on transparent. `solid_coverage` lists tinted bitmaps drawn flat: coverage levels from 150 of 255 up become full and lower levels stay, for stock masks with gloss in their levels, such as the Apple logo. Both apply to stock bitmaps only. A bitmap can be in one list only. A tinted bitmap cannot also be derived.
+
+`keep_shading` lists tinted bitmaps whose PNG is drawn in shades of the role. Middle grey (`#808080`) becomes the colour itself. Lighter greys go toward white, darker ones toward black. The alpha stays. A tile keeps its bright rim and its shine this way, in every accent and in Mono. The PNG must be grey. Masks and extension bitmaps have one colour only. With an accent-coloured tile, set `icons_on_accent` so the icons of extensions stay readable on it.
+
+```toml
+[light.rendering]
+icons_on_accent = true
+
+[light.tint]
+icon_tint = ["Settings_BasePanel_Image"]
+keep_shading = ["Settings_BasePanel_Image"]
+```
 
 ### Derived art
 
@@ -300,7 +508,7 @@ A `[tint]` role can list a picture as `<id>/<asset>` (`reprise/<asset>` for the 
 
 An unknown (id, asset) compiles only as a Settings icon, from a 78 x 121 coverage PNG, with a warning. Any other size is an error asking for `--extension`. The iPod ignores bitmaps no installed extension uses.
 
-A Settings icon's art box is rows 12..62, centred on column 39. Stock icons hold their reflection from row 79 down. With `flat_icons` ([Rendering](#rendering)) off, an icon with nothing below row 78 is a warning, because the icons the theme leaves stock keep their reflection. Icons are coverage in both appearances, so one shape goes into both folders.
+A Settings icon's art box is rows 12..62, centred on column 39. Stock icons hold their reflection from row 79 down, the tiles behind them from row 78 down. With `flat_icons` ([Rendering](#rendering)) off, an icon with nothing below row 78 is a warning, because the icons the theme leaves stock keep their reflection. Icons are coverage in both appearances, so one shape goes into both folders.
 
 ## Limits
 
@@ -317,7 +525,8 @@ A Settings icon's art box is rows 12..62, centred on column 39. Stock icons hold
 | Aliases of stock art | at most 16 per appearance; an alias between differing layouts is re-encoded on the iPod and allowed for bitmaps of at most 3,840 pixels |
 | Relight | bitmaps of at most 3,840 pixels; the bounds above |
 | Colours | opaque `#rrggbb`; translucent roles are not supported |
+| Fonts | at most 4 MiB each; TrueType or CFF OpenType, one font per file; at most 16,384 glyphs |
 
 ## Unsupported
 
-Fonts, layouts, metrics, animations, sounds, strings, wallpapers, new bitmaps, bitmaps of another size, translucent colours and appearances other than light and dark.
+Layouts, metrics, animations, sounds, strings, wallpapers, italic fonts, new bitmaps, bitmaps of another size, translucent colours and appearances other than light and dark.

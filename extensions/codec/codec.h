@@ -144,6 +144,14 @@ struct codec {
 typedef int (*codec_pcm16_decoder)(void *state, const uint8_t *chunk, uint32_t bytes,
                                    const int16_t **pcm, int *more);
 
+/* Same borrow contract, interleaved stereo at the declared decoder depth.
+ * Only used for wide streams that need no sample rate conversion. */
+typedef int (*codec_interleaved_decoder)(void *state, const uint8_t *chunk, uint32_t bytes,
+                                         const int32_t **pcm, int *more);
+
+void (codec_bind_interleaved)(const struct codec *codec, codec_pcm16_decoder pcm16,
+                               codec_interleaved_decoder wide);
+
 struct codec_service {
     void (*bind_pcm16)(const struct codec *codec, codec_pcm16_decoder pcm16);
 };

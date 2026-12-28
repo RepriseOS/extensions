@@ -1,3 +1,12 @@
+emoji = "Emoji"
+full_colour = "In Farbe"
+text_colour = "In Textfarbe"
+original = "Originalanzeige"
+colour = "3D"
+flat = "2D"
+flat_colour = "Flache Farben"
+monochrome = "Einfarbig"
+
 ["@manifest"]
 name = "Schriften"
-description = "Zeigt Hebräisch in Menüs, Titellisten, Cover Flow, „Sie hören“ und Dateiinformationen."
+description = "Zeigt Hebräisch und Emojis in Menüs, Titellisten, Cover Flow, „Sie hören“ und Dateiinformationen."

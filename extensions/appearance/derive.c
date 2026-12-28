@@ -50,7 +50,7 @@ static void set_index(const struct layout *b, uint8_t *rows, uint32_t x, uint32_
 }
 
 /* The pair whose `from` is `k`, or NULL. */
-static const uint8_t *lookup(const uint8_t *table, uint32_t count, uint32_t k)
+static const uint8_t *find_pair(const uint8_t *table, uint32_t count, uint32_t k)
 {
     uint32_t low = 0, high = count;
     while (low < high) {
@@ -65,6 +65,24 @@ static const uint8_t *lookup(const uint8_t *table, uint32_t count, uint32_t k)
     return NULL;
 }
 
+/* find_pair with the last answer kept: neighbouring pixels often match. */
+struct last_pair {
+    const uint8_t *to;
+    uint32_t key;
+    int known;
+};
+
+static inline const uint8_t *lookup(const uint8_t *table, uint32_t count, uint32_t k,
+                                    struct last_pair *last)
+{
+    if (!last->known || last->key != k) {
+        last->to = find_pair(table, count, k);
+        last->key = k;
+        last->known = 1;
+    }
+    return last->to;
+}
+
 static int exact_565(const uint8_t *rgba)
 {
     return !(rgba[0] & 7) && !(rgba[1] & 3) && !(rgba[2] & 7) && rgba[3] == 255;
@@ -73,7 +91,7 @@ static int exact_565(const uint8_t *rgba)
 int derive_recolor(uint32_t asset, const struct layout *b, const uint8_t *table,
                    uint32_t count)
 {
-    uint8_t *data = main_module->catalog_data(asset);
+    uint8_t *data = themed_module->catalog_data(asset);
     if (b->mask || !count || count > RVT_RECOLOR_MAX)
         return 0;
     for (uint32_t i = 0; i < count; i++) {
@@ -85,25 +103,26 @@ int derive_recolor(uint32_t asset, const struct layout *b, const uint8_t *table,
     if (b->colors) {
         uint8_t *entry = data + b->start;
         for (uint32_t i = 0; i < b->colors; i++, entry += 4) {
-            const uint8_t *to = lookup(table, count, key_bgra(entry));
+            const uint8_t *to = find_pair(table, count, key_bgra(entry));
             if (to)
                 entry[0] = to[2], entry[1] = to[1], entry[2] = to[0], entry[3] = to[3];
         }
         return 1;
     }
     uint8_t *row = data + b->pixels;
+    struct last_pair last = {0};
     for (uint32_t y = 0; y < b->height; y++, row += b->stride)
         for (uint32_t x = 0; x < b->width; x++) {
             if (is_565(b)) {
                 uint8_t *p = row + x * 2;
-                const uint8_t *to = lookup(table, count, key_565(le16(p)));
+                const uint8_t *to = lookup(table, count, key_565(le16(p)), &last);
                 if (to) {
                     uint32_t w = rgb565_pack(to);
                     p[0] = (uint8_t)w, p[1] = (uint8_t)(w >> 8);
                 }
             } else {
                 uint8_t *p = row + x * 4;
-                const uint8_t *to = lookup(table, count, key_bgra(p));
+                const uint8_t *to = lookup(table, count, key_bgra(p), &last);
                 if (to)
                     p[0] = to[2], p[1] = to[1], p[2] = to[0], p[3] = to[3];
             }
@@ -113,7 +132,7 @@ int derive_recolor(uint32_t asset, const struct layout *b, const uint8_t *table,
 
 int derive_invert(uint32_t asset, const struct layout *b)
 {
-    uint8_t *data = main_module->catalog_data(asset);
+    uint8_t *data = themed_module->catalog_data(asset);
     if (b->mask)
         return 0;
     if (b->colors) {
@@ -188,7 +207,7 @@ static int32_t offset_from(const uint8_t *c, const uint8_t *bg)
 int derive_relight(uint32_t asset, const struct layout *b, const int32_t *p,
                    uint8_t *scratch)
 {
-    uint8_t *data = main_module->catalog_data(asset), *palette = data + b->start;
+    uint8_t *data = themed_module->catalog_data(asset), *palette = data + b->start;
     uint8_t *rows = data + b->pixels;
     uint32_t w = b->width, h = b->height;
     uint8_t *t = scratch, *map = scratch + RVT_SCRATCH_PIXELS;
@@ -203,13 +222,20 @@ int derive_relight(uint32_t asset, const struct layout *b, const int32_t *p,
      * neighbour. Pruning in place is safe because only full pixels count as
      * neighbours and pruning never creates one. */
     for (uint32_t y = 0; y < h; y++) {
-        const uint8_t *bg = palette + index_at(b, rows, 0, y) * 4;
+        uint32_t last = index_at(b, rows, 0, y);
+        const uint8_t *bg = palette + last * 4;
+        uint8_t covered = 0; /* the background's own; p[DEAD] is not negative */
         for (uint32_t x = 0; x < w; x++) {
-            int32_t o = offset_from(palette + index_at(b, rows, x, y) * 4, bg);
-            t[y * w + x] =
-                (uint8_t)(o <= p[DEAD] ? 0
-                          : o >= p[K]  ? FULL
-                                       : divide((uint32_t)(o - p[DEAD]) * FULL, range));
+            uint32_t index = index_at(b, rows, x, y);
+            if (index != last) {
+                int32_t o = offset_from(palette + index * 4, bg);
+                covered = (uint8_t)(o <= p[DEAD] ? 0
+                                    : o >= p[K] ? FULL
+                                                : divide((uint32_t)(o - p[DEAD]) * FULL,
+                                                         range));
+                last = index;
+            }
+            t[y * w + x] = covered;
         }
     }
     for (uint32_t y = 0; y < h; y++)
@@ -230,18 +256,27 @@ int derive_relight(uint32_t asset, const struct layout *b, const int32_t *p,
     /* The grays overwrite the coverage in place; the palette is read here and
      * rewritten only after this pass. */
     for (uint32_t y = 0; y < h; y++) {
-        const uint8_t *bg = palette + index_at(b, rows, 0, y) * 4;
+        uint32_t last = index_at(b, rows, 0, y), last_covered = FULL + 1;
+        const uint8_t *bg = palette + last * 4;
+        uint8_t gray = 0;
         int32_t bgd = p[BG_BASE] + (luma(bg) * ONE - p[BG_REF]) * p[BG_SLOPE] / ONE;
         bgd = clamp(bgd, p[BG_LO], p[BG_HI]);
         for (uint32_t x = 0; x < w; x++) {
-            const uint8_t *c = palette + index_at(b, rows, x, y) * 4;
+            uint32_t index = index_at(b, rows, x, y), covered = t[y * w + x];
+            if (index == last && covered == last_covered) {
+                t[y * w + x] = gray;
+                continue;
+            }
+            last = index;
+            last_covered = covered;
+            const uint8_t *c = palette + index * 4;
             int32_t icon =
                 p[ICON_BASE] + p[ICON_LUMA] * luma(c) + p[ICON_ROW] * (int32_t)y;
             icon = clamp(icon, p[ICON_LO], p[ICON_HI]);
             int32_t mixed =
-                bgd + (int32_t)divide((uint32_t)(icon - bgd) * t[y * w + x] + FULL / 2,
+                bgd + (int32_t)divide((uint32_t)(icon - bgd) * covered + FULL / 2,
                                       reciprocal(FULL));
-            t[y * w + x] = (uint8_t)((mixed + ONE / 2) >> 8);
+            t[y * w + x] = gray = (uint8_t)((mixed + ONE / 2) >> 8);
         }
     }
     memset(map, 0, GRAY_MAP);
@@ -252,7 +287,8 @@ int derive_relight(uint32_t asset, const struct layout *b, const int32_t *p,
         if (map[g]) {
             if (n == b->colors) {
                 /* More grays than entries: a half-written bitmap, zeroed for the caller. */
-                memset(data + b->start, 0, main_module->catalog_size(asset) - b->start);
+                memset(data + b->start, 0,
+                       themed_module->catalog_size(asset) - b->start);
                 return 0;
             }
             palette[n * 4] = palette[n * 4 + 1] = palette[n * 4 + 2] = (uint8_t)g;
@@ -286,15 +322,15 @@ static void source_pixel(const struct layout *s, const uint8_t *data, uint32_t x
 int derive_alias(uint32_t asset, const struct layout *b, uint32_t source)
 {
     struct layout s;
-    uint8_t *data = main_module->catalog_data(asset);
-    if (source == asset || !main_module->catalog_layout(source, &s) || b->mask ||
+    uint8_t *data = themed_module->catalog_data(asset);
+    if (source == asset || !themed_module->catalog_layout(source, &s) || b->mask ||
         s.mask || b->width != s.width || b->height != s.height)
         return 0;
-    const uint8_t *from = main_module->catalog_data(source);
+    const uint8_t *from = themed_module->catalog_data(source);
     if (same_layout(b, &s) &&
-        main_module->catalog_size(asset) == main_module->catalog_size(source)) {
+        themed_module->catalog_size(asset) == themed_module->catalog_size(source)) {
         memcpy(data + b->start, from + s.start,
-               main_module->catalog_size(asset) - b->start);
+               themed_module->catalog_size(asset) - b->start);
         return 1;
     }
     if (b->width * b->height > RVT_SCRATCH_PIXELS)
@@ -319,7 +355,7 @@ int derive_alias(uint32_t asset, const struct layout *b, uint32_t source)
                     if (n == b->colors) {
                         /* Out of palette entries: a half-written bitmap, zeroed for the caller. */
                         memset(data + b->start, 0,
-                               main_module->catalog_size(asset) - b->start);
+                               themed_module->catalog_size(asset) - b->start);
                         return 0;
                     }
                     memcpy(palette + n++ * 4, bgra, 4);
@@ -373,7 +409,7 @@ static void solid_mask(const struct layout *b, uint8_t *row)
 
 int derive_coverage(uint32_t asset, const struct layout *b, int darkness, int solid)
 {
-    uint8_t *data = main_module->catalog_data(asset);
+    uint8_t *data = themed_module->catalog_data(asset);
     if (is_565(b) || (b->mask && (darkness || !solid)))
         return 0;
     if (b->mask) {

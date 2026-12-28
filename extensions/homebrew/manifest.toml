@@ -1,11 +1,11 @@
 id = "homebrew"
 name = "Homebrew"
-description = "Apps and games from /Reprise/Apps and /Reprise/Games under Extras, started without an Apple signature."
-version = "0.2.0"
+description = "Apps and games from /Reprise/Apps and /Reprise/Games under Extras, started without an Apple signature. Also plays PodBox Arcade games."
+version = "0.4.1"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.12"
+api = "2.62"
 stability = "beta"
 category = "system"
 content = ["Games", "Apps"]
@@ -18,3 +18,9 @@ trigger = "always"
 name = "apps"
 file = "assets/apps.png"
 kind = "picture"
+
+[[asset]]
+name = "arcade"
+file = "arcade/arcade.bin"
+compress = false
+preload = "never"

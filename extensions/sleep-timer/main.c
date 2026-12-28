@@ -13,7 +13,7 @@
 
 static rv_extension_handle self;
 static struct rv_timer *poll;
-static uint32_t shown; /* minutes Now Playing shows, 0 for none */
+static uint32_t shown; /* minutes of the last refresh or draw, 0 for none */
 static char label[16];
 static char left[8];
 
@@ -35,8 +35,10 @@ static void tick(void *arg)
 {
     (void)arg;
     uint32_t want = active_choice() ? remaining() : 0;
-    if (want != shown)
+    if (want != shown) {
+        shown = want;
         rv_ui_refresh(self, NULL);
+    }
     if (!active_choice())
         rv_timer_cancel(self, &poll);
 }

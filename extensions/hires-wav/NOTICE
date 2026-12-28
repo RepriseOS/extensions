@@ -8,6 +8,6 @@ Contributors:
 lgreitis (Maintainer)
 paviro (Maintainer)
 
-Native codec playback by morgenman. Source: github.com/RepriseOS/repriseos/pull/110. Used for reading WAV and AIFF files through Apple's player. GPL-3.0-only.
+Playback through Apple's player is based on native codec playback by morgenman (RepriseOS pull request #110).
 
 The licence texts are in the LICENSE file.

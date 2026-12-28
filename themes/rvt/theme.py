@@ -8,7 +8,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from rvt import assets, bitmaps, derive, rvtfile, style
+from rvt import assets, bitmaps, derive, fonts, glass, rvtfile, style
 from rvt.catalog import Catalog
 from rvt.errors import fail
 
@@ -16,7 +16,13 @@ SCHEMA = 1
 # The header's metadata that theme.toml gives; the licence comes from
 # credits.toml.
 METADATA = ("version", "author", "repository")
-THEME_KEYS = {"schema", "id", "name", *METADATA, *rvtfile.APPEARANCES}
+FONTS = "fonts"
+THEME_KEYS = {"schema", "id", "name", *METADATA, FONTS, *rvtfile.APPEARANCES}
+# The [fonts] keys: the regular font replaces Helvetica, the bold one
+# Helvetica Bold; family names a font of the appearance extension.
+FAMILY = "family"
+FONT_KEYS = {FAMILY, *rvtfile.FONTS}
+FONT_SUFFIXES = (".ttf", ".otf")
 # Keys that belong in credits.toml.
 CREDITS_KEYS = ("license", "copyright", "notice", "license_files")
 APPEARANCE_KEYS = {
@@ -24,23 +30,38 @@ APPEARANCE_KEYS = {
     "accents",
     "menu_covers_default",
     "rendering",
+    "glass",
     "tint",
     "derive",
 }
-# Rendering keys, each a boolean that is false by default, and the flag true
+# Rendering keys that are a boolean, false by default, and the flag true
 # sets. flat_selection makes the derived bar one colour; its value is None.
 FLAT_SELECTION = "flat_selection"
 RENDERING = {
     FLAT_SELECTION: None,
     "flat_now_playing": "flat_now_playing",
     "flat_icons": "flat_icons",
+    "full_width_menus": "full_width_menus",
+    "icons_on_accent": "icons_on_accent",
+}
+# Rendering keys that are a corner radius in pixels, and the largest one.
+BAR_RADIUS = "selection_bar_radius"
+PLAYBACK_RADIUS = "playback_bar_radius"
+ARTWORK_RADIUS = "list_artwork_radius"
+COVER_RADIUS = "cover_radius"
+# The selection bar's radius under glass when the theme sets none.
+GLASS_BAR_RADIUS = rvtfile.SELECTION_RADIUS_MAX
+RADII = {
+    BAR_RADIUS: rvtfile.SELECTION_RADIUS_MAX,
+    PLAYBACK_RADIUS: rvtfile.PLAYBACK_RADIUS_MAX,
+    ARTWORK_RADIUS: rvtfile.ARTWORK_RADIUS_MAX,
+    COVER_RADIUS: rvtfile.COVER_RADIUS_MAX,
 }
 # The Menu Covers setting a theme applies until the listener chooses one; off
 # sets the flag.
 MENU_COVERS_DEFAULT = "menu_covers_default"
 # Named so authors get a precise answer instead of "unknown key".
 UNSUPPORTED = {
-    "fonts": "custom fonts",
     "layouts": "layout overrides",
     "metrics": "metric overrides",
     "animations": "animations",
@@ -55,7 +76,8 @@ COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
 GLOB_CHARS = set("*?[")
 DARKNESS = "darkness_coverage"
 SOLID = "solid_coverage"
-COVERAGE_LISTS = {DARKNESS: "darkness", SOLID: "solid"}
+KEEP_SHADING = "keep_shading"
+COVERAGE_LISTS = {DARKNESS: "darkness", SOLID: "solid", KEEP_SHADING: "shading"}
 TOML_LIMIT = 256 * 1024
 
 
@@ -77,7 +99,7 @@ def check_keys(table, allowed, where: str) -> None:
         if key in UNSUPPORTED:
             fail(at, f"unsupported capability: {UNSUPPORTED[key]} are not themeable")
         if key not in allowed:
-            fail(at, "unknown key")
+            fail(at, f"unknown key; known: {', '.join(sorted(allowed))}")
 
 
 def color(value, where: str) -> str:
@@ -115,7 +137,41 @@ def load(folder: Path) -> dict:
     for key in rvtfile.APPEARANCES:
         if key in theme:
             check_keys(theme[key], APPEARANCE_KEYS, key)
+    if FONTS in theme:
+        check_fonts(Path(folder), theme[FONTS])
     return theme
+
+
+def check_fonts(folder: Path, table) -> None:
+    """[fonts]: the family of a font the appearance extension ships, or a
+    regular font and a bold one if the theme has it, each a .ttf or .otf file
+    inside the theme folder."""
+    check_keys(table, FONT_KEYS, FONTS)
+    if FAMILY in table:
+        where = f"{FONTS}.{FAMILY}"
+        if len(table) > 1:
+            fail(where, "goes without regular and bold")
+        if table[FAMILY] not in fonts.BUNDLED:
+            known = ", ".join(fonts.BUNDLED)
+            fail(where, f"unknown font {table[FAMILY]!r}; known: {known}")
+        return
+    if "regular" not in table:
+        fail(f"{FONTS}.regular", "required; bold text needs a regular font beside it")
+    root = folder.resolve()
+    for key in rvtfile.FONTS:
+        if key not in table:
+            continue
+        where = f"{FONTS}.{key}"
+        value = table[key]
+        if not isinstance(value, str) or not value:
+            fail(where, "expected a path inside the theme folder")
+        path = (folder / value).resolve()
+        if Path(value).is_absolute() or not path.is_relative_to(root):
+            fail(where, "expected a path inside the theme folder")
+        if path.suffix.lower() not in FONT_SUFFIXES:
+            fail(where, "expected a .ttf or .otf file")
+        if not path.is_file():
+            fail(where, f"{value} not found")
 
 
 # Colours, accents and rendering
@@ -140,12 +196,29 @@ def resolve_style(appearance: str, table: dict) -> tuple[tuple, dict, list[str]]
         fail(f"{where}.rendering", "expected a table")
     for key in sorted(rendering):
         at = f"{where}.rendering.{key}"
+        if key in RADII:
+            if type(rendering[key]) is not int or not 0 <= rendering[key] <= RADII[key]:
+                fail(at, f"expected a whole number from 0 to {RADII[key]}")
+            continue
         if key not in RENDERING:
-            fail(at, "unknown key")
+            known = ", ".join(sorted([*RENDERING, *RADII]))
+            fail(at, f"unknown key; known: {known}")
         if not isinstance(rendering[key], bool):
             fail(at, "expected true or false")
         if rendering[key] and RENDERING[key]:
             flags |= rvtfile.FLAGS[RENDERING[key]]
+    if ARTWORK_RADIUS in rendering and not rendering.get(BAR_RADIUS, 0):
+        fail(f"{where}.rendering.{ARTWORK_RADIUS}", f"needs {BAR_RADIUS} above 0")
+    # Glass is drawn on the rounded bar.
+    bar = glass.resolve(appearance, table.get("glass")) or {}
+    if glass.SELECTION_BAR in bar:
+        rendering = {BAR_RADIUS: GLASS_BAR_RADIUS} | rendering
+        if not rendering[BAR_RADIUS]:
+            fail(
+                f"{where}.glass.{glass.SELECTION_BAR}",
+                f"needs {BAR_RADIUS} above 0; set it to false for a square bar",
+            )
+    flags |= style.radii(*(rendering.get(key) for key in RADII))
     flat = rendering.get(FLAT_SELECTION, False)
 
     colors = table.get("colors", {})
@@ -269,7 +342,8 @@ def resolve_tints(
     [<appearance>.tint], and warnings about globs that match nothing: role =
     [names or globs] per role, a `darkness_coverage` list naming tinted bitmaps
     whose coverage is their darkness and a `solid_coverage` list naming those
-    whose coverage is full from the floor up. An extension bitmap is named
+    whose coverage is full from the floor up. A `keep_shading` list names tinted
+    PNGs whose greys stay as shades of the role. An extension bitmap is named
     `id/asset` and takes its coverage from its PNG's alpha only."""
     where = f"{appearance}.tint"
     tints = table.get("tint", {})
@@ -290,6 +364,8 @@ def resolve_tints(
         for pattern in patterns:
             key = extension_key(pattern, at)
             if key is not None:
+                if role == KEEP_SHADING:
+                    fail(at, f"{pattern}: only catalog bitmaps keep their shading")
                 if role in COVERAGE_LISTS:
                     fail(at, f"{pattern} takes its coverage from its PNG's alpha")
                 if key in extensions:
@@ -311,6 +387,7 @@ def resolve_tints(
                         f"{info['name']} cannot be tinted: it has no palette or coverage",
                     )
                 tinted[index] = (role, "alpha")
+    listed = {coverage: key for key, coverage in COVERAGE_LISTS.items()}
     for key, coverage in COVERAGE_LISTS.items():
         at = f"{where}.{key}"
         for pattern in tints.get(key, []):
@@ -321,9 +398,7 @@ def resolve_tints(
                 if tinted[index][1] == coverage:
                     fail(at, f"{name} is listed twice")
                 if tinted[index][1] != "alpha":
-                    fail(
-                        at, f"{name} already takes its coverage from {tinted[index][1]}"
-                    )
+                    fail(at, f"{name} is already in {listed[tinted[index][1]]}")
                 tinted[index] = (tinted[index][0], coverage)
     return tinted, extensions, warnings
 
@@ -381,6 +456,14 @@ def template(identifier: str, name: str) -> str:
         "# .toml for Apple's bitmaps, <appearance>/extensions/<extension-id>/",
         "# <asset>.png for the bitmaps of extensions (rvt catalog list",
         "# --extensions), <appearance>/reprise/<asset>.png for the core's own.",
+        "",
+        "# The theme's font, in light and dark; credit it as a [[part]] of",
+        "# credits.toml. Text the iPod draws in Helvetica uses regular, bold",
+        "# text uses bold. Without bold, bold text stays Helvetica Bold.",
+        "# docs/authoring.md says how to prepare the files.",
+        f"# [{FONTS}]",
+        '# regular = "fonts/Inter-Regular.ttf"',
+        '# bold = "fonts/Inter-Bold.ttf"',
     ]
     for appearance in rvtfile.APPEARANCES:
         defaults = style.COLOR_DEFAULTS[appearance]
@@ -426,8 +509,27 @@ def template(identifier: str, name: str) -> str:
             "# flat_selection = false   # true: derived selection bars are one",
             "#                          # flat colour",
             "# flat_now_playing = false # true: face-on cover art, no reflection",
-            "# flat_icons = false       # true: extension icons this theme does not",
+            "# flat_icons = false       # true: Settings icons this theme does not",
             "#                          # replace lose their reflection",
+            "# icons_on_accent = false  # true: extension icons in on_accent, for",
+            "#                          # a tile in the accent colour",
+            "# full_width_menus = false # true: menus without a preview",
+            "# selection_bar_radius = 0 # corners of the selection bar in pixels",
+            "# playback_bar_radius = 0  # corners of the bar in Now Playing",
+            "# list_artwork_radius = 0  # corners of the pictures in tall list",
+            "#                          # rows, needs selection_bar_radius; left",
+            "#                          # out, they follow the selection bar",
+            "# cover_radius = 0         # corners of the covers in Now Playing",
+            "#                          # and Cover Flow",
+            "",
+            "# Glass: with the table there, now_playing, cover_flow, quick_scroll",
+            "# and search are on. An element is true, false or a table of its",
+            "# values (docs/authoring.md).",
+            f"# [{appearance}.glass]",
+            "# clearness = 50           # how much shows through unblurred",
+            "# selection_bar = true     # a glass bar in lists; off when left out",
+            f"# [{appearance}.glass.now_playing]",
+            "# corner_radius = 15",
             "",
             "# Bitmaps the iPod draws in one live colour, by role; globs allowed.",
             f"[{appearance}.tint]",
@@ -436,6 +538,7 @@ def template(identifier: str, name: str) -> str:
         out += [
             f"# {DARKNESS} = []   # coverage from darkness, stock art only",
             f"# {SOLID} = []      # coverage full from the floor up, stock art only",
+            f"# {KEEP_SHADING} = []        # grey PNGs drawn in shades of their role",
             "",
             "# Rules that derive bitmaps from the stock art or, with",
             "# from_other = true, from this theme's own PNG in the other appearance.",

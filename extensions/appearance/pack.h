@@ -24,7 +24,7 @@ struct pack {
  * `header_crc` (the file may have changed since main read it), then the pack
  * header and the style prefix, which must be opaque and tint catalog bitmaps
  * only. Nothing is written yet, so a failure leaves the look unchanged. */
-int pack_open(struct rv_file *file, uint32_t header_crc, const struct pack_place *place,
+int pack_open(struct rv_file *file, uint32_t header_crc, const struct section *place,
               struct pack *pack);
 /* Whether the pack's style asks for nothing but colours: no tints, no flags. */
 int pack_plain(const struct pack *pack);
@@ -35,7 +35,7 @@ int pack_plain(const struct pack *pack);
  * paletted or ARGB bitmap without a record gets its coverage prepared for
  * tint_refresh. Each record's layout, payload and padding are checked, then
  * the extension bitmaps go into the index main reserves for them (committed
- * or dropped by the caller), then the body checksum. Every catalog bitmap it
+ * or dropped by the caller), then the checksum of the pack. Every catalog bitmap it
  * wrote is set in `written`, also on failure, when a half-written bitmap
  * holds zeros or stock bytes. The caller has stock_open and the bitmaps are
  * live, so this runs on the UI task and the caller redraws. */

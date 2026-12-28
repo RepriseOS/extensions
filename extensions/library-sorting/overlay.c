@@ -73,7 +73,7 @@ static int make_wide_box(void)
     uint32_t width =
         (uint32_t)(RV_FIELD(stock, BMap_bounds + Rect_right, int32_t) - left);
     uint32_t stride = RV_FIELD(stock, BMap_stride, uint16_t);
-    uint32_t palette = 4 + 4 * RV_FIELD(stock, BMap_payload, uint32_t);
+    uint32_t palette = 4 + 4 * RV_FIELD(stock, BMap_colors, uint32_t);
     uint32_t payload = RV_FIELD(stock, BMap_payload_bytes, uint32_t);
     if (!width || width >= WIDE_BOX_WIDTH || stride < width || palette > payload ||
         height * stride > payload - palette || BMap_payload + payload > bytes)
@@ -101,15 +101,30 @@ static int make_wide_box(void)
     return stored;
 }
 
-static void show_year(void *model, const char *year)
+int overlay_widen(int wide)
 {
+    if (!wide) {
+        restore_box();
+        return 1;
+    }
     uint32_t redraw = rv_ui_redraw_count();
     if (!wide_tried || wide_redraw != redraw) {
         wide_ok = make_wide_box();
         wide_tried = 1;
         wide_redraw = redraw;
     }
-    int wide = wide_ok;
+    if (wide_ok) {
+        set_box(wide_box);
+        box_widened = 1;
+    } else {
+        restore_box();
+    }
+    return wide_ok;
+}
+
+static void show_year(void *model, const char *year)
+{
+    int wide = overlay_widen(1);
     const char text[] = {wide ? year[0] : '\'', wide ? year[1] : year[2],
                          wide ? year[2] : year[3], wide ? year[3] : 0, 0};
     _Alignas(uint32_t) uint8_t storage[NativeString_bytes];
@@ -117,12 +132,6 @@ static void show_year(void *model, const char *year)
     NativeString_InitUtf8(string, text);
     QuickScrollModel_SetText(model, 1, string);
     NativeString_Destroy(string);
-    if (wide) {
-        set_box(wide_box);
-        box_widened = 1;
-    } else {
-        restore_box();
-    }
 }
 
 /* The year label of the jump label read last, album or song, as UTF-8,

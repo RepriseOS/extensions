@@ -8,7 +8,7 @@ Contributors:
 lgreitis (Maintainer)
 paviro (Maintainer)
 
-Native codec playback by morgenman. Source: github.com/RepriseOS/repriseos/pull/110. Used for the parser, decoder and PCM conversion through Apple's player. GPL-3.0-only.
+The parser, decoder and PCM conversion are based on native codec playback by morgenman (RepriseOS pull request #110).
 
 Bootstrap Icons by The Bootstrap Authors. Source: github.com/twbs/icons, cpu-fill.svg and music-note-beamed.svg at 6cfbca3118744b2f112eec7620aaf6fd0ec11465. Used for the combined catalog icon. MIT.
 

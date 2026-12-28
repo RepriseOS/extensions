@@ -12,6 +12,11 @@ import wave
 import zlib
 from pathlib import Path
 
+import gapless
+import regressions
+import rescans
+from regressions import SyncLog
+
 extension = Path(__file__).resolve().parents[1]
 
 
@@ -90,6 +95,29 @@ def desktop_library(count, padding):
     return result
 
 
+def listed_library(count, items, size):
+    """A desktop library whose master playlist lists its first tracks without item IDs."""
+    data = desktop_library(count, 1)
+    rows = b"".join(
+        bytes(record(b"mhip", 76, size, 1, 0, 0, i + 1)) + bytes(size - 76) for i in range(items)
+    )
+    out = data[:244]
+    pos = 244
+    while pos < len(data):
+        length, kind = struct.unpack_from("<II", data, pos + 8)
+        part = bytearray(data[pos : pos + length])
+        if kind in (2, 3):
+            struct.pack_into("<I", part, 8, length + len(rows))
+            struct.pack_into("<I", part, 96 + 92 + 8, 108 + len(rows))
+            struct.pack_into("<I", part, 96 + 92 + 16, items)
+            part += rows
+        out += part
+        pos += length
+    out = bytearray(out)
+    struct.pack_into("<I", out, 8, len(out))
+    return out
+
+
 def red_png(side):
     def chunk(tag, data):
         return (
@@ -121,28 +149,56 @@ def tagged_mp3(picture):
     return b"ID3\3\0\0" + length + tags + (b"\xff\xfb\x90\0" + bytes(413)) * 4
 
 
-class SyncLog:
-    """The numbered sync logs the core keeps in Reprise/Logs/folder-sync."""
-
-    def __init__(self, root):
-        self.folder = root / "Reprise/Logs/folder-sync"
-        self.parent = root / "Reprise"
-
-    def numbers(self):
-        return sorted(int(path.stem) for path in self.folder.glob("*.log"))
-
-    def read_text(self, back=0):
-        return (self.folder / f"{self.numbers()[-1 - back]}.log").read_text()
-
-
 def run(*expected, fail=False, **env):
     result = subprocess.run(
         [exe, root], env={**os.environ, **env}, text=True, stdout=subprocess.PIPE
     )
-    assert result.returncode == int(fail), result.stdout
+    assert result.returncode == int(fail), (result.returncode, result.stdout)
     for field in expected:
         assert field in result.stdout.split(), (field, result.stdout)
     return result.stdout.strip()
+
+
+def check_verifier(db):
+    original = db.read_bytes()
+
+    def reject(position, value, reason, offset):
+        data = bytearray(original)
+        struct.pack_into("<I", data, position, value)
+        db.write_bytes(data)
+        message = run(fail=True, VERIFY_ONLY="1")
+        assert message.endswith(f"verify: {reason} at 0x{offset:x}"), message
+
+    album = original.index(b"mhia")
+    track = original.index(b"mhit")
+    metadata = original.index(b"mhod", track)
+    playlist = original.index(b"mhyp")
+    item = original.index(b"mhip", playlist)
+    cursor = playlist + struct.unpack_from("<I", original, playlist + 4)[0]
+    records = {}
+    while cursor < item:
+        assert original[cursor : cursor + 4] == b"mhod"
+        size, kind = struct.unpack_from("<II", original, cursor + 8)
+        assert size >= 24
+        records.setdefault(kind, cursor)
+        cursor += size
+    sort_index = records[52]
+    try:
+        run(VERIFY_ONLY="1", SIGNED_IMAGE="1")
+        reject(4, 0, "header length", 4)
+        reject(album + 16, 0, "album id 0", album)
+        reject(track + 16, 0, "track id 0", track)
+        reject(track + 0x120, 0, "album id not in the album list", track)
+        reject(metadata + 28, 0xFFFFFFFF, "string length", metadata)
+        reject(playlist + 4, 8, "playlist header length", playlist)
+        reject(sort_index + 8, 24, "sort index size", sort_index)
+        reject(records[53] + 8, 24, "letter table size", records[53])
+        reject(sort_index + 72, 2, "sort index not a permutation", sort_index)
+        reject(item + 24, 0, "master item out of step with the track list", item)
+        reject(playlist + 16, 0xFFFFFFFF, "out of memory", 0)
+    finally:
+        db.write_bytes(original)
+    print("Verifier diagnostics and record offsets passed")
 
 
 with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
@@ -175,32 +231,65 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     subprocess.run([volume], check=True)
     print("Folder Sync HFS+ and FAT32 volume checks passed")
 
-    subprocess.run(
-        [
-            *compiler,
-            f"-I{extension.parent / 'codec'}",
-            f"-I{flac_src}",
-            f"-iquote{flac_src / 'include'}",
-            f"-I{flac_src / 'libffmpegFLAC'}",
-            f"-I{wav_src}",
-            flac_src / "flac.c",
-            wav_src / "wav.c",
-            extension / "libsync.c",
-            extension / "covers.c",
-            extension / "jpeg/tjpgd.c",
-            extension / "tests/host.c",
-            "-o",
-            exe,
-        ],
-        check=True,
-    )
+    small_batches = root / "host-small-batches"
+    builds = []
+    for target, flags in ((exe, []), (small_batches, ["-DCOVER_BATCH=2"])):
+        builds.append(subprocess.Popen(
+            [
+                *compiler,
+                *flags,
+                f"-I{extension.parent / 'codec'}",
+                f"-I{flac_src}",
+                f"-iquote{flac_src / 'include'}",
+                f"-I{flac_src / 'libffmpegFLAC'}",
+                f"-I{wav_src}",
+                flac_src / "flac.c",
+                wav_src / "wav.c",
+                *sorted((extension / "libsync").rglob("*.c")),
+                *sorted((extension / "artwork").glob("*.c")),
+                extension / "jpeg/tjpgd.c",
+                extension / "tests/host.c",
+                "-o",
+                target,
+            ]
+        ))
+    arena = root / "arena"
+    builds.append(subprocess.Popen(
+        [*compiler, f"-I{extension}", *sorted((extension / "libsync").glob("*.c")),
+         *sorted((extension / "libsync/audio").glob("*.c")), *sorted((extension / "artwork").glob("*.c")),
+         extension / "jpeg/tjpgd.c", extension / "tests/arena.c", "-o", arena]
+    ))
+    for build in builds:
+        assert build.wait() == 0, build.args
+
+    # Every arena from the smallest: long items, short ones and a master without most tracks.
+    for count, items, size in ((67, 67, 180), (67, 67, 100), (300, 40, 1500), (600, 1, 76)):
+        listed = root / "listed"
+        listed.write_bytes(listed_library(count, items, size))
+        subprocess.run([arena, listed, str(items), str(size)], check=True)
+    print("Database writes in the smallest arenas passed")
+
+    original_root = root
+    root = original_root / "reported-mixes"
+    regressions.playlist_tree(root, run, wav)
+    root = original_root / "marker-loss"
+    regressions.lost_marker(root, run, library, wav)
+    full = bool(os.getenv("FOLDER_SYNC_LIMITS"))
+    for scenario in range(8 if full else 1):
+        root = original_root / f"rescan-{scenario}"
+        rescans.cycles(root, run, wav, scenario, 32 if full else 4)
+    if full:
+        root = original_root / "file-limit"
+        regressions.limits(root, run, wav)
+        root = original_root / "playlist-limit"
+        regressions.playlist_limit(root, run, wav)
+    root = original_root
 
     # The pending path fills the 1024-byte buffer without room for the terminator.
     long_root = "x" * (1024 - len("/iPod_Control/iTunes/Play Counts.rfs-pending"))
     result = subprocess.run([exe, long_root], text=True, stdout=subprocess.PIPE)
     assert result.returncode == 1 and "library path too long" in result.stdout, result
 
-    original_root = root
     root = root / "first-sync"
     music = root / "Music"
     music.mkdir(parents=True)
@@ -219,12 +308,13 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     assert any(first[0x58:0x6C])
     ids = [first[pos : pos + 8] for pos in (0x18, 0x24, 0x48)]
     assert len(set(ids)) == 3 and bytes(8) not in ids
-    run("kept=1", "wrote=0", EJECT="1")
+    run("kept=1", "wrote=0")
     assert db.read_bytes() == first
     wav(music / "Second.wav")
     run("kept=1", "added=1", "verified=1", CHECK_IMAGE="1", SIGNED_IMAGE="1")
     assert backup.read_bytes() == first
     assert db.read_bytes()[0x48:0x50] == ids[2]
+    check_verifier(db)
     db.unlink()
     run("wrote=0", fail=True, FAIL_RESTORE="1")
     assert not db.exists() and backup.read_bytes() == first
@@ -248,7 +338,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     lists = root / "Playlists"
     lists.mkdir()
     (lists / "Mix.m3u").write_text("/Music/First.wav\n")
-    run("added=2", "playlists=1", "verified=1", "wrote=1", EJECT="1")
+    run("added=2", "playlists=1", "verified=1", "wrote=1")
     assert not staged.exists() and not backup.exists()
     data = db.read_bytes()
     assert data.count(b"mhyp") == 4
@@ -268,22 +358,11 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     music.mkdir()
     wav(music / "First.wav")
     flac(music / "Desktop.flac")
-    reboot = root / "iPod_Control/Device/RepriseReboot1.req"
-    reboot.parent.mkdir()
-    reboot.write_bytes(b"RBR1")
-    run("reboot=1", EJECT="1")
-    assert db.read_bytes() == library() and reboot.read_bytes() == b"RBR1"
     run("wrote=0", "db_reads=2", "mismatch", fail=True, DB_BAD_READS="2")
     assert db.read_bytes() == library()
     run("added=2", "verified=1", "progress=2/2", "db_reads=2", DB_BAD_READS="1")
-    assert reboot.read_bytes() == b"RBR1"
-    for invalid in (b"", b"RBR", b"RBR2", b"RBR1\n"):
-        reboot.write_bytes(invalid)
-        run("tracks=2", EJECT="1")
-        assert reboot.read_bytes() == invalid
-    reboot.unlink()
-    run("wrote=0", "probes=0", EJECT="1")
-    print("Reboot request and manual sync checks passed")
+    run("wrote=0", "probes=0")
+    print("Database readback retry passed")
     original = db.read_bytes()
     run("wrote=0", "removed=0", fail=True, PARTIAL="1")
     assert db.read_bytes() == original
@@ -329,8 +408,17 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     changes = counts.read_bytes()
     run(fail=True, FAIL_SWAP="1")
     assert counts.read_bytes() == changes and db.read_bytes() == data
+    # A failed read that the firmware reports as "not found" changes nothing.
+    for path in ("Play Counts", "iTunesDB"):
+        run("wrote=0", fail=True, MISSING_OPEN=path)
+        assert "does not confirm" in log.read_text()
+        assert counts.read_bytes() == changes and db.read_bytes() == data
     db.rename(db.with_suffix(".rfs-old"))
     counts.rename(pending)
+    counts.write_bytes(b"other counts")
+    run("Conflicting", "Play", "Counts", fail=True)
+    assert not db.exists() and pending.read_bytes() == changes and counts.read_bytes() == b"other counts"
+    counts.unlink()
     run("moved=1", "verified=1", "tracks=2", "playlists=1")
     assert not counts.exists() and not pending.exists()
     moved = db.read_bytes()
@@ -341,7 +429,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     assert moved.count(b"mhyp") == 4
     run("wrote=0", "skipped=1", "kept=1", FAIL_ENTRY="First.wav")
     assert db.read_bytes() == moved
-    run("wrote=0", "directory", "read", "failed", fail=True, FAIL_ENTRY="Mix.m3u8")
+    run("wrote=0", "playlists=1", "skipped=1", FAIL_ENTRY="Mix.m3u8")
     assert db.read_bytes() == moved
     # Restart after installing the new DB but before deleting the staged counts.
     pending.write_bytes(changes)
@@ -585,9 +673,39 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     run("kept=2", "wrote=0")
     assert "unresolved" not in log.read_text() and db.read_bytes() == data
     (root / "Playlists").rename(root / "hidden")
-    run("wrote=0", fail=True)
-    assert db.read_bytes() == data and "cannot open /Playlists" in log.read_text()
+    run("wrote=0", "playlists=3")
+    assert db.read_bytes() == data and "incomplete /Playlists" in log.read_text()
+    wav(album / "Added.wav")
+    run("added=1", "verified=1", "playlists=3")
+    assert "deferred_playlists=1" in log.read_text()
+    assert [struct.unpack_from("<I", pl, 12)[0] for pl in db.read_bytes().split(b"mhyp")[1:]] == [3, 3, 2, 1] * 2
+    (album / "Added.wav").unlink()
     (root / "hidden").rename(root / "Playlists")
+    before = db.read_bytes()
+    run("removed=0", "playlists=3", "wrote=0", FAIL_ENTRY="Mixes")
+    assert db.read_bytes() == before
+    run("removed=1", "verified=1", "playlists=3")
+    run("wrote=0", "playlists=3")
+    report = log.read_text()
+    run("wrote=0", FAIL_LOG="1")
+    assert log.read_text() == report
+    export = other / "Export.m3u8"
+    path = "Music/1. Reference library/Artist/Disc 1/First.wav"
+    export.write_text(
+        f'{path}\n  "/{path}"\n/Volumes/Classic/{path}\n'
+        + "C:\\Users\\Test\\" + path.replace("/", "\\") + "\n"
+        + "file:///" + path.replace(" ", "%20") + f"\nfile://localhost/{path}\n"
+        + f"https://host/{path}\nfile://host/{path}\n/../../{path}\nFirst.wav\n"
+    )
+    run("verified=1", "playlists=4")
+    assert "unmatched_entries=5" in log.read_text()
+    assert [struct.unpack_from("<I", pl, 12)[0] for pl in db.read_bytes().split(b"mhyp")[1:]] == [2, 2, 1, 6, 3] * 2
+    stamp = export.stat().st_mtime_ns
+    export.write_text(f"/{path}\n")
+    os.utime(export, ns=(stamp, stamp))
+    run("verified=1", "playlists=4")
+    run("wrote=0")
+    export.unlink()
     (lists / "Mix.m3u8").unlink()
     run("playlists=2", "verified=1")
     run("wrote=0", "skipped=1", "kept=2", FAIL_ENTRY="First.wav")
@@ -706,6 +824,53 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     assert "cannot confirm deletion" in log.read_text()
     print("Native CESU-8, strict logs, Windows paths and folder recovery passed")
 
+    root = original_root / "moves"
+    db = root / "iPod_Control/iTunes/iTunesDB"
+    counts = db.with_name("Play Counts")
+    log = SyncLog(root)
+    for name, fault in (
+        ("file", {"FAIL_OPEN": "C/One.wav"}),
+        ("folder", {"FAIL_DIR": "/Music/C"}),
+    ):
+        shutil.rmtree(root, ignore_errors=True)
+        log.parent.mkdir(parents=True)
+        for folder in ("A", "B", "C"):
+            (root / "Music" / folder).mkdir(parents=True)
+        wav(root / "Music/A/One.wav")
+        wav(root / "Music/B/Two.wav", rate=48000)
+        wav(root / "Music/B/Three.wav", channels=1)
+        run("added=3")
+        before = db.read_bytes()
+        (root / "Music/A/One.wav").rename(root / "Music/C/One.wav")
+        (root / "Music/B/Three.wav").unlink()
+        run(f"removed={0 if name == 'folder' else 1}", "added=0", "moved=0", **fault)
+        run("moved=1", "added=0", f"removed={1 if name == 'folder' else 0}")
+        after = db.read_bytes()
+        ids = [struct.unpack_from("<Q", row, 0x70)[0] for row in before.split(b"mhit")[1:]]
+        kept = [struct.unpack_from("<Q", row, 0x70)[0] for row in after.split(b"mhit")[1:]]
+        assert len(kept) == 2 and set(kept) < set(ids), name
+        run("wrote=0", "kept=2")
+
+    # Two songs of one size: the readable one is matched, the unread one waits.
+    shutil.rmtree(root)
+    log.parent.mkdir(parents=True)
+    (root / "Music/A").mkdir(parents=True)
+    wav(root / "Music/A/One.wav")
+    wav(root / "Music/A/Two.wav")
+    run("added=2")
+    ids = {row[0x70:0x78] for row in db.read_bytes().split(b"mhit")[1:]}
+    (root / "Music/A").rename(root / "Music/C")
+    run("moved=1", "added=0", "removed=0", "skipped=1", FAIL_OPEN="C/One.wav")
+    run("moved=1", "added=0", "removed=0")
+    assert {row[0x70:0x78] for row in db.read_bytes().split(b"mhit")[1:]} == ids
+
+    # A readable file that is no media keeps no deleted song.
+    size = (root / "Music/C/One.wav").stat().st_size
+    (root / "Music/C/One.wav").unlink()
+    (root / "Music/C/Broken.wav").write_bytes(b"x" * size)
+    run("removed=1", "added=0", "skipped=1")
+    print("Moves into an unread file or folder keep their history")
+
     root = original_root / "short-names"
     album = root / "Music"
     album.mkdir(parents=True)
@@ -740,6 +905,37 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     entries = [struct.unpack_from("<I", pl, 12)[0] for pl in db.read_bytes().split(b"mhyp")[1:]]
     assert entries.count(22000) == 2
     print("Legacy M3U, large streamed playlists and item limit retention passed")
+
+    root = original_root / "tag-readers"
+    album = root / "Music"
+    album.mkdir(parents=True)
+    db = root / "iPod_Control/iTunes/iTunesDB"
+    frames = (b"\xff\xfb\x90\0" + bytes(413)) * 4
+    for version, genre in ((2, b"(17)"), (3, b"(17)Alt Rock"), (4, b"17")):
+        data = b"\0" + genre
+        if version == 2:
+            tag = b"TCO" + len(data).to_bytes(3, "big") + data
+        elif version == 3:
+            tag = b"TCON" + struct.pack(">IH", len(data), 0) + data
+        else:
+            tag = b"TCON" + struct.pack(">IHI", len(data) + 4, 1, len(data)) + data
+        header = b"ID3" + bytes([version, 0, 0, 0, 0, 0, len(tag)])
+        (album / f"ID3v2.{version}.mp3").write_bytes(header + tag + frames)
+    bad_info = album / "Bad INFO.wav"
+    wav(bad_info)
+    audio = bytearray(bad_info.read_bytes())
+    audio += b"LIST" + struct.pack("<I", 12) + b"INFOINAM" + struct.pack("<I", 0xFFFFFFFF)
+    struct.pack_into("<I", audio, 4, len(audio) - 8)
+    bad_info.write_bytes(audio)
+    run("added=4", "verified=1")
+    genres = []
+    for row in db.read_bytes().split(b"mhit")[1:]:
+        for entry in row.split(b"mhod")[1:]:
+            if struct.unpack_from("<I", entry, 8)[0] == 5:
+                length = struct.unpack_from("<I", entry, 24)[0]
+                genres.append(entry[36 : 36 + length].decode("utf-16le"))
+    assert sorted(genres) == ["17", "Alt Rock", "Rock"], genres
+    print("ID3v2 genre variants and oversized WAV INFO fields passed")
 
     root = original_root / "audio-headers"
     album = root / "Music"
@@ -791,7 +987,21 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     run("kept=4", "added=1", "skipped=7", "verified=1")
     assert ":Music:Lossless 24.M4A".encode("utf-16le") in db.read_bytes()
     run("kept=5", "skipped=7", "wrote=0")
+    asc = bytes.fromhex("f94844222cc04c00ae400084e0020000466cb000")
+    config = bytes((5, len(asc))) + asc
+    decoder = bytes((4, 13 + len(config), 0x40)) + bytes(12) + config
+    usac = box(b"mp4a", bytes(28) + box(b"esds", bytes(4) + decoder))
+    (album / "USAC.m4b").write_bytes(box(b"moov", sample_table([usac]) + timing))
+    run("kept=5", "skipped=8", "wrote=0")
+    assert "xHE-AAC (USAC)" in log.read_text()
     print("MP3 search boundaries, AAC descriptors, timing and 16/24-bit ALAC passed")
+
+    root = original_root / "gapless"
+    gapless.headers(root, run)
+    root = original_root / "gapless-moves"
+    gapless.moves(root, run, library)
+    root = original_root / "gapless-upgrade"
+    gapless.upgrade(root, run, library, jpeg, tagged_mp3(red_png(8)))
 
     root = original_root / "staging"
     db = root / "iPod_Control/iTunes/iTunesDB"
@@ -842,7 +1052,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
         if count == 4000:
             run("wrote=0", SIGN="1")
             desktop = db.read_bytes()
-        run("wrote=0", f"tracks={count}", EJECT="1", MB="3")
+        run("wrote=0", f"tracks={count}", MB="3")
         assert db.read_bytes() == desktop
         folder = root / "Music/One"
         folder.mkdir(parents=True)
@@ -985,6 +1195,12 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     (mix / "First.wav").unlink()
     run("tracks=3", "removed=1", "playlists=1")
     assert "tracks=2/2" in log.read_text()
+    (mix / "Explicit.m3u").write_text("WrongAlbum.wav\n")
+    run("playlists=1", "verified=1")
+    assert "using folder songs" in log.read_text()
+    assert "Explicit".encode("utf-16le") not in db.read_bytes()
+    assert [struct.unpack_from("<I", pl, 12)[0] for pl in db.read_bytes().split(b"mhyp")[1:]] == [3, 2] * 2
+    run("wrote=0")
     (mix / "Explicit.m3u").write_text("Third.wav\n")
     run("playlists=1", "verified=1")
     assert db.read_bytes().count("Explicit".encode("utf-16le")) == 2
@@ -1001,6 +1217,78 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     run("skipped=1", "wrote=0", fail=True)
     assert db.read_bytes() == saved and "no readable songs" in log.read_text()
     print("Folder playlists, moves, removals and unreadable replacement guard passed")
+
+    root = original_root / "root-playlists"
+    lists = root / "Playlists"
+    mix = lists / "Travel/Chill Rap"
+    mix.mkdir(parents=True)
+    log = SyncLog(root)
+    log.parent.mkdir()
+    db = root / "iPod_Control/iTunes/iTunesDB"
+    for song in ("Zen.wav", "Alpha.wav"):
+        wav(mix / song)
+    run("added=2", "playlists=1", "verified=1")
+    assert "folder playlist /Playlists/Travel/Chill Rap tracks=2/2" in log.read_text()
+    saved = db.read_bytes()
+    ids = [row[12:16] + row[108:116] for row in saved.split(b"mhit")[1:]]
+    run("kept=2", "playlists=1", "wrote=0")
+    assert db.read_bytes() == saved
+    (root / "Music").mkdir()
+    lists.rename(root / "Music/Playlists")
+    run("tracks=2", "moved=2", "playlists=1", "verified=1")
+    run("wrote=0", "playlists=1")
+    (root / "Music/Playlists").rename(lists)
+    run("tracks=2", "moved=2", "playlists=1", "verified=1")
+    assert [row[12:16] + row[108:116] for row in db.read_bytes().split(b"mhit")[1:]] == ids
+    wav(root / "Music/Outside.wav")
+    run("added=1", "kept=2", "removed=0", "playlists=1", "verified=1", FAIL_DIR="/Chill Rap")
+    run("tracks=3", "playlists=1")
+    lists.rename(root / "hidden")
+    wav(root / "Music/Another.wav")
+    run("tracks=4", "removed=0", "playlists=1", "verified=1")
+    (root / "hidden").rename(lists)
+    (mix / "Explicit.m3u8").write_text("Playlists/Travel/Chill Rap/Zen.wav\n")
+    run("playlists=1", "verified=1")
+    assert db.read_bytes().count("Explicit".encode("utf-16le")) == 2
+    assert [struct.unpack_from("<I", pl, 12)[0] for pl in db.read_bytes().split(b"mhyp")[1:]] == [4, 1] * 2
+    (mix / "Explicit.m3u8").unlink()
+    (mix / "Empty.m3u").write_text("Missing.wav\n")
+    wav(lists / "Loose.wav")
+    wav(mix.parent / "Parent.wav")
+    run("tracks=6", "playlists=2", "verified=1")
+    assert "using folder songs" in log.read_text()
+    assert [struct.unpack_from("<I", pl, 12)[0] for pl in db.read_bytes().split(b"mhyp")[1:]] == [6, 1, 2] * 2
+    saved = db.read_bytes()
+    (root / "Music").rename(root / "offline")
+    run("wrote=0", fail=True)
+    (root / "Music").mkdir()
+    run("wrote=0", fail=True)
+    assert db.read_bytes() == saved
+    print("Root playlists, cross-root moves and incomplete scans passed")
+
+    root = original_root / "moved-list"
+    (root / "Music").mkdir(parents=True)
+    (root / "Reprise").mkdir()
+    wav(root / "Music/Music.wav")
+    lists = root / "Playlists/Mixes"
+    lists.mkdir(parents=True)
+    (lists / "Moved.m3u").write_text("../../Music/Music.wav\n")
+    run("added=1", "playlists=1", "verified=1")
+    (root / "Music/Playlists").mkdir()
+    (root / "Playlists").rename(root / "Music/Playlists/Extra")
+    run("playlists=1", "wrote=0", FAIL_OPEN="Moved.m3u")
+    run("playlists=1", "verified=1")
+    assert "moved playlist" in SyncLog(root).read_text()
+    run("playlists=1", "wrote=0")
+
+    lists.mkdir(parents=True)
+    (lists / "Other.m3u").write_text("/Music/Music.wav\n/Music/Second.wav\n")
+    wav(root / "Music/Second.wav")
+    run("playlists=2", "verified=1")
+    (root / "Playlists").rename(root / "Music/Playlists/New")
+    (root / "Music/Playlists/New/Mixes/Other.m3u").write_text("/Music/Second.wav\n/Music/Music.wav\n")
+    run("playlists=3", "verified=1")
+    run("playlists=3", "wrote=0")
 
     root = original_root / "artwork-mix"
     mix = root / "Music/Mixed"
@@ -1056,7 +1344,129 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     assert index.read_bytes() == invalid
     print("Mixed embedded covers, legacy migration and partial Classic indexes passed")
 
+    # Two covers fit a batch: one sync writes all six and tries the damaged one once.
+    root = original_root / "artwork-batches"
+    db = root / "iPod_Control/iTunes/iTunesDB"
+    index = root / "iPod_Control/Artwork/ArtworkDB"
+    for i in range(7):
+        folder = root / f"Music/{i}"
+        folder.mkdir(parents=True)
+        wav(folder / "Track.wav")
+        (folder / "cover.jpg").write_bytes(b"damaged" if i == 2 else jpeg)
+    normal, exe = exe, small_batches
+    run("added=7", "artwork=7/7", "verified=1")
+    ids = cover_ids()
+    assert ids.count(0) == 1 and len(set(ids)) == 7
+    assert index.read_bytes().count(b"mhii") == 6
+    assert len(list(index.parent.glob("F1060_*.ithmb"))) == 3
+    run("wrote=0", "artwork=0/0")
+    exe = normal
+    run("wrote=0", "artwork=0/0")
+    (root / "Music/7").mkdir()
+    wav(root / "Music/7/Track.wav")
+    (root / "Music/7/cover.jpg").write_bytes(jpeg)
+    before = index.read_bytes()
+    run("added=1", "artwork=0/1", "verified=1", MISSING_OPEN="ArtworkDB")
+    assert index.read_bytes() == before
+    run("wrote=1", "artwork=1/1")
+    assert cover_ids().count(0) == 1
+    print("Artwork in batches passed")
+
+    # A computer takes the disk at any point. The old library stays, or the new
+    # one goes in with the covers so far, and the next sync does the rest.
+    base = original_root / "stop"
+    for i in range(6):
+        folder = base / f"Music/{i}"
+        folder.mkdir(parents=True)
+        wav(folder / "Track.wav")
+        (folder / "cover.jpg").write_bytes(jpeg)
+        if i == 1:
+            root = base
+            run("added=2", "artwork=2/2", "verified=1")
+    (base / "Music/0/Track.wav").rename(base / "Music/0/Moved.wav")
+    before = (base / "iPod_Control/iTunes/iTunesDB").read_bytes()
+    ended = partial = at = 0
+    while True:
+        at += 1
+        root = original_root / "stopped"
+        shutil.copytree(base, root)
+        db = root / "iPod_Control/iTunes/iTunesDB"
+        result = subprocess.run([exe, root], env={**os.environ, "STOP_AT": str(at)},
+                                text=True, stdout=subprocess.PIPE)
+        stopped = "Stopped," in result.stdout
+        incomplete = "Artwork continues" in result.stdout
+        assert result.returncode == int(stopped), result.stdout
+        assert (db.read_bytes() == before) == stopped, (at, result.stdout)
+        assert not list(root.rglob("*.rfs-new")), at
+        if stopped or incomplete:
+            assert not (stopped and partial), "stopped after artwork began"
+            ended += stopped
+            partial += incomplete
+            run("tracks=6", "removed=0", "verified=1")
+        run("tracks=6", "wrote=0", "artwork=0/0")
+        ids = cover_ids()
+        assert all(ids) and len(set(ids)) == 6, (at, ids)
+        shutil.rmtree(root)
+        if not (stopped or incomplete):
+            break
+    assert ended > 10 and partial == 5, (ended, partial)
+    print(f"Stops at {at - 1} points passed")
+
+    root = original_root / "artwork-shards"
+    mix = root / "Music/Batch"
+    mix.mkdir(parents=True)
+    art = root / "iPod_Control/Artwork"
+    index = art / "ArtworkDB"
+    db = root / "iPod_Control/iTunes/iTunesDB"
+    # Same size and tags, distinct pictures. Host shards hold 24 covers.
+    for i in range(49):
+        image = jpeg[:2] + segment(0xFFFE, struct.pack(">I", i)) + jpeg[2:]
+        (mix / f"{i:02}.mp3").write_bytes(tagged_mp3(image))
+    run("added=49", "artwork=49/49", "art_reads=3", "verified=1")
+    assert len(set(cover_ids())) == 49 and 0 not in cover_ids()
+    assert index.read_bytes().count(b"mhii") == 49
+    assert sorted(p.stat().st_size // 204800 for p in art.glob("F1060_*.ithmb")) == [1, 24, 24]
+    data = db.read_bytes()
+    index_bytes = index.read_bytes()
+    backup = index.with_suffix(".rfs-old")
+    index.replace(backup)
+    run("wrote=0", "artwork=0/0")
+    assert db.read_bytes() == data and index.read_bytes() == index_bytes
+    index.rename(backup)
+    backup.write_bytes(b"partial")
+    run("wrote=0", "backup", "invalid")
+    assert not index.exists() and db.read_bytes() == data
+    backup.write_bytes(index_bytes)
+    mix = mix.rename(mix.with_name("Moved"))
+    run("moved=49", "removed=0", "added=0", "verified=1")
+    assert [row[12:16] + row[108:116] for row in data.split(b"mhit")[1:]] == [
+        row[12:16] + row[108:116] for row in db.read_bytes().split(b"mhit")[1:]
+    ]
+    run("wrote=0")
+    broken = root / "Music/Broken"
+    broken.mkdir()
+    (broken / "cover.jpg").write_bytes(jpeg)
+    (broken / "A.mp3").write_bytes(tagged_mp3(b"\xff\xd8" + bytes(50)))
+    run("added=1", "verified=1", "artwork=1/1")
+    assert cover_ids()[-1] and index.read_bytes().count(b"mhii") == 99
+    run("wrote=0")
+    retry = root / "Music/More"
+    retry.mkdir()
+    for i in range(25):
+        (retry / f"{i:02}.mp3").write_bytes((mix / f"{i:02}.mp3").read_bytes())
+    run("added=25", "verified=1", "install", "failed", ART_SECOND_FAIL="1")
+    assert cover_ids().count(0) == 1
+    run("added=0", "verified=1", "artwork=1/1")
+    assert 0 not in cover_ids()
+    run("wrote=0")
+    print("Multiple artwork shards, recovery, folder fallback and unique moves passed")
+
+
     root = original_root
+    if full:
+        root = original_root / "reported-counts"
+        regressions.production_counts(root, run, library, wav, episode)
+        root = original_root
     if os.getenv("FOLDER_SYNC_STRESS"):
         count = int(os.environ["FOLDER_SYNC_STRESS"])
         root = root / "stress"

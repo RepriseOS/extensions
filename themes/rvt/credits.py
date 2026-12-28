@@ -14,7 +14,7 @@ copyright holders and licence, and each outside work the package contains:
     notice_file = "NOTES"      # or the same from a file; not both
 
     [[part]]                   # in the order the Notice lists them
-    name = "Example Filter"    # required: the label on both pages
+    name = "Example Filter"    # required: the part's label
     by = "Upstream Author"     # optional: who made it
     source = "github.com/example/filters, src/filter.c"
     used_for = "the filter"
@@ -38,10 +38,11 @@ the notice's further paragraphs follow it.
 
 The Licence page starts with the package licence, followed by the other
 licence texts from smallest to largest. Each section shows the text's title,
-the names and copyright lines it covers, then the rest of the text. A rule
-comes between sections in one part. A text without a title gets the short
-names of its parts' licences. A part may share the package's text or another
-part's, by SHARES.
+the names and copyright lines it covers, then the rest of the text. A part
+without a copyright value on the package's text is credited on the Notice page
+only. A rule comes between sections in one part. A text without a title gets
+the short names of its parts' licences. A part may share the package's text or
+another part's, by SHARES.
 The page has at most PARTS parts of at most PART_BYTES each, the last with
 its line end, separated by a form feed; the reader cuts the page there.
 
@@ -125,6 +126,7 @@ BUNDLED = {
     "BSD-3-Clause": "bsd-3-clause",
     "0BSD": "0bsd",
     "Zlib": "zlib",
+    "OFL-1.1": "ofl-1.1",
     "CC-BY-3.0": "cc-by-3.0",
     "CC-BY-4.0": "cc-by-4.0",
     "CC-BY-SA-4.0": "cc-by-sa-4.0",
@@ -141,6 +143,7 @@ TITLED = {
     "apache-2.0",
     "mpl-2.0",
     "zlib",
+    "ofl-1.1",
     "cc-by-4.0",
     "cc-by-sa-4.0",
 }
@@ -157,6 +160,7 @@ TEXT_NAMES = {
     "bsd-3-clause": 'BSD 3-Clause "New" or "Revised" License',
     "0bsd": "BSD Zero Clause License",
     "zlib": "zlib License",
+    "ofl-1.1": "SIL Open Font License 1.1",
     "cc-by-3.0": "Creative Commons Attribution 3.0 Unported",
     "cc-by-4.0": "Creative Commons Attribution 4.0 International",
     "cc-by-sa-4.0": "Creative Commons Attribution Share Alike 4.0 International",
@@ -1093,9 +1097,15 @@ def _slug(name):
 
 
 def sections(credits, name):
-    """The Licence page's sections in page order."""
+    """The Licence page's sections in page order. A part without a copyright
+    value on the package's text has no entry: its name would stand alone above
+    the text's own copyright line."""
     found = {}
-    entries = [(name, credits.package)] + [(p.name, p) for p in credits.parts]
+    entries = [(name, credits.package)] + [
+        (p.name, p)
+        for p in credits.parts
+        if p.copyright or p.text != credits.package.text
+    ]
     for label, entry in entries:
         found.setdefault(entry.text, Section(entry)).add(label, entry)
     for text, brought in BROUGHT.items():

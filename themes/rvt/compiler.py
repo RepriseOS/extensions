@@ -10,7 +10,8 @@ Everything is checked and built in memory, the result is read back through the
 inspector, and only then are <id>.rvt and report.json written.
 
 credits.toml gives the theme's licence id for the header, the Notice page as
-the file's notice and the Licence page as its licence text (credits.py).
+the file's notice and the Licence page as its licence text (credits.py). The
+[fonts] files of theme.toml follow as they are (fonts.py).
 """
 
 import json
@@ -20,7 +21,19 @@ import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from rvt import assets, bitmaps, credits, derive, inspector, lz, rvtfile, style, theme
+from rvt import (
+    assets,
+    bitmaps,
+    credits,
+    derive,
+    fonts,
+    glass,
+    inspector,
+    lz,
+    rvtfile,
+    style,
+    theme,
+)
 from rvt.catalog import Catalog, Entry
 from rvt.derive import Rule
 from rvt.errors import fail
@@ -96,17 +109,21 @@ def find_sources(folder: Path, appearance: str, catalog: Catalog) -> dict:
 
 
 def pixel_payload(
-    info: Entry, path: Path, where: str, tint: bool, icon: str
+    info: Entry, path: Path, where: str, coverage: str | None, icon: str
 ) -> tuple[bytes, int | None]:
     """The native payload of a PNG replacement, and the number of distinct
     colours (coverage levels for tinted art) when it exceeded the palette and
-    was reduced. Tinted art is stored in `icon`, the placeholder the iPod
-    rewrites."""
-    kind = bitmaps.tint_kind(info["format"]) if tint else None
+    was reduced. `coverage` is that of tinted art, None for other art. Tinted
+    art is stored in `icon`, the placeholder the iPod rewrites. Art that keeps
+    its shading is stored in its greys."""
+    shaded = coverage == "shading"
+    kind = bitmaps.tint_kind(info["format"]) if coverage and not shaded else None
     capacity = info["palette_colors"]
     reduced = None
     try:
         width, height, rgba = bitmaps.read_png(path.read_bytes())
+        if shaded and not bitmaps.gray(rgba):
+            raise ValueError("art that keeps its shading must be grey")
         if kind == "mask":
             rgba = bitmaps.gray_pixels(bitmaps.coverage(rgba))
         elif kind:
@@ -154,6 +171,8 @@ class Plan:
             theme.resolve_style(appearance, table)
         )
         self.warnings += warnings
+        self.glass = glass.resolve(appearance, table.get("glass"))
+        self.report["glass"] = self.glass or {}
         self.tinted, self.tinted_bitmaps, warnings = theme.resolve_tints(
             table, appearance, catalog
         )
@@ -167,7 +186,11 @@ class Plan:
             where = self.origin[index]
             if source == "png":
                 payload, reduced = pixel_payload(
-                    info, path, where, index in self.tinted, self.colors["icon_tint"]
+                    info,
+                    path,
+                    where,
+                    self.tinted.get(index, (None, None))[1],
+                    self.colors["icon_tint"],
                 )
                 if reduced is not None:
                     self.reduced.append(
@@ -223,19 +246,26 @@ class Plan:
 
     def check_tints(self) -> None:
         """A tint needs stock art or a PNG, never a derivation; darkness
-        coverage needs the stock art."""
+        coverage needs the stock art, shading a PNG."""
         for index, (_, coverage) in self.tinted.items():
-            record = self.records.get(index)
+            name, record = self.name(index), self.records.get(index)
+            at = f"{self.appearance}.tint.{name}"
+            if coverage == "shading":
+                kind = bitmaps.tint_kind(self.catalog.assets[index]["format"])
+                if kind == "mask":
+                    fail(at, f"{name} is a mask, which has no shading")
+                if record is None:
+                    png = f"{self.appearance}/{APPLE}/{name}.png"
+                    fail(at, f"keep_shading needs {png}")
             if record is None:
                 continue
-            at = f"{self.appearance}.tint.{self.name(index)}"
             if record.kind != "pixels":
                 fail(
                     at,
                     f"{self.name(index)} is derived by {self.origin[index]}; "
                     "a tint cannot be combined with a derivation",
                 )
-            if coverage != "alpha":
+            if coverage not in ("alpha", "shading"):
                 fail(
                     f"{at}.coverage",
                     f"coverage needs stock art; remove {self.origin[index]}",
@@ -355,6 +385,42 @@ def texts(folder: Path, document: dict) -> tuple[str, bytes, bytes]:
     return spdx, notice, licence
 
 
+def font_files(folder: Path, document: dict) -> tuple[dict, dict, list, list]:
+    """The [fonts] files as FONTS name -> bytes, their report, and the
+    warnings and notes about them: a font without all of Basic Latin warns,
+    other gaps of Apple's languages are notes, as they draw in Helvetica."""
+    table = document.get(theme.FONTS, {})
+    data, report, warnings, notes = {}, {}, [], []
+    for key in rvtfile.FONTS:
+        if key not in table:
+            continue
+        where = f"{theme.FONTS}.{key}"
+        data[key] = (folder / table[key]).read_bytes()
+        info = fonts.check(data[key], where)
+        report[key] = {"file": table[key], **info}
+        for script, count in info["missing"].items():
+            line = f"{where}: lacks {count} {script} characters; they draw in Helvetica"
+            (warnings if script == fonts.BASIC_LATIN else notes).append(line)
+        if info["variable"]:
+            notes.append(
+                f"{where}: a variable font; the iPod draws its default weight,"
+                " see Preparing a font in docs/authoring.md"
+            )
+        if info["fixed_width"] and len(set(info["fixed_width"])) == 2:
+            widest, usual = info["fixed_width"]
+            warnings.append(
+                f"{where}: a fixed-width font; the iPod spaces every letter by"
+                f" {widest:,} units, its widest, and most are {usual:,} wide;"
+                " subset it with pyftsubset --recalc-bounds"
+            )
+        if info["hdmx"]:
+            notes.append(
+                f"{where}: its hdmx table keeps {info['hdmx']:,} bytes of memory"
+                " while the font is open; the iPod does not use it"
+            )
+    return data, report, warnings, notes
+
+
 def compile_theme(
     catalog: Catalog,
     folder: Path,
@@ -382,8 +448,13 @@ def compile_theme(
         if appearance in document
     }
     for appearance, plan in plans.items():
-        if reserved and (plan.flags or plan.tinted or plan.tinted_bitmaps):
-            fail(appearance, "the built-in theme carries art only: no flags, no tints")
+        if reserved and (
+            plan.flags or plan.tinted or plan.tinted_bitmaps or plan.glass
+        ):
+            fail(
+                appearance,
+                "the built-in theme carries art only: no flags, no tints, no glass",
+            )
         others = [p for a, p in plans.items() if a != appearance]
         plan.resolve_from_other(others[0] if others else None)
     for plan in plans.values():
@@ -400,6 +471,7 @@ def compile_theme(
     }
     report = {"id": document["id"], "name": document["name"], **metadata}
     report["appearances"] = {a: plan.report for a, plan in plans.items()}
+    font_data, report["fonts"], font_warnings, font_notes = font_files(folder, document)
     data = rvtfile.encode_file(
         catalog.fingerprint,
         document["id"],
@@ -408,13 +480,16 @@ def compile_theme(
         metadata,
         license_text,
         notice,
+        font_data,
+        document.get(theme.FONTS, {}).get(theme.FAMILY),
+        {a: glass.encode(plan.glass) for a, plan in plans.items() if plan.glass},
     )
     build = Build(
         data,
         report,
         inspector.inspect(data, catalog, assets.known_names(extensions)),
-        [w for plan in plans.values() for w in plan.warnings],
-        [n for plan in plans.values() for n in plan.notes],
+        [w for plan in plans.values() for w in plan.warnings] + font_warnings,
+        [n for plan in plans.values() for n in plan.notes] + font_notes,
         {a: plan.resolved for a, plan in plans.items()},
     )
     if strict and build.warnings:

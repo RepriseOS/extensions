@@ -18,10 +18,15 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/rvx-sdk
+      - uses: ./.github/actions/eapp-sdk
+      - name: Check firmware names
+        run: python3 "$SDK/names.py" --header "$SDK/osos-2.0.5.h" --allow names.allow extensions themes tools
+      - name: Check copies of the Arcade engine
+        run: extensions/homebrew/arcade/update.sh --check
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: manz/x17
-          ref: a0a01fa4c9cb46eb2deee7ea82c097997bfb81a1
+          ref: baac4045f1fe96008e571ff4ed568b752f13ef12
           path: .x17
           persist-credentials: false
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2

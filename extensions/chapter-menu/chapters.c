@@ -72,8 +72,7 @@ static int start_of(const void *item, uint32_t index, uint32_t *ms)
         return 0;
     typedef uint32_t (*getter)(const void *);
     *ms = MediaItem_GetChapterStartMs(media(item), index);
-    return *ms <
-           RV_FIELD(RV_FIELD(item, 0, void *), MediaItem_duration_method, getter)(item);
+    return *ms < RV_METHOD(item, MediaItem_duration_method, getter)(item);
 }
 
 uint32_t chapters_current(const void *item)

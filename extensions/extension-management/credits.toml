@@ -1,0 +1,13 @@
+[package]
+copyright = ["RepriseOS contributors"]
+contributors = ["paviro (Maintainer)"]
+notice = "The number of extensions in Settings > About is based on RevisionOS by 0xAu (github.com/aurelian-th/ipod-things, source/firmware/core/core/ui/about.c at e2ced6c)."
+
+[[part]]
+name = "Cupertino Icons"
+by = "Vladimir Kharlampidi"
+source = "github.com/flutter/packages, CupertinoIcons.ttf"
+used_for = "the icons of Extensions"
+license = "MIT"
+copyright = ["2016 Vladimir Kharlampidi"]
+license_file = "assets/LICENSE.cupertino-icons"
