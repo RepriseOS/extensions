@@ -35,7 +35,9 @@ For publication, configure a dedicated Ed25519 PEM key pair in Actions. Set secr
 
 For local history checks use OpenSSL 3 and set `SDK_V4` and `SDK_API1` to the `rvx-sdk` directories from `v0.5.1` and `sdk/v1.82.0` respectively.
 
-For the extensions in this repo, a tag such as `balance/v0.1.0` builds and publishes the matching package. To preview the listings locally with the SDK and ARM compiler available:
+For the extensions in this repo, a tag such as `balance/v0.1.0` builds and publishes the matching package. For a beta, run **Build extensions** on main with an unused `beta_tag` matching the manifest, for example `homebrew/v0.4.1`. The workflow creates the tag and marks the release as a prerelease. Promote the same release on GitHub to make it eligible for Stable. Keep its asset unchanged.
+
+To preview the listings locally with the SDK and ARM compiler available:
 
 ```sh
 make -j8 PYTHON=python3.11 CROSS_COMPILE="$PWD/../osos-lab/toolchains/rockbox-arm/bin/arm-elf-eabi-"

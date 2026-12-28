@@ -107,7 +107,8 @@ def assemble(listing, records, rules):
         record.pop("policy", None)
         if rule:
             record["policy"] = rule
-            record["channel"] = rule.get("channel", record["channel"])
+            if not record["prerelease"] or rule.get("channel") == "nightly":
+                record["channel"] = rule.get("channel", record["channel"])
         result["releases"].append(record)
     return result
 

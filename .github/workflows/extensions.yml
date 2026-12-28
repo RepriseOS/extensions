@@ -6,6 +6,11 @@ on:
     branches: [main]
     tags: ['*/v*']
   workflow_dispatch:
+    inputs:
+      beta_tag:
+        description: 'Publish a prerelease from main (e.g. homebrew/v0.4.1). Leave blank to test only.'
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -76,13 +81,15 @@ jobs:
           python3 -m unittest discover -s tests
           python3 -m unittest discover -s themes/tests
       - name: Select tagged package
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || inputs.beta_tag != ''
+        env:
+          RELEASE_TAG: ${{ inputs.beta_tag || github.ref_name }}
         shell: bash
         run: |
           python3 - <<'PY'
           import os, shutil, tomllib
           from pathlib import Path
-          tag = os.environ["GITHUB_REF_NAME"]
+          tag = os.environ["RELEASE_TAG"]
           for path in Path("extensions").glob("*/manifest.toml"):
               doc = tomllib.loads(path.read_text())
               if tag == f"{doc['id']}/v{doc['version']}":
@@ -92,7 +99,7 @@ jobs:
           else:
               raise SystemExit(f"No extension matches {tag}")
           PY
-      - if: github.ref_type == 'tag'
+      - if: github.ref_type == 'tag' || inputs.beta_tag != ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release
@@ -100,7 +107,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: github.ref_type == 'tag' && github.event_name == 'push'
+    if: (github.ref_type == 'tag' && github.event_name == 'push') || (github.ref == 'refs/heads/main' && inputs.beta_tag != '')
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -115,8 +122,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.beta_tag || github.ref_name }}
+          BETA: ${{ inputs.beta_tag != '' }}
         run: |
+          if [[ "$BETA" == true ]]; then
+            refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG")
+            if jq -e --arg tag "refs/tags/$TAG" 'any(.[]; .ref == $tag)' <<< "$refs" >/dev/null; then
+              echo "::error::Choose an unused tag for the beta release"
+              exit 1
+            fi
+            gh release create "$TAG" release/*.rvx --target "$GITHUB_SHA" --prerelease --title "$TAG" --notes ""
+            exit 0
+          fi
           if ! gh release view "$TAG" > /dev/null 2>&1; then
             gh release create "$TAG" --verify-tag --draft --title "$TAG" --notes ""
           fi

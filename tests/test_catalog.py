@@ -63,6 +63,13 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(catalog.generate(sources, self.out, self.preview), [])
         self.assertNotIn("deprecated", self.entries()["balance"])
 
+    def test_v1_waits_until_replacement_is_available_on_stable(self):
+        sources = {"balance": self.sources["balance"]}
+        rules = {"balance": {"deprecated": "Renamed.", "replacement": "preview"}}
+        self.assertEqual(catalog.generate(sources, self.out, self.preview, rules), [])
+        self.assertNotIn("deprecated", self.entries()["balance"])
+        self.assertNotIn("replacement", self.entries()["balance"])
+
     def test_preview_packages_and_referenced_images(self):
         self.assertEqual(catalog.generate(self.sources, self.out, self.preview), [])
         entries = self.entries()
