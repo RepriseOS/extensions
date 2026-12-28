@@ -32,6 +32,28 @@ void store_scores_changed(void);
 void store_running(int on);
 extern const struct arcade_store cart_store;
 
+/* window.c: the arena's block at the same address in every start. Returns the
+ * block itself when it cannot be mapped. */
+void *window_open(void *block, uint32_t bytes);
+int window_is_open(void);
+/* Maps the window again when it is gone, as after a wake from deep sleep. The
+ * iPod does not go to sleep by itself while a game is open. */
+void window_keep(void);
+void window_close(void);
+/* The first bytes of the window to a file or from it, 1 when all went. */
+int window_write(struct eapp_file *file, uint32_t bytes);
+int window_read(struct eapp_file *file, uint32_t bytes);
+
+/* resume.c: the game as Quit left it, in the package's data folder. */
+enum resumed {
+    RESUME_NONE,
+    RESUME_READY,
+    RESUME_SPOILT, /* the arena is overwritten: load the cart again */
+};
+void resume_write(void);
+/* Reads it over the loaded cart and deletes the file. */
+enum resumed resume_read(const struct arcade_host *host);
+
 /* beat.c: the music's beat. Around a pause call beat_go_on, so its time is
  * not taken for music. */
 void beat_start(void);
@@ -48,6 +70,9 @@ void music_tick(void);
 void music_hold(int hold);
 /* Stops what the cart plays and drops its list. */
 void music_end(void);
+/* A number for the library's list of songs, 0 while the cart has not used it;
+ * `used` says that it has. The count and some songs across the list make it. */
+uint32_t music_library(int used);
 /* Another number for another track. */
 uint32_t music_track_key(void);
 /* The persistent id of the playing track, 0 for none. */

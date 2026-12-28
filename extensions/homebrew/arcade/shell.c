@@ -18,6 +18,7 @@
 #define ARENA_BYTES (512 * 1024 - 8)
 #define STACK_BYTES (64 * 1024)
 #define CEILING 2000000 /* units after which the engine stops a call as hung */
+#define PIECE_BYTES 4096
 #define SOUND_RATE 22050
 #define SOUND_RING 4096
 /* Frames kept ahead of the voice, 139 ms: the host takes longer steps while
@@ -51,6 +52,7 @@ int leaving;
 static int refused; /* dialogs asked for since then */
 
 static struct eapp_file *cart;
+static uint8_t *piece; /* PIECE_BYTES */
 static struct eapp_sound_stream *stream;
 static int32_t banner_until; /* when the banner goes; `banner` says if one is up */
 static int banner = -1;
@@ -79,6 +81,7 @@ static void note_press(uint32_t button)
 
 static void on_input(const struct eapp_input_event *event)
 {
+    window_keep();
     touched_ms = eapp_ticks_ms();
     if (last_event - first_event < EVENTS)
         events[last_event++ % EVENTS] = *event;
@@ -266,12 +269,21 @@ static void on_click(void *ctx, int beep)
 
 /* ---- the engine's host ---------------------------------------------------- */
 
+/* Through a block of the heap, as in store.c. */
 static uint32_t cart_next(void *ctx, void *buffer, uint32_t bytes)
 {
     (void)ctx;
     if (buffer) {
-        int got = eapp_file_read(cart, buffer, bytes);
-        return got < 0 ? 0 : (uint32_t)got;
+        uint32_t done = 0;
+        while (done < bytes) {
+            uint32_t most = bytes - done < PIECE_BYTES ? bytes - done : PIECE_BYTES;
+            int got = eapp_file_read(cart, piece, most);
+            if (got <= 0)
+                break;
+            memcpy((uint8_t *)buffer + done, piece, (size_t)got);
+            done += (uint32_t)got;
+        }
+        return done;
     }
     uint32_t at = eapp_file_position(cart), left = eapp_file_size(cart) - at;
     if (bytes > left)
@@ -517,6 +529,15 @@ static void show_error(void)
     show_text(text);
 }
 
+/* Asks over the kept game; Menu goes on with it. */
+static int starts_over(void)
+{
+    int over = arcade_confirm(vm, word(WORD_CONTINUE_QUESTION), word(WORD_START_OVER),
+                              word(WORD_CONTINUE), 1);
+    dialog_shown = 0;
+    return over;
+}
+
 static enum outcome run_cart(void *arena)
 {
     enum outcome next = FAILED;
@@ -533,17 +554,37 @@ static enum outcome run_cart(void *arena)
     }
     banner = -1;
     dialog_open = dialog_shown = 0;
+    enum resumed resumed = resume_read(&host);
+    if (resumed == RESUME_SPOILT) {
+        vm = NULL;
+        return leaving ? QUIT : RESTART;
+    }
+    arcade_set_ceiling(vm, CEILING);
+    if (resumed == RESUME_READY) {
+        int over = starts_over();
+        if (leaving)
+            resume_write();
+        if (over || leaving) {
+            vm = NULL;
+            return leaving ? QUIT : RESTART;
+        }
+    }
     store_load();
     beat_start();
-    arcade_set_ceiling(vm, CEILING);
     forget_input();
-    if (arcade_start(vm))
+    if (resumed == RESUME_READY) {
+        cart_beat.listen(NULL, arcade_listening(vm));
         next = play();
+    } else if (arcade_start(vm)) {
+        next = play();
+    }
     if (next != FAILED && !arcade_end(vm))
         next = FAILED;
     store_running(0);
     store_write(1);
     music_end();
+    if (next == QUIT)
+        resume_write();
     if (next == FAILED) {
         show_error();
         next = QUIT;
@@ -555,10 +596,11 @@ static enum outcome run_cart(void *arena)
 static void cart_entry(void)
 {
     /* The arena first: the host has two blocks of its size. */
-    void *arena = eapp_alloc(ARENA_BYTES);
+    void *arena = window_open(eapp_alloc(ARENA_BYTES), ARENA_BYTES);
+    piece = eapp_alloc(PIECE_BYTES);
     words_start();
     cart = eapp_file_open("cart.pbg");
-    if (arena && cart) {
+    if (arena && piece && cart) {
         stream = eapp_sound_stream_create(SOUND_RATE, 2, 16, SOUND_RING);
         make_clicks();
         while (run_cart(arena) == RESTART)
@@ -566,6 +608,7 @@ static void cart_entry(void)
     } else {
         show_text(word(cart ? WORD_NO_MEMORY : WORD_NO_FILE));
     }
+    window_close();
     finished = 1;
     for (;;)
         arcade_switch(&cart_stack, &host_stack);
@@ -590,6 +633,7 @@ static void start(void)
 
 static void on_host_frame(const struct eapp_frame *drawn)
 {
+    window_keep();
     if (!finished) {
         frame = drawn;
         arcade_switch(&host_stack, &cart_stack);
@@ -603,13 +647,16 @@ static void on_host_frame(const struct eapp_frame *drawn)
  * menu runs no further, and what it keeps is written for it. */
 static void shutdown(void)
 {
+    window_keep();
     leaving = 1;
     if (can_end)
         arcade_switch(&host_stack, &cart_stack);
     if (vm && !finished && !arcade_error(vm, NULL, NULL, NULL)) {
         store_running(0);
         store_write(1);
+        resume_write();
     }
+    window_close();
 }
 
 const struct eapp eapp_application = {

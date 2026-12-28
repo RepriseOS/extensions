@@ -2,7 +2,8 @@
 
 /* playback.* and tracks.* of a cart: the iPod's player and library. A track's
  * number is its place in the list of all songs, which stays the same while the
- * cart runs. A cart that plays a track itself gets a list of its own; the host
+ * cart runs. A kept game that uses the numbers is dropped when that list has
+ * changed. A cart that plays a track itself gets a list of its own; the host
  * drops it when the app ends and the user's own list comes back.
  *
  * Based on apps-ipod/games/arcade/shell_tracks.c of PodBox by Anthony
@@ -18,6 +19,7 @@
 #define TEXT_BYTES 128
 #define YIELD_TRACKS 8 /* looked at between two fills of the sound */
 #define VOLUME_STEP 8
+#define STAMP_TRACKS 16
 #define TIERS 3
 #define FULL 256        /* the level of duck() that changes nothing */
 #define DUCK_SECONDS 60 /* the longest fade */
@@ -32,11 +34,12 @@ static int32_t walked;           /* tracks the last walk looked at */
 
 /* ---- tracks ---------------------------------------------------------------- */
 
+static int library_used; /* the cart may hold numbers of tracks */
+
 static uint32_t library_count(void)
 {
-    static int reset;
-    if (!reset) {
-        reset = 1;
+    if (!library_used) {
+        library_used = 1;
         eapp_media_reset();
         eapp_media_set_order(EAPP_MEDIA_ORDER_LIST);
     }
@@ -46,6 +49,22 @@ static uint32_t library_count(void)
 static struct eapp_media_track *open_track(int32_t id)
 {
     return id >= 0 && (uint32_t)id < library_count() ? eapp_media_track_open((uint32_t)id) : NULL;
+}
+
+uint32_t music_library(int used)
+{
+    if (!used && !library_used)
+        return 0;
+    const uint32_t count = library_count();
+    uint32_t stamp = count;
+    for (uint32_t i = 0; count && i < STAMP_TRACKS; i++) {
+        struct eapp_media_track *track =
+            eapp_media_track_open((uint32_t)((uint64_t)(count - 1) * i / (STAMP_TRACKS - 1)));
+        const uint64_t id = track ? eapp_media_track_id(track) : 0;
+        eapp_media_track_close(track);
+        stamp = (stamp ^ (uint32_t)id ^ (uint32_t)(id >> 32)) * 16777619u;
+    }
+    return stamp | 1;
 }
 
 static void walk_step(void)
