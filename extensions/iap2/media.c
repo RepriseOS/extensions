@@ -1315,7 +1315,12 @@ static void poll_media(struct iap2_media_state *out, char *path, size_t path_cap
             uint32_t string[NativeString_bytes / 4];
             struct NativeString *ns = (struct NativeString *)string;
             MediaItem_GetPath(ns, item);
-            copy_text(path, path_capacity, NativeString_GetUtf8(ns));
+            /* It starts with the first folder's name, rv_file_open's at "/". */
+            const char *text = NativeString_GetUtf8(ns);
+            if (text && *text) {
+                path[0] = '/';
+                copy_text(path + 1, path_capacity - 1, text);
+            }
             NativeString_Destroy(ns);
         }
     }
@@ -1358,12 +1363,12 @@ static uint8_t *art_buffer(void *context, size_t bytes)
     return art_buf;
 }
 
-/* The JPEG in the track's file. `path` is the text of MediaItem_GetPath. */
+/* The JPEG in the track's file. `path` is empty for a track without one. */
 static int extract_artwork(const char *path, size_t *len)
 {
     struct rv_file *file = NULL;
     *len = 0;
-    if (rv_file_open_path(self, path, &file) != RV_OK)
+    if (rv_file_open(self, path, RV_FILE_READ, &file) != RV_OK)
         return 0;
     struct iap2_art_reader reader = {file, art_read, art_seek, art_buffer};
     uint8_t *data = NULL;
@@ -1762,7 +1767,7 @@ void media_poll(int active, uint32_t connection, const struct iap2_session_summa
     dispatch_play();
 
     static struct iap2_media_state polled;
-    static char path[258];
+    static char path[1 + 258];
     void *record;
     uint32_t gen;
     poll_media(&polled, path, sizeof path, &record, &gen, connection != last_art_connection);
