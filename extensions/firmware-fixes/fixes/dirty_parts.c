@@ -31,9 +31,21 @@ struct set {
     struct rect rects[PARTS];
 };
 
-/* The rects of views below the opaque list, and all others. Joined, a change of
- * the list would look like one from below it. */
+/* The rects of views below the opaque list, and all others. Joined, a change
+ * of the list would look like one from below it. UI task only. */
 static struct set below, others;
+
+/* The task that draws the root window. */
+static uint32_t ui_task;
+
+/* Another task invalidated a part of the root window. The next rect is drawn
+ * whole. */
+static volatile uint8_t unknown_part;
+
+static int on_ui_task(void)
+{
+    return Kernel_GetCurrentTask_thunk() == ui_task;
+}
 
 /* The rect being invalidated belongs to a view that does not hold the list, or
  * to a layout request. A request for a view around the list redraws the list
@@ -107,10 +119,13 @@ static int contains(const struct rect *outer, const struct rect *inner)
 }
 
 /* Adds what of `rect` lies outside `hole`. */
-static void add_outside(struct set *set, const struct rect *rect, const struct rect *hole)
+static void add_outside(struct set *set, const struct rect *rect,
+                        const struct rect *hole)
 {
-    int32_t top = most(rect->top, hole->top), bottom = least(rect->bottom, hole->bottom);
-    if (top >= bottom || most(rect->left, hole->left) >= least(rect->right, hole->right)) {
+    int32_t top = most(rect->top, hole->top),
+            bottom = least(rect->bottom, hole->bottom);
+    if (top >= bottom ||
+        most(rect->left, hole->left) >= least(rect->right, hole->right)) {
         add(set, *rect);
         return;
     }
@@ -133,15 +148,26 @@ void dirty_parts_add(const uint8_t *window, const int32_t rect[4])
                         least(rect[2], bounds->bottom), least(rect[3], bounds->right)};
     if (empty(&part) || window != root_window())
         return;
+    if (!on_ui_task()) {
+        unknown_part = 1;
+        return;
+    }
     const struct rect *list = (const struct rect *)list_area();
     add(list && from_below && !contains(list, &part) ? &below : &others, part);
+}
+
+void dirty_parts_added(const uint8_t *window)
+{
+    if (window == root_window() && !on_ui_task())
+        unknown_part = 1;
 }
 
 /* A visible cover drawn with GL is among the children. */
 static int shows_cover(const uint8_t *view)
 {
     uint32_t count = RV_FIELD(view, View_child_count, uint32_t);
-    const uint8_t *const *items = RV_FIELD(view, View_child_items, const uint8_t *const *);
+    const uint8_t *const *items =
+        RV_FIELD(view, View_child_items, const uint8_t *const *);
     for (uint32_t i = 0; items && i < count; i++) {
         const uint8_t *child = items[i];
         if (!child || !View_IsVisible((void *)child) ||
@@ -160,6 +186,11 @@ static void on_redraw(uint8_t *window, const struct rect *rect, const void *next
         rv_hook_next(next, (uint32_t)window, (uint32_t)rect, 0, 0, 0, 0);
         return;
     }
+    uint32_t state = rv_irq_save();
+    int whole = unknown_part;
+    unknown_part = 0;
+    rv_irq_restore(state);
+    ui_task = Kernel_GetCurrentTask_thunk();
     struct set now = {0};
     struct rect all = {0}, list;
     int shield = list_shield(window, (int32_t *)&list) && !contains(&list, rect);
@@ -179,7 +210,7 @@ static void on_redraw(uint8_t *window, const struct rect *rect, const void *next
     int32_t sum = 0;
     for (uint32_t i = 0; i < now.count; i++)
         sum += area(&now.rects[i]) + PASS_PIXELS;
-    if (!now.count || !contains(&all, rect) || !contains(rect, &all) ||
+    if (whole || !now.count || !contains(&all, rect) || !contains(rect, &all) ||
         sum - PASS_PIXELS >= area(rect) ||
         !RV_FIELD(UI_GetRootView(), RootView_compositing, uint8_t) ||
         shows_cover(UI_GetRootView())) {
@@ -196,8 +227,13 @@ static void on_redraw(uint8_t *window, const struct rect *rect, const void *next
     *clip = kept;
 }
 
-static void on_invalidate_view(const uint8_t *view, const struct rect *rect, const void *next)
+static void on_invalidate_view(const uint8_t *view, const struct rect *rect,
+                               const void *next)
 {
+    if (!on_ui_task()) {
+        rv_hook_next(next, (uint32_t)view, (uint32_t)rect, 0, 0, 0, 0);
+        return;
+    }
     int before = from_below;
     from_below = in_layout || !holds_list(view);
     rv_hook_next(next, (uint32_t)view, (uint32_t)rect, 0, 0, 0, 0);
@@ -206,16 +242,22 @@ static void on_invalidate_view(const uint8_t *view, const struct rect *rect, con
 
 static void on_layout(uint8_t *view, const struct rect *rect, const void *next)
 {
-    in_layout++;
+    int counts = on_ui_task();
+    if (counts)
+        in_layout++;
     rv_hook_next(next, (uint32_t)view, (uint32_t)rect, 0, 0, 0, 0);
-    in_layout--;
+    if (counts)
+        in_layout--;
 }
 
 static void on_container_layout(uint8_t *view, const void *next)
 {
-    in_layout++;
+    int counts = on_ui_task();
+    if (counts)
+        in_layout++;
     rv_hook_next(next, (uint32_t)view, 0, 0, 0, 0, 0);
-    in_layout--;
+    if (counts)
+        in_layout--;
 }
 
 /* Outside every other filter, so each of them sees the part it changes. */

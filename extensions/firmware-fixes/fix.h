@@ -74,5 +74,9 @@ void list_overdrawn(const uint8_t *bitmap, const int32_t rect[4]);
 /* Notes a rect (top, left, bottom, right) invalidated in the root window. */
 void dirty_parts_add(const uint8_t *window, const int32_t rect[4]);
 
+/* Call it once the window's dirty rect holds that rect. The UI task may have
+ * drawn between the two calls when another task runs them. */
+void dirty_parts_added(const uint8_t *window);
+
 /* Copies whole 32-bit pixels. The ranges do not overlap. */
 void copy_words(uint32_t *to, const uint32_t *from, uint32_t words);
