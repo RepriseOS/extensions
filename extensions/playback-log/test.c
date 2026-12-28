@@ -171,7 +171,37 @@ static int mock_delete(const struct osos_path *p)
 #define osos_file_delete mock_delete
 /* Weak like the optional.h of the build, so the tests against NULL stay. */
 #pragma weak reprise_legacy_preference
+#define rv_module_entry import_entry
+#include "import.c"
+#undef rv_module_entry
 #include "main.c"
+
+static int module_fails, import_loads;
+static const struct rv_descriptor *import_loaded;
+
+int rv_module_load(rv_extension_handle ext, uint32_t module)
+{
+    assert(module == MODULE_IMPORT && !import_loaded);
+    if (module_fails)
+        return RV_NO_MEMORY;
+    import_loads++;
+    import_loaded = import_entry(ext);
+    return RV_OK;
+}
+
+void rv_module_unload(rv_extension_handle ext, uint32_t module)
+{
+    (void)ext;
+    assert(module == MODULE_IMPORT && import_loaded);
+    import_loaded = NULL;
+}
+
+const void *rv_module_service(rv_extension_handle ext, uint32_t module)
+{
+    (void)ext;
+    assert(module == MODULE_IMPORT);
+    return import_loaded->service;
+}
 
 /* The header and the file name a row under the staged settings goes with. */
 static char report_header[PLAYBACK_LOG_HEADER_MAX];
@@ -670,6 +700,46 @@ static void test_import(void)
     changed(RV_SETTING_KEY_ALL);
     assert(has[KEY_ENABLED] && stored[KEY_ENABLED] == 0 && !enabled);
     legacy_switch = 0;
+
+    /* A boot that finds Format stored leaves the module for the import alone. */
+    int imports = import_loads;
+    first_load();
+    assert(!enabled && import_loads == imports);
+
+    /* A boot without memory for the import leaves the cfg. The next change of a
+     * setting imports it and keeps what the user stored. */
+    store_clear();
+    cfg_file(3, "/Reprise/playback-log.cfg", "format=both\ninclude_podcasts=1");
+    module_fails = 1;
+    first_load();
+    assert(!strcmp(events, "1") && !has[KEY_FORMAT] && import_due);
+    put(KEY_FORMAT, FORMAT_DETAILED);
+    changed(KEY_FORMAT); /* still no memory */
+    assert(import_due && file_index("/Reprise/playback-log.cfg") == 3);
+    module_fails = 0;
+    put(KEY_AUDIOBOOKS, 1);
+    changed(KEY_AUDIOBOOKS);
+    assert(!import_due && file_index("/Reprise/playback-log.cfg") < 0);
+    assert(!strcmp(events, "15FD") && stored[KEY_FORMAT] == FORMAT_DETAILED &&
+           stored[KEY_PODCASTS] == 1 && stored[KEY_AUDIOBOOKS] == 1);
+    assert(staging.outputs == 2 && staging.podcasts && staging.audiobooks);
+    imports = import_loads;
+    changed(KEY_AUDIOBOOKS);
+    assert(import_loads == imports);
+
+    /* A reset stores the default Format and drops the import, as after a boot that
+     * had memory. */
+    store_clear();
+    cfg_file(3, "/Reprise/playback-log.cfg", "format=both");
+    module_fails = 1;
+    first_load();
+    module_fails = 0;
+    store_clear();
+    changed(RV_SETTING_KEY_ALL);
+    assert(!import_due && stored[KEY_FORMAT] == FORMAT_SCROBBLER);
+    changed(KEY_PODCASTS);
+    assert(import_loads == imports);
+    filenames[3][0] = 0;
     store_clear();
 }
 

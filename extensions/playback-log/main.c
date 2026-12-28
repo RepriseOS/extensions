@@ -3,8 +3,8 @@
 #include "../shared/legacy.h"
 #include "../shared/utf8.h"
 #include "columns.h"
+#include "modules.h"
 #include "native.h"
-#include "playback_log_config.h"
 #include "rv_libc.h"
 #include "rv_menus.h"
 #include "rv_sites.h"
@@ -12,18 +12,6 @@
 
 rv_extension_handle self; /* not static: the host test's generated header declares it */
 
-enum {
-    KEY_ENABLED = 1,
-    KEY_FORMAT,
-    KEY_COLUMNS,
-    KEY_ORDER,
-    KEY_PODCASTS,
-    KEY_AUDIOBOOKS,
-    KEY_FILE_TYPE,
-};
-
-/* Format values; the outputs are the value plus one. */
-enum { FORMAT_SCROBBLER, FORMAT_DETAILED, FORMAT_BOTH };
 /* File Type values for the detailed report. */
 enum { FILE_TSV, FILE_CSV };
 
@@ -75,11 +63,6 @@ enum ending { ENDED_END, ENDED_SKIP, ENDED_CHANGE };
 static const char scrobbler_path[] = ".scrobbler.log";
 static const char scrobbler_header[] =
     "#AUDIOSCROBBLER/1.1\n#TZ/UTC\n#CLIENT/RepriseOS\n";
-/* The config files of earlier versions, imported once. */
-static const char *const config_paths[] = {
-    "/Reprise/playback-log.cfg",
-    "iPod_Control\\Device\\playback-log.cfg",
-};
 
 static struct {
     struct track_session *object;
@@ -717,71 +700,35 @@ static void configure(void)
     enabled = on && buffers;
 }
 
-static void store_int(uint16_t key, uint8_t type, int32_t value)
+/* Set after a boot that had no memory for the import. */
+static uint8_t import_due;
+
+static void run_import(void)
 {
-    rv_setting_write(self, key, type, &value, sizeof value);
+    import_due = rv_module_load(self, MODULE_IMPORT) != RV_OK;
+    if (import_due)
+        return;
+    const struct import_service *import = rv_module_service(self, MODULE_IMPORT);
+    import->run();
+    rv_module_unload(self, MODULE_IMPORT);
 }
 
-/* The first load imports the playback-log.cfg of an earlier version and deletes it.
- * A stored Format marks the import as done. Format is written last, and a reset
- * stores the default, so no reboot imports a file the delete left behind. A file
- * that fails to open or read is tried again on the next load. A file over 1 KiB gives the
- * defaults and stays, as earlier versions ignored it. */
+/* The first load imports the config file of an earlier version. A stored Format marks
+ * the import as done, and a reset stores the default, so no reboot imports a file that
+ * was left behind. */
 static void import_config(int first_load)
 {
-    uint32_t value;
-    if (rv_setting_read(self, KEY_FORMAT, &value, sizeof value) == sizeof value)
+    int32_t format;
+    if (rv_setting_read(self, KEY_FORMAT, &format, sizeof format) == sizeof format)
         return;
-    struct osos_path path;
-    void *file;
-    int found = 0, imported = 0;
-    for (unsigned i = 0; first_load && !found && i < 2; i++) {
-        osos_path_init(&path, config_paths[i]);
-        int error = osos_file_open(&path, 1, &file);
-        /* Only FileError_NotFound means the file is absent. */
-        if (error && error != (int)FileError_NotFound)
-            return;
-        found = !error;
+    if (first_load) {
+        run_import();
+        return;
     }
-    struct playback_log_config config;
-    playback_log_config_parse(&config, NULL, 0);
-    if (found) {
-        char data[PLAYBACK_LOG_CONFIG_MAX + 1];
-        uint32_t bytes = 0;
-        int error = osos_file_read(file, data, sizeof data, &bytes);
-        osos_file_close(file);
-        /* An empty file reads as FileError_EndOfFile. */
-        if (error && error != (int)FileError_EndOfFile)
-            return;
-        imported = bytes <= PLAYBACK_LOG_CONFIG_MAX;
-        playback_log_config_parse(&config, data, bytes);
-    }
-    if (imported) {
-        store_int(KEY_PODCASTS, RV_SETTING_TYPE_BOOL, config.podcasts);
-        store_int(KEY_AUDIOBOOKS, RV_SETTING_TYPE_BOOL, config.audiobooks);
-        uint32_t mask = 0;
-        for (unsigned i = 0; i < config.column_count; i++)
-            mask |= 1u << config.columns[i];
-        if (config.column_count != PLAYBACK_LOG_COLUMN_COUNT)
-            store_int(KEY_COLUMNS, RV_SETTING_TYPE_INT,
-                      (int32_t)playback_log_setting_from_mask(mask));
-        uint8_t listed[PLAYBACK_LOG_COLUMN_COUNT];
-        playback_log_order_from_list(listed, config.columns, config.column_count);
-        unsigned custom = 0;
-        for (unsigned i = 0; i < PLAYBACK_LOG_COLUMN_COUNT; i++)
-            custom |= listed[i] != i;
-        if (custom)
-            rv_setting_write(self, KEY_ORDER, RV_SETTING_TYPE_BLOB, listed,
-                             sizeof listed);
-    }
-    store_int(KEY_FORMAT, RV_SETTING_TYPE_INT, config.format - 1);
-    /* Asks the store to save the marker and the imported settings first. */
+    import_due = 0;
+    format = FORMAT_SCROBBLER;
+    rv_setting_write(self, KEY_FORMAT, RV_SETTING_TYPE_INT, &format, sizeof format);
     rv_setting_flush();
-    /* The /Reprise file wins over the old path's, which goes with it. */
-    for (unsigned i = 0; imported && i < 2; i++) {
-        osos_path_init(&path, config_paths[i]);
-        osos_file_delete(&path);
-    }
 }
 
 static int settings_ready, loading;
@@ -796,6 +743,12 @@ static void changed(uint16_t key)
         migrate_switch(self, !settings_ready, KEY_ENABLED, 0x474f4c50, 1, 1, 0,
                        RV_SETTING_TYPE_BOOL);
         import_config(!settings_ready);
+        loading = 0;
+        load_order();
+    } else if (import_due) {
+        /* A Format the user stores would mark the import as done. */
+        loading = 1;
+        run_import();
         loading = 0;
         load_order();
     }
