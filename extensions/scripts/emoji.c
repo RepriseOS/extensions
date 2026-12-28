@@ -45,13 +45,14 @@ static struct loading {
     struct rv_file *file;
     struct tile *tile;
     uint16_t *pixels;
+    unsigned bytes; /* of the pixels */
     uint8_t bucket[BUCKET];
 } *loading;
 
 static const char *const fonts[] = {
-    [EMOJI_COLOUR] = "emoji-colour",
-    [EMOJI_MONO] = "emoji-mono",
-    [EMOJI_FLAT] = "emoji-flat",
+    [EMOJI_COLOUR] = "asset:emoji-colour",
+    [EMOJI_MONO] = "asset:emoji-mono",
+    [EMOJI_FLAT] = "asset:emoji-flat",
 };
 
 /* Coverage of the three faint dots that stand for a PENDING tile. */
@@ -70,11 +71,11 @@ static void discard(struct tile **link)
     rv_free(self, t);
 }
 
-/* Closing the file cancels its read. */
 static void loading_end(void)
 {
     if (!loading)
         return;
+    rv_file_async_cancel(self, loading);
     rv_file_close(self, loading->file);
     if (loading->pixels)
         rv_free(self, loading->pixels);
@@ -162,29 +163,21 @@ static void tile_loaded(int ok)
         rv_ui_redraw(self);
 }
 
-static void pixels_read(void *arg, int result, uint32_t got)
+/* On the core's file task. */
+static int tile_read(void *arg)
 {
-    (void)arg;
-    tile_loaded(result == RV_OK && got == tile_bytes());
+    struct loading *l = arg;
+    int slot = lookup(l->file, l->tile, l->bucket);
+    return slot >= 0 && read_asset(l->file, 256 * BUCKET + slot * l->bytes, l->pixels,
+                                   l->bytes)
+               ? RV_OK
+               : RV_NOT_FOUND;
 }
 
-static void bucket_read(void *arg, int result, uint32_t got)
+static void tile_ended(void *arg, int result)
 {
     (void)arg;
-    int slot = result == RV_OK && got == BUCKET
-                   ? find_slot(loading->tile, loading->bucket)
-                   : -1;
-    unsigned bytes = tile_bytes();
-    if (slot < 0 || !(loading->pixels = rv_alloc(self, bytes)) ||
-        rv_file_seek(self, loading->file, 256 * BUCKET + slot * bytes) != RV_OK) {
-        tile_loaded(0);
-    } else if (rv_file_read_async(self, loading->file, loading->pixels, bytes,
-                                  pixels_read, NULL) != RV_OK) {
-        /* The queue is full. Once the disk runs, the tile can load here. */
-        loading_end();
-        read_ended();
-        fill(NULL);
-    }
+    tile_loaded(result == RV_OK);
 }
 
 /* 1 when a read has just come back and the disk is still powered. A disk that
@@ -211,15 +204,12 @@ static int load_ahead(void)
     if (disk_runs() || !(loading = rv_alloc(self, sizeof *loading)))
         return 0;
     loading->tile = t;
-    loading->pixels = NULL;
-    if (rv_asset_open(self, fonts[style], &loading->file) != RV_OK) {
-        rv_free(self, loading);
-        loading = NULL;
-        return 0;
-    }
-    if (rv_file_seek(self, loading->file, bucket_offset(t)) == RV_OK &&
-        rv_file_read_async(self, loading->file, loading->bucket, BUCKET, bucket_read,
-                           NULL) == RV_OK)
+    loading->file = NULL;
+    loading->bytes = tile_bytes();
+    loading->pixels = rv_alloc(self, loading->bytes);
+    if (loading->pixels &&
+        rv_file_open(self, fonts[style], RV_FILE_READ, &loading->file) == RV_OK &&
+        rv_file_async(self, RV_FILE_WHEN_NOW, tile_read, tile_ended, loading) == RV_OK)
         return 1;
     loading_end();
     return 0;
@@ -263,7 +253,7 @@ static void fill(void *arg)
             rv_ui_redraw(self);
         return;
     }
-    int opened = rv_asset_open(self, name, &file) == RV_OK;
+    int opened = rv_file_open(self, name, RV_FILE_READ, &file) == RV_OK;
     for (struct tile *t = head; t; t = t->next) {
         if (t->state != PENDING && t->state != PREFETCH)
             continue;

@@ -58,6 +58,7 @@ static struct {
     struct rv_file *file;
     uint8_t *data;
     uint32_t bytes; /* read, 0 until then */
+    uint32_t got;   /* what the file task read */
     int script;
 } ahead;
 
@@ -257,11 +258,18 @@ static void end_ahead(void)
     ahead.bytes = 0;
 }
 
-/* UI task. What the read did not bring loads on the UI task. */
-static void ahead_read(void *arg, int result, uint32_t got)
+/* On the core's file task. */
+static int ahead_work(void *arg)
 {
     (void)arg;
-    ahead.bytes = result == RV_OK ? got : 0;
+    return rv_file_read(self, ahead.file, ahead.data, OUTLINES_ROOM, &ahead.got);
+}
+
+/* UI task. What the read did not bring loads on the UI task. */
+static void ahead_read(void *arg, int result)
+{
+    (void)arg;
+    ahead.bytes = result == RV_OK ? ahead.got : 0;
     load_and_build(1);
     end_ahead();
 }
@@ -278,12 +286,11 @@ static int read_ahead(void)
     for (int s = SCRIPT_COUNT - 1; s >= 0; s--)
         if (wanted[s] && !outlines_loaded(s))
             ahead.script = s;
+    char name[32];
+    rv_format(name, sizeof name, "asset:%s", scripts[ahead.script].asset);
     ahead.data = rv_alloc(self, OUTLINES_ROOM);
-    if (ahead.data &&
-        rv_asset_open(self, scripts[ahead.script].asset, &ahead.file) != RV_OK)
-        ahead.file = NULL;
-    if (ahead.file && rv_file_read_async(self, ahead.file, ahead.data, OUTLINES_ROOM,
-                                         ahead_read, NULL) == RV_OK)
+    if (ahead.data && rv_file_open(self, name, RV_FILE_READ, &ahead.file) == RV_OK &&
+        rv_file_async(self, RV_FILE_WHEN_NOW, ahead_work, ahead_read, &ahead) == RV_OK)
         return 1;
     end_ahead();
     return 0;

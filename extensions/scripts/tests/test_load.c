@@ -4,6 +4,8 @@
  * off the UI task before the bidi module loads on it. */
 
 #include <assert.h>
+#include <stdarg.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -41,8 +43,9 @@ static int fail_open, fail_async, fail_module, fail_alloc, damaged, rtl_setting,
     outlines_here;
 static uint32_t free_bytes = 1 << 20, block_bytes;
 static void (*timer_done)(void *);
-static void (*read_done)(void *, int, uint32_t);
-static uint8_t *read_out;
+static void (*read_done)(void *, int);
+static int (*read_work)(void *);
+static int read_result;
 
 static struct rv_timer *test_timer_start(rv_extension_handle owner, uint32_t ms, int repeat,
                                   void (*done)(void *), void *arg)
@@ -64,8 +67,21 @@ struct rv_timer *rv_timer_repeat(rv_extension_handle s, uint32_t ms,
     return test_timer_start(s, ms, 1, callback, arg);
 }
 
-int(rv_asset_open)(rv_extension_handle owner, const char *name, struct rv_file **file)
+uint32_t rv_format(char *out, uint32_t capacity, const char *format, ...)
 {
+    va_list arguments;
+    va_start(arguments, format);
+    int length = vsnprintf(out, capacity, format, arguments);
+    va_end(arguments);
+    assert(length < (int)capacity);
+    return (uint32_t)length;
+}
+
+int(rv_file_open)(rv_extension_handle owner, const char *name, enum rv_file_mode mode,
+                  struct rv_file **file)
+{
+    assert(mode == RV_FILE_READ && !strncmp(name, "asset:", 6));
+    *file = NULL;
     if (fail_open)
         return RV_NOT_FOUND;
     opens++;
@@ -73,15 +89,24 @@ int(rv_asset_open)(rv_extension_handle owner, const char *name, struct rv_file *
     return RV_OK;
 }
 
-int(rv_file_read_async)(rv_extension_handle owner, struct rv_file *file, void *out,
-                        uint32_t bytes, void (*done)(void *, int, uint32_t), void *arg)
+int(rv_file_read)(rv_extension_handle owner, struct rv_file *file, void *out,
+                  uint32_t bytes, uint32_t *got)
 {
-    assert(!read_done);
+    assert(file && bytes >= 4871); /* hebr.outlines */
+    *got = read_result == RV_OK ? 100 : 0;
+    if (read_result == RV_OK)
+        ((uint8_t *)out)[99] = 7;
+    return read_result;
+}
+
+int(rv_file_async)(rv_extension_handle owner, enum rv_file_when when, int (*work)(void *),
+                   void (*done)(void *, int), void *arg)
+{
+    assert(when == RV_FILE_WHEN_NOW && !read_done);
     if (fail_async)
-        return RV_CONFLICT;
-    assert(bytes >= 4871); /* hebr.outlines */
+        return RV_NO_MEMORY;
+    read_work = work;
     read_done = done;
-    read_out = out;
     return RV_OK;
 }
 
@@ -180,12 +205,11 @@ static void fire(void)
 
 static void finish_read(int result)
 {
-    void (*done)(void *, int, uint32_t) = read_done;
+    void (*done)(void *, int) = read_done;
     assert(done);
     read_done = NULL;
-    if (result == RV_OK)
-        read_out[99] = 7;
-    done(NULL, result, result == RV_OK ? 100 : 0);
+    read_result = result;
+    done(&ahead, read_work(&ahead));
     assert(!ahead.file && !ahead.data && !ahead.bytes);
 }
 
