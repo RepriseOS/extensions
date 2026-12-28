@@ -405,7 +405,7 @@ static uint32_t draw_text(uint32_t view, uint32_t text, uint32_t style,
 {
     const char *logical = (const char *)(uintptr_t)text;
     int candidate = observe(logical);
-    char visual[FIELD_BYTES + 3];
+    char visual[LINE_BYTES + 3];
     struct emoji_line line;
     int emoji = candidate && emoji_prepare(&line, logical, visual + 3, labels);
     const char *display =
@@ -460,12 +460,12 @@ static RV_ARM uint32_t set_marquee_text(uint32_t string, const void *next)
 {
     uint32_t original = rv_hook_next(next, string, 0, 0, 0, 0, 0);
     int candidate = observe((const char *)(uintptr_t)original);
-    char visual[FIELD_BYTES];
+    char visual[LINE_BYTES];
     const char *logical = (const char *)(uintptr_t)original;
     struct emoji_line line;
     const char *display = candidate && emoji_prepare(&line, logical, visual, labels)
                               ? line.text
-                              : bidi_visual(logical, visual, sizeof visual);
+                              : bidi_visual(logical, visual, FIELD_BYTES);
     if (display == (const char *)(uintptr_t)original)
         return original;
     NativeString_AssignUtf8((void *)(uintptr_t)string, display);
@@ -529,7 +529,7 @@ static uint32_t draw_marquee(uint32_t view, uint32_t text, uint32_t style,
     int candidate = observe(logical);
     struct marquee_draw draw, *old = scrolling;
     draw.graphics = view + TextView_context;
-    char visual[FIELD_BYTES];
+    char visual[LINE_BYTES];
     scrolling =
         candidate && emoji_prepare(&draw.line, logical, visual, labels) ? &draw : NULL;
     struct marquee_draw *previous = rtl_marquee;
