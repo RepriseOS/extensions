@@ -17,6 +17,8 @@ struct surface {
 };
 
 int glass_surface(const void *view, const void *context, struct surface *s);
+/* Whether glass_paint has its memory, asked before each call of it. */
+int glass_ready(void);
 /* Draws a pane, the bytes of an element, into an RGB565 picture. */
 struct glass_rect glass_paint(uint16_t *picture, int width, int height, int across,
                               const struct glass_rect *at, const uint8_t *pane);

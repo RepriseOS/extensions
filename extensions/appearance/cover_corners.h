@@ -3,6 +3,7 @@
 #ifndef COVER_CORNERS_H
 #define COVER_CORNERS_H
 #include "rv_api.h"
+#include <stdint.h>
 
 /* The corners of the large covers: Now Playing's, tilted or flat, and Cover
  * Flow's. The setting is Theme (what the look says; stock is square), Square or
@@ -14,6 +15,8 @@ enum { COVER_SIDE = 128 };
 
 extern const rv_text_id cover_corners_labels[CORNERS];
 extern const rv_text_id cover_corners_captions[CORNERS];
+/* The caption of the setting while its module did not load, or NULL. */
+const char *cover_corners_trouble(const struct rv_context *ctx, uint32_t value);
 void cover_corners_set(int choice);
 /* The radius in pixels of the cover's picture, 0 for square corners. */
 int cover_corners_radius(void);
@@ -22,14 +25,16 @@ int cover_corners_radius(void);
  * radii turn into a circle, in cover_corners_round of ROUND_STEPS (corner.h). */
 int cover_corners_reach(void);
 int cover_corners_round(void);
-/* The curve of the cover drawn last, as ../shared/cover_curve.h describes. */
-const uint16_t *cover_corners_drops(void);
-const struct cover_quad *cover_corners_quad(void);
-
-/* Blends the curves of the covers in Cover Flow that are drawn so far. */
-void cover_corners_blend(void);
-/* Rounds the covers in space while there is a radius; the hooks go with the
- * module. */
+/* Rounds the covers in space while there is a radius. */
 void cover_corners_follow(void);
+/* Smooths the edges of the tilted cover in Now Playing's picture, Apple's pixel buffer
+ * `buffer`; 0 when the cover drawn last has square corners. */
+int cover_corners_smooth(void *buffer);
+
+/* The corners module, as corners_service and ../shared/cover_curve.h describe. */
+void corners_follow(int reach, int round);
+const uint16_t *corners_drops(void);
+const struct cover_quad *corners_quad(void);
+void corners_blend(void);
 
 #endif

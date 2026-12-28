@@ -98,6 +98,7 @@ places = "Lists and Now Playing"  # where the setting applies
 # Problems a pane or the Theme list shows
 [problem]
 not_enough_memory = "Not enough memory"
+restart = "Restart the iPod"
 restore_artwork = "Could not restore artwork"
 change_accent = "Could not change accent"
 apply_theme = "Could not apply theme"

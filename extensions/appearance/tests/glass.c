@@ -5,6 +5,7 @@
  * clip, and the selection bar is the same on both sides. */
 
 #include "../glass.c"
+#include "../glass_selection.c"
 #include "rvt.h"
 #include "glass_defaults.inc"
 #include <assert.h>

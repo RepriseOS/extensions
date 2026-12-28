@@ -2,22 +2,23 @@
 
 /* Settings > Theme: a list of Classic and the themes in /Reprise/Themes/,
  * scanned when the screen opens into a block sized by a count of the folder
- * and freed when it closes. More than THEMES entries end in a row saying so. */
+ * and freed after it closed. More than THEMES entries end in a row saying so. */
 
 #include "theme_picker.h"
 #include "ext.h"
 #include "look.h"
+#include "parts.h"
 #include "rv_libc.h"
-#include "theme.h"
 #include <stddef.h>
 
 #define THEMES 64
 
 static struct theme_entry *entries; /* the scanned themes while the screen is open */
 static uint32_t count;              /* themes in the list */
-static int overflow;       /* the folder held more themes than the list shows */
-static int scanned;        /* the folder was read since the screen opened */
-static rv_text_id problem; /* no memory for the list; 0 for none */
+static int overflow;              /* the folder held more themes than the list shows */
+static struct rv_timer *dropping; /* the closed screen's list waits to go */
+static int scanned;               /* the folder was read since the screen opened */
+static rv_text_id problem;        /* why there is no list; 0 for none */
 /* The overflow row names the count in its text, so the picker links no formatter. */
 _Static_assert(THEMES == 64, "showing_themes names the count");
 
@@ -51,7 +52,14 @@ static void scan(void)
     if (scanned)
         return;
     scanned = 1;
-    uint32_t capacity = theme_count();
+    if (!folder_has_files(THEME_FOLDER))
+        return;
+    const struct themed_service *themed = part_borrow(THEMED_MODULE);
+    if (!themed) {
+        problem = part_failure();
+        return;
+    }
+    uint32_t capacity = themed->theme_count();
     if (!capacity)
         return;
     if (capacity > THEMES)
@@ -61,14 +69,15 @@ static void scan(void)
         problem = RV_TEXT(problem, not_enough_memory);
         return;
     }
-    count = theme_scan(entries, capacity, &overflow);
+    count = themed->theme_scan(entries, capacity, &overflow);
     if (overflow && count && look_active()->id[0])
         insert_active(capacity);
 }
 
-void theme_picker_closed(const struct rv_context *ctx)
+static void drop(void *arg)
 {
-    (void)ctx;
+    (void)arg;
+    dropping = NULL;
     if (entries)
         rv_free(self, entries);
     entries = NULL;
@@ -79,6 +88,24 @@ void theme_picker_closed(const struct rv_context *ctx)
 static const char *trouble(void)
 {
     return problem ? rv_text(self, problem) : look_problem(PANE_THEME);
+}
+
+void theme_picker_opened(const struct rv_context *ctx)
+{
+    (void)ctx;
+    rv_timer_cancel(self, &dropping);
+}
+
+/* A closed screen reads its rows once more as it slides out. */
+void theme_picker_closed(const struct rv_context *ctx)
+{
+    enum { LIST_KEPT_MS = 2000 };
+
+    (void)ctx;
+    if (!dropping)
+        dropping = rv_timer_start(self, LIST_KEPT_MS, 0, drop, NULL);
+    if (!dropping)
+        drop(NULL);
 }
 
 uint32_t theme_picker_rows(const struct rv_context *ctx)

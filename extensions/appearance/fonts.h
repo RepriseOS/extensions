@@ -32,13 +32,16 @@ const char *fonts_caption(const struct rv_context *ctx, uint32_t value);
  * the folder becomes the chosen one; one the iPod cannot use puts the setting
  * back. */
 void fonts_chosen(void);
-/* The fonts the session draws with at load, by the Font setting and theme
- * `id`. Called before Apple opens a font file. */
-void fonts_boot(const char *id);
+/* The font the Font setting names draws at load. A theme's font comes with the look at
+ * load. Both are called before Apple opens a font file. */
+void fonts_boot(void);
+/* Loads what drawing with source `id` needs: the fonts module, and the themed one
+ * for a theme's font. "" needs neither. 0 without the memory. */
+int fonts_ready(const char *id);
 /* The fonts of source `id` from the next font file open on: a theme's id, a
- * source of font_source.h, or "" for Helvetica. The font hooks are bound for a
- * source. The switch module closes Apple's fonts before and reopens them
- * after. */
+ * source of font_source.h, or "" for Helvetica. Without the fonts module Helvetica
+ * draws. The font hooks are bound for a source. The switch module closes Apple's
+ * fonts before and reopens them after. */
 void fonts_use(const char *id);
 /* Whether the fonts of source `id` draw, "" for Helvetica. 0 for every id once
  * a font file opened on another font after disk mode: its letters can be wrong
@@ -58,6 +61,25 @@ const char *fonts_wanted(void);
  * for Helvetica.ttf, FONT_BOLD for HelveticaBold.ttf, the name after the last
  * ':' or '/'; -1 for any other file. */
 int fonts_file(const char *path);
+
+/* The chosen font of the folder from its setting, at load and after a reset. */
+void font_own_load(void);
+/* The Font screen opened, which reads the folder a file at a time and then
+ * refreshes the screen, and closed. A closed screen reads its rows once more as
+ * it slides out: the list goes a while after. */
+void font_folder_opened(const struct rv_context *ctx);
+void font_folder_closed(const struct rv_context *ctx);
+/* The list goes now: the files may have changed. */
+void font_folder_drop(void);
+/* Another font of the folder is the chosen one: an open screen lists them anew. */
+void font_folder_restart(void);
+
+/* In the fonts module, for fonts_service: */
+
+void fonts_module_use(const char *id);
+int fonts_module_drawn(const char *id);
+int fonts_module_streamed(void);
+int fonts_module_missing(const char *id);
 /* FontFile_Construct_FT_New_Face_call: (library, path, face index, face). */
 uint32_t fonts_open_face(uint32_t library, uint32_t path, uint32_t index, uint32_t face,
                          const void *next);
@@ -65,8 +87,9 @@ uint32_t fonts_open_face(uint32_t library, uint32_t path, uint32_t index, uint32
  * Helvetica's glyph. (font, character); (font, index, metrics out);
  * (font, unused, index, dest, stride). */
 uint32_t fonts_glyph_index(uint32_t font, uint32_t character, const void *next);
-uint32_t fonts_glyph_metrics(uint32_t font, uint32_t index, uint32_t out, const void *next);
-uint32_t fonts_glyph_render(uint32_t font, uint32_t unused, uint32_t index, uint32_t dest,
-                            const void *next, uint32_t stride);
+uint32_t fonts_glyph_metrics(uint32_t font, uint32_t index, uint32_t out,
+                             const void *next);
+uint32_t fonts_glyph_render(uint32_t font, uint32_t unused, uint32_t index,
+                            uint32_t dest, const void *next, uint32_t stride);
 
 #endif

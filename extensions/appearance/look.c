@@ -3,21 +3,16 @@
 #include "look.h"
 #include "ext.h"
 #include "osos-2.0.5.h"
-#include "assets.h"
 #include "choices.h"
-#include "cover_background.h"
 #include "cover_corners.h"
 #include "dark_mode.h"
 #include "fonts.h"
 #include "glass_views.h"
 #include "latch.h"
 #include "list_rows.h"
-#include "playback_bar.h"
 #include "menu_layout.h"
-#include "render.h"
+#include "parts.h"
 #include "rv_libc.h"
-#include "selection_bar.h"
-#include "services.h"
 #include "style.h"
 #include "theme.h"
 #include <stddef.h>
@@ -28,13 +23,10 @@ static int busy;            /* a switch is writing settings */
 static int theming_off;     /* a restore failed: no theming until the next boot */
 static rv_text_id problem;  /* what the last switch could not do; 0 for nothing */
 static enum look_pane problem_at; /* the pane that shows it */
-static int font_failed;           /* the last font change; the Font pane says so */
+static rv_text_id font_problem;    /* why the last font change failed, for its pane; 0 */
 static int
     standing_in;     /* Classic is on screen for a stored theme whose file is missing */
 static int stood_in; /* it was before the switch that runs */
-
-/* The canvas roles handed to the core. */
-static rv_color canvas_roles[RV_COLOR_ROLE_COUNT];
 
 const struct look *look_active(void)
 {
@@ -60,7 +52,7 @@ const char *look_appearance_note(void)
 const char *look_problem(enum look_pane pane)
 {
     if (pane == PANE_FONT)
-        return font_failed ? rv_text(self, RV_TEXT(problem, not_enough_memory)) : NULL;
+        return font_problem ? rv_text(self, font_problem) : NULL;
     return problem && problem_at == pane ? rv_text(self, problem) : NULL;
 }
 
@@ -76,54 +68,10 @@ int look_theming_off(void)
 
 void look_volume_changed(void)
 {
-    const struct look *active = &look_state.active;
+    const struct themed_service *themed = themed_part();
     look_state.stock_checked = 0;
-    if (active->id[0] && !theme_file_matches(active->id, active->header_crc)) {
-        assets_drop();
-        assets_bind();
-    }
-}
-
-#define OPAQUE 0xff000000u
-
-static rv_color argb(const uint8_t *color)
-{
-    return OPAQUE | (uint32_t)color[0] << 16 | (uint32_t)color[1] << 8 | color[2];
-}
-
-static void apply_roles(void)
-{
-    uint8_t bar[3][4];
-    if (!style_not_stock()) {
-        rv_ui_set_colors(self, NULL);
-        return;
-    }
-    canvas_roles[RV_COLOR_BACKGROUND] = argb(style_color(RVT_ROLE_BACKGROUND));
-    canvas_roles[RV_COLOR_TEXT] = argb(style_color(RVT_ROLE_TEXT));
-    canvas_roles[RV_COLOR_HIGHLIGHT] = argb(style_color(RVT_ROLE_SELECTION));
-    canvas_roles[RV_COLOR_HIGHLIGHT_TEXT] = argb(style_color(RVT_ROLE_ON_ACCENT));
-    canvas_roles[RV_COLOR_DIM] = argb(style_color(RVT_ROLE_DIM));
-    canvas_roles[RV_COLOR_PARAGRAPH] = argb(style_color(RVT_ROLE_PARAGRAPH));
-    canvas_roles[RV_COLOR_ACCENT_TEXT] = argb(style_color(RVT_ROLE_ACCENT_TEXT));
-    canvas_roles[RV_COLOR_FILL] = argb(style_color(RVT_ROLE_FILL));
-    canvas_roles[RV_COLOR_SEPARATOR] = argb(style_color(RVT_ROLE_SEPARATOR));
-    canvas_roles[RV_COLOR_ACCENT_WASH] = argb(style_color(RVT_ROLE_ACCENT_WASH));
-    /* The bar the lists get: the look's stops, or the stock ones when the
-     * stock bar stays. The RAM renderer draws no bottom line. */
-    if (style_selection_bar(bar)) {
-        canvas_roles[RV_COLOR_SELECTION_TOP_LINE] = argb(bar[2]);
-        canvas_roles[RV_COLOR_SELECTION_START] = argb(bar[0]);
-        canvas_roles[RV_COLOR_SELECTION_END] =
-            canvas_roles[RV_COLOR_SELECTION_BOTTOM_LINE] = argb(bar[1]);
-    } else {
-        canvas_roles[RV_COLOR_SELECTION_TOP_LINE] = OPAQUE | SelectionBarColor_TopLine;
-        canvas_roles[RV_COLOR_SELECTION_START] =
-            OPAQUE | SelectionBarColor_GradientStart;
-        canvas_roles[RV_COLOR_SELECTION_END] = OPAQUE | SelectionBarColor_GradientEnd;
-        canvas_roles[RV_COLOR_SELECTION_BOTTOM_LINE] =
-            OPAQUE | SelectionBarColor_BottomLine;
-    }
-    rv_ui_set_colors(self, canvas_roles);
+    if (themed)
+        themed->volume_changed();
 }
 
 static uint32_t theme_setting(char id[RVT_ID_BYTES])
@@ -175,8 +123,9 @@ static void settings_write_back(int asked)
 
 static const struct switch_service *switcher_load(void)
 {
-    switcher_loaded = rv_module_load(self, SWITCH_MODULE) == RV_OK;
-    return switcher_loaded ? rv_module_service(self, SWITCH_MODULE) : NULL;
+    const struct switch_service *switcher = part_borrow(SWITCH_MODULE);
+    switcher_loaded = switcher != NULL;
+    return switcher;
 }
 
 static void switcher_unload(void)
@@ -201,14 +150,14 @@ static void font_later(void)
 {
     if (!font_timer)
         font_timer = rv_timer_start(self, FONT_POLL_MS, 0, font_retry, NULL);
-    font_failed = !font_timer;
+    font_problem = font_timer ? 0 : RV_TEXT(problem, not_enough_memory);
 }
 
 /* Whether the fonts the Font setting and the look ask for are to be switched
  * to now: 0 when they are on the screen or wait for a glyph pass. */
 static int font_due(void)
 {
-    font_failed = 0;
+    font_problem = 0;
     if (fonts_drawn(fonts_wanted()))
         return 0;
     if (fonts_settled())
@@ -217,13 +166,26 @@ static int font_due(void)
     return 0;
 }
 
+/* The switch module with the colours and the artwork it works on; NULL without the
+ * memory for both. */
+static const struct switch_service *look_switcher_load(void)
+{
+    return themed_load() ? switcher_load() : NULL;
+}
+
 /* Those fonts from the switch module, held or loaded here; the caller lets
  * it go. */
 static void font_switch(void)
 {
+    if (!fonts_ready(fonts_wanted())) {
+        font_problem = part_failure();
+        return;
+    }
     const struct switch_service *switcher =
         switcher_loaded ? rv_module_service(self, SWITCH_MODULE) : switcher_load();
-    font_failed = !switcher || !switcher->fonts(fonts_wanted());
+    font_problem = !switcher                         ? part_failure()
+                   : !switcher->fonts(fonts_wanted()) ? RV_TEXT(problem, not_enough_memory)
+                                                      : 0;
 }
 
 /* After a switch or an accent change, `accent` saying which: the settings,
@@ -258,19 +220,16 @@ static void finish(enum switch_result result, int asked, int accent,
         font_switch();
     switcher_unload();
     settings_write_back(asked);
-    apply_roles();
-    /* Binding again after an accent change makes the core decode the
-     * pictures on screen anew, so tinted extension bitmaps take the colour. */
-    if (!assets_bind() && !accent && !problem) {
+    const struct themed_service *themed = themed_part();
+    unsigned failed = themed ? themed->follow() : 0;
+    if (failed & THEMED_ASSETS_HELD && !accent && !problem) {
         problem = RV_TEXT(problem, artwork_held);
         problem_at = PANE_THEME;
     }
-    if (!render_bind(style_not_stock()) && !problem) {
+    if (failed & THEMED_NO_MEMORY && !problem) {
         problem = RV_TEXT(problem, not_enough_memory);
         problem_at = pane;
     }
-    selection_bar_apply();
-    cover_background_follow();
     rv_ui_refresh(self, "theme");
     rv_ui_redraw(self);
     latch_finish();
@@ -287,10 +246,20 @@ static void switch_run(const char *id, int dark, unsigned accent, enum look_pane
     enum switch_result result = SWITCH_LOAD_FAILED;
     enum look_pane at = pane;
     int asked = dark;
+    const struct themed_service *themed = themed_load();
     memset(&look, 0, sizeof look);
+    if (!themed) {
+        problem = part_failure();
+        if (file)
+            rv_file_close(self, file);
+        accent_differs = pane != PANE_ACCENT;
+        finish(SWITCH_LOAD_FAILED, asked, 0, at);
+        return;
+    }
     if (id[0]) {
-        enum theme_result opened = header ? theme_header(header, id, dark, &look, &pack)
-                                          : theme_open(id, dark, &file, &look, &pack);
+        enum theme_result opened =
+            header ? themed->theme_header(header, id, dark, &look, &pack)
+                   : themed->theme_open(id, dark, &file, &look, &pack);
         if (opened == THEME_UNAVAILABLE) {
             /* Classic in the same appearance and accent, the stored theme kept. */
             if (header)
@@ -326,17 +295,17 @@ static void switch_run(const char *id, int dark, unsigned accent, enum look_pane
     }
     look.dark = dark;
     look.accent = accent;
-    if (!id[0] && !(header ? look_header_place(header, &look, &pack)
+    if (!id[0] && !(header ? themed->header_place(header, &look, &pack)
                            : look_file_open(&look, &file) &&
-                                 look_pack_place(file, &look, &pack))) {
+                                 themed->pack_place(file, &look, &pack))) {
         problem =
             dark ? RV_TEXT(problem, load_dark_artwork) : RV_TEXT(problem, load_classic);
         if (dark)
             at = PANE_DARK;
     } else if (!(switcher = switcher_load())) {
-        problem = RV_TEXT(problem, not_enough_memory);
+        problem = part_failure();
     } else {
-        cover_background_before();
+        themed->before();
         result = switcher->apply(file, &look, &pack);
     }
     if (file)
@@ -390,7 +359,6 @@ void look_follow(enum follow_cause cause)
     }
     menu_layout_follow();
     list_rows_follow();
-    playback_bar_follow();
     cover_corners_follow();
     glass_follow();
     menu_covers_follow(cause);
@@ -485,8 +453,8 @@ void look_accent(unsigned accent)
     }
     problem = 0;
     accent_differs = 0;
-    if (!(switcher = switcher_load())) {
-        problem = RV_TEXT(problem, not_enough_memory);
+    if (!(switcher = look_switcher_load())) {
+        problem = part_failure();
         finish(SWITCH_LOAD_FAILED, asked, 1, PANE_ACCENT);
         return;
     }
@@ -522,6 +490,7 @@ void look_unload(void)
     glass_choose(GLASS_OFF);
     glass_set(NULL);
     glass_follow();
+    const struct themed_service *themed = themed_part();
     const struct switch_service *switcher = switcher_load();
     /* Apple's faces read the source's font through this extension's code. */
     if (fonts_streamed()) {
@@ -534,14 +503,11 @@ void look_unload(void)
             fonts_use("");
         }
     }
-    if (switcher)
+    if (switcher && themed)
         switcher->restore_all();
     switcher_unload();
-    assets_release();
-    assets_drop();
     latch_unload();
-    render_bind(0);
-    selection_bar_restore();
-    rv_ui_set_colors(self, NULL);
+    if (themed)
+        themed->restore();
     rv_ui_redraw(self);
 }

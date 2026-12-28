@@ -16,6 +16,16 @@ struct theme_entry {
     char name[RVT_NAME_BYTES];
 };
 
+#define THEME_FOLDER "Themes"
+#define THEME_SUFFIX ".rvt"
+/* The id of the built-in theme, which is the asset's name; a file of that
+ * name in the folder is ignored. */
+#define THEME_RESERVED_ID "classic"
+
+/* In theme_file.c, which `main` and the themed module each have: */
+int theme_id_valid(const char *id);
+int theme_file_open(const char *id, struct rv_file **file);
+
 /* How many files in the folder are named like a theme, before any is opened. */
 uint32_t theme_count(void);
 /* The readable themes sorted by id, at most `capacity`; *overflow says more
@@ -45,16 +55,12 @@ int look_file_open(const struct look *look, struct rv_file **file);
 int look_pack_place(struct rv_file *file, struct look *look, struct section *pack);
 /* look_pack_place's checks on a header already read whole. */
 int look_header_place(const uint8_t *header, struct look *look, struct section *pack);
-/* Opens the font `font` (0 regular, 1 bold) of `source`, a theme's id or a
- * source of font_source.h, and places it in *file: the file is the caller's to
- * close. A theme that names a font family has that font. 0
- * without the theme or the font. A source of font_source.h without a bold font
- * has its regular one there, and its checksum is the table directory's. */
-int theme_font(const char *source, uint32_t font, struct rv_file **file,
-               struct section *place);
-/* The name of theme `id`'s regular font in `out`, which holds RVT_NAME_BYTES; 0
- * when the font or its name is missing. */
-int theme_font_name(const char *id, char *out);
+/* Opens theme `id`'s file and places its font `font` (0 regular, 1 bold): the file is
+ * the caller's to close. 0 without the theme or the font, with the file closed; a theme
+ * that names a bundled font then has its source in `family`, else NULL. `header` holds
+ * RVT_HEADER_MAX_BYTES. */
+int theme_font_place(const char *id, uint32_t font, uint8_t *header,
+                     struct rv_file **file, struct section *place, const char **family);
 /* Whether theme `id`'s file is still the one whose header checksum is `crc`. */
 int theme_file_matches(const char *id, uint32_t crc);
 

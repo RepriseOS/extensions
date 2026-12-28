@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 #include "glass.h"
+#include "glass_edge.h"
 #include <stddef.h>
 #ifdef __arm__
 #include "rv_libc.h"
@@ -52,20 +53,6 @@ _Static_assert(GLASS_COLUMNS * sizeof(struct glass_cell) == 704 &&
                "glass_loops.S has these");
 #endif
 
-static int clip_to(int value, int low, int high)
-{
-    return value < low ? low : value > high ? high : value;
-}
-
-static int root(int value)
-{
-    int out = 0;
-    for (int bit = 1 << 14; bit; bit >>= 1)
-        if ((out + bit) * (out + bit) <= value)
-            out += bit;
-    return out;
-}
-
 /* The brightness, of 992, that a colour around has as light. */
 static inline int light_of(int most, int floor)
 {
@@ -97,37 +84,6 @@ static void set_mix(struct glass_mix *mix, const struct glass_look *look, int cl
                whole - mix->white - mix->around;
     if (lost > 0 && (mix->white || mix->around))
         *(mix->white ? &mix->white : &mix->around) += (uint8_t)lost;
-}
-
-/* One pixel of light, then a soft glow. `depth` is in 1/32 pixels from the outline. */
-static int rim_at(int depth)
-{
-    return depth < 48 ? 255 - clip_to(depth - 16, 0, 32) * 215 / 32
-                      : 40 - clip_to(depth - 48, 0, 96) * 40 / 96;
-}
-
-/* The edge of a lens is darker just inside its light. */
-static int shade_at(int depth, int shade)
-{
-    int ring = depth < 40 ? 0 : clip_to(200 - depth, 0, 160) * 255 / 160;
-    return 255 - ring * shade / 255;
-}
-
-/* How deep a point lies inside a corner of radius `round`, all in 1/32 pixels, negative
- * outside. (x, y) is its distance from the two edges. `far_x` and `far_y` get the
- * direction to the outline, with the length that is returned. */
-static int corner_depth(int x, int y, int round, int *far_x, int *far_y, int *far)
-{
-    if (x < round && y < round) {
-        *far_x = round - x;
-        *far_y = round - y;
-        *far = root(*far_x * *far_x + *far_y * *far_y);
-        return round - *far;
-    }
-    *far = 32;
-    *far_x = x < y ? 32 : 0;
-    *far_y = x < y ? 0 : 32;
-    return x < y ? x : y;
 }
 
 void glass_make_shape(struct glass_shape *shape, int round,
@@ -948,45 +904,6 @@ struct glass_rect glass_changes(const struct glass_rect *at,
     int bottom = clip_to(at->top + at->height + soft + down, 0, height);
     return (struct glass_rect){(int16_t)left, (int16_t)top, (int16_t)(right - left),
                                (int16_t)(bottom - top)};
-}
-
-/* a and b by `part` of 255. */
-static int between(int a, int b, int part)
-{
-    return a + (b - a) * part / 255;
-}
-
-/* How deep a pixel lies inside a rounded rectangle, in 1/32 pixels, negative outside,
- * and how far its nearest edge faces up or down, of 256. */
-static int depth_of(const struct glass_selection *s, int x, int y, int *up)
-{
-    int dx, dy, far;
-    x = x < s->width - 1 - x ? x : s->width - 1 - x;
-    y = y < s->height - 1 - y ? y : s->height - 1 - y;
-    int depth = corner_depth(32 * x + 16, 32 * y + 16, 32 * s->radius, &dx, &dy, &far);
-    *up = far ? 256 * dy / far : 0;
-    return depth;
-}
-
-uint32_t glass_selection_color(const struct glass_selection *s, int x, int y)
-{
-    const struct glass_look *look = &s->look;
-    int up;
-    int depth = depth_of(s, x, y, &up), cover = clip_to(depth + 16, 0, 32) * 255 / 32;
-    int below = 2 * y >= s->height;
-    int tint =
-        look->tint_top + (look->tint_bottom - look->tint_top) * y / (s->height - 1);
-    int light = (look->light_side * (256 - up) +
-                 (below ? look->light_bottom : look->light_top) * up) /
-                256 * rim_at(depth) / 255;
-    int shade = shade_at(depth, look->shade);
-    uint32_t color = 0xff;
-    for (int c = 0; c < 3; c++) {
-        int bar = between(s->under[c], look->tint[c], tint) * shade / 255;
-        color = color << 8 |
-                (uint32_t)between(s->under[c], between(bar, 255, light), cover);
-    }
-    return color;
 }
 
 /* How far `at` lies outside the straight part of a side of `length`. */

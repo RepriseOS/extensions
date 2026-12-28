@@ -121,5 +121,5 @@ The accents are Blue, Teal, Green, Yellow, Orange, Red, Pink, Purple, Graphite a
 | | |
 |---|---|
 | Default | off |
-| Memory | the main module; more while a theme is on, while glass panes are on, while the look or the font changes and while the Theme list is open |
+| Memory | the main module. A look other than Classic, Dark Mode on Auto, round covers, round bars, glass, full-width menus and a font each add a part once they are on, until the iPod restarts. A hard disk iPod keeps the parts for looks, covers, bars, glass and menus in memory. More while the look or the font changes and while the Appearance menu is open |
 | Settings | Theme, Font, Accent, Bar Corners, Glass, Dark Mode, Menu Layout, Menu Covers, Now Playing Cover, Cover Corners |
