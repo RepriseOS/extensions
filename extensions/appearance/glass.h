@@ -126,9 +126,9 @@ uint32_t glass_selection_color(const struct glass_selection *s, int x, int y);
 /* `soft` is how far the clear part of the picture is out of focus: 0 is sharp. */
 void glass_make_shape(struct glass_shape *shape, int radius,
                       const struct glass_look *look, int light_text, int soft);
-/* The pane is at least 16 pixels and twice the radius high. It may lie partly outside the left or
- * right edge of the picture, but not outside the other two. The picture begins at a word,
- * and `stride` is even. */
+/* The pane is at least 16 pixels and twice the radius high. It may reach over the
+ * left or right edge of the picture and lies inside the other two. The picture
+ * begins at a word, and `stride` is even. */
 void glass_draw(uint16_t *picture, int width, int height, int stride,
                 const struct glass_rect *at, const struct glass_shape *shape,
                 const struct glass_look *look, struct glass_work *work);
