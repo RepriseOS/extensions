@@ -16,6 +16,12 @@ enum tile_state {
 
 enum { TILES_ACROSS = 40, TILES_DOWN = 30 };
 
+enum { COVER_TILES_MEMORY = 7808 };
+
+/* A block of that size, all zero, or NULL. The frames are drawn without tiles while
+ * there is none. Not during a frame. */
+void cover_tiles_set_memory(void *block);
+
 /* Paints the background of a tile nothing is drawn in and writes all its depths.
  * `depth` is its first pixel. */
 void cover_tiles_spread(uint8_t *state, uint16_t *depth);

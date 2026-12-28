@@ -87,6 +87,11 @@ check: check-credits
 	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_cover_tiles.c \
 	    -o "$(OUT)/test-cover-tiles"
 	"$(OUT)/test-cover-tiles"
+	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_cover_flow_memory.c \
+	    -o "$(OUT)/test-cover-flow-memory"
+	"$(OUT)/test-cover-flow-memory"
+	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_text_width.c -o "$(OUT)/test-text-width"
+	"$(OUT)/test-text-width"
 	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_dirty_parts.c -o "$(OUT)/test-dirty-parts"
 	"$(OUT)/test-dirty-parts"
 	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_menu_cover.c -o "$(OUT)/test-menu-cover"
