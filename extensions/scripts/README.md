@@ -6,8 +6,8 @@ Hebrew and emoji appear in menus, song lists, Cover Flow and File Info. You can 
 |---|---|
 | Default | On |
 | Settings | Settings > Appearance > Emoji, below Font. Settings > Emoji when Appearance is off, missing or has no Font row |
-| Memory | 14,348 bytes for the module image. Up to 32 emoji stay in memory, 675 bytes each in colour and 225 bytes in Monochrome. Each emoji seen recently also keeps a record of up to 44 bytes, at most 96 records. Once right-to-left text is displayed, 25,800 bytes for the module that orders it. From then on it loads at every start. Once Hebrew is selected or displayed, 4,871 bytes for outlines and up to 784 bytes for reordered labels. Allocator overhead is not included. |
-| Storage | 6.1 MB, mostly the three emoji files. Scripts reads them from disk while emoji show. |
+| Memory | 15,484 bytes for the module image. Up to 32 emoji stay in memory, 1,083 bytes each in colour and 361 bytes in Monochrome. Each emoji seen recently also keeps a record of up to 44 bytes, at most 96 records. Once right-to-left text is displayed, 25,800 bytes for the module that orders it. From then on it loads at every start. Once Hebrew is selected or displayed, 4,871 bytes for outlines and up to 784 bytes for reordered labels. Allocator overhead is not included. |
+| Storage | 9.5 MB, mostly the three emoji files. Scripts reads them from disk while emoji show. |
 
 ## Emoji
 
@@ -18,7 +18,7 @@ Hebrew and emoji appear in menus, song lists, Cover Flow and File Info. You can 
 | Monochrome | Match the text colour, including on the selected row |
 | Off | Use the iPod's original display |
 
-Emoji can take a moment to appear when you scroll quickly. The iPod handles emoji that the chosen font lacks. With Emoji off, some emoji in Hebrew titles appear as spaces. The surrounding letters stay visible.
+Three faint dots show in place of an emoji while it loads. The iPod handles emoji that the chosen font lacks. With Emoji off, some emoji in Hebrew titles appear as spaces. The surrounding letters stay visible.
 
 ## Hebrew
 
@@ -28,7 +28,7 @@ Long Hebrew titles scroll from the right edge. Fixed rows show an ellipsis on th
 
 ## Building the emoji fonts
 
-Run `python3 tools/make_emoji.py DIRECTORY` from this folder. See the [converter](tools/make_emoji.py) for source files and versions. Each emoji is a 15-pixel tile, the size of song titles. Smaller text averages the tile down to its size.
+Run `python3 tools/make_emoji.py DIRECTORY` from this folder. See the [converter](tools/make_emoji.py) for source files and versions. Each emoji is a 19-pixel tile, the size of song titles. Smaller text averages the tile down to its size.
 
 ## Adding a script
 

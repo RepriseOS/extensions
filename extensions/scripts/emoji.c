@@ -8,12 +8,13 @@
 /* A bucket contains (little-endian tile number, key length, UTF-8 key)
  * records. Compare the entire sequence, including modifiers and joiners. */
 enum {
-    SIDE = 15,
+    SIDE = 19,
     MASK = SIDE * SIDE,
     RGB = SIDE * SIDE * 2,
     BUCKET = 384,
     KEY = 32,
-    CACHE = 32
+    CACHE = 32,
+    GAP = 4 /* spaces that stand for an emoji in the drawn text */
 };
 
 enum { PENDING, PREFETCH, READY, MISSING, DEFERRED };
@@ -46,6 +47,12 @@ static const char *const fonts[] = {
     [EMOJI_MONO] = "emoji-mono",
     [EMOJI_FLAT] = "emoji-flat",
 };
+
+/* Coverage of the three faint dots that stand for a PENDING tile. */
+#define DOTS_EDGE 0, 0, 0, 38, 72, 38, 0, 0, 38, 72, 38, 0, 0, 38, 72, 38, 0, 0, 0
+#define DOTS_MIDDLE 0, 0, 0, 72, 76, 72, 0, 0, 72, 76, 72, 0, 0, 72, 76, 72, 0, 0, 0
+static const uint8_t placeholder[MASK] = {
+    [8 * SIDE] = DOTS_EDGE, DOTS_MIDDLE, DOTS_EDGE};
 
 static void discard(struct tile **link)
 {
@@ -205,6 +212,7 @@ static void fill(void *arg)
     unsigned bytes = tile_bytes();
     uint8_t bucket[BUCKET];
     unsigned rank = 0;
+    int redraw = 0;
     struct tile **link = &head;
     while (*link) {
         struct tile *t = *link;
@@ -217,13 +225,17 @@ static void fill(void *arg)
                 rv_free(self, t->pixels);
                 t->pixels = NULL;
             }
+            /* Its line shows the placeholder. */
+            redraw |= t->state == PENDING;
             t->state = DEFERRED;
         }
         link = &t->next;
     }
-    if (load_asleep())
+    if (load_asleep()) {
+        if (redraw)
+            rv_ui_redraw(self);
         return;
-    int redraw = 0;
+    }
     int opened = rv_asset_open(self, name, &file) == RV_OK;
     for (struct tile *t = head; t; t = t->next) {
         if (t->state != PENDING && t->state != PREFETCH)
@@ -480,6 +492,7 @@ int emoji_prepare(struct emoji_line *line, const char *text, char *visual,
         return 1;
     uint32_t found = 0;
     uint8_t *q = (void *)line->text;
+    unsigned end = strlen(line->text);
     for (unsigned i = 0; q[i]; i++) {
         if (q[i] == 0xe2 && q[i + 1] == 0x91 && (q[i + 2] & 0xe0) == 0xa0) {
             unsigned index = q[i + 2] - 0xa0;
@@ -487,16 +500,20 @@ int emoji_prepare(struct emoji_line *line, const char *text, char *visual,
                 return 0;
             found |= 1u << index;
             line->marks[index].offset = i;
-            memset(q + i, ' ', 3);
-            i += 2;
+            memmove(q + i + GAP, q + i + 3, end - i - 2);
+            memset(q + i, ' ', GAP);
+            end += GAP - 3;
+            i += GAP - 1;
         }
     }
     return found == (UINT32_MAX >> (32 - line->count));
 }
 
 /* An output pixel of a smaller tile covers up to three tile pixels per
- * axis while the side is 8 or more. first[i] is the first one.
+ * axis while the side is SMALLEST or more. first[i] is the first one.
  * weight[i] holds their shares of 256. */
+enum { SMALLEST = (SIDE + 1) / 2 };
+
 struct taps {
     uint8_t first[SIDE];
     uint16_t weight[SIDE][3];
@@ -506,15 +523,16 @@ static void area_taps(struct taps *taps, int side)
 {
     for (int i = 0; i < side; i++) {
         /* Output i covers [i * SIDE, (i + 1) * SIDE) in units of 1 / side
-         * tile pixel. Below 8 pixels it takes the nearest tile pixel. */
+         * tile pixel. Below SMALLEST it takes the nearest tile pixel. */
         int start = i * SIDE, end = start + SIDE, used = 0;
-        int first = side < 8 ? (start + end) / 2 / side : start / side;
+        int first = side < SMALLEST ? (start + end) / 2 / side : start / side;
         taps->first[i] = (uint8_t)first;
         for (int k = 0; k < 3; k++) {
             int from = (first + k) * side, to = from + side;
             int overlap = (end < to ? end : to) - (start > from ? start : from);
-            int share =
-                side >= 8 && overlap > 0 && first + k < SIDE ? overlap * 256 / SIDE : 0;
+            int share = side >= SMALLEST && overlap > 0 && first + k < SIDE
+                            ? overlap * 256 / SIDE
+                            : 0;
             taps->weight[i][k] = (uint16_t)share;
             used += share;
         }
@@ -630,19 +648,24 @@ void emoji_paint(struct emoji_line *line, void *graphics, const int32_t *bounds,
     int y0 = RV_FIELD(gc, GraphicsContext_origin_y, int);
     int width = bounds[3] - bounds[1];
     int height = bounds[2] - bounds[0];
-    int space = GraphicsContext_MeasureUtf8(gc, "   ");
-    int side = space < height ? space : height;
+    int space = GraphicsContext_MeasureUtf8(gc, "    ");
+    int side = space - 1 < height ? space - 1 : height;
     if (side <= 0 || side > 80)
         return;
     if (side > SIDE)
         side = SIDE;
-    /* Centre the tile on the capitals. Helvetica's are a pixel lower than its
+    /* Centre the tile on the capitals, an odd pixel above. Helvetica's are a pixel lower than its
      * ascent at the sizes of titles and detail lines. Theme fonts have the
      * same ascent and capitals of about that height. */
     int top = bounds[0] + (height - side + 1) / 2;
     if (baseline != EMOJI_CENTRE) {
         int capitals = GraphicsContext_GetFontAscent(gc) - 1;
-        top = baseline - capitals + ((capitals - side + 1) >> 1);
+        top = baseline - capitals + ((capitals - side) >> 1);
+        /* The line's box clips the tile. */
+        if (top > bounds[2] - side)
+            top = bounds[2] - side;
+        if (top < bounds[0])
+            top = bounds[0];
     }
     int left = bounds[1];
     if (marquee)
@@ -654,8 +677,7 @@ void emoji_paint(struct emoji_line *line, void *graphics, const int32_t *bounds,
             left += align == TextAlign_Center ? pad / 2 : pad;
     }
     const uint8_t *ink = gc + GraphicsContext_color;
-    int colour = style != EMOJI_MONO;
-    /* The song list uses the native size. Smaller text averages the tile. */
+    /* Titles use the native size. Smaller text averages the tile. */
     struct taps taps;
     if (side < SIDE)
         area_taps(&taps, side);
@@ -666,7 +688,8 @@ void emoji_paint(struct emoji_line *line, void *graphics, const int32_t *bounds,
     if (end > bounds[3] + x0)
         end = bounds[3] + x0;
     for (unsigned i = 0; i < line->count; i++) {
-        if (line->marks[i].tile->state != READY)
+        const struct tile *t = line->marks[i].tile;
+        if (t->state != READY && t->state != PENDING)
             continue;
         char *mark = line->text + line->marks[i].offset;
         *mark = 0;
@@ -682,8 +705,12 @@ void emoji_paint(struct emoji_line *line, void *graphics, const int32_t *bounds,
             stop = side;
         if (start >= stop)
             continue;
-        const uint16_t *tile = line->marks[i].tile->pixels;
-        const uint8_t *mask = (const uint8_t *)tile + (colour ? RGB : 0);
+        /* The placeholder and Monochrome tiles take the text colour. */
+        int colour = t->state == READY && style != EMOJI_MONO;
+        const uint16_t *tile = t->pixels;
+        const uint8_t *mask = t->state == PENDING
+                                  ? placeholder
+                                  : (const uint8_t *)tile + (colour ? RGB : 0);
         for (int row = 0; row < side; row++) {
             int y = top + row + y0;
             if (y < 0 || y >= area[2] || y < clip[0] || y >= clip[2])

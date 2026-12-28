@@ -162,7 +162,7 @@ int GraphicsContext_GetFontAscent(void *gc)
 }
 
 static struct emoji_line line;
-static char visual[768];
+static char visual[LINE_BYTES];
 
 static int prepare(const char *text)
 {
@@ -212,12 +212,12 @@ static void paint_test(void)
         }
     assert(coverage);
 
-    /* Above a baseline at row 14, capitals under an ascent of 12 fill rows 3
-     * to 13. The tile has its middle on theirs, rows 1 to 15. */
+    /* Above a baseline at row 15, capitals under an ascent of 12 fill rows 4
+     * to 14. The tile has its middle on theirs, rows 0 to 18. */
     int32_t open[] = {0, 0, 20, 20};
     memcpy(gc + GraphicsContext_clip_top, open, sizeof open);
     memset(pixels, 0, sizeof pixels);
-    emoji_paint(&line, gc, bounds, TextAlign_Left, 14, NULL);
+    emoji_paint(&line, gc, bounds, TextAlign_Left, 15, NULL);
     int low = 20, high = -1;
     for (int y = 0; y < 20; y++)
         for (int x = 0; x < 20; x++)
@@ -225,17 +225,26 @@ static void paint_test(void)
                 low = y < low ? y : low;
                 high = y > high ? y : high;
             }
-    const uint8_t *mask = (const uint8_t *)line.marks[0].tile->pixels +
-                          (style == EMOJI_MONO ? 0 : RGB);
+    const uint8_t *mask =
+        (const uint8_t *)line.marks[0].tile->pixels + (style == EMOJI_MONO ? 0 : RGB);
     int first = 0, last = MASK - 1;
     while (!mask[first])
         first++;
     while (!mask[last])
         last--;
-    assert(low == 1 + first / SIDE && high == 1 + last / SIDE);
+    assert(low == first / SIDE && high == last / SIDE);
+
+    /* Near an edge of its box the tile moves inside. */
+    for (int baseline = 10; baseline <= 20; baseline += 10) {
+        memset(pixels, 0, sizeof pixels);
+        emoji_paint(&line, gc, bounds, TextAlign_Left, baseline, NULL);
+        int start = baseline == 10 ? 0 : 1;
+        for (int k = 0; k < MASK; k++)
+            assert(pixels[start + k / SIDE][k % SIDE][3] == mask[k]);
+    }
 
     /* A 12 pixel line averages the tile: its coverage stays close to the
-     * 15 pixel tile's, scaled by area. */
+     * 19 pixel tile's, scaled by area. */
     unsigned native = 0, small = 0;
     for (int k = 0; k < MASK; k++)
         native += mask[k];
@@ -245,7 +254,8 @@ static void paint_test(void)
     for (int y = 0; y < 20; y++)
         for (int x = 0; x < 20; x++)
             small += pixels[y][x][3];
-    assert(small * 225 > native * 144 * 9 / 10 && small * 225 < native * 144 * 11 / 10);
+    assert(small * MASK > native * 144 * 9 / 10 &&
+           small * MASK < native * 144 * 11 / 10);
     memcpy(gc + GraphicsContext_clip_top, clip, sizeof clip);
 
     memset(pixels, 255, sizeof pixels);
@@ -256,6 +266,83 @@ static void paint_test(void)
         emoji_paint(&line, gc, bounds, TextAlign_Center, EMOJI_CENTRE, &marquee);
     }
     assert(before == reads);
+}
+
+/* A tile on its way shows three dots in the text colour. */
+static void placeholder_test(void)
+{
+    uint64_t context[32] = {0}, bitmap[32] = {0};
+    uint8_t *gc = (void *)context;
+    uint8_t pixels[20][20][4] = {0}, empty[20][20][4] = {0};
+    int32_t bounds[] = {0, 0, 20, 20}, clip[] = {0, 0, 20, 20};
+    int32_t narrow[] = {0, 0, 12, 20};
+    RV_FIELD(gc, GraphicsContext_bitmap, uint8_t *) = (void *)bitmap;
+    RV_FIELD(bitmap, Bitmap_pixels, uint8_t *) = (void *)pixels;
+    RV_FIELD(bitmap, Bitmap_stride, int) = sizeof pixels[0];
+    RV_FIELD(bitmap, Bitmap_format, uint16_t) = BMapFormat_BGRA8888;
+    memcpy((uint8_t *)bitmap + Bitmap_bounds, bounds, sizeof bounds);
+    memcpy(gc + GraphicsContext_clip_top, clip, sizeof clip);
+    gc[GraphicsContext_color] = 45;
+    gc[GraphicsContext_color + 1] = 124;
+    gc[GraphicsContext_color + 2] = 208;
+    emoji_mode(NULL, style);
+    assert(prepare("😀") && timer && line.marks[0].tile->state == PENDING);
+    unsigned before = reads, held = live;
+
+    /* The tile starts at row 1. The dots have their middle on its row 9. */
+    emoji_paint(&line, gc, bounds, TextAlign_Left, EMOJI_CENTRE, NULL);
+    unsigned total = 0;
+    for (int y = 0; y < 20; y++)
+        for (int x = 0; x < 20; x++) {
+            const uint8_t *p = pixels[y][x];
+            if (!p[3])
+                continue;
+            assert(y >= 9 && y <= 11 && p[3] <= 76);
+            assert(p[0] == 208 && p[1] == 124 && p[2] == 45);
+            total += p[3];
+        }
+    assert(pixels[10][4][3] == 76 && pixels[10][9][3] == 76 && pixels[10][14][3] == 76);
+
+    /* Smaller text averages the dots. */
+    memset(pixels, 0, sizeof pixels);
+    emoji_paint(&line, gc, narrow, TextAlign_Left, EMOJI_CENTRE, NULL);
+    unsigned small = 0;
+    for (int y = 0; y < 20; y++)
+        for (int x = 0; x < 20; x++)
+            small += pixels[y][x][3];
+    assert(small * MASK > total * 144 * 9 / 10 && small * MASK < total * 144 * 11 / 10);
+
+    /* The clip and the fade of a scrolling line hold. */
+    clip[1] = 6;
+    memcpy(gc + GraphicsContext_clip_top, clip, sizeof clip);
+    memset(pixels, 0, sizeof pixels);
+    int32_t edge[] = {0, 0, 20, 14};
+    struct emoji_marquee marquee = {edge, 15, 0};
+    emoji_paint(&line, gc, edge, TextAlign_Left, EMOJI_CENTRE, &marquee);
+    assert(!pixels[10][4][3] && pixels[10][9][3] == 76 * 220 >> 8);
+    assert(pixels[10][13][3] == 72 * 73 >> 8);
+    assert(before == reads && held == live);
+    clip[1] = 0;
+    memcpy(gc + GraphicsContext_clip_top, clip, sizeof clip);
+
+    /* The loaded tile has no dots, and a failed one paints nothing. */
+    fill(NULL);
+    assert(prepare("😀") && line.marks[0].tile->state == READY);
+    memset(pixels, 0, sizeof pixels);
+    emoji_paint(&line, gc, bounds, TextAlign_Left, EMOJI_CENTRE, NULL);
+    const uint8_t *mask =
+        (const uint8_t *)line.marks[0].tile->pixels + (style == EMOJI_MONO ? 0 : RGB);
+    for (int k = 0; k < MASK; k++)
+        assert(pixels[1 + k / SIDE][k % SIDE][3] == mask[k]);
+    emoji_mode(NULL, style);
+    assert(prepare("😀"));
+    fail_read = 1;
+    fill(NULL);
+    fail_read = 0;
+    assert(line.marks[0].tile->state == MISSING);
+    memset(pixels, 0, sizeof pixels);
+    emoji_paint(&line, gc, bounds, TextAlign_Left, EMOJI_CENTRE, NULL);
+    assert(!memcmp(pixels, empty, sizeof pixels));
 }
 
 /* Every smaller side reads inside the tile with weights of 256. A uniform
@@ -475,7 +562,7 @@ int main(int argc, char **argv)
     assert(!prepare(long_label) && !head);
     cold("A 🍔 B 🔥", 2);
     assert(reads == 4 && bytes_read == 2 * (BUCKET + MASK + RGB));
-    assert(!strcmp(line.text, "A     B    "));
+    assert(!strcmp(line.text, "A      B     "));
     assert(prepare("\xed\xa0\xbc\xed\xbd\x94") && !timer);
     cold("❤️🎵😀🇩🇪👩‍💻👍🏾1️⃣", 7);
     paint_test();
@@ -488,22 +575,34 @@ int main(int argc, char **argv)
     advance = GraphicsContext_MeasureUtf8(NULL, line.text);
     assert(marquee_left(NULL, line.text, advance + 5, 0, 0) == 5);
     assert(marquee_left(NULL, line.text, advance, 0, 0) == 0);
-    assert(prepare("שלום 🎵") && !strcmp(line.text, "    םולש"));
+    assert(prepare("שלום 🎵") && !strcmp(line.text, "     םולש"));
     assert(line.marks[0].offset == 0);
+    /* Three-byte emoji make the longest line. */
+    char full[FIELD_BYTES];
+    memset(full, 'x', sizeof full - 1);
+    full[sizeof full - 1] = 0;
+    for (unsigned i = 0; i < EMOJI_LIMIT; i++)
+        memcpy(full + sizeof full - 1 - (i + 1) * 3, "⌚", 3);
+    assert(prepare(full) && line.count == EMOJI_LIMIT);
+    assert(strlen(line.text) == LINE_BYTES - 1);
+    assert(line.marks[EMOJI_LIMIT - 1].offset == LINE_BYTES - 1 - GAP);
     uint8_t shaded[RGB + MASK];
     assert(prepare("😀"));
     memcpy(shaded, line.marks[0].tile->pixels, sizeof shaded);
+    placeholder_test();
     emoji_mode(NULL, EMOJI_FLAT);
     assert(!count && !head);
     cold("❤️🎵😀🇩🇪👩‍💻👍🏾1️⃣", 7);
     assert(prepare("😀"));
     assert(memcmp(shaded, line.marks[0].tile->pixels, sizeof shaded));
     paint_test();
+    placeholder_test();
     emoji_mode(NULL, EMOJI_MONO);
     assert(!count && !head);
     cold("🍔❤️🎵🔥😀", 5);
     assert(count == 5);
     paint_test();
+    placeholder_test();
     emoji_mode(NULL, EMOJI_OFF);
     assert(!prepare("🍔") && !count);
     assert(!prepare("A 🍔 B 🔥"));
@@ -549,6 +648,17 @@ int main(int argc, char **argv)
     assert(prepare(faces[1]));
     prepare(faces[0]);
     cold(faces[0], 1);
+
+    /* An emoji deferred before it loads leaves its placeholder. */
+    emoji_mode(NULL, EMOJI_COLOUR);
+    for (unsigned i = 1; i <= CACHE; i++)
+        cold(faces[i], 1);
+    assert(prepare(faces[0]) && timer);
+    for (unsigned i = 1; i <= CACHE; i++)
+        assert(prepare(faces[i]));
+    unsigned drawn = redraws;
+    fill(NULL);
+    assert(redraws == drawn + 1 && !prepare(faces[0]) && !timer);
     emoji_mode(NULL, EMOJI_COLOUR);
     assert(!live);
     peak = 0;
@@ -569,7 +679,7 @@ int main(int argc, char **argv)
     assert(!count && !head && !live);
     list_test();
     asleep_test();
-    assert(peak < 25 * 1024);
+    assert(peak < 37 * 1024);
     printf("Emoji stress peak %u bytes, %u asset reads (%u bytes)\n", peak, reads,
            bytes_read);
     return 0;
