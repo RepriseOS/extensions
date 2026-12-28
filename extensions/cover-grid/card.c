@@ -622,7 +622,7 @@ void card_prepare(const struct rv_rect *clip)
     struct rv_rect rect = {(int16_t)b.x, (int16_t)b.y, CARD_WIDTH, CARD_HEIGHT};
     rv_color background = rv_gfx_color(RV_COLOR_ROLE_BACKGROUND);
     draw_tracks(clip, b.x, b.y, background);
-    if (!rv_gfx_read(&rect, card.page))
+    if (rv_gfx_read(&rect, card.page) != RV_OK)
         free_page();
     fill(b.x, b.y, CARD_WIDTH, CARD_HEIGHT, card_dimmed(background));
 }
