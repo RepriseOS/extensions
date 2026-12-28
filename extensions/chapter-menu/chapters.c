@@ -80,6 +80,8 @@ uint32_t chapters_current(const void *item)
     uint32_t current[MediaItem_bytes / 4];
     int index = 0;
     void *player = rv_player_lock();
+    if (!player)
+        return 0;
     rv_player_current(player, media(current));
     if (chapters_count(current) && rv_media_item_same(current, item))
         index = MediaItem_GetChapterIndexAt(media(current),
@@ -94,6 +96,8 @@ void chapters_seek(const void *item, uint32_t index)
     uint32_t current[MediaItem_bytes / 4];
     uint32_t ms;
     void *player = rv_player_lock();
+    if (!player)
+        return;
     rv_player_current(player, media(current));
     if (rv_media_item_same(current, item) && start_of(current, index, &ms))
         MediaPlayer_Seek(player, ms);

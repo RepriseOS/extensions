@@ -269,11 +269,7 @@ uint32_t U32Vector_Size(const void *vector)
 }
 
 static uint8_t host_player[MediaPlayer_play_state + 1];
-
-void *MediaPlayer_GetInstance(void)
-{
-    return host_player;
-}
+void *MediaPlayer_Instance = host_player;
 
 int MediaPlayer_IsPlaying(void *player)
 {

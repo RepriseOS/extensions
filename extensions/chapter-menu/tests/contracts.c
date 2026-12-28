@@ -149,6 +149,8 @@ static _Alignas(8) uint8_t player[MediaPlayer_mutex + 4];
 static int locked, playing;
 static uint32_t position, seeks, seek_to;
 
+void *MediaPlayer_Instance = player;
+
 void *MediaPlayer_GetInstance(void)
 {
     return player;
@@ -320,6 +322,11 @@ int main(void)
     fake.starts[0] = 5000;
     assert(chapters_current(item) == 0); /* before the first chapter */
     reset();
+    MediaPlayer_Instance = NULL; /* while the iPod starts */
+    assert(chapters_current(item) == 0);
+    chapters_seek(item, 1);
+    assert(!seeks);
+    MediaPlayer_Instance = player;
     chapters_seek(item, 2);
     assert(seeks == 1 && seek_to == 3600000 && !locked && items_live == 0);
     chapters_seek(item, 0);

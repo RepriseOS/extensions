@@ -806,6 +806,8 @@ static void dispatch_jump(uint32_t index, uint32_t ms)
     if (!library(&td, NULL, NULL) || rv_player_get(&state) != RV_OK)
         return;
     void *player = rv_player_lock();
+    if (!player)
+        return;
     void *view = (uint8_t *)player + MediaPlayer_playback_view;
     int place = queue_place(view, td, state.count, index);
     rv_player_unlock(player);
@@ -1671,6 +1673,8 @@ static void step_queue(uint32_t connection, const struct iap2_session_summary *s
     int fits = count && count <= q_keys_cap && q_keys;
     size_t n = 0;
     void *player = rv_player_lock();
+    if (!player)
+        return;
     void *view = (uint8_t *)player + MediaPlayer_playback_view;
     for (uint32_t i = 0; fits && i < count && n < q_keys_cap; i++) {
         struct MediaEntry *e = PlaybackList_GetEntryByIndex(view, i);

@@ -46,9 +46,15 @@ static void event(uint32_t event, uint32_t value)
     }
 }
 
-/* The minute event while on Auto. The core loads this module inside Apple's
- * preferences load, before the browser holds the preferences object that names
- * the time zone. The first event comes from the event loop after it. */
+/* The core loads this module inside Apple's preferences load, before the browser
+ * holds the preferences object that names the time zone. */
+static void ready(void)
+{
+    if (rv_setting_int_get(self, MODE) == NIGHT_SHIFT_AUTO)
+        event(RV_EVENT_MINUTE, 0);
+}
+
+/* The minute event while on Auto. */
 static void watch(int on)
 {
     struct schedule s;
@@ -90,7 +96,7 @@ static const struct rv_menu_entry entries[] = {
 
 RV_DESCRIPTOR(extension, RV_HOOKS(hooks), RV_SETTINGS(settings),
               .unload = night_shift_stop, .setting_changed = setting_changed,
-              .event = event, RV_ENTRIES(entries));
+              .event = event, .ready = ready, RV_ENTRIES(entries));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
