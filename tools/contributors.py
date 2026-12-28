@@ -4,8 +4,9 @@
 
 A contributor is anyone who authored or co-authored a commit that changed
 files in the package's folder, or whom tools/contributors.toml lists as an
-original author. GitHub resolves each commit's author and co-authors to their
-accounts. The Notice page shows the list. The contributors workflow runs this
+original author. The package's creator comes first, then the others by commits.
+GitHub resolves each commit's author and co-authors to their accounts. The
+Notice page shows the list. The contributors workflow runs this
 after every push to the default branch, with a token that can read the
 repository's collaborators.
 
@@ -133,7 +134,28 @@ def local_commits(revision):
     return commits
 
 
+def first_author(commits, exclude, exclude_emails):
+    """The account that authored the oldest commit, or None. Histories list the
+    newest commit first, and a commit lists its author before its co-authors."""
+    for commit in reversed(commits):
+        if commit["parents"]["totalCount"] > 1:
+            continue
+        author = next(iter(commit["authors"]["nodes"]), None)
+        login = ((author or {}).get("user") or {}).get("login")
+        if (
+            not login
+            or login.casefold().endswith("[bot]")
+            or login.casefold() in {name.casefold() for name in exclude}
+            or author["email"].casefold() in {e.casefold() for e in exclude_emails}
+        ):
+            return None
+        return login
+    return None
+
+
 def contributors(folder, commits, local, config, unresolved):
+    """The package's creator, then everyone else by commits. The creator is the
+    author of the folder's first commit, unless `[creators]` names one."""
     exclusions = {n.casefold() for n in config["exclude"]}
     emails = {e.casefold() for e in config["exclude_emails"]}
     ignored = tuple(config["ignore_subjects"])
@@ -171,7 +193,15 @@ def contributors(folder, commits, local, config, unresolved):
                 unresolved.append((author["name"], author["email"], commit["oid"]))
         for person in people:
             credit(person)
-    return [names[k] for k in sorted(names, key=lambda k: (-tally[k], k))]
+    creator = config.get("creators", {}).get(folder.name) or first_author(
+        commits, config["exclude"], config["exclude_emails"]
+    )
+    lead = creator.casefold() if creator else None
+    if creator:
+        names.setdefault(lead, creator)
+    return [
+        names[k] for k in sorted(names, key=lambda k: (k != lead, -tally.get(k, 0), k))
+    ]
 
 
 def marked(names, maintainers):
