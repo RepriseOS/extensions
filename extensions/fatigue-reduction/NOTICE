@@ -6,6 +6,7 @@ Source: github.com/RepriseOS/extensions
 
 Contributors:
 paviro (Maintainer)
+lgreitis (Maintainer)
 
 Rockbox auditory fatigue reduction by Chiwen Chang. Source: github.com/Rockbox/rockbox, lib/rbcodec/dsp/afr.c. Used for the auditory fatigue reduction filters. GPL-2.0-or-later, used here under GPL-3.0-only.
 

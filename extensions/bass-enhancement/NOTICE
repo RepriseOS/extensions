@@ -6,6 +6,7 @@ Source: github.com/RepriseOS/extensions
 
 Contributors:
 paviro (Maintainer)
+lgreitis (Maintainer)
 
 Rockbox perceptual bass enhancement by Chiwen Chang. Source: github.com/Rockbox/rockbox, lib/rbcodec/dsp/pbe.c. Used for the bass enhancement filters. GPL-2.0-or-later, used here under GPL-3.0-only.
 
