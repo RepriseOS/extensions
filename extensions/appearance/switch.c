@@ -196,8 +196,9 @@ static void switch_restore_all(void)
     main_module->glass_set(NULL);
 }
 
-static const struct switch_service service = {switch_apply, switch_accent,
-                                              switch_restore_all, fonts_reopen};
+static const struct switch_service service = {switch_apply,       switch_accent,
+                                              switch_restore_all, fonts_reopen,
+                                              fonts_begin,        fonts_step};
 
 static const struct rv_descriptor module = {.size = sizeof module, .service = &service};
 

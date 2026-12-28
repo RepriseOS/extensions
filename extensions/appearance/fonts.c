@@ -100,8 +100,25 @@ struct font_stream {
     struct rv_file *file;
     uint32_t base;
     uint32_t at; /* the file's position from `base` */
+    uint32_t crc;
     int font;
 };
+
+/* The font files in memory while glyphs build. FreeType goes back and forth between the
+ * tables and the outlines, and each jump reads 32 KB from the disk. The disk can go back
+ * to sleep between two builds as well. Glyphs that build later read the file. */
+static struct held {
+    struct rv_file *file; /* open while the read runs */
+    uint8_t *data;
+    uint32_t bytes, crc;
+    int whole; /* the read is through */
+} held[FONT_COUNT];
+
+static void (*held_ready)(void);
+/* A larger file stays on the disk. So does any while less than HOLD_SPARE of the heap
+ * would be left: a large library leaves little, and the glyphs need room too. */
+#define HOLD_MAX (512 * 1024)
+#define HOLD_SPARE (1024 * 1024)
 
 /* Bound while a source's fonts draw. */
 static const struct rv_hook hooks[] = {
@@ -212,6 +229,12 @@ static unsigned long stream_read(void *stream, unsigned long offset,
     uint32_t got = 0;
     if (!count)
         return offset > RV_FIELD(s->record, FT_Stream_size, uint32_t);
+    const struct held *h = &held[s->font];
+    if (h->whole && h->crc == s->crc && offset <= h->bytes &&
+        count <= h->bytes - offset) {
+        memcpy(buffer, h->data + offset, count);
+        return count;
+    }
     if (offset != s->at && rv_file_seek(self, s->file, s->base + offset) != RV_OK) {
         s->at = 0xffffffffu;
         return 0;
@@ -236,6 +259,53 @@ static void stream_close(void *stream)
     stream_closed = 1;
     rv_file_close(self, s->file);
     rv_free(self, s);
+}
+
+static void let_go(struct held *h)
+{
+    if (h->file)
+        rv_file_close(self, h->file); /* a read that runs ends first */
+    if (h->data)
+        rv_free(self, h->data);
+    memset(h, 0, sizeof *h);
+}
+
+void fonts_module_release(void)
+{
+    for (int font = 0; font < FONT_COUNT; font++)
+        let_go(&held[font]);
+}
+
+static void hold_done(void *arg, int result, uint32_t got)
+{
+    struct held *h = arg;
+    h->whole = result == RV_OK && got == h->bytes;
+    rv_file_close(self, h->file);
+    h->file = NULL;
+    if (!h->whole)
+        let_go(h);
+    held_ready();
+}
+
+int fonts_module_hold(const char *id, int font, void (*ready)(void))
+{
+    struct held *h = &held[font];
+    struct section place;
+    let_go(h);
+    if (!theme_font(id, (uint32_t)font, &h->file, &place)) {
+        h->file = NULL;
+        return 0;
+    }
+    h->crc = place.crc;
+    h->bytes = place.bytes;
+    held_ready = ready;
+    if (place.bytes <= HOLD_MAX && rv_heap_free_bytes() >= place.bytes + HOLD_SPARE &&
+        (h->data = rv_alloc(self, place.bytes)) &&
+        rv_file_seek(self, h->file, place.offset) == RV_OK &&
+        rv_file_read_async(self, h->file, h->data, place.bytes, hold_done, h) == RV_OK)
+        return 1;
+    let_go(h);
+    return 0;
 }
 
 /* What theme face `face` lacks of Helvetica's face `stock`; NULL without
@@ -370,6 +440,7 @@ static int open_theme_font(void *library, int font, void **face, uint32_t *crc)
     s->base = place.offset;
     s->at = 0xffffffffu;
     s->font = font;
+    s->crc = place.crc;
     *crc = place.crc;
     if (opened & 1u << font && *crc != opened_crc[font]) {
         stream_close(s);

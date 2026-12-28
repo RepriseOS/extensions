@@ -47,6 +47,8 @@ If a theme fails to load, the row you changed shows the error. Turning the exten
 
 Font changes the text of the menus and screens. It works with every theme, Classic included.
 
+A font change takes about five seconds. A page with a spinner shows until it is done. Theme, Dark Mode and Accent show the page only when the disk takes a while to answer, or when the theme brings another font.
+
 | Value | Draws |
 |---|---|
 | Theme | the theme's own font, or Helvetica for a theme without one |
@@ -121,5 +123,5 @@ The accents are Blue, Teal, Green, Yellow, Orange, Red, Pink, Purple, Graphite a
 | | |
 |---|---|
 | Default | off |
-| Memory | the main module. A look other than Classic, Dark Mode on Auto, round covers, round bars, glass, full-width menus and a font each add a part once they are on, until the iPod restarts. A hard disk iPod keeps the parts for looks, covers, bars, glass and menus in memory. More while the look or the font changes and while the Appearance menu is open |
+| Memory | the main module. A look other than Classic, Dark Mode on Auto, round covers, round bars, glass, full-width menus and a font each add a part once they are on, until the iPod restarts. A hard disk iPod keeps the parts for looks, covers, bars, glass and menus in memory. More while the look or the font changes and while the Appearance menu is open. While a font changes, its files are in memory, about 40 to 260 KB for the included fonts. A file over 512 KB stays on the disk. So does every file with less than 1 MB of memory to spare. The change takes longer then |
 | Settings | Theme, Font, Accent, Bar Corners, Glass, Dark Mode, Menu Layout, Menu Covers, Now Playing Cover, Cover Corners |
