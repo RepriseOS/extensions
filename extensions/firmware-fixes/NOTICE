@@ -10,6 +10,8 @@ lgreitis
 smspiegel
 paviro (Maintainer)
 
+The fix for the slide of the About pages is based on RevisionOS by 0xAu (github.com/aurelian-th/ipod-things, source/firmware/core/core/ui/about.c at e2ced6c).
+
 Cupertino Icons by Vladimir Kharlampidi. Source: github.com/flutter/packages, CupertinoIcons.ttf. Used for the catalog icon. MIT.
 
 The licence texts are in the LICENSE file.

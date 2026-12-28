@@ -42,6 +42,7 @@ static const struct fix *const fixes[] = {
     &event_tables,
     &cover_paths,
     &menu_cover,
+    &about_pages,
     NULL,
 };
 
