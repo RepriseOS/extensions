@@ -120,6 +120,7 @@ int missing_track(const struct track *track, const char *moved_to);
 void pick_title(const struct media_file *f, const struct tags *tg, const uint8_t **title, int *titlen,
                 int *fromname);
 int needs_rebuild(const struct track *t);
+int has_own_sound_check(const uint8_t *header);
 uint32_t mhod_len(uint32_t n16);
 uint8_t *put_mhod(uint8_t *o, uint32_t type, const uint8_t *s8, int n8, int colon);
 int album_for(const uint8_t *al, int aln, const uint8_t *ar, int arn, uint32_t *id);

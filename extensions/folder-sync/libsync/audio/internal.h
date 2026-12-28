@@ -16,6 +16,7 @@ extern "C" {
 #define AT_POOL_BASE AT_RAW_CAP
 
 int tag_index(const uint8_t *key, int length);
+int gain_index(const uint8_t *key, int length);
 
 /* audio/tags.c */
 void at_pool_reset(void);
@@ -27,6 +28,7 @@ void at_set_utf8(struct tags *t, int idx, const uint8_t *s, uint32_t n);
 void at_set_latin1(struct tags *t, int idx, const uint8_t *s, uint32_t n);
 void at_set_utf16(struct tags *t, int idx, const uint8_t *s, uint32_t n, int be);
 void at_set_num_pair(struct tags *t, int idx, uint32_t a, uint32_t b);
+int at_parse_hex(const uint8_t **text, const uint8_t *end, uint64_t *value);
 void finish_tags(int fd);
 
 /* audio/id3.c */

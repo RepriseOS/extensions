@@ -22,9 +22,11 @@ extern "C" {
 #define TAGLIM (1 << 20) /* maximum scratch for individual tag blocks */
 #define MHIT_DEFLEN 0x270
 
-/* Only this marker paired with an import root authorizes changes to a track. */
+/* Only this marker paired with an import root authorizes changes to a track.
+ * It holds "RFS1", the version, the flags, the Sound Check value read from the file
+ * and the stamp of the cover. Versions before 6 and videos have a time for that value. */
 #define LS_MARK 0x258
-#define LS_VER 5
+#define LS_VER 6
 #define LS_F_FNTITLE 1 /* title taken from the file name */
 #define LS_F_NOALBUM 2
 #define LS_F_NOARTIST 4
@@ -81,8 +83,9 @@ struct track {
     uint8_t dbid[8]; /* Persistent ID */
     uint8_t used;    /* Matched or protected */
     uint8_t ours;
-    uint8_t deferred; /* Retain until retry */
     uint8_t in_playlists;
+    uint8_t deferred : 1;        /* Retain until retry */
+    uint8_t own_sound_check : 1; /* Its Sound Check value is the one we wrote */
 };
 
 _Static_assert(sizeof(struct track) <= 64, "ls_qsort element size");
