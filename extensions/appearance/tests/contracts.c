@@ -211,6 +211,11 @@ int fonts_step(void)
     return fonts_reopen(font_begun) ? FONTS_DONE : FONTS_FAILED;
 }
 
+uint32_t fonts_percent(void)
+{
+    return 100 * (uint32_t)font_step_at / (uint32_t)font_steps;
+}
+
 void FontCache_CloseAll(void)
 {
     font_closed++;
@@ -1111,11 +1116,14 @@ static void posts_run(void)
 }
 
 static int pages, page_pushes, page_fails;
+static const char *page_up;
 
 int(rv_ui_push)(rv_extension_handle s, const char *screen, void *arg)
 {
     (void)s, (void)arg;
-    assert(!strcmp(screen, "applying") && !pages);
+    assert((!strcmp(screen, "applying") || !strcmp(screen, "applying-steps")) &&
+           !pages);
+    page_up = screen;
     if (page_fails)
         return RV_NO_MEMORY;
     page_pushes++;
@@ -1126,7 +1134,7 @@ int(rv_ui_push)(rv_extension_handle s, const char *screen, void *arg)
 int(rv_ui_close)(rv_extension_handle s, const char *screen)
 {
     (void)s;
-    assert(!strcmp(screen, "applying"));
+    assert(!pages || !strcmp(screen, page_up));
     pages = 0;
     return RV_OK;
 }
@@ -5090,6 +5098,15 @@ static void reset_choices(void)
     standing_in = 0;
 }
 
+/* What the page's bar shows; -1 with the second line in its place. */
+static int bar_shown(void)
+{
+    uint32_t value = 0, maximum = 0;
+    page_bar(NULL, &value, &maximum);
+    assert(!maximum || (maximum == 100 && value <= 100));
+    return maximum ? (int)value : -1;
+}
+
 /* The change behind the page, from its wake read to the end, with the page open. */
 static void change_runs(void)
 {
@@ -5136,6 +5153,7 @@ static void page_contracts(void)
     assert(!pages && read_waiting.file && !holds && latch_held());
     posts_run();
     assert(pages == 1 && !strcmp(page_message(NULL), "Applying Font Change…"));
+    assert(!bar_shown());
     /* Presses meanwhile start nothing. */
     look_font_chosen();
     look_font();
@@ -5147,7 +5165,10 @@ static void page_contracts(void)
     hold_next();
     hold_next();
     assert(!font_switches && !font_step_at);
+    assert(bar_shown() == FILES_PERCENT);
     assert(timer_fires(slid) && font_step_at == 1);
+    int bar = bar_shown();
+    assert(bar > FILES_PERCENT);
     /* A glyph pass or disk mode holds the next step. */
     font_settled = 0;
     assert(timer_fires(steps) && font_step_at == 1 && font_change_runs());
@@ -5159,8 +5180,14 @@ static void page_contracts(void)
     host_app[App_disk_mode_state] = DiskModeState_Requested;
     assert(timer_fires(disk_keep) && !read_waiting.file && !open_files);
     host_app[App_disk_mode_state] = DiskModeState_Idle;
-    while (font_change_runs())
-        assert(timer_fires(steps));
+    while (font_change_runs()) {
+        assert(timer_fires(steps) && bar_shown() >= bar);
+        bar = bar_shown();
+    }
+    /* It stays while the page slides out. */
+    assert(bar > FILES_PERCENT);
+    page_progress(1);
+    assert(bar_shown() == bar);
     assert(font_switches == 1 && !strcmp(font_drawn, "new") && releases == 1 &&
            !look_problem(PANE_FONT));
     nothing_left(before);
@@ -5216,6 +5243,7 @@ static void page_contracts(void)
     look_switch("", 1, ACCENT_DEFAULT, PANE_DARK);
     assert(timer_fires(late_over) && pages == 1);
     assert(!strcmp(page_message(NULL), "Applying Dark Mode Change…"));
+    assert(bar_shown() < 0);
     look_delivers(RV_OK);
     assert(!look_state.active.dark);
     assert(timer_fires(slid));
@@ -5230,13 +5258,22 @@ static void page_contracts(void)
     nothing_left(before);
     presses_done();
     /* A theme with another font: one page for both. */
-    page_pushes = holds = 0;
+    page_pushes = holds = font_step_at = 0;
     look_switch(id, 0, ACCENT_DEFAULT, PANE_THEME);
     font_wanted = "";
     assert(timer_fires(late_over));
     look_delivers(RV_OK);
+    assert(bar_shown() < 0);
     assert(timer_fires(slid) && font_change_runs() &&
            !strcmp(look_state.active.id, id));
+    /* Long after the page has slid in. */
+    settles_at = Clock_GetMicroseconds() - 1000000;
+    look_delivers(RV_OK);
+    assert((int32_t)(settles_at - Clock_GetMicroseconds()) > 0);
+    while (hold_waiting)
+        hold_next();
+    /* The steps wait until the bar is in the place of the second line. */
+    assert(bar_shown() == FILES_PERCENT && !font_step_at);
     change_runs();
     assert(page_pushes == 1 && !font_drawn[0]);
     nothing_left(before);

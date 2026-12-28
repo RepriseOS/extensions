@@ -116,3 +116,5 @@ theme = "Applying Theme Change…"
 dark_mode = "Applying Dark Mode Change…"
 accent = "Applying Accent Change…"
 font = "Applying Font Change…"
+# The second line of that page while a change waits for the disk
+waiting = "Waiting for the disk…"

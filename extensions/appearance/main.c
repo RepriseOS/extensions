@@ -283,7 +283,9 @@ static const struct rv_screen screens[] = {
     RV_SCREEN_CHOICE("font", RV_TEXT(font, label), KEY_FONT, font_labels,
                      .bitmap = RV_BITMAP("settings-font"), .opened = font_folder_opened,
                      .closed = font_folder_closed),
-    RV_SCREEN_PROGRESS("applying", RV_TEXT(appearance), 0, 0, NULL,
+    RV_SCREEN_PROGRESS("applying", RV_TEXT(appearance), 0, RV_TEXT(applying, waiting),
+                       page_bar, .progress.message_text = page_message),
+    RV_SCREEN_PROGRESS("applying-steps", RV_TEXT(appearance), 0, 0, page_bar,
                        .progress.message_text = page_message),
 };
 

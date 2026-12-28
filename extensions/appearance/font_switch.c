@@ -12,9 +12,9 @@
  *
  * The work takes seconds, so it runs in steps: fonts_step does one and
  * returns. Closing and opening the fonts is one step that cannot be split. A font
- * without its letters draws nothing, so that step also builds the status bar's font: the
- * bar draws again whenever the battery or the clock changes. The font of the page's text
- * follows in the next step.
+ * without its letters draws nothing, so that step also builds the fonts of the status
+ * bar and of the page's text: the battery, the clock, the spinner and the progress bar draw
+ * them again at any time.
  * Close purges strikes without the glyph cache's lock: this runs on the UI
  * task. */
 
@@ -234,12 +234,29 @@ static void forget(void *font)
     RV_FIELD(font, ScalableFont_permanent_count, uint32_t) = 0;
 }
 
+/* The change that runs. */
+enum phase { IDLE, COLLECT, SCAN, REOPEN, BUILD, SHOW };
+
+static struct job {
+    enum phase phase;
+    char id[FONT_SOURCE_BYTES];
+    int forced; /* for unload: Helvetica, whatever could not be noted */
+    int ok, tries;
+    struct reopen *fonts;
+    uint32_t count;
+    int file;                /* being scanned */
+    uint32_t at;             /* its next character; then the next font to build */
+    int kind;                /* the next strike of that font */
+    uint32_t letters, built; /* noted characters */
+} job;
+
 /* The characters of `list` built into `font` as a strike of `kind`. */
 static void build(void *font, const struct characters *list, uint32_t kind)
 {
     uint32_t built = 0;
     if (!list->count)
         return;
+    job.built += list->count;
     void *set = RV_METHOD(font, Font_glyph_set_method, void *(*)(void *))(font);
     if (!set)
         return;
@@ -288,21 +305,6 @@ static int reopen_on(void *entries, uint32_t total, const char *id)
     }
     return ok;
 }
-
-/* The change that runs. */
-enum phase { IDLE, COLLECT, SCAN, REOPEN, PAGE, BUILD, SHOW };
-
-static struct job {
-    enum phase phase;
-    char id[FONT_SOURCE_BYTES];
-    int forced; /* for unload: Helvetica, whatever could not be noted */
-    int ok, tries;
-    struct reopen *fonts;
-    uint32_t count;
-    int file;    /* being scanned */
-    uint32_t at; /* its next character; then the next font to build */
-    int kind;    /* the next strike of that font */
-} job;
 
 /* Characters looked up in a step. */
 #define SCAN_STEP 0x2000
@@ -386,12 +388,12 @@ static void build_all(struct reopen *r)
 }
 
 /* The x of the edge between a menu and its preview. */
-enum { MENU_WIDTH = 160, STATUS_BAR_HEIGHT = 22 };
+enum { MENU_WIDTH = 160 };
 
-/* Builds the noted font of each text the status bar shows below `view`, or with `page`
- * of each a full-width screen shows. The menu under that screen and its preview count as visible too:
+/* Builds the noted font of each text a full-width screen and its status bar show below
+ * `view`. The menu under that screen and its preview count as visible too:
  * their texts end or start at the edge between them. */
-static void text_fonts(void *view, int page)
+static void text_fonts(void *view)
 {
     void *const *vtable = *(void *const *const *)view;
     if (!(RV_FIELD(view, View_flags, uint32_t) & ViewFlags_Visible))
@@ -403,8 +405,7 @@ static void text_fonts(void *view, int page)
             RV_FIELD(view, TextView_text, const char *); /* bottom, right */
         struct reopen *r = noted(
             RV_FIELD(view, TextView_context + GraphicsContext_font, const void *));
-        if (r && text && text[0] && bounds[1] < MENU_WIDTH && bounds[3] > MENU_WIDTH &&
-            (page || bounds[0] < STATUS_BAR_HEIGHT))
+        if (r && text && text[0] && bounds[1] < MENU_WIDTH && bounds[3] > MENU_WIDTH)
             build_all(r);
     }
     if (vtable[View_find_view_method / 4] != (void *)View_FindViewById)
@@ -413,14 +414,14 @@ static void text_fonts(void *view, int page)
     for (uint32_t i = 0; children && i < RV_FIELD(view, View_child_count, uint32_t);
          i++)
         if (children[i])
-            text_fonts(children[i], page);
+            text_fonts(children[i]);
 }
 
-static void screen_fonts(int page)
+static void screen_fonts(void)
 {
     void *root = UI_GetRootView();
     if (root)
-        text_fonts(root, page);
+        text_fonts(root);
 }
 
 /* The next strike of the fonts; 0 past the last. */
@@ -478,6 +479,28 @@ static void reopen_all(void)
         reopen_on(entries, total, "");
 }
 
+static void letters_count(void)
+{
+    job.letters = job.built = 0;
+    for (uint32_t i = 0; i < job.count; i++)
+        for (int k = 0; k < KEPT_COUNT; k++)
+            job.letters += job.fonts[i].kept[k].count;
+}
+
+/* The part of the work before the letters build, in percent. */
+#define SCAN_PERCENT 15
+
+uint32_t fonts_percent(void)
+{
+    if (job.phase < SCAN)
+        return 0;
+    if (job.phase == SCAN)
+        return SCAN_PERCENT * ((uint32_t)job.file * 0x10000 + job.at) /
+               (FONT_COUNT * 0x10000);
+    return SCAN_PERCENT +
+           (job.letters ? (100 - SCAN_PERCENT) * job.built / job.letters : 0);
+}
+
 int fonts_step(void)
 {
     switch (job.phase) {
@@ -509,16 +532,13 @@ int fonts_step(void)
             job.phase = COLLECT;
             break;
         }
+        letters_count();
         reopen_all();
         /* At load no font is open on a Helvetica file yet: the next open takes the
          * file. */
         if (!job.count)
             return job_end(job.ok ? FONTS_DONE : FONTS_FAILED);
-        screen_fonts(0);
-        job.phase = PAGE;
-        break;
-    case PAGE:
-        screen_fonts(1);
+        screen_fonts();
         job.at = 0;
         job.kind = 0;
         job.phase = BUILD;
