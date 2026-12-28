@@ -6,7 +6,7 @@ The grid shows four columns, two full rows and part of a third. The selected cov
 
 | Action | Result |
 |---|---|
-| Wheel | moves the selection |
+| Wheel | moves the selection. Below the second row, the grid scrolls down by one row. Above the first row, it scrolls up by two rows and the selection lands in the second row |
 | Select | opens the album |
 | Menu | leaves the grid |
 
