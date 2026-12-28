@@ -80,6 +80,8 @@ void fonts_module_use(const char *id);
 int fonts_module_drawn(const char *id);
 int fonts_module_streamed(void);
 int fonts_module_missing(const char *id);
+int fonts_module_hold(const char *id, int font, void (*ready)(void));
+void fonts_module_release(void);
 /* FontFile_Construct_FT_New_Face_call: (library, path, face index, face). */
 uint32_t fonts_open_face(uint32_t library, uint32_t path, uint32_t index, uint32_t face,
                          const void *next);

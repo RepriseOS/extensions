@@ -28,6 +28,7 @@
 #include "look.h"
 #include "menu_covers.h"
 #include "menu_layout.h"
+#include "page.h"
 #include "parts.h"
 #include "rv_api.h"
 #include "rv_libc.h"
@@ -89,7 +90,7 @@ static void dark_follow(const struct schedule *s)
         return;
     memset(id, 0, sizeof id);
     rv_setting_read(self, KEY_THEME, id, sizeof id - 1);
-    look_switch(id, night, (unsigned)rv_setting_get_int(self, KEY_ACCENT), PANE_DARK);
+    look_switch_quietly(id, night, (unsigned)rv_setting_get_int(self, KEY_ACCENT));
     look_follow(FOLLOW_SCHEDULE);
 }
 
@@ -198,7 +199,7 @@ static void setting_changed(uint16_t key)
         choices_apply();
         break;
     case KEY_FONT:
-        look_font();
+        look_font_chosen();
         break;
     default:
         break;
@@ -282,6 +283,10 @@ static const struct rv_screen screens[] = {
     RV_SCREEN_CHOICE("font", RV_TEXT(font, label), KEY_FONT, font_labels,
                      .bitmap = RV_BITMAP("settings-font"), .opened = font_folder_opened,
                      .closed = font_folder_closed),
+    RV_SCREEN_PROGRESS("applying", RV_TEXT(appearance), 0, RV_TEXT(applying, waiting),
+                       page_bar, .progress.message_text = page_message),
+    RV_SCREEN_PROGRESS("applying-steps", RV_TEXT(appearance), 0, 0, page_bar,
+                       .progress.message_text = page_message),
 };
 
 static const struct rv_menu_entry entries[] = {
