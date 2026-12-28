@@ -9,30 +9,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "fixes/cover_arrival.h"
-#include "fixes/cover_edges.h"
-#include "fixes/cover_tiles.h"
+#include "cover_edges.h"
 
 enum { WIDTH = 320, HEIGHT = 240, GUARD = 1024, REFLECTION = 24, FAR = 65535 };
-
-/* The depths lie in the buffer here. */
-uint16_t cover_tiles_depth(int x, int y)
-{
-    (void)x, (void)y;
-    abort();
-}
-
-void cover_tiles_set_depth(int x, int y, uint16_t to)
-{
-    (void)x, (void)y, (void)to;
-    abort();
-}
-
-struct depth_rows cover_tiles_compare(int x, int y, int32_t least, int32_t most)
-{
-    (void)x, (void)y, (void)least, (void)most;
-    abort();
-}
 
 static uint16_t colors[WIDTH * HEIGHT + 2 * GUARD], depths[WIDTH * HEIGHT + 2 * GUARD];
 static uint16_t before[WIDTH * HEIGHT];
@@ -83,7 +62,7 @@ static void smooth(const struct edge_cover *cover)
     struct edge_cover with[2] = {*cover, *cover};
     with[0].drops = with[1].drops = drops;
     memcpy(before, color, sizeof before);
-    const struct edge_surface to = {color, depth, WIDTH, HEIGHT, 0};
+    const struct edge_surface to = {color, depth, WIDTH, HEIGHT, NULL};
     cover_edges_smooth(&to, &view, with, same, fills);
     for (int i = 0; i < GUARD; i++) {
         assert(colors[i] == 0xffff && color[WIDTH * HEIGHT + i] == 0xffff);
@@ -514,22 +493,6 @@ static void check_half_row(int32_t turn)
     }
 }
 
-/* A cover starts and ends in the same places, goes one way only and has arrived once
- * 1/256 of its way is left in the firmware. */
-static void check_arrival(void)
-{
-    enum { WHOLE_WAY = 1 << 16 };
-
-    int32_t last = cover_progress(0);
-    assert(last == 0);
-    for (int32_t gone = 1; gone <= WHOLE_WAY; gone++) {
-        int32_t progress = cover_progress(gone);
-        assert(progress >= last && progress - last <= 2 && progress >= gone);
-        assert((progress == WHOLE_WAY) == (gone >= WHOLE_WAY - WHOLE_WAY / 256));
-        last = progress;
-    }
-}
-
 int main(void)
 {
     enum { ONE = 1 << 16 };
@@ -546,7 +509,6 @@ int main(void)
     check(&other, 0);
     check(&other, WIDTH);
     check_radii();
-    check_arrival();
     check_untouched();
     check_half_row(0);
     check_half_row(1 << 12);

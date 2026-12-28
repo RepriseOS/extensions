@@ -239,3 +239,8 @@ tag_prefix = "album-glow/v"
 repo = "RepriseOS/repriseos-extensions"
 path = "extensions/dynamic-frame-rate"
 tag_prefix = "dynamic-frame-rate/v"
+
+[cover-flow-antialiasing]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/cover-flow-antialiasing"
+tag_prefix = "cover-flow-antialiasing/v"
