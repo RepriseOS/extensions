@@ -97,7 +97,8 @@ static void test_top_row(void)
                 if (row >= top && row < top + GRID_FULL_ROWS)
                     CHECK(next_top == top);
             }
-        /* Down to the end and back: the top row never jumps by more than one. */
+        /* Down to the end by single rows, and back up by two: the selection
+         * lands in the lower full row, except at the start of the grid. */
         int top = 0;
         for (int index = 1; index < count; index++) {
             int after = grid_top_row(top, index);
@@ -106,10 +107,26 @@ static void test_top_row(void)
         }
         for (int index = count - 2; index >= 0; index--) {
             int after = grid_top_row(top, index);
-            CHECK(top - after >= 0 && top - after <= 1);
+            CHECK(top - after >= 0 && top - after <= GRID_FULL_ROWS);
+            if (after != top && after)
+                CHECK(index / GRID_COLUMNS == after + GRID_FULL_ROWS - 1);
+            /* One step back down never moves the grid by more than a row. */
+            CHECK(grid_top_row(after, index + 1) - after <= 1);
             top = after;
         }
         CHECK(top == 0);
+    }
+}
+
+/* The session's window starts at a row the next scroll up shows, or above it,
+ * and never moves back on the way down. */
+static void test_center(void)
+{
+    for (int top = 0; top < 50; top++) {
+        int first = grid_center(top) - GRID_SESSION_BEHIND;
+        CHECK(first >= 0 && first % GRID_COLUMNS == 0);
+        CHECK(first <= grid_top_row(top, top * GRID_COLUMNS - (top > 0)) * GRID_COLUMNS);
+        CHECK(grid_center(top + 1) >= grid_center(top));
     }
 }
 
@@ -322,6 +339,7 @@ int main(void)
 {
     test_scale();
     test_top_row();
+    test_center();
     test_cell();
     test_lift_origin();
     test_scrollbar();

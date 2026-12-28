@@ -24,8 +24,9 @@ enum {
     CACHE_SLOTS = GRID_VISIBLE_COVERS,
     PLACEHOLDER =
         CACHE_SLOTS, /* Cover Flow's no-artwork cover, after the album slots */
-    /* Downscales per draw; covers loaded beyond it follow with the next. */
-    SCALES_PER_DRAW = 4,
+    /* Downscales per draw, the new covers of a scroll by two rows; covers loaded
+     * beyond it follow with the next. */
+    SCALES_PER_DRAW = GRID_FULL_ROWS * GRID_COLUMNS,
     /* Rows of the lifted cover filtered per blit. */
     LIFT_STRIP = STRIP_PIXELS / GRID_LIFT_SIZE,
     /* Pixels the lifted cover's edge and shadow reach beyond it. */
@@ -44,9 +45,9 @@ enum {
     RISE_STEPS = 3,
     IDLE_MS = 2000,
     /* After the session starts or the grid scrolls, cells showing the
-     * placeholder are checked this often, this many times, and once a second
-     * from then on: the session reports only one album of those that share a
-     * cover. */
+     * placeholder and the rows below are checked this often, this many times,
+     * and once a second from then on: the session reports only one album of those
+     * that share a cover. */
     POLL_MS = 100,
     POLL_TICKS = 30,
     /* The session can skip albums inside its window when the centre moves
@@ -79,12 +80,14 @@ static struct {
     void *session; /* Cover Flow's artwork session: its worker reads covers from disk */
     uint32_t clock;
     rv_color hairline; /* the text colour baked into the cache */
+    int center;        /* the album the session is centred on */
     int width, height; /* the canvas, and the covers' area above the caption */
     int shown_height;  /* the covers' area while a card pushes the caption out */
     uint16_t late;     /* visible cells to redraw as a whole after this draw */
     uint16_t empty; /* visible cells with the placeholder on screen, in part or whole */
     uint16_t missing; /* those the session had no cover for at the last check */
     uint8_t placeholder_ready, poll_ticks, stall_ticks;
+    uint8_t above;   /* the rows above wait for the visible and the next ones to load */
     uint8_t covered; /* another screen is above the grid */
     uint8_t pressed; /* Select went down on the grid */
     struct rv_timer *start_timer, *late_timer, *scrollbar_timer, *marquee_timer,
@@ -146,6 +149,7 @@ static void invalidate_cover(int index, int lifted)
 
 static void late_fired(void *arg);
 static void poll_tick(void *arg);
+static void center_visible(void);
 
 /* The session reports each cover its worker finishes through slot 2 of this
  * listener's vtable, on the UI task; the other slots are never called. The
@@ -179,7 +183,7 @@ static void start_session(void *arg)
     ArtworkSession_Attach(grid.session, (void *)&listener);
     ArtworkSession_SetFormat(grid.session, ArtworkFormat_Cover128);
     ArtworkSession_BindQuery(grid.session);
-    ArtworkSession_Center(grid.session, 1, grid.link->top * GRID_COLUMNS);
+    center_visible();
     ArtworkSession_Start(grid.session);
     grid.poll_ticks = POLL_TICKS;
     rv_ui_invalidate(self, NULL);
@@ -235,6 +239,58 @@ int grid_copy_cover(int index, uint8_t *out, int placeholder)
         memcpy(out + row * SCALE_SOURCE * 2, pixels + row * row_bytes,
                SCALE_SOURCE * 2);
     return 1;
+}
+
+/* Whether the session holds the covers of `rows` rows from the first visible one. */
+static int rows_loaded(int rows)
+{
+    int first = grid.link->top * GRID_COLUMNS;
+    for (int index = first; index < first + rows * GRID_COLUMNS; index++)
+        if (artwork_of(index) && !session_cover(index))
+            return 0;
+    return 1;
+}
+
+/* Centres the session on the visible rows. An absolute centre puts these covers
+ * first, where relative steps leave the worker on covers the grid has passed.
+ * Moving back, it drops what the session holds. */
+static void center_visible(void)
+{
+    grid.center = grid.link->top * GRID_COLUMNS;
+    grid.above = 1;
+    ArtworkSession_Center(grid.session, 1, grid.center);
+}
+
+/* Moves the session back to start at the rows above the visible ones.
+ * Relative steps keep what it holds, and the last one, forward, has it load
+ * from its start on. */
+static void include_above(void)
+{
+    int center = grid_center(grid.link->top);
+    grid.above = 0;
+    if (center >= grid.center)
+        return;
+    ArtworkSession_Center(grid.session, 0, center - 1 - grid.center);
+    ArtworkSession_Center(grid.session, 0, 1);
+    grid.center = center;
+}
+
+/* Follows a scroll of the grid. */
+static void follow_scroll(int up)
+{
+    if (!grid.session)
+        return;
+    int center = grid_center(grid.link->top);
+    if (!rows_loaded(GRID_VISIBLE_ROWS)) {
+        center_visible();
+    } else if (up) {
+        include_above();
+    } else if (center > grid.center) {
+        grid.center = center;
+        ArtworkSession_Center(grid.session, 1, center);
+    } else if (center < grid.center) {
+        center_visible();
+    }
 }
 
 /* Cache */
@@ -309,6 +365,20 @@ static struct cover_slot *placeholder(void)
     return slot;
 }
 
+/* Marks the slots of the visible albums as used, so that the new covers of a
+ * scroll replace those that left the screen. */
+static void keep_visible(void)
+{
+    if (!grid.cache)
+        return;
+    for (int cell = 0; cell < GRID_VISIBLE_COVERS; cell++) {
+        uint32_t artwork = artwork_of(grid.link->top * GRID_COLUMNS + cell);
+        for (unsigned int i = 0; i < CACHE_SLOTS; i++)
+            if (artwork && grid.cache[i].artwork == artwork)
+                grid.cache[i].used = ++grid.clock;
+    }
+}
+
 /* The album's slot, downscaling its cover while `budget` remains once the
  * session has it; NULL draws the placeholder, with `late` set when the cover
  * is there but the budget was spent. */
@@ -365,8 +435,8 @@ static uint16_t refresh(uint16_t late)
 
 static void poll_start(void)
 {
-    if (grid.empty && grid.session && grid.poll_ticks && !grid.poll_timer &&
-        !grid.covered)
+    if ((grid.empty || grid.above) && grid.session && grid.poll_ticks &&
+        !grid.poll_timer && !grid.covered)
         grid.poll_timer = rv_timer_repeat(self, POLL_MS, poll_tick, NULL);
 }
 
@@ -383,7 +453,7 @@ static void check_empty(void)
     } else if (missing && grid.session && grid.poll_ticks &&
                ++grid.stall_ticks >= STALL_TICKS) {
         grid.stall_ticks = 0;
-        ArtworkSession_Center(grid.session, 1, grid.link->top * GRID_COLUMNS);
+        center_visible();
     }
 }
 
@@ -401,8 +471,14 @@ static void poll_tick(void *arg)
 {
     (void)arg;
     check_empty();
-    if (!grid.empty || !--grid.poll_ticks)
+    if (grid.above && rows_loaded(GRID_VISIBLE_ROWS + GRID_FULL_ROWS))
+        include_above();
+    if ((!grid.empty && !grid.above) || !--grid.poll_ticks) {
         rv_timer_stop(self, &grid.poll_timer);
+        /* A cover below the screen that cannot load does not hold these back. */
+        if (grid.above && rows_loaded(GRID_VISIBLE_ROWS))
+            include_above();
+    }
 }
 
 static uint32_t grid_scrollbar_alpha(void)
@@ -698,6 +774,7 @@ static void draw_covers(const struct rv_rect *clip, rv_color background, rv_colo
     uint32_t keep = card_keep();
     draw_gaps(clip, background);
     int albums = count(), budget = SCALES_PER_DRAW;
+    keep_visible();
     int lifted_x = -1, lifted_y = 0;
     for (int row = 0; row < GRID_VISIBLE_ROWS; row++) {
         int y = GRID_MARGIN + row * GRID_PITCH;
@@ -859,11 +936,9 @@ static int input(const struct rv_context *ctx, const struct rv_input *in)
         link->selected = next;
         int top = grid_top_row(link->top, next);
         if (top != link->top) {
-            /* An absolute centre reorders what the worker loads. Relative
-             * steps leave it on covers the grid has passed. */
-            if (grid.session)
-                ArtworkSession_Center(grid.session, 1, top * GRID_COLUMNS);
+            int up = top < link->top;
             link->top = top;
+            follow_scroll(up);
             grid.empty = 0;
             grid.late = 0;
             grid.missing = 0;
