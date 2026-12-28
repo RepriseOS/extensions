@@ -458,7 +458,7 @@ int main(void)
             samples[i] = 16000;
         process(samples, 512);
         eq_output_frames(512);
-        crossfeed_process(samples, 512, 44100);
+        dsp_effect_process(&crossfeed_slot, samples, 512, 44100);
         RV_FIELD(AudioOutputQueue, AudioOutputQueue_write, uint32_t) =
             jump ? 0x1200 : 0x2800;
         /* An empty pump still submits its frame count without running EQ. */
@@ -471,7 +471,7 @@ int main(void)
         memset(samples, 0, sizeof samples);
         process(samples, 128);
         eq_output_frames(128);
-        crossfeed_process(samples, 128, 44100);
+        dsp_effect_process(&crossfeed_slot, samples, 128, 44100);
         for (unsigned int i = 0; i < 4 * D; ++i) {
             if (jump)
                 assert(samples[i] == 0);

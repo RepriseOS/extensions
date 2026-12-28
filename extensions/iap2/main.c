@@ -11,7 +11,11 @@
  * the 20 ms tick. Player, library, audio, the log and the dialog run on a
  * 50 ms UI timer. An event of the accessory or a USB request starts the timer
  * through rv_ui_post. It stops QUIET_US after the last of them, once the
- * interface is down and the USB requests are logged. */
+ * interface is down and the USB requests are logged.
+ *
+ * What only a connection needs is on the heap from the interface's first event
+ * until that timer stops: `struct live` and the trace. A plug without the
+ * memory for it gets iAP1. */
 
 #include "link.h"
 #include "media.h"
@@ -49,9 +53,45 @@ static struct rv_accessory *accessory;
 static struct rv_timer *poll_timer, *open_timer;
 static int open_result, open_logged;
 
+/* What an iAP2 connection ran with, for the log when it ends. */
+struct report {
+    struct iap2_session_summary session;
+    struct rv_accessory_status usb;
+    uint16_t window, retransmits, max_cacks;
+    uint32_t packet_bytes, rto_ms, cack_ms, handshakes, gaps;
+    uint8_t control_session, file_session;
+    uint8_t link_lost; /* `lost` holds how */
+    struct iap2_link_lost lost;
+};
+
+/* What a connection needs. The accessory task makes it, the poll frees it after
+ * the plug. */
+struct live {
+    /* Accessory task. */
+    struct iap2_link link;
+    struct iap2_session session;
+    struct media *media;
+    /* Shared under rv_irq_save. */
+    struct iap2_session_summary summary;
+    struct report ended;
+    /* The names the accessory sent on this plug, kept past a stall. */
+    char names[3][32];
+    /* The poll's copies. */
+    struct iap2_session_summary polled;
+    struct report report;
+    char polled_names[3][32];
+};
+
+/* Changed under rv_irq_save: the accessory task sets it, the poll clears it
+ * while no callback runs. */
+static struct live *live;
+static volatile uint8_t calling; /* a callback runs */
+/* The iPod's name, battery and rate as the last connection told them. The next
+ * one starts with them until the poll reads new ones. Shared under rv_irq_save. */
+static uint8_t last_media[offsetof(struct iap2_media_state, has_track)];
+static uint8_t last_media_kept;
+
 /* Accessory task. */
-static struct iap2_link link;
-static struct iap2_session session;
 static uint32_t now_ms, token;
 static uint8_t sending;
 /* The first OPENING_MS of iAP2, up to IDENTIFIED_MS after the car identified
@@ -65,21 +105,6 @@ static uint8_t reconnect_wanted, plug_reported;
 static uint8_t send_watched; /* a send of the opening is on its way since send_us */
 static uint32_t send_us;
 static uint32_t connection;
-static struct iap2_session_summary summary;
-/* The names the accessory sent on this plug, kept past a stall. */
-static char car_names[3][32];
-
-/* What an iAP2 connection ran with, for the log when it ends. */
-struct report {
-    struct iap2_session_summary session;
-    struct rv_accessory_status usb;
-    uint16_t window, retransmits, max_cacks;
-    uint32_t packet_bytes, rto_ms, cack_ms, handshakes, gaps;
-    uint8_t control_session, file_session;
-    uint8_t link_lost; /* `lost` holds how */
-    struct iap2_link_lost lost;
-};
-static struct report ended;
 static uint8_t ended_pending;
 static uint8_t awake; /* the drain waits on the UI task or the poll timer runs */
 static uint8_t woke;  /* an event, a tick or a USB request came since the last poll */
@@ -124,6 +149,59 @@ static uint32_t clock_us(void)
     return Clock_GetMicroseconds();
 }
 
+/* Around each callback: `live` stays while one runs. */
+static struct live *enter(void)
+{
+    uint32_t irq = rv_irq_save();
+    calling = 1;
+    struct live *l = live;
+    rv_irq_restore(irq);
+    return l;
+}
+
+static void leave(void)
+{
+    calling = 0;
+}
+
+/* Accessory task: what the connection needs, made at the interface's first
+ * event. */
+static struct live *open_live(void)
+{
+    if (live)
+        return live;
+    trace_open(self);
+    struct live *l = rv_alloc(self, sizeof *l);
+    if (!l)
+        return NULL;
+    struct iap2_session_ops ops;
+    l->media = media_open(self, &ops);
+    if (!l->media) {
+        rv_free(self, l);
+        return NULL;
+    }
+    iap2_link_init(&l->link, RV_ACCESSORY_MESSAGE_BYTES);
+    iap2_session_init(&l->session, &l->link, &ops);
+    uint32_t irq = rv_irq_save();
+    if (last_media_kept)
+        memcpy(&l->session.media, last_media, sizeof last_media);
+    live = l;
+    rv_irq_restore(irq);
+    return l;
+}
+
+/* UI task, with the poll's timer stopped. The session let go of its buffers
+ * when the interface went down. */
+static void close_live(struct live *l, void *trace)
+{
+    if (l) {
+        media_free(l->media);
+        rv_free(self, l);
+    }
+    if (trace)
+        rv_free(self, trace);
+}
+
 static uint32_t passed_messages(void)
 {
     struct rv_accessory_status status = {.struct_size = sizeof status};
@@ -144,35 +222,35 @@ static void trace_bad(const uint8_t *data, uint32_t bytes)
  * transfers stay out, so the ring keeps the handshake. */
 static void trace_packet(enum trace_kind kind, const uint8_t *p, size_t bytes)
 {
-    if (bytes < IAP2_HEADER_LEN || (p[7] && p[7] == link.file_session))
+    if (bytes < IAP2_HEADER_LEN || (p[7] && p[7] == live->link.file_session))
         return;
     uint32_t irq = rv_irq_save();
     int up = state.route == ROUTE_IAP2_UP;
     rv_irq_restore(irq);
     if (!up)
         trace_add(kind, (uint16_t)bytes, p + 4);
-    if (bytes > IAP2_HEADER_LEN + 1 && p[7] && p[7] == link.control_session)
+    if (bytes > IAP2_HEADER_LEN + 1 && p[7] && p[7] == live->link.control_session)
         trace_messages(kind == TRACE_RX ? TRACE_MESSAGE_RX : TRACE_MESSAGE_TX,
                        p + IAP2_HEADER_LEN, bytes - IAP2_HEADER_LEN - 1);
 }
 
 /* Starts the link's next frame once the last one went. */
-static void pump(void)
+static void pump(struct live *l)
 {
     while (!sending) {
         const uint8_t *frame = NULL;
         size_t bytes = 0;
-        if (iap2_link_peek_tx(&link, &frame, &bytes) != IAP2_STATUS_OK || !frame || !bytes)
+        if (iap2_link_peek_tx(&l->link, &frame, &bytes) != IAP2_STATUS_OK || !frame || !bytes)
             return;
         int result = rv_accessory_send(self, accessory, frame, (uint32_t)bytes, ++token);
         if (result == RV_CONFLICT)
             return;
         if (result != RV_OK) {
-            iap2_link_finish_tx(&link, false);
+            iap2_link_finish_tx(&l->link, false);
             return;
         }
         sending = 1;
-        if (session.summary.audio_active)
+        if (l->session.summary.audio_active)
             opening = OPENING_OVER;
         uint32_t irq = rv_irq_save();
         send_us = clock_us();
@@ -184,16 +262,16 @@ static void pump(void)
 
 /* Carries out route actions on the accessory task. `before` is the route
  * before the call that returned them. */
-static void act(uint32_t actions, uint8_t before)
+static void act(struct live *l, uint32_t actions, uint8_t before)
 {
-    if (actions & ACT_RESET) {
-        iap2_link_disconnect(&link);
-        iap2_session_reset(&session);
-        iap2_session_mark_media_pending(&session);
-        media_disconnect();
+    if (l && (actions & ACT_RESET)) {
+        iap2_link_disconnect(&l->link);
+        iap2_session_reset(&l->session);
+        iap2_session_mark_media_pending(&l->session);
+        media_disconnect(l->media);
     }
-    if (actions & ACT_MEDIA)
-        media_disconnect();
+    if (l && (actions & ACT_MEDIA))
+        media_disconnect(l->media);
     if (actions & ACT_RELEASE_TX)
         rv_accessory_tx_claim(self, accessory, 0);
     if (actions & ACT_CLAIM_TX) {
@@ -216,27 +294,27 @@ static void act(uint32_t actions, uint8_t before)
 
 /* Accessory task, before the session forgets the connection. The UI task gets
  * the report of a lost link at the end of the tick, with the reconnect. */
-static void take_report(int link_lost)
+static void take_report(struct live *l, int link_lost)
 {
     struct report r = {
-        .session = session.summary,
-        .window = link.window,
-        .retransmits = (uint16_t)(link.max_sends ? link.max_sends - 1 : 0),
-        .max_cacks = link.max_cacks,
-        .packet_bytes = (uint32_t)link.peer_max,
-        .rto_ms = link.rto_ms,
-        .cack_ms = link.cack_ms,
-        .handshakes = link.handshakes,
-        .gaps = link.rx_gaps,
-        .control_session = link.control_session,
-        .file_session = link.file_session,
+        .session = l->session.summary,
+        .window = l->link.window,
+        .retransmits = (uint16_t)(l->link.max_sends ? l->link.max_sends - 1 : 0),
+        .max_cacks = l->link.max_cacks,
+        .packet_bytes = (uint32_t)l->link.peer_max,
+        .rto_ms = l->link.rto_ms,
+        .cack_ms = l->link.cack_ms,
+        .handshakes = l->link.handshakes,
+        .gaps = l->link.rx_gaps,
+        .control_session = l->link.control_session,
+        .file_session = l->link.file_session,
         .link_lost = (uint8_t)link_lost,
-        .lost = link.lost,
+        .lost = l->link.lost,
         .usb.struct_size = sizeof r.usb,
     };
     rv_accessory_status(self, accessory, &r.usb);
     uint32_t irq = rv_irq_save();
-    ended = r;
+    l->ended = r;
     ended_pending = !link_lost;
     rv_irq_restore(irq);
 }
@@ -244,100 +322,117 @@ static void take_report(int link_lost)
 static void on_event(void *arg, enum rv_accessory_event event, uint32_t value)
 {
     (void)arg;
+    struct live *l = enter();
     /* The clock is read under the lock: poll moves the state's times on. */
     if (event == RV_ACCESSORY_EVENT_ACTIVE) {
+        l = open_live();
         uint32_t passed = passed_messages();
         uint32_t irq = rv_irq_save();
         uint32_t actions = route_active(&state, clock_us(), passed);
         int new_plug = state.new_plug;
+        if (!l)
+            route_no_memory(&state);
         if (new_plug) {
             plug_reported = 0;
-            memset(car_names, 0, sizeof car_names);
+            if (l)
+                memset(l->names, 0, sizeof l->names);
         }
         connection++;
         rv_irq_restore(irq);
         if (new_plug)
             trace_clear();
         trace_add(TRACE_ACTIVE, (uint16_t)value, NULL);
-        act(actions, ROUTE_IDLE);
+        act(l, actions, ROUTE_IDLE);
     } else {
         uint32_t irq = rv_irq_save();
         uint8_t before = state.route;
         uint32_t actions = route_inactive(&state, clock_us());
         reconnect_wanted = 0;
         rv_irq_restore(irq);
-        if (before == ROUTE_IAP2 || before == ROUTE_IAP2_UP)
-            take_report(0);
+        if (l && (before == ROUTE_IAP2 || before == ROUTE_IAP2_UP))
+            take_report(l, 0);
         trace_add(TRACE_INACTIVE, 0, NULL);
-        act(actions, before);
+        act(l, actions, before);
     }
     wake();
+    leave();
 }
 
 /* A route call under the lock, its actions carried out. */
-static uint32_t routed(uint32_t (*fn)(struct route_state *))
+static uint32_t routed(struct live *l, uint32_t (*fn)(struct route_state *))
 {
     uint32_t irq = rv_irq_save();
     uint8_t before = state.route;
     uint32_t actions = fn(&state);
     rv_irq_restore(irq);
-    act(actions, before);
+    act(l, actions, before);
     return actions;
 }
 
-static void on_received(void *arg, const uint8_t *data, uint32_t bytes)
+static void receive(struct live *l, const uint8_t *data, uint32_t bytes)
 {
-    (void)arg;
     if (bytes >= IAP2_PROBE_LEN && !memcmp(data, detect, IAP2_PROBE_LEN)) {
-        uint32_t actions = routed(route_detect);
+        uint32_t actions = routed(l, route_detect);
         trace_add(TRACE_DETECT, (actions & ACT_ANSWER) != 0, NULL);
-        if (actions & ACT_ANSWER) {
-            iap2_link_handle_probe(&link);
-            pump();
+        if (l && (actions & ACT_ANSWER)) {
+            iap2_link_handle_probe(&l->link);
+            pump(l);
         }
         return;
     }
     /* A link packet: FF 5A, length, control, seq, ack, session, checksum. */
     size_t len = bytes >= 4 ? (size_t)data[2] << 8 | data[3] : 0;
-    if (len < IAP2_HEADER_LEN || len > bytes || !(routed(route_link_packet) & ACT_ANSWER)) {
+    if (len < IAP2_HEADER_LEN || len > bytes || !(routed(l, route_link_packet) & ACT_ANSWER) ||
+        !l) {
         trace_bad(data, bytes);
         return;
     }
     trace_packet(TRACE_RX, data, len);
     struct iap2_link_rx_result rx;
     memset(&rx, 0, sizeof rx);
-    if (iap2_link_receive_packet(&link, data, len, &rx) != IAP2_STATUS_OK) {
+    if (iap2_link_receive_packet(&l->link, data, len, &rx) != IAP2_STATUS_OK) {
         trace_bad(data + 4, (uint32_t)len - 4);
     } else if (rx.has_payload) {
-        iap2_session_rx_payload(&session, rx.session, rx.payload, rx.payload_len, now_ms);
-    } else if (link.state == IAP2_LINK_STATE_DOWN) {
-        iap2_session_reset(&session);
-        iap2_session_mark_media_pending(&session);
+        iap2_session_rx_payload(&l->session, rx.session, rx.payload, rx.payload_len, now_ms);
+    } else if (l->link.state == IAP2_LINK_STATE_DOWN) {
+        iap2_session_reset(&l->session);
+        iap2_session_mark_media_pending(&l->session);
     }
-    pump();
+    pump(l);
+}
+
+static void on_received(void *arg, const uint8_t *data, uint32_t bytes)
+{
+    (void)arg;
+    receive(enter(), data, bytes);
+    leave();
 }
 
 static void on_sent(void *arg, uint32_t sent_token, int result)
 {
     (void)arg;
-    if (!sending || sent_token != token)
-        return;
-    sending = 0;
-    send_watched = 0;
-    iap2_link_finish_tx(&link, result == RV_OK);
-    /* A failed send waits for the next tick. */
-    if (result == RV_OK)
-        pump();
+    struct live *l = enter();
+    if (sending && sent_token == token) {
+        sending = 0;
+        send_watched = 0;
+        if (l)
+            iap2_link_finish_tx(&l->link, result == RV_OK);
+        /* A failed send waits for the next tick. */
+        if (l && result == RV_OK)
+            pump(l);
+    }
+    leave();
 }
 
 static void on_tick(void *arg, uint32_t ms)
 {
     (void)arg;
+    struct live *l = enter();
     now_ms = ms;
     if (opening == OPENING_DUE) {
         opening = OPENING;
         opening_ms = ms;
-    } else if (opening == OPENING && session.identified) {
+    } else if (opening == OPENING && l && l->session.identified) {
         opening = OPENING_IDENTIFIED;
         opening_ms = ms;
     } else if (opening != OPENING_OVER &&
@@ -349,34 +444,40 @@ static void on_tick(void *arg, uint32_t ms)
     uint32_t c = connection;
     rv_irq_restore(irq);
     int lost = 0;
-    if (route == ROUTE_IAP2 || route == ROUTE_IAP2_UP) {
-        int up = link.link_up;
-        iap2_link_tick(&link, ms);
-        if (up && !link.link_up)
-            take_report(lost = 1);
-        media_feed(&session, c);
-        iap2_session_tick(&session, ms);
+    if (l && (route == ROUTE_IAP2 || route == ROUTE_IAP2_UP)) {
+        int up = l->link.link_up;
+        iap2_link_tick(&l->link, ms);
+        if (up && !l->link.link_up)
+            take_report(l, lost = 1);
+        media_feed(l->media, &l->session, c);
+        iap2_session_tick(&l->session, ms);
     }
-    struct route_link l = {link.link_up, session.authenticated, session.identified,
-                           link.timeout_exhausted, link.deaf, link.heard_ms};
+    struct route_link r = {0};
+    if (l)
+        r = (struct route_link){l->link.link_up, l->session.authenticated, l->session.identified,
+                                l->link.timeout_exhausted, l->link.deaf, l->link.heard_ms};
     uint32_t passed = passed_messages();
     irq = rv_irq_save();
-    uint32_t actions = route_tick(&state, ms, &l, passed);
-    summary = session.summary;
-    if (summary.car_name[0] || summary.car_model[0]) {
-        memcpy(car_names[0], summary.car_manufacturer, sizeof car_names[0]);
-        memcpy(car_names[1], summary.car_model, sizeof car_names[1]);
-        memcpy(car_names[2], summary.car_name, sizeof car_names[2]);
+    uint32_t actions = route_tick(&state, ms, &r, passed);
+    if (l) {
+        l->summary = l->session.summary;
+        if (l->summary.car_name[0] || l->summary.car_model[0]) {
+            memcpy(l->names[0], l->summary.car_manufacturer, sizeof l->names[0]);
+            memcpy(l->names[1], l->summary.car_model, sizeof l->names[1]);
+            memcpy(l->names[2], l->summary.car_name, sizeof l->names[2]);
+        }
     }
     rv_irq_restore(irq);
-    act(actions, route);
+    act(l, actions, route);
     if (lost) {
         irq = rv_irq_save();
         ended_pending = 1;
         rv_irq_restore(irq);
     }
-    pump();
+    if (l)
+        pump(l);
     wake();
+    leave();
 }
 
 static const struct rv_accessory_callbacks callbacks = {
@@ -426,22 +527,25 @@ static struct log_clock log_clock(void)
  * log goes to the disk start a new list. */
 static void log_requests(void)
 {
-    static struct request taken[REQUESTS];
     char stamp[16], line[LOG_LINE];
     struct log_clock t = log_clock();
     /* One step: each request taken has its time of day. */
     uint32_t irq = rv_irq_save();
     requests_date(t.now, t.day_ms);
-    uint32_t count = requests_take(taken);
+    uint32_t count;
+    struct request_list *taken = requests_take(&count);
     rv_irq_restore(irq);
-    for (uint32_t i = 0; i < count && i < REQUESTS; i++) {
-        trace_stamp(0, stamp, sizeof stamp, 0, taken[i].day_ms);
-        requests_format(&taken[i], line, sizeof line);
+    uint32_t kept = taken ? taken->kept : 0;
+    for (uint32_t i = 0; i < kept; i++) {
+        trace_stamp(0, stamp, sizeof stamp, 0, taken->requests[i].day_ms);
+        requests_format(&taken->requests[i], line, sizeof line);
         if (rv_log_debug(self, "%s %s", stamp, line) >= LOG_FLUSH_BYTES)
             rv_log_flush(self);
     }
-    if (count > REQUESTS)
-        rv_log_debug(self, "[%lu more USB requests]", (unsigned long)(count - REQUESTS));
+    if (count > kept)
+        rv_log_debug(self, "[%lu more USB requests]", (unsigned long)(count - kept));
+    if (taken)
+        rv_free(self, taken);
 }
 
 /* The connection's trace, in parts the log buffer holds. */
@@ -511,7 +615,7 @@ static void log_report(const struct report *r)
 }
 
 /* names: manufacturer, model and name. */
-static void log_car(char names[3][32])
+static void log_car(const char (*names)[32])
 {
     if (names[2][0] || names[1][0])
         rv_log_info(self, "Accessory: %s %s (%s)", names[0], names[1], names[2]);
@@ -525,7 +629,7 @@ static void log_rates(void)
                 rate_set ? "kHz" : "not listed");
 }
 
-static void log_route(uint8_t route, uint8_t stall, uint8_t failure, char names[3][32])
+static void log_route(uint8_t route, uint8_t stall, uint8_t failure, const char (*names)[32])
 {
     if (route == ROUTE_IAP2_UP) {
         rv_log_info(self, "iAP2");
@@ -534,13 +638,18 @@ static void log_route(uint8_t route, uint8_t stall, uint8_t failure, char names[
     } else if (route == ROUTE_IAP1 && stall == WHY_NONE) {
         rv_log_info(self, "iAP1");
     } else if (route == ROUTE_IAP1) {
-        rv_log_warn(self, "iAP1 after iAP2 stalled: %s", route_why_text(stall));
+        if (stall == WHY_NO_MEMORY)
+            rv_log_warn(self, "iAP1: %s", route_why_text(stall));
+        else
+            rv_log_warn(self, "iAP1 after iAP2 stalled: %s", route_why_text(stall));
         log_car(names);
         log_requests();
         log_trace();
     } else {
         rv_log_error(self, "The accessory stayed silent: %s", route_why_text(failure));
-        if (stall != WHY_NONE)
+        if (stall == WHY_NO_MEMORY)
+            rv_log_error(self, "%s", route_why_text(stall));
+        else if (stall != WHY_NONE)
             rv_log_error(self, "iAP2 stalled before: %s", route_why_text(stall));
         log_car(names);
         log_requests();
@@ -651,12 +760,12 @@ static int car_stays(const struct rv_accessory_status *status, uint32_t announce
     return 1;
 }
 
-static void follow_audio(uint32_t announced, int ready)
+static void follow_audio(struct live *l, uint32_t announced, int ready)
 {
     struct rv_accessory_status status = {.struct_size = sizeof status};
     rv_accessory_status(self, accessory, &status);
     uint32_t rate = 0;
-    int on = status.active && media_audio_wanted(&rate);
+    int on = status.active && l && media_audio_wanted(l->media, &rate);
     if (!on || !audio_on)
         rates_apart.apart = 0; /* the car's time starts with the playback */
     else if (car_stays(&status, announced))
@@ -681,8 +790,7 @@ static int cable_in(void)
 static void poll(void *arg)
 {
     (void)arg;
-    static struct iap2_session_summary s;
-    static char names[3][32];
+    static const char unnamed[3][32];
     int cable = cable_in();
     /* A log write in disk mode fails, and the log then stays off until the
      * next start. The report waits for the disk. The route is logged once the
@@ -696,12 +804,14 @@ static void poll(void *arg)
     uint32_t c = connection;
     uint8_t woken = woke;
     woke = 0;
-    s = summary;
-    memcpy(names, car_names, sizeof names);
-    static struct report report;
-    uint8_t report_due = ended_pending && ours;
+    struct live *l = live;
+    uint8_t report_due = l && ended_pending && ours;
+    if (l) {
+        l->polled = l->summary;
+        memcpy(l->polled_names, l->names, sizeof l->names);
+    }
     if (report_due) {
-        report = ended;
+        l->report = l->ended;
         ended_pending = 0;
     }
     reconnect_wanted = 0;
@@ -732,7 +842,7 @@ static void poll(void *arg)
     }
 
     if (report_due) {
-        log_report(&report);
+        log_report(&l->report);
         log_trace();
         rv_log_flush(self);
     }
@@ -742,19 +852,19 @@ static void poll(void *arg)
     if (usb.restarting && !usb_restarting)
         rv_log_info(self, "Accessory asked for a phone: USB restarts without the disk");
     usb_restarting = usb.restarting;
-    follow_rates(c, route == ROUTE_IAP2_UP ? s.car_rates : 0);
+    follow_rates(c, l && route == ROUTE_IAP2_UP ? l->polled.car_rates : 0);
     /* Library reload needs the UI task to finish. Switching the output route
      * here can block it waiting for DMA. Keep servicing disconnects and
      * leave pending audio and library requests for the first idle poll. */
     int active = route == ROUTE_IAP2_UP;
     int ready = active && ours;
-    if (!active || ready)
-        media_poll(active, c, &s, usb.audio ? usb.sample_rate : 0, rate_set);
-    follow_audio(s.audio_rate, ready);
+    if (l && (!active || ready))
+        media_poll(l->media, active, c, &l->polled, usb.audio ? usb.sample_rate : 0, rate_set);
+    follow_audio(l, l ? l->polled.audio_rate : 0, ready);
 
     int settled = route == ROUTE_IAP2_UP || route == ROUTE_IAP1 || route == ROUTE_FAILED;
     if (settled && ours && (route != logged_route || c != logged_connection)) {
-        log_route(route, stall, failure, names);
+        log_route(route, stall, failure, l ? (const char (*)[32])l->polled_names : unnamed);
         logged_route = route;
         logged_connection = c;
     }
@@ -778,12 +888,23 @@ static void poll(void *arg)
     /* An event after this lock posts the drain again. Without a timer each
      * event posts it. route_idle follows the cable while inactive_us is set. */
     irq = rv_irq_save();
-    idle = idle && !woke && !state.inactive_us && !ended_pending;
+    idle = idle && !woke && !state.inactive_us && !ended_pending && !calling;
+    void *trace = NULL;
     if (idle || !poll_timer)
         awake = 0;
+    if (idle) {
+        if (l) {
+            memcpy(last_media, &l->session.media, sizeof last_media);
+            last_media_kept = 1;
+        }
+        live = NULL;
+        trace = trace_take();
+    }
     rv_irq_restore(irq);
-    if (idle)
-        rv_timer_stop(self, &poll_timer);
+    if (!idle)
+        return;
+    rv_timer_stop(self, &poll_timer);
+    close_live(l, trace);
 }
 
 /* UI task, posted by wake: the first poll at once, the next ones on the timer. */
@@ -892,7 +1013,9 @@ static void unload(void)
     if (accessory)
         rv_accessory_close(self, accessory);
     accessory = NULL;
-    media_free();
+    close_live(live, trace_take());
+    live = NULL;
+    requests_clear();
     Lock_Destroy(output_lock);
 }
 
@@ -911,10 +1034,8 @@ const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     self = handle;
     Lock_Init(output_lock);
-    media_init(self);
+    requests_init(self);
     route_init(&state);
-    iap2_link_init(&link, RV_ACCESSORY_MESSAGE_BYTES);
-    iap2_session_init(&session, &link, media_ops());
     open_session();
     if (open_result != RV_OK)
         open_timer = rv_timer_repeat(self, OPEN_RETRY_MS, retry_open, NULL);

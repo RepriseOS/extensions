@@ -5,25 +5,20 @@
  * Playing Cover, whose rows other extensions anchor theirs on. A look is a pack,
  * a theme file's or Classic's from the `classic` asset: its art streamed into
  * the resident bitmaps, plus the colour roles the draw hooks map the stock
- * screens to; the core's canvases follow through ui_set_colors. The settings
+ * screens to; the pages extensions draw follow through rv_ui_look_set. The settings
  * hold the theme id, Dark Mode and the choices of that theme (choices.h);
  * whatever cannot be put on the screen is written back as what is. While Dark
  * Mode is on Auto, it reads the schedule every minute and follows it.
  *
- * This module is always loaded: the bitmap catalog, colour roles, draw hooks
- * (bound only while the look is not stock light; the cover and menu cover
- * hooks always), the index of the look's extension bitmaps and the provider
- * that reads them when the core decodes one, the Theme list and the settings.
- * Reading a theme file, deriving art and restoring stock bitmaps are in the
- * switch module. */
+ * This module is always loaded: the settings and their screens, the Theme list, the
+ * schedule, and the hooks bound in every look, Menu Covers and Now Playing Cover.
+ * parts.h loads the modules that draw a look. The switch module reads a theme's
+ * packs, derives art and restores stock bitmaps. */
 
-#include "catalog.h"
 #include "choices.h"
 #include "cover_corners.h"
-#include "crc.h"
 #include "dark_mode.h"
 #include "ext.h"
-#include "assets.h"
 #include "flat_cover.h"
 #include "fonts.h"
 #include "glass_views.h"
@@ -32,7 +27,8 @@
 #include "look.h"
 #include "menu_covers.h"
 #include "menu_layout.h"
-#include "playback_bar.h"
+#include "page.h"
+#include "parts.h"
 #include "rv_api.h"
 #include "rv_events.h"
 #include "rv_libc.h"
@@ -40,10 +36,8 @@
 #include "rv_sites.h"
 #include "rv_ui.h"
 #include "schedule.h"
-#include "services.h"
 #include "style.h"
 #include "theme_picker.h"
-#include "tint.h"
 #include <stddef.h>
 
 rv_extension_handle self;
@@ -62,17 +56,20 @@ static const struct rv_setting settings[] = {
     RV_SETTING_CHOICE(KEY_ACCENT, RV_TEXT(accent, label), ACCENT_DEFAULT,
                       accent_labels),
     RV_SETTING_CHOICE(KEY_SELECTION_BAR, RV_TEXT(selection_bar, label), BAR_THEME,
-                      selection_bar_labels, .captions = selection_bar_captions),
+                      selection_bar_labels, .captions = selection_bar_captions,
+                      .caption_text = selection_bar_trouble),
     RV_SETTING_CHOICE(KEY_MENU_LAYOUT, RV_TEXT(menu_layout, label), LAYOUT_THEME,
-                      menu_layout_labels, .captions = menu_layout_captions),
+                      menu_layout_labels, .captions = menu_layout_captions,
+                      .caption_text = menu_layout_trouble),
     RV_SETTING_CHOICE(KEY_MENU_COVERS, RV_TEXT(menu_covers), COVERS_THEME,
                       menu_covers_labels, .captions = menu_covers_captions),
     RV_SETTING_CHOICE(KEY_NOW_PLAYING_COVER, RV_TEXT(now_playing_cover), NP_COVER_THEME,
                       now_playing_cover_labels, .captions = now_playing_cover_captions),
     RV_SETTING_CHOICE(KEY_COVER_CORNERS, RV_TEXT(cover_corners, label), CORNERS_THEME,
-                      cover_corners_labels, .captions = cover_corners_captions),
+                      cover_corners_labels, .captions = cover_corners_captions,
+                      .caption_text = cover_corners_trouble),
     RV_SETTING_CHOICE(KEY_GLASS, RV_TEXT(glass, label), GLASS_THEME, glass_labels,
-                      .captions = glass_captions),
+                      .captions = glass_captions, .caption_text = glass_trouble),
     RV_SETTING_CHOICE(KEY_FONT, RV_TEXT(font, label), FONT_THEME, font_labels,
                       .available = fonts_available, .label_text = fonts_label,
                       .caption_text = fonts_caption),
@@ -100,7 +97,7 @@ static void dark_follow(const struct schedule *s)
     }
     memset(id, 0, sizeof id);
     rv_setting_read(self, KEY_THEME, id, sizeof id - 1);
-    look_switch(id, night, (unsigned)rv_setting_int_get(self, KEY_ACCENT), PANE_DARK);
+    look_switch_quietly(id, night, (unsigned)rv_setting_int_get(self, KEY_ACCENT));
     look_follow(FOLLOW_SCHEDULE);
 }
 
@@ -158,21 +155,23 @@ static void setting_changed(uint16_t key)
     if (loading || key == KEY_FONT_FILES)
         return;
     if (key == RV_SETTING_KEY_ALL) {
+        if (first_load)
+            parts_load();
         loading = 1;
         font_own_load();
         fonts_chosen();
         loading = 0;
-        if (first_load) {
-            memset(id, 0, sizeof id);
-            rv_setting_read(self, KEY_THEME, id, sizeof id - 1);
-            fonts_boot(id);
-        }
+        if (first_load)
+            fonts_boot();
         first_load = 0;
     }
     if (key == KEY_FONT && !look_busy())
         fonts_chosen();
     if (key == RV_SETTING_KEY_ALL || key == KEY_DARK)
         dark_mode_set(rv_setting_int_get(self, KEY_DARK));
+    /* The switch at sunset finds it there. */
+    if (dark_mode_auto())
+        part(THEMED_MODULE, 1);
     watch(dark_mode_auto());
     if (look_busy())
         return;
@@ -211,7 +210,7 @@ static void setting_changed(uint16_t key)
         choices_apply();
         break;
     case KEY_FONT:
-        look_font();
+        look_font_chosen();
         break;
     default:
         break;
@@ -219,6 +218,8 @@ static void setting_changed(uint16_t key)
     look_follow(key == RV_SETTING_KEY_ALL                          ? FOLLOW_LOAD
                 : key == KEY_MENU_COVERS || key == KEY_MENU_LAYOUT ? FOLLOW_ROW
                                                                    : FOLLOW_LOOK);
+    if (key != RV_SETTING_KEY_ALL && parts_missing())
+        rv_ui_refresh(self, NULL);
 }
 
 static const char *theme_caption(const struct rv_context *ctx)
@@ -287,11 +288,16 @@ static const struct rv_pane panes[] = {
 };
 static const struct rv_screen screens[] = {
     RV_SCREEN_LIST_PANES("appearance", RV_TEXT(appearance), rows, panes,
-                         .list.available = row_available),
+                         .list.available = row_available, .opened = parts_opened,
+                         .closed = parts_closed),
     THEME_PICKER_SCREEN,
     RV_SCREEN_CHOICE("font", RV_TEXT(font, label), KEY_FONT, font_labels,
                      .bitmap = RV_BITMAP("settings-font"), .opened = font_folder_opened,
                      .released = font_folder_released),
+    RV_SCREEN_PROGRESS("applying", RV_TEXT(appearance), 0, RV_TEXT(applying, waiting),
+                       page_bar, .progress.message_text = page_message),
+    RV_SCREEN_PROGRESS("applying-steps", RV_TEXT(appearance), 0, 0, page_bar,
+                       .progress.message_text = page_message),
 };
 
 static const struct rv_menu_entry entries[] = {
@@ -324,44 +330,49 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_DiskModeExit_PopToMainScreen_call, disk_mode_exit),
 };
 
-static const struct main_service service = {
-    .cover_curve = {COVER_CURVE_ID, cover_corners_drops, cover_corners_blend,
-                    cover_corners_quad},
+/* What the table has until parts.c loads the modules. */
+static const uint16_t *no_drops(void)
+{
+    return NULL;
+}
+
+static void no_blend(void)
+{
+}
+
+static const struct cover_quad *no_quad(void)
+{
+    return NULL;
+}
+
+static void white(uint8_t *rgba)
+{
+    memset(rgba, 255, 4);
+}
+
+struct main_service main_table = {
+    .cover_curve = {COVER_CURVE_ID, no_drops, no_blend, no_quad},
     .state = &look_state,
-    .catalog_count = catalog_count,
-    .catalog_fingerprint = catalog_fingerprint,
-    .catalog_data = catalog_data,
-    .catalog_size = catalog_size,
-    .catalog_layout = catalog_layout,
-    .catalog_argb = catalog_argb,
-    .catalog_calendar_cell = catalog_calendar_cell,
-    .style_set = style_set,
-    .style_reset = style_reset,
-    .style_set_dark = style_set_dark,
-    .style_set_accent = style_set_accent,
-    .tint_refresh = tint_refresh,
-    .tint_note_shades = tint_note_shades,
-    .style_color = style_color,
-    .style_dark = style_dark,
-    .style_from_theme = style_from_theme,
-    .style_mono = style_mono,
-    .style_accent_art_active = style_accent_art_active,
-    .color_mix = color_mix,
-    .tint_each_pixel = tint_each_pixel,
-    .assets_reserve = assets_reserve,
-    .assets_commit = assets_commit,
-    .assets_drop = assets_drop,
+    .style_color = style_stock_color,
+    .background = white,
+    .cover_view = flat_cover_view,
     .glass_set = glass_set,
+    .pages_colors = look_colors_set,
+    .pages_bar = look_bar_set,
+    .themed = themed_load,
+    .font_bundled = font_bundled,
     .fonts_use = fonts_use,
     .fonts_file = fonts_file,
+    .fonts_settled = fonts_settled,
 };
 
 RV_DESCRIPTOR(extension, RV_HOOKS(hooks), RV_SETTINGS(settings), .unload = look_unload,
               .setting_changed = setting_changed, .event = event, RV_SCREENS(screens),
-              RV_ENTRIES(entries), .service = &service);
+              RV_ENTRIES(entries), .service = &main_table);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     self = handle;
+    main_table.style = style_state;
     return &extension;
 }

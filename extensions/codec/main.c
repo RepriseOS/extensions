@@ -254,6 +254,11 @@ static uint32_t on_upcoming(uint32_t engine, uint32_t path, uint32_t out_id, uin
     int unplayable = record && record[MediaRecord_flags_8f] & MediaRecordFlags8F_Unplayable;
     use();
     int status = unplayable ? -1 : (int)open_codec((const char *)path, &parser);
+    if (parser && !stream_prepare(parser)) {
+        stream_discard(parser);
+        parser = 0;
+        status = CODEC_OPEN_APPLE; /* as open_codec without memory */
+    }
     if (status == CODEC_OPEN_REFUSED) {
         if (record)
             record[MediaRecord_flags_8f] |= MediaRecordFlags8F_Unplayable;

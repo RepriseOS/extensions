@@ -13,7 +13,7 @@
 #include "shared.h"
 
 static rv_extension_handle self;
-static struct bank bank;
+static struct dsp_effect_slot slot = {.type = &bank_effect};
 _Static_assert(BANK_STAGES == BASS_STAGES, "the Makefile's BANK_STAGES");
 
 static const char *label_text(const struct rv_context *ctx, uint32_t value)
@@ -28,18 +28,18 @@ static const struct rv_setting settings[] = {
                         .caption_text = label_text),
 };
 
-/* Designs the filters of the chosen strength for both banks and leaves them for
+/* Designs the filters of the chosen strength, none for Off, and leaves them for
  * the pump task. */
 static void publish(void)
 {
     unsigned int strength = (unsigned int)rv_setting_int_get(self, KEY_STRENGTH);
     struct bank_set set = {.on = strength != BASS_OFF};
-    for (unsigned int b = 0; b < BANKS; b++) {
+    for (unsigned int b = 0; set.on && b < BANKS; b++) {
         unsigned int precut;
         if (!bass_design(set.coefficients[b], &precut, strength, bank_rate(b)))
             set.on = 0;
     }
-    bank_publish(&bank, &set);
+    bank_publish(&slot, &set);
 }
 
 static void setting_changed(uint16_t key)
@@ -55,7 +55,7 @@ static uint32_t on_output(uint32_t samples, uint32_t frames, uint32_t context,
 {
     uint32_t rate;
     if (rv_audio_stereo16((const void *)context, frames, 0, UINT32_MAX, &rate))
-        bank_process(&bank, (int16_t *)samples, frames, rate);
+        dsp_effect_process(&slot, (int16_t *)samples, frames, rate);
     return rv_hook_next(next, samples, frames, context, 0, 0, 0);
 }
 
@@ -78,6 +78,7 @@ RV_DESCRIPTOR(extension, RV_HOOKS(hooks), RV_SETTINGS(settings),
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    self = handle;
+    self = slot.self = handle;
+    slot.publish = publish;
     return &extension;
 }

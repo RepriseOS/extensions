@@ -113,16 +113,6 @@ struct glass_bar {
                        are round */
 };
 
-/* The selection bar of a list: an opaque pane on one colour. */
-struct glass_selection {
-    int width, height, radius;
-    uint8_t under[3]; /* the list's colour */
-    struct glass_look look;
-};
-
-/* Pixel (x, y) of the bar for a 32-bit layer. */
-uint32_t glass_selection_color(const struct glass_selection *s, int x, int y);
-
 /* `soft` is how far the clear part of the picture is out of focus: 0 is sharp. */
 void glass_make_shape(struct glass_shape *shape, int radius,
                       const struct glass_look *look, int light_text, int soft);

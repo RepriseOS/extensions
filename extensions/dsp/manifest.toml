@@ -7,10 +7,13 @@ license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
 api = "3.0"
 stability = "beta"
+capabilities = ["background"]
 library = true
 exports = [
     "dsp_limiter_run",
     "dsp_fade_run_limited",
+    "dsp_effect_publish",
+    "dsp_effect_process",
     "dsp_exp",
     "dsp_log",
     "dsp_sin_cos",

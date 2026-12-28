@@ -80,10 +80,10 @@ int pack_open(struct rv_file *file, uint32_t header_crc, const struct section *p
     pack->count = le32(pack_header + RVT_PACK_RECORDS);
     pack->crc = place->crc;
     pack->extension_bitmaps = le32(pack_header + RVT_PACK_EXTENSION_BITMAPS);
-    if (pack->count > main_module->catalog_count() ||
+    if (pack->count > themed_module->catalog_count() ||
         pack->extension_bitmaps > RVT_EXTENSION_BITMAPS_MAX ||
         !read_exact(file, pack->style, RVT_STYLE_BYTES) ||
-        !style_valid((const uint8_t *)pack->style, main_module->catalog_count()))
+        !style_valid((const uint8_t *)pack->style, themed_module->catalog_count()))
         return 0;
     pack->file = file;
     return 1;
@@ -93,11 +93,11 @@ int pack_open(struct rv_file *file, uint32_t header_crc, const struct section *p
 static int record_valid(uint32_t asset, uint32_t kind, uint32_t size, uint32_t i,
                         uint32_t previous, struct layout *b)
 {
-    if ((i && asset <= previous) || !main_module->catalog_layout(asset, b))
+    if ((i && asset <= previous) || !themed_module->catalog_layout(asset, b))
         return 0;
     switch (kind) {
     case RVT_KIND_PIXELS:
-        return size == main_module->catalog_size(asset) - b->start;
+        return size == themed_module->catalog_size(asset) - b->start;
     case RVT_KIND_PIXELS_LZ:
         return size > 0;
     case RVT_KIND_RECOLOR:
@@ -142,7 +142,7 @@ static void tint_pending(const uint8_t *tint, uint32_t *pending)
 static int stock_ready(uint32_t asset, const struct layout *b, const uint32_t *current)
 {
     return !bit_test(current, asset) ||
-           stock_fetch(asset, main_module->catalog_data(asset) + b->start);
+           stock_fetch(asset, themed_module->catalog_data(asset) + b->start);
 }
 
 struct alias {
@@ -189,7 +189,8 @@ static int checksum_skip(struct rv_file *file, uint32_t bytes, uint32_t *sum)
  * once it has decoded it. */
 static int bitmaps_index(struct pack *pack, uint32_t *consumed, uint32_t *sum)
 {
-    struct asset_entry *entries = main_module->assets_reserve(pack->extension_bitmaps);
+    struct asset_entry *entries =
+        themed_module->assets_reserve(pack->extension_bitmaps);
     if (pack->extension_bitmaps && !entries)
         return 0;
     for (uint32_t i = 0; i < pack->extension_bitmaps; i++) {
@@ -248,12 +249,12 @@ static int settings_art(const struct layout *b)
 static void flat_icons(const uint32_t *drawn, uint32_t *written,
                        const uint32_t *current)
 {
-    for (uint32_t i = 0; i < main_module->catalog_count(); i++) {
+    for (uint32_t i = 0; i < themed_module->catalog_count(); i++) {
         struct layout b;
-        if (bit_test(drawn, i) || !main_module->catalog_layout(i, &b) ||
+        if (bit_test(drawn, i) || !themed_module->catalog_layout(i, &b) ||
             !settings_art(&b) || (!b.mask && !b.colors))
             continue;
-        uint8_t *data = main_module->catalog_data(i);
+        uint8_t *data = themed_module->catalog_data(i);
         if (!bit_test(written, i) && !stock_ready(i, &b, current))
             continue;
         uint32_t clear = b.colors ? clear_entry(data + b.start, b.colors) : 0;
@@ -297,8 +298,8 @@ int pack_apply(struct pack *pack, uint32_t *written, const uint32_t *current)
             goto done;
         previous = asset;
         bit_set(written, asset);
-        uint8_t *data = main_module->catalog_data(asset) + b.start;
-        uint32_t bytes = main_module->catalog_size(asset) - b.start;
+        uint8_t *data = themed_module->catalog_data(asset) + b.start;
+        uint32_t bytes = themed_module->catalog_size(asset) - b.start;
         if (kind == RVT_KIND_PIXELS || kind == RVT_KIND_PIXELS_LZ) {
             /* A resident bitmap must never index past its palette. */
             int whole;
@@ -338,7 +339,7 @@ int pack_apply(struct pack *pack, uint32_t *written, const uint32_t *current)
                 uint32_t source = payload[0];
                 struct layout s;
                 if (naliases == RVT_ALIASES_MAX || source == asset ||
-                    !main_module->catalog_layout(source, &s) ||
+                    !themed_module->catalog_layout(source, &s) ||
                     tint_bytes(pack)[source] || b.mask || s.mask ||
                     b.width != s.width || b.height != s.height)
                     goto done;
@@ -374,8 +375,8 @@ int pack_apply(struct pack *pack, uint32_t *written, const uint32_t *current)
         for (uint32_t c = 0; c < naliases; c++)
             if (aliases[c].asset == aliases[a].source)
                 goto done;
-        if (!main_module->catalog_layout(aliases[a].asset, &b) ||
-            !main_module->catalog_layout(aliases[a].source, &s))
+        if (!themed_module->catalog_layout(aliases[a].asset, &b) ||
+            !themed_module->catalog_layout(aliases[a].source, &s))
             goto done;
         if (!bit_test(written, aliases[a].source) &&
             !stock_ready(aliases[a].source, &s, current))
@@ -392,7 +393,7 @@ int pack_apply(struct pack *pack, uint32_t *written, const uint32_t *current)
         uint8_t tint = tint_bytes(pack)[i];
         if (!bit_test(pending, i))
             continue;
-        if (!main_module->catalog_layout(i, &b) || tint >= RVT_TINT_SHADED)
+        if (!themed_module->catalog_layout(i, &b) || tint >= RVT_TINT_SHADED)
             goto done;
         if (b.mask && !(tint & RVT_TINT_SOLID))
             continue;

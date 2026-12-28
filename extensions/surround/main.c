@@ -53,7 +53,7 @@ static uint32_t on_output(uint32_t samples, uint32_t frames, uint32_t context,
     uint32_t rate;
     if (rv_audio_stereo16((const void *)context, frames, 8000, SURROUND_MAX_RATE,
                           &rate))
-        surround_process((int16_t *)samples, frames, rate);
+        dsp_effect_process(&surround_slot, (int16_t *)samples, frames, rate);
     return rv_hook_next(next, samples, frames, context, 0, 0, 0);
 }
 
@@ -77,5 +77,7 @@ RV_DESCRIPTOR(extension, RV_HOOKS(hooks), RV_SETTINGS(settings),
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     self = handle;
+    surround_slot.self = handle;
+    surround_slot.publish = publish;
     return &extension;
 }

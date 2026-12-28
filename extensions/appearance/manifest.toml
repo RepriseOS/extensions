@@ -20,6 +20,34 @@ events = ["minute"]
 name = "switch"
 trigger = "manual"
 
+[[module]]
+name = "themed"
+trigger = "manual"
+
+[[module]]
+name = "corners"
+trigger = "manual"
+
+[[module]]
+name = "rows"
+trigger = "manual"
+
+[[module]]
+name = "glass"
+trigger = "manual"
+
+[[module]]
+name = "layout"
+trigger = "manual"
+
+[[module]]
+name = "fonts"
+trigger = "manual"
+
+[[module]]
+name = "folder"
+trigger = "manual"
+
 [[asset]]
 name = "settings-appearance"
 file = "assets/settings-appearance.png"

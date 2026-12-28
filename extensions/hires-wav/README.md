@@ -17,5 +17,5 @@ It reports WAV and AIFF up to 96 kHz and 32 bits in the codec list sync tools re
 | | |
 |---|---|
 | Default | off |
-| Memory | none while none of its files plays. About 35 KB while one plays |
+| Memory | about 2 KB while none of its files plays, 12 KB on a hard disk. About 45 KB while one plays |
 | Settings | none |

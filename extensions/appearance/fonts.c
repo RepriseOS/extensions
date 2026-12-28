@@ -10,8 +10,9 @@
  * FreeType reads the stream while Apple builds glyphs, on the UI task or in
  * the glyph pass of a library load, and closes it with the face, before disk
  * mode unmounts the volumes. The theme and the Font setting decide at load; a
- * later change reopens the fonts in the switch module. Below, the theme's font
- * is the font of any source.
+ * later change reopens the fonts in the switch module. This is the fonts module.
+ * It stays loaded once a font other than Helvetica drew: the glyph pass runs its
+ * hooks. Below, the theme's font is the font of any source.
  *
  * A character the theme's font lacks draws in Helvetica. Its glyph index is
  * the theme font's glyph count plus the character's rank among all that are
@@ -26,22 +27,13 @@
 
 #include "fonts.h"
 #include "ext.h"
-#include "look.h"
 #include "osos-2.0.5.h"
 #include "rv_libc.h"
 #include "rv_sites.h"
 #include "rv_ui.h"
-#include "theme.h"
+#include "services.h"
 #include <stddef.h>
 
-#define FONT_LABEL(id) RV_TEXT(font, id),
-const rv_text_id font_labels[FONT_CHOICES] = {RV_TEXT(theme), RV_TEXT(font, helvetica),
-                                              RVT_FONT_FAMILIES(FONT_LABEL)
-                                                  /* fonts_label names these */
-                                                  [FONT_OWN... FONT_CHOICES - 1] =
-                                                      RV_TEXT(font, label)};
-
-static const char *const files[FONT_COUNT] = {"Helvetica.ttf", "HelveticaBold.ttf"};
 /* The source whose fonts draw; empty for Helvetica. */
 static char source_id[FONT_SOURCE_BYTES];
 /* Bit per font file: it has opened since fonts_use. crc is theme_font's
@@ -50,8 +42,6 @@ static char source_id[FONT_SOURCE_BYTES];
  * strikes hold the glyph indices of the first one. */
 static uint32_t opened;
 static uint32_t opened_crc[FONT_COUNT];
-/* The Font setting before a change. */
-static int chosen;
 /* The source's font did not open: Helvetica draws in its place. */
 static int missing_font;
 /* Whether the hooks are bound. */
@@ -61,12 +51,14 @@ static int bound;
 /* A font file opened on another font than its strikes came from: letters can
  * be wrong until the fonts reopen. */
 static int refused;
+
 /* The characters Helvetica has and the theme's font lacks, up to U+FFFF: a
  * bitmap for each 256 of them with one. */
 struct lacking_page {
     uint16_t high, first; /* the characters' high byte; the rank of the first */
     uint32_t bits[8];
 };
+
 struct lacking {
     uint8_t page[256]; /* by high byte, the page's number from 1; 0 for none */
     uint32_t pages;
@@ -80,6 +72,7 @@ static uint32_t theme_glyphs[FONT_COUNT];
 static struct lacking *lacking[FONT_COUNT];
 static char helvetica_path[FONT_COUNT][64];
 static void *fallback[FONT_COUNT];
+
 /* The fallback face's size for each font that has drawn from it. */
 struct fallback_size {
     struct fallback_size *next;
@@ -107,8 +100,25 @@ struct font_stream {
     struct rv_file *file;
     uint32_t base;
     uint32_t at; /* the file's position from `base` */
+    uint32_t crc;
     int font;
 };
+
+/* The font files in memory while glyphs build. FreeType goes back and forth between the
+ * tables and the outlines, and each jump reads 32 KB from the disk. The disk can go back
+ * to sleep between two builds as well. Glyphs that build later read the file. */
+static struct held {
+    struct rv_file *file; /* open while the read runs */
+    uint8_t *data;
+    uint32_t bytes, crc;
+    int whole; /* the read is through */
+} held[FONT_COUNT];
+
+static void (*held_ready)(void);
+/* A larger file stays on the disk. So does any while less than HOLD_SPARE of the heap
+ * would be left: a large library leaves little, and the glyphs need room too. */
+#define HOLD_MAX (512 * 1024)
+#define HOLD_SPARE (1024 * 1024)
 
 /* Bound while a source's fonts draw. */
 static const struct rv_hook hooks[] = {
@@ -154,7 +164,7 @@ static void idle_check(void *arg)
 {
     if (!fallback[FONT_REGULAR] && !fallback[FONT_BOLD]) {
         closing = 0;
-    } else if (fallback_used || !fonts_settled()) {
+    } else if (fallback_used || !main_module->fonts_settled()) {
         idle_wait(arg);
     } else {
         closing = 0;
@@ -174,7 +184,7 @@ static void fallback_touch(void)
     }
 }
 
-void fonts_use(const char *id)
+void fonts_module_use(const char *id)
 {
     uint32_t n = 0;
     while (n < sizeof source_id - 1 && id[n])
@@ -195,124 +205,36 @@ void fonts_use(const char *id)
     }
 }
 
-/* The source for the Font setting, `theme` while it is on Theme. */
-static const char *source(const char *theme)
-{
-    uint32_t value = (uint32_t)rv_setting_int_get(self, KEY_FONT);
-    if (value == FONT_THEME)
-        return theme;
-    if (value == FONT_OWN)
-        return font_own_source();
-    value -= FONT_FIRST_BUNDLED;
-    return value < FONT_BUNDLED ? font_bundled[value] : "";
-}
-
-void fonts_chosen(void)
-{
-    int asked = rv_setting_int_get(self, KEY_FONT), value = asked;
-    if (value > FONT_OWN)
-        value = font_folder_choose((uint32_t)value) ? FONT_OWN : chosen;
-    if (value == FONT_OWN && !font_own_source()[0])
-        value = FONT_THEME;
-    if (value != FONT_OWN)
-        font_own_forget();
-    chosen = value;
-    if (value != asked)
-        rv_setting_int_set(self, KEY_FONT, value);
-}
-
-const char *fonts_label(const struct rv_context *ctx, uint32_t value)
-{
-    (void)ctx;
-    return value < FONT_OWN ? NULL : font_folder_name(value);
-}
-
-int fonts_available(const struct rv_context *ctx, uint32_t value)
-{
-    (void)ctx;
-    return value < FONT_OWN || font_folder_has(value);
-}
-
-void fonts_boot(const char *id)
-{
-    fonts_use(source(id));
-}
-
-int fonts_drawn(const char *id)
+int fonts_module_drawn(const char *id)
 {
     return !refused && !strcmp(id, source_id);
 }
 
-int fonts_streamed(void)
+int fonts_module_streamed(void)
 {
     return source_id[0] != 0;
 }
 
-const char *fonts_wanted(void)
+int fonts_module_missing(const char *id)
 {
-    const struct look *active = look_active();
-    return source(active->fonts & 1u << FONT_REGULAR ? active->id : "");
-}
-
-/* The font Theme draws: the one of the theme on the screen, or Helvetica. Its
- * file is read once for each theme. */
-static const char *theme_draws(void)
-{
-    static char name[RVT_NAME_BYTES];
-    static uint32_t crc; /* the header checksum of the theme `name` is from */
-    const struct look *active = look_active();
-    if (!(active->fonts & 1u << FONT_REGULAR))
-        return rv_text(self, RV_TEXT(font, helvetica));
-    if (crc != active->header_crc) {
-        crc = active->header_crc;
-        if (!theme_font_name(active->id, name))
-            name[0] = 0;
-    }
-    return name[0] ? name : rv_text(self, RV_TEXT(font, of_theme));
-}
-
-/* The font asked for and what stands in its way. */
-const char *fonts_caption(const struct rv_context *ctx, uint32_t value)
-{
-    (void)ctx;
-    const char *problem = look_problem(PANE_FONT);
-    if (problem)
-        return problem;
-    /* A choice that waits for its switch has opened no font yet. */
-    if (missing_font && value == (uint32_t)rv_setting_int_get(self, KEY_FONT) &&
-        !strcmp(source_id, fonts_wanted()))
-        return rv_text(self, value == FONT_OWN ? RV_TEXT(problem, font_unavailable)
-                                               : RV_TEXT(problem, load_font));
-    if (value >= FONT_OWN)
-        return rv_text(self, font_folder_usable(value) ? RV_TEXT(font, from_folder)
-                                                       : RV_TEXT(font, unusable));
-    if (value == FONT_THEME)
-        return theme_draws();
-    return rv_text(self, value == FONT_HELVETICA ? RV_TEXT(font, apple)
-                                                 : RV_TEXT(font, bundled));
-}
-
-int fonts_settled(void)
-{
-    void *model = UI_GetSelectionModel();
-    const void *fonts = (const void *)FontCache_Instance[2];
-    int open = 0;
-    if (!fonts || !RV_FIELD(fonts, Array_count, uint32_t))
-        return 1;
-    for (int slot = 0; slot < 3; slot++)
-        open |= FontFile_slots[slot] != NULL;
-    return open && (!model || SelectionModel_GlyphsReady(model));
+    return missing_font && !strcmp(source_id, id);
 }
 
 /* FT_Stream read: with count 0 a seek, 0 when it worked; else the bytes read.
  * The file seeks only when a read starts somewhere else than the last ended. */
-static unsigned long stream_read(void *stream, unsigned long offset, unsigned char *buffer,
-                                 unsigned long count)
+static unsigned long stream_read(void *stream, unsigned long offset,
+                                 unsigned char *buffer, unsigned long count)
 {
     struct font_stream *s = stream;
     uint32_t got = 0;
     if (!count)
         return offset > RV_FIELD(s->record, FT_Stream_size, uint32_t);
+    const struct held *h = &held[s->font];
+    if (h->whole && h->crc == s->crc && offset <= h->bytes &&
+        count <= h->bytes - offset) {
+        memcpy(buffer, h->data + offset, count);
+        return count;
+    }
     if (offset != s->at && rv_file_seek(self, s->file, s->base + offset) != RV_OK) {
         s->at = 0xffffffffu;
         return 0;
@@ -339,16 +261,60 @@ static void stream_close(void *stream)
     rv_free(self, s);
 }
 
-int fonts_file(const char *path)
+static void let_go(struct held *h)
 {
-    const char *name = path;
-    for (const char *c = path; *c; c++)
-        if (*c == ':' || *c == '/')
-            name = c + 1;
-    for (int f = 0; f < FONT_COUNT; f++)
-        if (!strcmp(name, files[f]))
-            return f;
-    return -1;
+    rv_file_async_cancel(self, h); /* a read that runs ends first */
+    if (h->file)
+        rv_file_close(self, h->file);
+    if (h->data)
+        rv_free(self, h->data);
+    memset(h, 0, sizeof *h);
+}
+
+void fonts_module_release(void)
+{
+    for (int font = 0; font < FONT_COUNT; font++)
+        let_go(&held[font]);
+}
+
+static int hold_read(void *arg)
+{
+    struct held *h = arg;
+    uint32_t got;
+    int result = rv_file_read(self, h->file, h->data, h->bytes, &got);
+    return result != RV_OK || got == h->bytes ? result : RV_NOT_FOUND;
+}
+
+static void hold_done(void *arg, int result)
+{
+    struct held *h = arg;
+    h->whole = result == RV_OK;
+    rv_file_close(self, h->file);
+    h->file = NULL;
+    if (!h->whole)
+        let_go(h);
+    held_ready();
+}
+
+int fonts_module_hold(const char *id, int font, void (*ready)(void))
+{
+    struct held *h = &held[font];
+    struct section place;
+    let_go(h);
+    if (!theme_font(id, (uint32_t)font, &h->file, &place)) {
+        h->file = NULL;
+        return 0;
+    }
+    h->crc = place.crc;
+    h->bytes = place.bytes;
+    held_ready = ready;
+    if (place.bytes <= HOLD_MAX && rv_heap_free_bytes() >= place.bytes + HOLD_SPARE &&
+        (h->data = rv_alloc(self, place.bytes)) &&
+        rv_file_seek(self, h->file, place.offset) == RV_OK &&
+        rv_file_async(self, RV_FILE_WHEN_NOW, hold_read, hold_done, h) == RV_OK)
+        return 1;
+    let_go(h);
+    return 0;
 }
 
 /* What theme face `face` lacks of Helvetica's face `stock`; NULL without
@@ -441,8 +407,8 @@ static int32_t line_metric(int32_t value, int32_t from, int32_t to)
  * emboldens by it, and bold files cut from a variable font often lack the flag. */
 static void helvetica_metrics(const void *stock, void *face)
 {
-    static const uint8_t fields[] = {FT_Face_ascender, FT_Face_descender, FT_Face_height,
-                                     FT_Face_max_advance_height};
+    static const uint8_t fields[] = {FT_Face_ascender, FT_Face_descender,
+                                     FT_Face_height, FT_Face_max_advance_height};
     RV_FIELD(face, FT_Face_style_flags, uint32_t) =
         RV_FIELD(stock, FT_Face_style_flags, uint32_t);
     int32_t from = RV_FIELD(stock, FT_Face_units_per_EM, uint16_t);
@@ -483,6 +449,7 @@ static int open_theme_font(void *library, int font, void **face, uint32_t *crc)
     s->base = place.offset;
     s->at = 0xffffffffu;
     s->font = font;
+    s->crc = place.crc;
     *crc = place.crc;
     if (opened & 1u << font && *crc != opened_crc[font]) {
         stream_close(s);
@@ -514,7 +481,7 @@ static int open_theme_font(void *library, int font, void **face, uint32_t *crc)
  * when Helvetica is to open there. */
 static int theme_face_open(void *library, const char *path, void **face)
 {
-    int font = source_id[0] ? fonts_file(path) : -1;
+    int font = source_id[0] ? main_module->fonts_file(path) : -1;
     if (font < 0)
         return 0;
     uint32_t n = 0, crc = 0, bit = 1u << font;
@@ -627,7 +594,8 @@ static int room_width(const void *font)
 
 static int room_height(const void *font)
 {
-    return RV_FIELD(font, Font_ascent, int16_t) + RV_FIELD(font, Font_descent, int16_t) + 1;
+    return RV_FIELD(font, Font_ascent, int16_t) +
+           RV_FIELD(font, Font_descent, int16_t) + 1;
 }
 
 uint32_t fonts_glyph_index(uint32_t font, uint32_t character, const void *next)
@@ -687,7 +655,8 @@ static struct part glyph_part(const void *font, const void *slot)
     return part;
 }
 
-uint32_t fonts_glyph_metrics(uint32_t font, uint32_t index, uint32_t out, const void *next)
+uint32_t fonts_glyph_metrics(uint32_t font, uint32_t index, uint32_t out,
+                             const void *next)
 {
     int file = theme_of((const void *)font);
     if (file < 0 || index >= FALLBACK_LIMIT)
@@ -718,8 +687,8 @@ uint32_t fonts_glyph_metrics(uint32_t font, uint32_t index, uint32_t out, const 
     return 1;
 }
 
-uint32_t fonts_glyph_render(uint32_t font, uint32_t unused, uint32_t index, uint32_t dest,
-                            const void *next, uint32_t stride)
+uint32_t fonts_glyph_render(uint32_t font, uint32_t unused, uint32_t index,
+                            uint32_t dest, const void *next, uint32_t stride)
 {
     int file = theme_of((const void *)font);
     if (file < 0 || index >= FALLBACK_LIMIT)

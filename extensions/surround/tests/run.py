@@ -14,7 +14,7 @@ root = Path(__file__).resolve().parent
 dsp = root.parents[1] / "dsp"
 shared = root.parents[1] / "shared"
 sys.path.insert(0, str(dsp / "tests"))
-from harness import build, labeller  # noqa: E402
+from harness import EFFECT, build, labeller  # noqa: E402
 from harness import noise as stereo_noise  # noqa: E402
 from model import Limiter, saturate  # noqa: E402
 
@@ -307,11 +307,13 @@ def process_tests(dll):
         assert got == model, (rate, splits)
         return got
 
-    # Off and Mix 0 leave the stream alone; one publish masks interrupts once.
+    # Off and Mix 0 leave the stream alone; Off allocates nothing.
     switch(make(on=0))
     frames = noise(count, 1)
     assert play(frames, 44100) == frames
-    assert dll.test_irq_calls() == 2
+    assert (
+        not dll.test_irq_calls() and not ctypes.c_int.in_dll(dll, "test_states").value
+    )
     switch(make(mix=0))
     frames = noise(count, 2)
     assert play(frames, 44100) == frames
@@ -403,7 +405,7 @@ sdk = Path(sys.argv[1]).resolve()
 with tempfile.TemporaryDirectory(prefix="surround-tests-") as name:
     work = Path(name)
     sources = [root / "host.c", sdk / "rv_libc.c"]
-    sources += [dsp / file for file in ("math.c", "limiter.c")]
+    sources += [dsp / file for file in ("math.c", "limiter.c", *EFFECT)]
     sources += [
         root.parent / file
         for file in ("surround.c", "design.c", "labels.c", "response.c")

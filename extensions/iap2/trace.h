@@ -4,6 +4,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "rv_api.h"
 
 /* The events of the current plug in RAM, for the log. The accessory task
  * adds them; the UI task writes them out. The first TRACE_HEAD events stay;
@@ -34,6 +35,12 @@ struct trace_entry {
     uint8_t reserved;
     uint16_t a;
 };
+
+/* The block for the events, unless there is one. Without memory the events are
+ * left out. Any task that may use the heap. */
+void trace_open(rv_extension_handle self);
+/* UI task: ends the trace. The caller frees the block with rv_free. */
+void *trace_take(void);
 
 void trace_clear(void);
 /* An event, stamped with the microsecond clock. */

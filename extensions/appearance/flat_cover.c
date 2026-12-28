@@ -9,11 +9,10 @@
 
 #include "flat_cover.h"
 #include "corner.h"
-#include "cover_background.h"
 #include "cover_corners.h"
-#include "cover_lines.h"
 #include "ext.h"
 #include "osos-2.0.5.h"
+#include "parts.h"
 #include "rv_libc.h"
 #include "rv_ui.h"
 #include "rvt.h"
@@ -57,7 +56,9 @@ int flat_cover_flat(void)
 uint32_t flat_cover_view_draw(uint32_t view, uint32_t argument, uint32_t clip,
                               const void *next)
 {
-    cover_background_view((void *)view);
+    const struct themed_service *themed = themed_part();
+    if (themed)
+        themed->view((void *)view);
     drawing_view = (void *)view;
     uint32_t result = rv_hook_next(next, view, argument, clip, 0, 0, 0);
     drawing_view = NULL;
@@ -109,9 +110,7 @@ uint32_t flat_cover_edge_lines(uint32_t buffer, const void *next)
 {
     if (flat_cover_flat())
         return 0;
-    const uint16_t *drops = cover_corners_drops();
-    if (!drops)
+    if (!cover_corners_smooth((void *)buffer))
         return rv_hook_next(next, buffer, 0, 0, 0, 0, 0);
-    cover_lines_smooth(RV_FIELD(buffer, PixelBuffer_pixels, uint16_t *), drops);
     return 0;
 }

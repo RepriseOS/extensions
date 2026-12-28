@@ -22,3 +22,10 @@ exports = [
 [[module]]
 name = "main"
 trigger = "always"
+
+# The SM1 program for PCM packets, unpacked while a stream needs it. It stays packed
+# in memory, so that no song waits for a read of the disk.
+[[asset]]
+name = "pcm24"
+file = "build/pcm24.bin"
+preload = "always"

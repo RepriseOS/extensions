@@ -26,7 +26,7 @@
  * and shifts apply unchanged. */
 
 #include "compressor.h"
-#include "../shared/output.h"
+#include "dsp.h"
 #include "rv_libc.h"
 
 enum {
@@ -35,8 +35,6 @@ enum {
     DELAY_MS = 3,
     DELAY_FRAMES = DELAY_MS * 48000 / 1000, /* at the highest rate */
 };
-
-static struct compressor_set next;
 
 /* Pump task only. */
 struct compressor_state {
@@ -49,14 +47,12 @@ struct compressor_state {
     int16_t delay[DELAY_FRAMES][2];
     uint32_t delay_index, delay_length;
 };
-static struct compressor_state playing, fading;
-static struct rv_effect effect;
-static struct dsp_limiter limiter;
 
-void compressor_publish(const struct compressor_set *set)
-{
-    rv_effect_publish(&effect, &next, set, sizeof next);
-}
+struct compressor_engine {
+    struct dsp_effect_state base;
+    struct compressor_set next;
+    struct compressor_state playing, fading;
+};
 
 /* a (S7.24) times b. */
 static inline int32_t scale(int32_t a, int32_t b)
@@ -87,22 +83,25 @@ static void reset(struct compressor_state *state, uint32_t rate)
  * Turning on, the old state plays alone until the new delay line is full, so
  * the fade blends into delayed samples, not into the silence the line held. A
  * rate change comes with a track, so it ends a fade instead of starting one. */
-static void take(uint32_t rate)
+static void take(void *state, uint32_t rate)
 {
-    int was_on = playing.set.on, same_rate = rate == effect.rate;
+    struct compressor_engine *e = state;
+    struct compressor_state *playing = &e->playing;
+    struct rv_effect *effect = &e->base.effect;
+    int was_on = playing->set.on, same_rate = rate == effect->rate;
     if (same_rate)
-        fading = playing;
-    rv_handoff_take(&effect.handoff, &playing.set, &next, sizeof playing.set);
-    int on = playing.set.on;
+        e->fading = *playing;
+    rv_handoff_take(&effect->handoff, &playing->set, &e->next, sizeof playing->set);
+    int on = playing->set.on;
     if (on) {
-        compressor_design(&playing.design, &playing.set, rate);
+        compressor_design(&playing->design, &playing->set, rate);
         if (!was_on || !same_rate)
-            reset(&playing, rate);
+            reset(playing, rate);
     }
     if (on && !was_on)
-        dsp_limiter_rest(&limiter);
-    rv_effect_taken(&effect, rate,
-                    on && !was_on ? playing.delay_length + DSP_LIMITER_FRAMES : 0);
+        dsp_limiter_rest(&e->base.limiter);
+    rv_effect_taken(effect, rate,
+                    on && !was_on ? playing->delay_length + DSP_LIMITER_FRAMES : 0);
 }
 
 /* The gain the curve gives a sidechain level, S7.24: between the two entries
@@ -188,12 +187,18 @@ static int run(void *instance, const int16_t *in, int32_t *out, uint32_t frames)
     return 1;
 }
 
-void compressor_process(int16_t *samples, uint32_t frames, uint32_t rate)
+static const struct dsp_effect type = {
+    .bytes = sizeof(struct compressor_engine),
+    .next = offsetof(struct compressor_engine, next),
+    .set_bytes = sizeof(struct compressor_set),
+    .playing = offsetof(struct compressor_engine, playing),
+    .fading = offsetof(struct compressor_engine, fading),
+    .take = take,
+    .run = run,
+};
+struct dsp_effect_slot compressor_slot = {.type = &type};
+
+void compressor_publish(const struct compressor_set *set)
 {
-    static struct output_cursor cursor;
-    output_begin(&cursor, &effect, &limiter, frames);
-    if (rv_effect_pending(&effect, rate))
-        take(rate);
-    dsp_fade_run_limited(&effect.fade, &limiter, run, &playing, &fading, samples,
-                         frames);
+    dsp_effect_publish(&compressor_slot, set, set->on);
 }

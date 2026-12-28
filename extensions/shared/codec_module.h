@@ -34,6 +34,9 @@ struct codec_module {
 void codec_module_init(rv_extension_handle self,
                        int (*sniff)(struct codec_stream *stream));
 
+/* Loads the module and keeps it. With CODEC_MODULE_STAY defined. UI task. */
+void codec_module_stay(void);
+
 /* 1 when the first packet of an Ogg file begins with `magic`. */
 int codec_module_ogg_begins(struct codec_stream *stream, const char *magic,
                             uint32_t bytes);

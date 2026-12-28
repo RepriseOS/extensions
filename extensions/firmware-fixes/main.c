@@ -4,6 +4,7 @@
  * own: a fix whose sites this core lacks stays off, and the others bind. */
 
 #include "fix.h"
+#include "../shared/cover_flow_memory.h"
 #include "fixes/cover_tiles.h"
 #include "fixes/gl_texture_loops.h"
 
@@ -59,5 +60,6 @@ const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
     text_width_start();
     for (const struct fix *const *fix = fixes; *fix; fix++)
         bind(handle, *fix);
+    cover_flow_memory_start(handle, COVER_TILES_MEMORY, cover_tiles_set_memory);
     return &extension;
 }

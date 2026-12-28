@@ -17,41 +17,29 @@
 #include "list_rows.h"
 #include "corner.h"
 #include "ext.h"
-#include "glass.h"
-#include "glass_views.h"
-#include "look.h"
+#include "glass_selection.h"
 #include "osos-2.0.5.h"
 #include "picture_row.h"
 #include "rv_libc.h"
 #include "rv_sites.h"
 #include "rv_ui.h"
 #include "rvt.h"
-#include "style.h"
+#include "services.h"
 
 enum {
     SIDE_GAP = 4,
     END_GAP = 3,
     SCROLL_BAR_WIDTH = SIDE_GAP - 2, /* a pixel free on each side */
     SCROLL_BAR_FIRST = 2,            /* its first column of Apple's pictures */
-    ROUNDED_BAR_RADIUS = 6,
-    PILL_BAR_RADIUS = 11,
-    TALL_RADIUS_MAX = 10,
+    TALL_RADIUS_MAX = ROWS_TALL_RADIUS_MAX,
     PICTURE = 55,
     PICTURE_SMALL = 44,
-    PICTURE_INSET = 4,
+    PICTURE_INSET = ROWS_PICTURE_INSET,
     LINE_START = 5, /* a separator line without a picture starts with the text */
     LINE_END = 6,
     DEPTH = 8, /* of a list below the view of its screen */
 };
 
-const rv_text_id selection_bar_labels[BARS] = {
-    RV_TEXT(theme), RV_TEXT(selection_bar, square), RV_TEXT(selection_bar, rounded),
-    RV_TEXT(selection_bar, pill)};
-const rv_text_id selection_bar_captions[BARS] = {
-    RV_TEXT(covers, use_theme_default), RV_TEXT(selection_bar, places),
-    RV_TEXT(selection_bar, places), RV_TEXT(selection_bar, places)};
-
-static int bar_choice;      /* the setting */
 static int bar_radius;      /* on the screen; 0 is Apple's bar */
 static int picture_radius;  /* of the pictures in tall rows */
 static int text_inset;      /* how far text moves in beside the corners */
@@ -744,39 +732,13 @@ static int bind(int wanted)
     return rows_hooked == wanted;
 }
 
-void list_rows_set(int choice)
-{
-    bar_choice = choice;
-}
-
-static int wanted_radius(void)
-{
-    switch (bar_choice) {
-    case BAR_THEME:
-        return style_selection_radius();
-    case BAR_ROUNDED:
-        return ROUNDED_BAR_RADIUS;
-    case BAR_PILL:
-        return PILL_BAR_RADIUS;
-    default:
-        return 0;
-    }
-}
-
-/* The curve of a picture inside the bar's, a few pixels further in. */
-static int follow_radius(int radius)
-{
-    int tall = radius > TALL_RADIUS_MAX ? TALL_RADIUS_MAX : radius;
-    int inside = tall - PICTURE_INSET, least = radius < 4 ? radius : 4;
-    return inside > least ? inside : least;
-}
-
 static void shape(int radius, int pictures)
 {
     if (radius == bar_radius && pictures == picture_radius)
         return;
     /* Square while another theme holds the shape. */
-    if (!bind(radius != 0) || look_bar_set((uint8_t)radius, SIDE_GAP) != RV_OK) {
+    if (!bind(radius != 0) ||
+        main_module->pages_bar((uint8_t)radius, SIDE_GAP) != RV_OK) {
         bind(0);
         radius = pictures = 0;
     }
@@ -790,32 +752,30 @@ static void shape(int radius, int pictures)
     rv_ui_redraw(self);
 }
 
-/* Takes the bar's look from the theme. The next draw makes its pixels. */
-static void follow_glass(void)
+/* Takes the bar's look from the theme's pane, NULL without one. The next draw makes its
+ * pixels. */
+static void follow_glass(const uint8_t *pane)
 {
-    const uint8_t *pane = glass_pane(RVT_GLASS_SELECTION_BAR);
     glass_is_bar = pane && rounded;
     if (!glass_is_bar)
         return;
     struct glass_selection *bar = &rounded->glass.bar;
     memcpy(&bar->look, pane, sizeof bar->look);
     if (pane[RVT_GLASS_FLAGS] & RVT_GLASS_FLAG_ACCENT)
-        memcpy(bar->look.tint, style_color(RVT_ROLE_ACCENT_FILL),
+        memcpy(bar->look.tint, main_module->style_color(RVT_ROLE_ACCENT_FILL),
                sizeof bar->look.tint);
-    memcpy(bar->under, style_color(RVT_ROLE_BACKGROUND), sizeof bar->under);
+    memcpy(bar->under, main_module->style_color(RVT_ROLE_BACKGROUND),
+           sizeof bar->under);
     bar->height = 0;
 }
 
-void list_rows_follow(void)
+void rows_shape(int radius, int pictures, const uint8_t *glass)
 {
-    int radius = wanted_radius(), pictures = follow_radius(radius);
-    if (bar_choice == BAR_THEME && style_artwork_radius() >= 0)
-        pictures = style_artwork_radius();
     shape(radius, pictures);
-    follow_glass();
+    follow_glass(glass);
 }
 
-void list_rows_restore(void)
+void rows_restore(void)
 {
     glass_is_bar = 0;
     shape(0, 0);

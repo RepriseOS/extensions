@@ -47,8 +47,8 @@ void battery_percent_format(int percent, int show_symbol, char out[8])
         out[pos++] = '0';
         out[pos++] = '0';
     } else if (percent >= 10) {
-        out[pos++] = (char)('0' + percent / 10);
-        out[pos++] = (char)('0' + percent % 10);
+        out[pos++] = (char)('0' + (unsigned)percent / 10);
+        out[pos++] = (char)('0' + (unsigned)percent % 10);
     } else {
         out[pos++] = (char)('0' + percent);
     }

@@ -6,7 +6,7 @@
 
 #ifndef SHARED_BANK_H
 #define SHARED_BANK_H
-#include "output.h"
+#include "dsp.h"
 
 #ifndef BANK_STAGES
 #error "set BANK_STAGES"
@@ -31,7 +31,7 @@ struct bank_set {
 };
 
 /* An effect that is a cascade of the bank of the rate that plays, behind the
- * limiter: the extension keeps one, publishes sets from any task and
+ * limiter: the extension keeps a slot, publishes sets on the UI task and
  * processes on the pump task. At another rate the audio passes through. A
  * new set at the same rate fades from the old one and keeps the histories,
  * except in a stage that was bypassed; turning on or a new rate starts them
@@ -41,20 +41,20 @@ struct bank_state {
     struct dsp_stage stages[BANK_STAGES];
 };
 
+/* On the heap while the effect is on. */
 struct bank {
-    struct output_cursor cursor;
-    struct rv_effect effect;
-    struct dsp_limiter limiter;
+    struct dsp_effect_state base;
     struct bank_set next;
     struct bank_state playing, fading;
 };
 
-static inline void bank_publish(struct bank *bank, const struct bank_set *set)
-{
-    rv_effect_publish(&bank->effect, &bank->next, set, sizeof *set);
-}
+/* The slot of a bank. */
+extern const struct dsp_effect bank_effect;
 
-/* Runs `frames` interleaved stereo S16 frames at `rate` in place. Pump task. */
-void bank_process(struct bank *bank, int16_t *samples, uint32_t frames, uint32_t rate);
+static inline void bank_publish(struct dsp_effect_slot *slot,
+                                const struct bank_set *set)
+{
+    dsp_effect_publish(slot, set, set->on);
+}
 
 #endif

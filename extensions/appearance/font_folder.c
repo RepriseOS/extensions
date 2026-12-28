@@ -2,21 +2,17 @@
 
 #include "font_folder.h"
 #include "ext.h"
-#include "look.h"
-#include "pixel.h"
+#include "fonts.h"
 #include "rv_libc.h"
 #include "rv_ui.h"
 #include "rvt.h"
-#include "theme.h"
+#include "services.h"
 #include <stddef.h>
 
 /* Files read from the folder. A family can have a file for each weight. */
 #define FILES 128
 #define FILES_AT_ONCE 16
-#define LIST_KEPT_MS 2000
-/* The folder waits for the screen to slide in, as Apple lists about 60 files a
- * second. Each file leaves the wheel time: a hard disk takes about 60 ms. */
-#define FOLDER_MS 500
+/* Each file leaves the wheel time. */
 #define NEXT_FILE_MS 20
 #define ITALIC_COST 10000
 #define WIDTH_COST 1000
@@ -41,21 +37,14 @@ struct entry {
     uint8_t regular, bold; /* the same for a family without a bold file */
 };
 
-/* The chosen font as its setting holds it: the family's name, NUL and the
- * source, NUL. */
-static char own_name[RVT_NAME_BYTES];
-static char own_source[FONT_SOURCE_BYTES];
-_Static_assert(sizeof own_name + sizeof own_source <= 255, "fits a setting");
-
 static struct font_file *files;
 static uint32_t file_count, file_capacity;
 static struct entry entries[FONTS_LISTED];
 static uint32_t entry_count;
 static int current = -1; /* the chosen font's entry, -1 when it is not listed */
-static int listing;      /* the folder is being read, or was */
 static uint32_t read_count;
 static struct rv_timer *reading; /* the next file waits */
-static struct rv_timer *going;   /* the closed screen's list waits to go */
+static void (*listed)(void);     /* called once the list is there */
 
 static char lower(char c)
 {
@@ -238,7 +227,8 @@ static int family_read(struct rv_file *file, struct table names, uint8_t *buffer
     return out[0] != 0;
 }
 
-int font_family_read(struct rv_file *file, uint32_t offset, uint8_t *buffer, char *out)
+static int font_family_read(struct rv_file *file, uint32_t offset, uint8_t *buffer,
+                            char *out)
 {
     uint32_t got = 0;
     if (rv_file_seek(self, file, offset) != RV_OK ||
@@ -379,71 +369,22 @@ static void source_of(const struct entry *e, char *out)
     rv_format(out, FONT_SOURCE_BYTES, "/%s/%s", files[e->regular].name, bold);
 }
 
-/* The chosen font into its setting; 0 when that fails. */
-static int own_store(void)
-{
-    uint8_t data[sizeof own_name + sizeof own_source];
-    uint32_t name = (uint32_t)strlen(own_name) + 1;
-    uint32_t source = (uint32_t)strlen(own_source) + 1;
-    if (!own_source[0])
-        return rv_setting_write(self, KEY_FONT_FILES, RV_SETTING_TYPE_BLOB, "", 0) ==
-               RV_OK;
-    memcpy(data, own_name, name);
-    memcpy(data + name, own_source, source);
-    return rv_setting_write(self, KEY_FONT_FILES, RV_SETTING_TYPE_BLOB, data,
-                            name + source) == RV_OK;
-}
-
-void font_own_load(void)
-{
-    char data[sizeof own_name + sizeof own_source + 1];
-    memset(own_name, 0, sizeof own_name);
-    memset(own_source, 0, sizeof own_source);
-    memset(data, 0, sizeof data);
-    rv_setting_read(self, KEY_FONT_FILES, data, sizeof data - 1);
-    size_t name = strlen(data);
-    if (!name || name >= sizeof own_name || data[name + 1] != '/' ||
-        strlen(data + name + 1) >= sizeof own_source)
-        return;
-    memcpy(own_name, data, name);
-    memcpy(own_source, data + name + 1, strlen(data + name + 1));
-}
-
-const char *font_own_source(void)
-{
-    return own_source;
-}
-
-void font_own_forget(void)
-{
-    current = -1;
-    if (!own_source[0])
-        return;
-    memset(own_name, 0, sizeof own_name);
-    memset(own_source, 0, sizeof own_source);
-    own_store();
-}
-
 /* The chosen font's entry by its regular file. A bold file that came since is
  * taken over and drawn. One that is gone stays chosen and returns with its
  * file; the regular one stands in. */
-static void current_find(void)
+int font_folder_find(const char *own, char *source)
 {
-    char source[FONT_SOURCE_BYTES];
-    for (uint32_t i = 0; own_source[0] && i < entry_count; i++) {
+    current = -1;
+    for (uint32_t i = 0; own[0] && i < entry_count; i++) {
         const struct entry *e = &entries[i];
         uint32_t n = (uint32_t)strlen(files[e->regular].name) + 2;
         source_of(e, source);
-        if (!files[e->regular].usable || memcmp(source, own_source, n))
+        if (!files[e->regular].usable || memcmp(source, own, n))
             continue;
         current = (int)i;
-        if (e->bold != e->regular && strcmp(source, own_source)) {
-            memcpy(own_source, source, sizeof own_source);
-            own_store();
-            look_font();
-        }
-        return;
+        return e->bold != e->regular && strcmp(source, own);
     }
+    return 0;
 }
 
 /* The files that were read become the list. */
@@ -461,8 +402,7 @@ static void families_list(void)
         }
         entries[entry_count++] = family_entry(i, end);
     }
-    current_find();
-    rv_ui_refresh(self, "font");
+    listed();
 }
 
 /* One file at a time, so the screen stays usable on a hard disk. */
@@ -479,103 +419,82 @@ static void read_next(void *arg)
         families_list();
 }
 
-static void folder_read(void *arg)
+void font_folder_read(void (*done)(void))
 {
+    listed = done;
     uint32_t left_out = 0;
-    rv_file_list(self, "content:" FONT_FOLDER, collect_file, &left_out);
+    rv_file_list(self, FONT_FOLDER, collect_file, &left_out);
     if (left_out)
         rv_log_warn(self, "%u font files are left out after the first %u",
                     (unsigned)left_out, (unsigned)file_count);
-    read_next(arg);
+    read_next(NULL);
 }
 
-/* The entry of value `value` from FONT_FOUND on, the chosen font's left out
- * as FONT_OWN stands for it; NULL past the last. */
-static const struct entry *found(uint32_t value)
+/* The entry of row `at`, the chosen font's left out; NULL past the last. */
+static const struct entry *found(uint32_t at)
 {
-    uint32_t at = value - FONT_FOUND;
     if (current >= 0 && at >= (uint32_t)current)
         at++;
     return at < entry_count ? &entries[at] : NULL;
 }
 
-int font_folder_has(uint32_t value)
+const char *font_folder_family(uint32_t at, int *usable)
 {
-    if (value == FONT_OWN)
-        return own_source[0] != 0;
-    return found(value) != NULL;
+    const struct entry *e = found(at);
+    if (!e)
+        return NULL;
+    *usable = files[e->regular].usable;
+    return files[e->regular].family;
 }
 
-const char *font_folder_name(uint32_t value)
+int font_folder_take(uint32_t at, char *name, char *source)
 {
-    if (value == FONT_OWN)
-        return own_name;
-    const struct entry *e = found(value);
-    return e ? files[e->regular].family : "";
-}
-
-int font_folder_usable(uint32_t value)
-{
-    const struct entry *e = value == FONT_OWN ? NULL : found(value);
-    return value == FONT_OWN || (e && files[e->regular].usable);
-}
-
-int font_folder_choose(uint32_t value)
-{
-    const struct entry *e = found(value);
+    const struct entry *e = found(at);
     if (!e || !files[e->regular].usable)
         return 0;
-    memcpy(own_name, files[e->regular].family, sizeof own_name);
-    source_of(e, own_source);
+    memcpy(name, files[e->regular].family, RVT_NAME_BYTES);
+    source_of(e, source);
     current = (int)(e - entries);
-    if (own_store())
-        return 1;
-    /* The setting still has the font before. */
-    current = -1;
-    font_own_load();
-    current_find();
-    return 0;
+    return 1;
 }
 
-void font_folder_drop(void)
+void font_folder_forget(void)
 {
-    rv_timer_stop(self, &going);
     rv_timer_stop(self, &reading);
     if (files)
         rv_free(self, files);
     files = NULL;
     file_count = file_capacity = read_count = entry_count = 0;
     current = -1;
-    listing = 0;
 }
 
-static void idle(void *arg)
+/* A regular font cut from a variable one can keep the name of its default
+ * weight. */
+static void weight_drop(char *name)
 {
-    (void)arg;
-    going = NULL;
-    font_folder_drop();
+    static const char *const weights[] = {" Thin", " ExtraLight", " Light"};
+    size_t n = strlen(name);
+    for (uint32_t i = 0; i < RV_COUNT(weights); i++) {
+        size_t w = strlen(weights[i]);
+        if (n > w && !strcmp(name + n - w, weights[i])) {
+            name[n - w] = 0;
+            return;
+        }
+    }
 }
 
-void font_folder_opened(const struct rv_context *ctx)
+int font_theme_name(const char *id, char *out, const char **family)
 {
-    (void)ctx;
-    rv_timer_stop(self, &going);
-    if (!listing)
-        reading = rv_timer_start(self, FOLDER_MS, folder_read, NULL);
-    listing = 1;
-}
-
-void font_folder_restart(void)
-{
-    int open = listing && !going;
-    font_folder_drop();
-    if (open)
-        font_folder_opened(NULL);
-}
-
-void font_folder_released(const struct rv_context *ctx)
-{
-    (void)ctx;
-    if (!going)
-        going = rv_timer_start(self, LIST_KEPT_MS, idle, NULL);
+    uint8_t header[RVT_HEADER_MAX_BYTES];
+    struct rv_file *file;
+    struct section place;
+    const struct themed_service *themed = main_module->themed();
+    *family = NULL;
+    if (!themed || !themed->theme_font(id, FONT_REGULAR, header, &file, &place, family))
+        return 0;
+    int named = font_family_read(file, place.offset, header, out);
+    if (named)
+        weight_drop(out);
+    rv_file_close(self, file);
+    return named;
 }

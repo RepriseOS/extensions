@@ -62,7 +62,8 @@ static const struct rv_menu_entry entries[] = {
 static uint32_t font[2];
 static const char glyphs[] = "0123456789%";
 static uint8_t glyph_x[sizeof glyphs];
-static _Alignas(4) uint8_t glyph_mask[BMap_payload + PROBE_W * PROBE_H];
+static uint8_t *glyph_mask; /* a bitmap of the glyphs' rows from mask_top on */
+static int mask_top, mask_h;
 static int ink_h;
 static int cap_above;
 
@@ -84,16 +85,44 @@ static void put_u32(uint8_t *p, uint32_t v)
     p[3] = (uint8_t)(v >> 24);
 }
 
-static void init_bitmap(uint8_t *b, uint16_t format, int depth)
+static void init_bitmap(uint8_t *b, uint16_t format, int depth, int width, int height)
 {
-    int stride = PROBE_W * depth / 8;
+    int stride = width * (depth >> 3);
     memset(b, 0, BMap_payload);
     put_u16(b + BMap_format, format);
     put_u16(b + BMap_stride, stride);
     b[BMap_depth] = depth;
-    put_u32(b + BMap_bounds + 8, PROBE_H);
-    put_u32(b + BMap_bounds + 12, PROBE_W);
-    put_u32(b + BMap_payload_bytes, stride * PROBE_H);
+    put_u32(b + BMap_bounds + 8, height);
+    put_u32(b + BMap_bounds + 12, width);
+    put_u32(b + BMap_payload_bytes, stride * height);
+}
+
+/* Keeps the rows of `mask`, a PROBE_W by PROBE_H one, that hold coverage. */
+static int keep_mask(const uint8_t *mask, int width)
+{
+    int first = PROBE_H, last = -1;
+    for (int y = 0; y < PROBE_H; y++) {
+        for (int x = 0; x < width; x++) {
+            if (!mask[y * PROBE_W + x])
+                continue;
+            if (y < first)
+                first = y;
+            last = y;
+            break;
+        }
+    }
+    const int height = last - first + 1;
+    const int stride = (width + 3) & ~3;
+    if (height <= 0 || !(glyph_mask = rv_alloc(self, BMap_payload + stride * height)))
+        return 0;
+    init_bitmap(glyph_mask, BMapFormat_Mask8, 8, stride, height);
+    uint8_t *row = glyph_mask + BMap_payload;
+    memset(row, 0, stride * height);
+    for (int y = first; y <= last; y++, row += stride)
+        memcpy(row, mask + y * PROBE_W, width);
+    mask_top = first;
+    mask_h = height;
+    return 1;
 }
 
 /* Disk mode closes Apple's fonts. Keep each glyph's coverage and advance so
@@ -122,10 +151,10 @@ static int cache_glyphs(void)
     GraphicsContext_Destroy(gc);
 
     const uint32_t payload = PROBE_W * PROBE_H * 4u;
-    uint8_t *scratch = rv_alloc(self, BMap_payload + payload);
+    uint8_t *scratch = rv_alloc(self, BMap_payload + payload + PROBE_W * PROBE_H);
     if (!scratch)
         return 0;
-    init_bitmap(scratch, BMapFormat_BGRA8888, 32);
+    init_bitmap(scratch, BMapFormat_BGRA8888, 32, PROBE_W, PROBE_H);
     uint8_t *pixels = scratch + BMap_payload;
     memset(pixels, 0xff, payload);
 
@@ -144,10 +173,12 @@ static int cache_glyphs(void)
     GraphicsContext_Destroy(gc);
     Bitmap_Destroy(bmp);
 
-    init_bitmap(glyph_mask, BMapFormat_Mask8, 8);
+    uint8_t *mask = pixels + payload;
     int top;
-    int height = battery_glyph_mask(pixels, glyph_mask + BMap_payload, PROBE_W, PROBE_H,
-                                    glyph_x, sizeof glyphs - 1, &top);
+    int height = battery_glyph_mask(pixels, mask, PROBE_W, PROBE_H, glyph_x,
+                                    sizeof glyphs - 1, &top);
+    if (height && !keep_mask(mask, width))
+        height = 0;
     rv_free(self, scratch);
     if (!height)
         return 0;
@@ -183,13 +214,13 @@ static int layout_text(void *dst, int baseline)
     }
 
     int x = 0;
-    int y = baseline - PROBE_BASELINE;
+    int y = baseline - PROBE_BASELINE + mask_top;
     for (const char *p = cached_text; *p; p++) {
         int i = *p == '%' ? 10 : *p - '0';
         int w = glyph_x[i + 1] - glyph_x[i];
         if (dst) {
-            int32_t from[] = {0, glyph_x[i], PROBE_H, glyph_x[i + 1]};
-            int32_t to[] = {y, x, y + PROBE_H, x + w};
+            int32_t from[] = {0, glyph_x[i], mask_h, glyph_x[i + 1]};
+            int32_t to[] = {y, x, y + mask_h, x + w};
             GraphicsContext_CopyRect(dst, src, from, to, 255, 0);
         }
         x += w;

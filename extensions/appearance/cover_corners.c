@@ -15,17 +15,16 @@
 #include "cover_corners.h"
 #include "../shared/cover_curve.h"
 #include "../shared/cover_ground.h"
+#include "../shared/scratch.h"
 #include "corner.h"
 #include "ext.h"
 #include "osos-2.0.5.h"
-#include "render.h"
 #include "rv_libc.h"
 #include "rv_sites.h"
 #include "rv_ui.h"
-#include "style.h"
+#include "services.h"
 
 enum {
-    ROUNDED_RADIUS = 12,
     WHOLE = 65536, /* the side of a cover in s and t */
     MOSTLY = 192,  /* of 255 parts */
     TILE = 8,      /* the side of a tile */
@@ -34,19 +33,12 @@ enum {
     FINE = 4,     /* a shift: 32 units to a pixel of the picture */
     COARSE = 6,   /* 8 units, so that the cubes of a large curve fit */
     FINE_REACH = 23 * 512, /* the largest curve in fine units */
-    EASED_RADIUS = RVT_COVER_RADIUS_MAX - ROUND_STEPS,
     TURNED = 64,
     PAGE_REACH = 34, /* of the page's 256 pixels: its title stays clear */
 };
 
-const rv_text_id cover_corners_labels[CORNERS] = {
-    RV_TEXT(theme), RV_TEXT(cover_corners, square), RV_TEXT(cover_corners, rounded)};
-const rv_text_id cover_corners_captions[CORNERS] = {RV_TEXT(covers, use_theme_default),
-                                                    RV_TEXT(cover_corners, places),
-                                                    RV_TEXT(cover_corners, places)};
-
-static int corners_choice; /* the setting */
-static int32_t curve;      /* the radius in s and t, of the quad being drawn */
+static int cover_reach, cover_round; /* cover_corners_reach and _round of the look */
+static int32_t curve; /* the radius in s and t, of the quad being drawn */
 
 /* The corners of the quad being drawn. */
 static enum { NONE, ALL_FOUR, TOP_TWO } rounding;
@@ -87,38 +79,16 @@ struct late {
     uint16_t color, depth;
 };
 
-enum { LATE = 2560 };     /* a screen full of round covers has up to 2116 */
-static struct late *late; /* NULL while the corners are square, or without memory */
+enum { LATE = 2560 }; /* a screen full of round covers has up to 2116 */
+static struct scratch late_memory;
+static struct late *late; /* NULL outside a draw of the covers, or without memory */
 static int late_count, collecting;
 static const uint8_t *late_surface;
-
-int cover_corners_radius(void)
-{
-    if (corners_choice == CORNERS_THEME)
-        return style_cover_radius();
-    return corners_choice == CORNERS_ROUNDED ? ROUNDED_RADIUS : 0;
-}
-
-/* How many of ROUND_STEPS parts of the curve are a circle. An eased curve keeps its
- * corners at any reach. From EASED_RADIUS on it turns into a circle, up to a round
- * cover at half its side. */
-int cover_corners_round(void)
-{
-    int past = cover_corners_radius() - EASED_RADIUS;
-    return past > 0 ? past : 0;
-}
-
-int cover_corners_reach(void)
-{
-    int reach_px = (cover_corners_radius() * 71 + 25) / 50;
-    return reach_px < COVER_SIDE / 2 ? reach_px : COVER_SIDE / 2;
-}
 
 /* The page's header is lower than the largest curve of a cover. */
 static int page_reach(void)
 {
-    int reach_px = cover_corners_reach();
-    return reach_px < PAGE_REACH ? reach_px : PAGE_REACH;
+    return cover_reach < PAGE_REACH ? cover_reach : PAGE_REACH;
 }
 
 static void copy_depth(struct depths *to, const struct depths *from)
@@ -235,7 +205,7 @@ static int turned_over; /* the page on the back of the cover shows */
 struct form {
     int fine;            /* the shift from s and t to these units */
     int32_t reach, cube; /* `curve` and its cube */
-    int circle;          /* cover_corners_round, 0 on the page */
+    int circle;          /* cover_round, 0 on the page */
     int bound_step;      /* and the bounds, see below */
     const int16_t *reaches;
 };
@@ -472,7 +442,7 @@ static int keep_for_later(void *tile)
 }
 
 /* From the last cover drawn, which lies far back, to the first. */
-void cover_corners_blend(void)
+void corners_blend(void)
 {
     if (!late_count)
         return;
@@ -500,10 +470,12 @@ void cover_corners_blend(void)
 
 static uint32_t draw_list(uint32_t list, const void *next)
 {
+    late = scratch_take(&late_memory, LATE * sizeof *late);
     collecting = late != NULL;
     uint32_t result = rv_hook_next(next, list, 0, 0, 0, 0, 0);
     collecting = 0;
-    cover_corners_blend();
+    corners_blend();
+    late = NULL;
     return result;
 }
 
@@ -885,8 +857,8 @@ static int shows_back(const uint8_t *renderer)
 static uint32_t draw_quad(uint32_t mesh, const uint8_t *renderer, const void *next,
                           int corners)
 {
-    curve = WHOLE / COVER_SIDE * cover_corners_reach();
-    form.circle = cover_corners_round();
+    curve = WHOLE / COVER_SIDE * cover_reach;
+    form.circle = cover_round;
     turn = turn_of(renderer);
     turned_over = shows_back(renderer);
     if (turned_over) {
@@ -950,7 +922,7 @@ static void round_header(const struct header *at, int first, int last)
     clip[1] -= clip[1] == at->left + 1;
     clip[3] += clip[3] == at->left + width - 1;
     uint8_t background[4], line[4];
-    render_background(background);
+    main_module->background(background);
     memcpy(line, pixel_at(at, 0, reach_px + 1), sizeof line);
     for (int x = first; x < last; x++) {
         if ((x >= reach_px && x < width - reach_px) || at->left + x < clip[1] ||
@@ -1016,25 +988,22 @@ static const struct rv_hook corner_hooks[] = {
 };
 static int corners_hooked;
 
-void cover_corners_set(int choice)
-{
-    corners_choice = choice;
-}
-
-const struct cover_quad *cover_corners_quad(void)
+const struct cover_quad *corners_quad(void)
 {
     return apple.tile ? &quad : NULL;
 }
 
-const uint16_t *cover_corners_drops(void)
+const uint16_t *corners_drops(void)
 {
     return corners_hooked ? drops_last : NULL;
 }
 
 /* All hooks, or none. */
-void cover_corners_follow(void)
+void corners_follow(int reach, int round)
 {
-    int wanted = cover_corners_radius() != 0;
+    int wanted = reach != 0;
+    cover_reach = reach;
+    cover_round = round;
     unsigned done = corners_hooked ? RV_COUNT(corner_hooks) : 0;
     while (wanted && done < RV_COUNT(corner_hooks) &&
            rv_hook_bind(self, &corner_hooks[done]) == RV_OK)
@@ -1042,10 +1011,6 @@ void cover_corners_follow(void)
     corners_hooked = wanted && done == RV_COUNT(corner_hooks);
     while (!corners_hooked && done)
         rv_hook_unbind(self, &corner_hooks[--done]);
-    if (corners_hooked && !late)
-        late = rv_alloc(self, LATE * sizeof *late);
-    if (!corners_hooked && late) {
-        rv_free(self, late);
-        late = NULL;
-    }
+    if (!corners_hooked)
+        scratch_drop(&late_memory);
 }

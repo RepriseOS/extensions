@@ -23,5 +23,5 @@ The Surround row sits after Sound Check and says Off or On.
 | | |
 |---|---|
 | Default | off |
-| Memory | about 6 KB |
+| Memory | about 6 KB while on |
 | Settings | the switch, delay, mix, emphasis, low, high and side only |

@@ -16,6 +16,10 @@ name = "main"
 trigger = "always"
 events = ["track-ended", "song"]
 
+[[module]]
+name = "import"
+trigger = "manual"
+
 [[asset]]
 name = "settings-playback-log"
 file = "assets/settings-playback-log.png"

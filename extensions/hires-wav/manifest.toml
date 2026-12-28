@@ -15,3 +15,7 @@ required = ["codec"]
 [[module]]
 name = "main"
 trigger = "always"
+
+[[module]]
+name = "decoder"
+trigger = "manual"

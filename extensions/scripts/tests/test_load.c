@@ -121,20 +121,13 @@ int(rv_module_load)(rv_extension_handle owner, uint32_t module)
     return fail_module ? RV_NOT_FOUND : RV_OK;
 }
 
-static const struct bidi_service bidi;
-
-const void *(rv_module_service)(rv_extension_handle owner, uint32_t module)
-{
-    return &bidi;
-}
-
-int outlines_load(rv_extension_handle owner, int script)
+static int module_outlines_load(rv_extension_handle owner, int script)
 {
     outline_loads++;
     return outlines_here = 1;
 }
 
-int outlines_keep(rv_extension_handle owner, int script, uint8_t *data, uint32_t bytes)
+static int module_outlines_keep(rv_extension_handle owner, int script, uint8_t *data, uint32_t bytes)
 {
     assert(!script && bytes == 100 && data[99] == 7);
     rv_free(owner, data);
@@ -144,9 +137,20 @@ int outlines_keep(rv_extension_handle owner, int script, uint8_t *data, uint32_t
     return outlines_here = 1;
 }
 
-int outlines_loaded(int script)
+static int module_outlines_loaded(int script)
 {
     return outlines_here;
+}
+
+static const struct bidi_service bidi = {
+    .outlines_load = module_outlines_load,
+    .outlines_keep = module_outlines_keep,
+    .outlines_loaded = module_outlines_loaded,
+};
+
+const void *(rv_module_service)(rv_extension_handle owner, uint32_t module)
+{
+    return &bidi;
 }
 
 int32_t(rv_setting_int_get)(rv_extension_handle owner, uint16_t key)

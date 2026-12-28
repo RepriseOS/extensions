@@ -9,6 +9,7 @@
  * Based on RevisionOS Ambient Art by 0xAu (github.com/aurelian-th/ipod-things). */
 
 #include "../shared/cover_ground.h"
+#include "../shared/scratch.h"
 #include "ext.h"
 #include "glow.h"
 #include "osos-2.0.5.h"
@@ -31,7 +32,13 @@ enum {
     MOVED = 64,      /* the steps of that way */
 };
 
-static struct glow_map map;
+/* What a frame's glow is made in. */
+struct room {
+    struct glow_map map;
+    struct glow_shape shape;
+};
+static struct scratch scratch;
+static struct room *room; /* from the last call of paint on */
 
 /* By screen: Now Playing, Cover Flow. The light on the floor of Cover Flow starts behind
  * the cover, so that it is weaker. The other covers hide the left and right edges. */
@@ -83,7 +90,7 @@ static void paint_tint(uint16_t *picture, int column, int row, int count)
 
 static void paint_glow(uint16_t *picture, int column, int row, int count)
 {
-    glow_paint_squares(picture, &map, background, column, row, count);
+    glow_paint_squares(picture, &room->map, background, column, row, count);
 }
 
 /* Whether Firmware Fixes paints where the covers leave the background open. */
@@ -98,15 +105,14 @@ static int paint_later(cover_ground_fn *with)
 static void paint(uint16_t *picture, int in_cover_flow, int moved,
                   const struct glow_colors *colors)
 {
-    static struct glow_shape shape;
     static struct glow_light light;
-    static int shape_of = -1; /* the `moved` that `light` and `shape` are for */
+    static int shape_of = -1; /* the `moved` that `light` and the shape are for */
 
     static struct {
         struct glow_colors colors;
         uint16_t background;
         uint8_t place, moved, made;
-    } last; /* what `map` was made from */
+    } last; /* what the map was made from */
 
     background = picture[0];
     int dark = glow_is_dark(background);
@@ -114,6 +120,15 @@ static void paint(uint16_t *picture, int in_cover_flow, int moved,
         return;
     if (!dark)
         moved = 0; /* the tint is the same everywhere */
+    int fresh = !scratch.block;
+    room = scratch_take(&scratch, sizeof *room);
+    if (!room)
+        return; /* no glow this time */
+    if (fresh) {
+        memset(room, 0, sizeof *room);
+        last.made = 0;
+        shape_of = -1;
+    }
     if (!last.made || last.background != background || last.place != in_cover_flow ||
         last.moved != moved ||
         (dark ? memcmp(&last.colors, colors, sizeof *colors)
@@ -125,23 +140,23 @@ static void paint(uint16_t *picture, int in_cover_flow, int moved,
         last.colors = *colors;
         if (!dark) {
             glow_tint(colors->main, background, tints[in_cover_flow], tint);
-            glow_make_even_map(&map, background, tint);
+            glow_make_even_map(&room->map, background, tint);
         } else {
             if (shape_of != moved) {
                 move_light(&light, moved);
-                glow_make_shape(&shape, &light);
+                glow_make_shape(&room->shape, &light);
                 shape_of = moved;
             }
-            glow_make_map(&map, &light, &shape, background, colors);
+            glow_make_map(&room->map, &light, &room->shape, background, colors);
         }
     }
     if (in_cover_flow && paint_later(dark ? paint_glow : paint_tint))
         ;
     else if (dark)
-        glow_paint(picture, &map);
+        glow_paint(picture, &room->map);
     else
         glow_fill(picture, tint);
-    reflection_begin(picture, &map, background);
+    reflection_begin(picture, &room->map, background);
 }
 
 /* The colours of a cover's picture. The firmware loads other covers into the same
@@ -340,6 +355,7 @@ static const struct rv_menu_entry entries[] = {
 static void unload(void)
 {
     follow_settings(0, 0);
+    scratch_drop(&scratch);
 }
 
 RV_DESCRIPTOR(extension, .service = &reflection_lift, RV_SETTINGS(settings),

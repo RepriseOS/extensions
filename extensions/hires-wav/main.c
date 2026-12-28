@@ -4,21 +4,18 @@
  * bits, above 48 kHz, floats or WAVE_FORMAT_EXTENSIBLE), AIFF files and
  * AIFF-C files of the types wav.c reads, through the codec library. A WAV
  * file Apple plays stays with Apple, as does an AIFF-C file of another type.
- * Files with more than two channels are refused. */
+ * Files with more than two channels are refused. The decoder module (decoder.c)
+ * loads with the first file the extension plays. On a hard disk each read of the
+ * package seeks, so there the module loads at boot and stays. */
 
-#include "codec.h"
+#include "codec_module.h"
+#include "drive.h"
 #include "rv_api.h"
 #include "rv_libc.h"
 #include "rv_sites.h"
 #include "rv_ui.h"
 #include "wav.h"
-
-/* The highest rate the library takes, halved once, and the deepest
- * samples: 32-bit integers and floats keep their top bits. */
-enum { RATE_MAX = 96000, BITS_MAX = 32 };
-
-static rv_extension_handle self;
-static int packed;
+#include "wav_limits.h"
 
 static int ends_with(const char *path, const char *suffix)
 {
@@ -49,124 +46,41 @@ static int claims(const char *path)
     return is_aiff(path) || ends_with(path, ".wav");
 }
 
-static uint32_t read_file(void *context, uint64_t offset, void *buffer, uint32_t bytes)
+static uint32_t word(const uint8_t *at)
 {
-    return codec_read(context, offset, buffer, bytes);
+    return at[0] | (uint32_t)at[1] << 8;
 }
 
-/* ---- the framer ---- */
-
-/* A WAV file Apple plays, and a file this decoder fails to read, go to
- * Apple's parser for the path. */
-static enum codec_open_result open(struct codec_stream *stream, struct codec_format *format,
-                                   void **state)
+/* 0 for a WAV file of a format Apple plays, as wav_stock says of a parsed one,
+ * so that such a file loads no module. */
+static int sniff(struct codec_stream *stream)
 {
-    struct wav *wav = rv_alloc(self, sizeof *wav);
-    if (!wav)
-        return CODEC_OPEN_APPLE;
-    wav->decoded_block = 0;
-    wav->read = read_file;
-    wav->context = stream;
-    wav->size = codec_file_size(stream);
-    int parsed = wav_parse(wav);
-    if (parsed || wav_stock(wav)) {
-        rv_free(self, wav);
-        return parsed == WAV_REFUSED ? CODEC_OPEN_REFUSED : CODEC_OPEN_APPLE;
-    }
-    *format = (struct codec_format){
-        .rate = wav->rate,
-        .frames = wav->frames,
-        .channels = wav->channels == 1 ? 1 : 2,
-        .depth = wav->depth,
-        .bits = (uint8_t)(wav->bits > 32 ? 32 : wav->bits),
-        .preroll = 0,
-        .chunk_frames_max = WAV_CHUNK_FRAMES,
-    };
-    if (wav->format == WAV_INTEGER && wav->width == 3 && wav->bits == 24 &&
-        wav->channels == 2 && wav->rate <= RATE_MAX) {
-        wav->decoded_block = CODEC_SM1_PCM_FRAMES;
-        format->chunk_frames_max = wav->decoded_block;
-        codec_sm1_pcm24(stream, wav->big_endian);
-    }
-    *state = wav;
-    return CODEC_OPEN_STARTED;
-}
-
-static int next(void *state, uint8_t *data, uint32_t bytes, uint64_t offset,
-                struct codec_chunk *out)
-{
-    return wav_next(state, data, bytes, offset, out);
-}
-
-static int seek(void *state, uint64_t frame, uint64_t *offset, uint64_t *start)
-{
-    return wav_seek(state, frame, offset, start);
-}
-
-static void close(void *state)
-{
-    rv_free(self, state);
-}
-
-/* ---- the decoder ---- */
-
-static void stop(void *state)
-{
-    struct wav_decoder *d = state;
-    for (int i = 0; i < CODEC_PLANES; i++)
-        rv_free(self, d->planes[i]);
-    rv_free(self, d);
-}
-
-static int start(void **state, const struct codec_format *format, const void *framer)
-{
-    struct wav_decoder *d = rv_alloc(self, sizeof *d);
-    if (!d)
-        return -1;
-    d->wav = *(const struct wav *)framer;
-    d->convert = wav_converter_for(&d->wav);
-    d->planes[0] = d->planes[1] = 0;
-    uint32_t count = format->channels;
-    if (d->wav.decoded_block)
-        count = 0; /* Raw S24 goes straight from the cache to SM1. */
-    else if (packed && format->rate <= CODEC_RATE_MAX && format->depth == 16 && format->bits <= 16)
-        count = 1;
-    for (uint32_t c = 0; c < count; c++) {
-        d->planes[c] = rv_alloc(self, WAV_CHUNK_FRAMES * sizeof(int32_t));
-        if (!d->planes[c]) {
-            stop(d);
-            return -1;
+    enum { CHUNKS_MAX = 64 };
+    uint8_t head[16];
+    uint64_t at = 12;
+    if (codec_read(stream, 0, head, 12) != 12 || memcmp(head, "RIFF", 4) ||
+        memcmp(head + 8, "WAVE", 4))
+        return 1;
+    for (int i = 0; i < CHUNKS_MAX && codec_read(stream, at, head, 8) == 8; i++) {
+        uint32_t bytes = word(head + 4) | word(head + 6) << 16;
+        if (!memcmp(head, "fmt ", 4)) {
+            if (bytes < 16 || codec_read(stream, at + 8, head, 16) != 16)
+                return 1;
+            uint32_t channels = word(head + 2), align = word(head + 12);
+            uint32_t rate = word(head + 4) | word(head + 6) << 16;
+            return !(word(head) == WAV_INTEGER && word(head + 14) <= 16 && channels &&
+                     channels <= 2 && align <= 2 * channels && rate >= 8000 &&
+                     rate <= CODEC_RATE_MAX);
         }
+        at += 8 + (uint64_t)bytes + (bytes & 1);
     }
-    *state = d;
-    return 0;
-}
-
-static int decode(void *state, const uint8_t *chunk, uint32_t bytes, int32_t **planes,
-                  int *more)
-{
-    (void)more;
-    return wav_decode(state, chunk, bytes, planes);
-}
-
-static int decode_pcm16(void *state, const uint8_t *chunk, uint32_t bytes,
-                        const int16_t **pcm, int *more)
-{
-    (void)more;
-    return wav_decode_pcm16(state, chunk, bytes, pcm);
-}
-
-/* Every chunk converts on its own. */
-static void reset(void *state, uint64_t start)
-{
-    (void)state;
-    (void)start;
+    return 1;
 }
 
 static const struct codec codec = {
     .claims = claims,
-    .framer = {open, next, seek, close},
-    .decoder = {start, decode, reset, stop},
+    .framer = CODEC_MODULE_FRAMER,
+    .decoder = CODEC_MODULE_DECODER,
 };
 
 /* (writer, key, value, indent): the WAV and AIFF codec limits. */
@@ -196,16 +110,21 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_SysInfo_AIFFMaximumBitDepth_call, on_bits),
 };
 
-RV_DESCRIPTOR(extension, RV_HOOKS(hooks), .unload = unload);
+/* The core calls this once the extension runs, and again when settings reset. */
+static void started(uint16_t key)
+{
+    static int asked;
+    (void)key;
+    if (!asked && !drive_is_flash())
+        codec_module_stay();
+    asked = 1;
+}
+
+RV_DESCRIPTOR(extension, RV_HOOKS(hooks), .setting_changed = started, .unload = unload);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    self = handle;
-    const struct codec_service *service = rv_extension_service("codec");
-    packed = service && service->bind_pcm16;
-    if (packed)
-        service->bind_pcm16(&codec, decode_pcm16);
-    else
-        codec_bind(&codec);
+    codec_module_init(handle, sniff);
+    codec_bind_interleaved(&codec, codec_module_pcm16, NULL);
     return &extension;
 }

@@ -68,3 +68,26 @@ const char *bidi_skip_cluster(const char *text, size_t length)
 {
     return linked ? linked->skip_cluster(text, length) : text + (length != 0);
 }
+
+int outlines_load(rv_extension_handle self, int script)
+{
+    return linked && linked->outlines_load(self, script);
+}
+
+int outlines_keep(rv_extension_handle self, int script, uint8_t *data, uint32_t bytes)
+{
+    if (linked)
+        return linked->outlines_keep(self, script, data, bytes);
+    rv_free(self, data);
+    return 0;
+}
+
+int outlines_loaded(int script)
+{
+    return linked && linked->outlines_loaded(script);
+}
+
+int outlines_glyph(int script, uint32_t codepoint)
+{
+    return linked ? linked->outlines_glyph(script, codepoint) : -1;
+}

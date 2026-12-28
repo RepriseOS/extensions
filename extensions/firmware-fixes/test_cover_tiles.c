@@ -124,6 +124,11 @@ const void *(rv_extension_service)(const char *id)
     return NULL;
 }
 
+static struct {
+    struct column columns[COLUMNS];
+    uint8_t states[STATES_BYTES + CACHE_LINE];
+} memory;
+
 static int any(int below)
 {
     return rand() % below;
@@ -150,7 +155,7 @@ static void start_frame(void)
 /* A part of a cover in one tile, as cover_tiles_row takes it. */
 static void cover_tile(int column, int row)
 {
-    uint8_t *state = &states[row * TILES_ACROSS + column];
+    uint8_t *state = &now.states[row * TILES_ACROSS + column];
     uint16_t *depth = depths_at(column * TILE, row * TILE);
     uint32_t near[TILE / 2], shown[2] = {0xffffffff, 0xffffffff};
     int start = 1000 * (1 + any(4)) + any(3), step = any(5) - 2;
@@ -231,6 +236,7 @@ static void paint_pattern(uint16_t *to, int column, int row, int count)
 static void check_numbers(void)
 {
     begin_quad();
+    struct column *columns = now.columns;
     columns[3].near_of = columns[3].side_of = columns[3].texels_of = quad.number;
     for (int i = 0; i < 1000; i++) {
         begin_quad();
@@ -241,10 +247,27 @@ static void check_numbers(void)
     in_quad = 0;
 }
 
+/* Without the memory the firmware clears and the GL keeps the depths. */
+static void start_plain_frame(void)
+{
+    cleared = 0;
+    clear_color(GL_ColorBufferBit, NULL);
+    clear_depth(GL_DepthBufferBit, NULL);
+    assert(cleared == 1 && !cover_tiles_has_depths() && !is_open);
+    assert(!cover_tiles_paint_with(NULL));
+    draw_list(0, NULL);
+    draw_frame(0, NULL);
+    cleared = 0;
+}
+
 int main(void)
 {
-    check_numbers();
     cover_tiles_rows_bound(1);
+    for (int i = 0; i < 300; i++)
+        begin_quad(); /* Now Playing */
+    start_plain_frame();
+    cover_tiles_set_memory(&memory);
+    check_numbers();
     for (int frame_number = 0; frame_number < 60; frame_number++) {
         int own = frame_number & 1;
         start_frame();
@@ -273,7 +296,7 @@ int main(void)
         check_depths();
         for (int row = 0; row < TILES_DOWN; row++)
             for (int column = 0; column < TILES_ACROSS; column++)
-                cover_tiles_spread(&states[row * TILES_ACROSS + column],
+                cover_tiles_spread(&now.states[row * TILES_ACROSS + column],
                                    depths_at(column * TILE, row * TILE));
         check_depths();
         cover_tiles_drawing = 0;
@@ -294,5 +317,8 @@ int main(void)
     clear_color(GL_ColorBufferBit, NULL);
     clear_depth(GL_DepthBufferBit, NULL);
     assert(cleared == 4 && !cover_tiles_has_depths() && !is_open);
+    cover_tiles_rows_bound(1);
+    cover_tiles_set_memory(NULL);
+    start_plain_frame();
     printf("cover tiles passed\n");
 }

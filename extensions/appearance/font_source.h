@@ -15,7 +15,7 @@ struct section;
 
 /* The folder of the listener's fonts under /Reprise/, a file name in it and a
  * source of two, each with its NUL. */
-#define FONT_FOLDER "Fonts"
+#define FONT_FOLDER "content:Fonts"
 #define FONT_FILE_NAME_BYTES 96
 #define FONT_SOURCE_BYTES (2 * FONT_FILE_NAME_BYTES + 1)
 _Static_assert(FONT_SOURCE_BYTES > RVT_ID_BYTES, "holds a theme's id");
@@ -31,23 +31,18 @@ static inline uint32_t be32(const uint8_t *p)
 }
 
 #define FONT_ONE(id) +1
+
 enum { FONT_BUNDLED = RVT_FONT_FAMILIES(FONT_ONE) };
+
 extern const char *const font_bundled[FONT_BUNDLED];
 
-/* The bundled source of the font family a checked theme header names; NULL for
- * none and for a font this version lacks. */
-const char *font_family(const uint8_t *header);
-/* Opens font `font` (0 regular, 1 bold) of bundled source `source` and places
- * it in *file: the file is the caller's to close. 0 without the asset. A font
- * without a bold asset draws bold text in its regular one. The font's table
- * directory gives its size, and its checksum stands for the font. `buffer`
- * holds RVT_HEADER_MAX_BYTES. */
-int font_asset(const char *source, uint32_t font, uint8_t *buffer, struct rv_file **file,
+/* Opens the font `font` (0 regular, 1 bold) of `source`, a theme's id or a
+ * source of this header, and places it in *file: the file is the caller's to
+ * close. A theme that names a font family has that font. 0
+ * without the theme or the font. A source of this header without a bold font
+ * has its regular one there, and its checksum is the table directory's. */
+int theme_font(const char *source, uint32_t font, struct rv_file **file,
                struct section *place);
-/* font_asset for a source of the font folder. A bold file that is gone or does
- * not open leaves bold text to the regular one. */
-int font_folder_font(const char *source, uint32_t font, uint8_t *buffer,
-                     struct rv_file **file, struct section *place);
 /* Opens the first `length` bytes of `name` as a file of the font folder. */
 int font_folder_open(const char *name, uint32_t length, struct rv_file **file);
 /* Reads the table directory of font file `file` into `buffer`, which holds

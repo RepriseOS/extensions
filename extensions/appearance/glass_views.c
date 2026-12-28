@@ -14,15 +14,16 @@
 #include "glass_views.h"
 #include "corner.h"
 #include "ext.h"
-#include "flat_cover.h"
 #include "glass.h"
 #include "glass_lists.h"
+#include "../shared/scratch.h"
 #include "osos-2.0.5.h"
+#include "pixel.h"
 #include "rv_libc.h"
 #include "rv_sites.h"
 #include "rv_ui.h"
 #include "rvt.h"
-#include "style.h"
+#include "services.h"
 #include "glass_defaults.inc" /* needs the sizes of rvt.h */
 #include <stddef.h>
 
@@ -73,20 +74,13 @@ _Static_assert(offsetof(struct glass_look, tint_top) == RVT_GLASS_TINT_TOP &&
                    sizeof(struct glass_look) == RVT_GLASS_RADIUS,
                "a pane begins with its look");
 
-static int flow_bound, playing_bound;  /* the hooks of a screen */
-static uint8_t theme[RVT_GLASS_BYTES]; /* the look's, all zero without glass */
-static uint8_t used[RVT_GLASS_BYTES];  /* what the setting makes of it */
-static int choice;                     /* the setting */
-
-const rv_text_id glass_labels[GLASS_CHOICES] = {RV_TEXT(theme), RV_TEXT_STOCK(on),
-                                                RV_TEXT_STOCK(off)};
-const rv_text_id glass_captions[GLASS_CHOICES] = {RV_TEXT(covers, use_theme_default),
-                                                  RV_TEXT(glass, every_theme),
-                                                  RV_TEXT(glass, no_panes)};
+static int flow_bound, playing_bound; /* the hooks of a screen */
+static uint8_t used[RVT_GLASS_BYTES]; /* what the setting makes of the look's glass */
 
 /* What the panes are drawn with, there while one of them is glass. */
+static struct scratch work; /* a struct glass_work */
+
 static struct {
-    struct glass_work work;
     struct glass_shape shape;
     const uint8_t *shape_of; /* the pane it was made for */
     struct glass_look look;
@@ -94,29 +88,19 @@ static struct {
 
 const uint8_t *glass_pane(unsigned element)
 {
-    /* A switch asks for the bar before the panes follow it. */
-    const uint8_t *from = element == RVT_GLASS_SELECTION_BAR ? theme : used;
-    return from[0] & 1u << element
-               ? from + RVT_GLASS_PANES + element * RVT_GLASS_PANE_BYTES
+    return used[0] & 1u << element
+               ? used + RVT_GLASS_PANES + element * RVT_GLASS_PANE_BYTES
                : NULL;
-}
-
-void glass_set(const uint8_t *section)
-{
-    if (section)
-        memcpy(theme, section, sizeof theme);
-    else
-        memset(theme, 0, sizeof theme);
-}
-
-void glass_choose(int value)
-{
-    choice = value;
 }
 
 static int light(const uint8_t *color)
 {
     return color[0] + 2 * color[1] + color[2] > 4 * 127;
+}
+
+int glass_ready(void)
+{
+    return scratch_take(&work, sizeof(struct glass_work)) != NULL;
 }
 
 struct glass_rect glass_paint(uint16_t *picture, int width, int height, int across,
@@ -125,14 +109,14 @@ struct glass_rect glass_paint(uint16_t *picture, int width, int height, int acro
     if (glass->shape_of != pane) {
         memcpy(&glass->look, pane, sizeof glass->look);
         if (pane[RVT_GLASS_FLAGS] & RVT_GLASS_FLAG_ACCENT)
-            memcpy(glass->look.tint, style_color(RVT_ROLE_ACCENT_FILL), 3);
+            memcpy(glass->look.tint, main_module->style_color(RVT_ROLE_ACCENT_FILL), 3);
         glass_make_shape(&glass->shape, pane[RVT_GLASS_RADIUS], &glass->look,
-                         light(style_color(RVT_ROLE_TEXT)),
+                         light(main_module->style_color(RVT_ROLE_TEXT)),
                          pane[RVT_GLASS_FLAGS] >> RVT_GLASS_SOFTNESS_SHIFT & 3);
         glass->shape_of = pane;
     }
     glass_draw(picture, width, height, across, at, &glass->shape, &glass->look,
-               &glass->work);
+               work.block);
     return glass_changes(at, &glass->look, width, height);
 }
 
@@ -140,7 +124,7 @@ static void draw_pane(const uint8_t *pane, const struct glass_rect *at)
 {
     void *picture = NULL;
     GameGraphics_GetCurrentPixelBuffer(&picture);
-    if (picture)
+    if (picture && glass_ready())
         glass_paint(picture, WIDTH, HEIGHT, WIDTH, at, pane);
 }
 
@@ -403,7 +387,7 @@ static uint32_t draw_playing(uint32_t target, const void *next)
     uint32_t result = rv_hook_next(next, target, 0, 0, 0, 0, 0);
     const uint8_t *pane = glass_pane(RVT_GLASS_NOW_PLAYING);
     struct glass_rect at;
-    if (!pane || !flat_cover_view())
+    if (!pane || !main_module->cover_view())
         return result;
     place_controls(1);
     drawn_width = 0;
@@ -557,7 +541,7 @@ static uint32_t draw_bar(void *view, uint32_t argument, uint32_t clip, const voi
         return 0;
     static const uint8_t white[4] = {255, 255, 255, 255};
     uint8_t top[4];
-    const uint8_t *fill = style_color(RVT_ROLE_ACCENT_FILL);
+    const uint8_t *fill = main_module->style_color(RVT_ROLE_ACCENT_FILL);
     color_mix(top, fill, white, 56);
     struct glass_bar colors;
     memcpy(colors.groove, pane + RVT_GLASS_EXTRA + 1, 4);
@@ -613,7 +597,7 @@ static uint32_t show_template(void *view, uint32_t shown, const void *next)
     return result;
 }
 
-int glass_holds(const void *view)
+int glass_views_hold(const void *view)
 {
     uint32_t id = RV_FIELD(view, View_id, uint32_t);
     return (playing_bound && (id == RES_ShuffleSlider_Option_View ||
@@ -626,11 +610,11 @@ int glass_holds(const void *view)
 static uint32_t choice_color(uint32_t context, uint32_t rgba, uint32_t view,
                              const void *next)
 {
-    if (glass_holds((const void *)view)) {
+    if (glass_views_hold((const void *)view)) {
         if (rgba == view + OptionBarView_selected_label_color)
-            rgba = (uint32_t)style_color(RVT_ROLE_ON_ACCENT);
+            rgba = (uint32_t)main_module->style_color(RVT_ROLE_ON_ACCENT);
         else if (rgba == view + OptionBarView_label_color)
-            rgba = (uint32_t)style_color(RVT_ROLE_TEXT);
+            rgba = (uint32_t)main_module->style_color(RVT_ROLE_TEXT);
     }
     return rv_hook_next(next, context, rgba, view, 0, 0, 0);
 }
@@ -639,8 +623,8 @@ static uint32_t choice_color(uint32_t context, uint32_t rgba, uint32_t view,
 static uint32_t slider_color(uint32_t context, uint32_t rgba, uint32_t view,
                              const void *next)
 {
-    if (glass_holds((const void *)view))
-        rgba = (uint32_t)style_color(RVT_ROLE_TEXT);
+    if (glass_views_hold((const void *)view))
+        rgba = (uint32_t)main_module->style_color(RVT_ROLE_TEXT);
     return rv_hook_next(next, context, rgba, view, 0, 0, 0);
 }
 
@@ -665,7 +649,8 @@ static uint32_t draw_choice(void *view, uint32_t argument, const int32_t *rect,
         return 0;
     View_GetLocalBounds(view, local);
     struct glass_bar color = {.radius = (uint8_t)control_radius(pane)};
-    set_color(color.groove, style_color(RVT_ROLE_ACCENT_FILL), CHOICE_ALPHA);
+    set_color(color.groove, main_module->style_color(RVT_ROLE_ACCENT_FILL),
+              CHOICE_ALPHA);
     struct glass_rect at = {(int16_t)(rect[1] - local[1]), CHOICE_TOP,
                             (int16_t)(rect[3] - rect[1]), CHOICE_HEIGHT};
     glass_draw_bar(s.pixels, s.stride, &at, 0, &color, &s.clip);
@@ -689,7 +674,7 @@ static uint32_t draw_groove(void *view, void *context, const int32_t *rect,
     struct glass_bar colors;
     memcpy(colors.groove, pane + RVT_GLASS_EXTRA + 1, 4);
     colors.radius = (uint8_t)control_radius(pane);
-    set_color(colors.fill_top, style_color(RVT_ROLE_ACCENT_FILL), 255);
+    set_color(colors.fill_top, main_module->style_color(RVT_ROLE_ACCENT_FILL), 255);
     memcpy(colors.fill_bottom, colors.fill_top, 4);
     struct glass_rect at = {(int16_t)(rect[1] - local[1]),
                             (int16_t)(rect[0] - local[0] + SLIDER_TOP),
@@ -805,7 +790,7 @@ int glass_bind(const struct rv_hook *hooks, unsigned count, int bound, int wante
     return all;
 }
 
-void glass_follow(void)
+int glass_views_follow(int choice, const uint8_t *theme)
 {
     if (choice == GLASS_THEME)
         memcpy(used, theme, sizeof used);
@@ -837,5 +822,7 @@ void glass_follow(void)
     if (!flow_bound && !playing_bound && !lists_bound) {
         rv_free(self, glass);
         glass = NULL;
+        scratch_drop(&work);
     }
+    return playing_bound || lists_bound;
 }

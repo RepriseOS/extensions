@@ -23,3 +23,8 @@ uint32_t test_irq_calls(void)
 {
     return irq_calls;
 }
+
+void compressor_process(int16_t *samples, uint32_t frames, uint32_t rate)
+{
+    dsp_effect_process(&compressor_slot, samples, frames, rate);
+}

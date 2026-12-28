@@ -25,15 +25,8 @@
 #include "rv_libc.h"
 #include "rv_sites.h"
 #include "rv_ui.h"
-#include "rvt.h"
-#include "style.h"
 
-const rv_text_id menu_layout_labels[3] = {RV_TEXT(theme), RV_TEXT(menu_layout, split),
-                                          RV_TEXT(menu_layout, full_width)};
-const rv_text_id menu_layout_captions[3] = {RV_TEXT(covers, use_theme_default),
-                                            RV_TEXT(menu_layout, list_and_preview),
-                                            RV_TEXT(menu_layout, list_only)};
-static int layout_choice; /* the setting */
+static int full_wanted; /* by the setting and the look */
 static int hooked;
 static int list_full;   /* a menu's list last got the full width */
 static int list_resize; /* that change: -1 full to half, 1 half to full, else 0 */
@@ -160,7 +153,7 @@ static uint32_t apply_resources(void *manager, uint32_t screen, void *view,
                                 const uint32_t *instance, const void *next,
                                 uint32_t type, uint32_t own_views)
 {
-    int wide = full_width_screen(screen) && menu_layout_full();
+    int wide = full_width_screen(screen) && full_wanted;
     if (own_views)
         layout_changes(screen, RV_FIELD(manager, LayoutManager_layout, uint32_t));
     uint32_t template = instance ? instance[SsinInstance_template / 4] : 0;
@@ -212,7 +205,7 @@ static uint32_t leave_style(void *manager, uint32_t instance, uint32_t transitio
         RV_FIELD(manager, LayoutManager_transition_window, void *))
         return InstanceStyle_InPlace;
     uint32_t screen = RV_FIELD(manager, LayoutManager_screen, uint32_t);
-    return full_width_screen(screen) && menu_layout_full() && from_pane(style)
+    return full_width_screen(screen) && full_wanted && from_pane(style)
                ? InstanceStyle_SlideRightLayer2
                : style;
 }
@@ -259,23 +252,6 @@ static const struct rv_hook layout_hooks[] = {
     RV_HOOK_FILTER(RV_SITE_UI_AnimateListClips_entry, list_clips),
 };
 
-void menu_layout_set(int value)
-{
-    layout_choice = value;
-}
-
-static int full_wanted(void)
-{
-    if (layout_choice == LAYOUT_THEME)
-        return !!(style_flags() & RVT_FLAG_FULL_WIDTH_MENUS);
-    return layout_choice == LAYOUT_FULL;
-}
-
-int menu_layout_full(void)
-{
-    return hooked && full_wanted();
-}
-
 static void unhook(unsigned hooks)
 {
     hooked = 0;
@@ -287,10 +263,9 @@ static void unhook(unsigned hooks)
             park(parked[i].view, 0);
 }
 
-void menu_layout_follow(void)
+int full_menus_follow(int full)
 {
-    static int announced;
-    int full = full_wanted();
+    full_wanted = full;
     if (full && !hooked) {
         list_full = list_resize = 0;
         shown_screen = shown_layout = 0;
@@ -307,8 +282,5 @@ void menu_layout_follow(void)
          * later call, and the next layout brings the pane back. */
         unhook(RV_COUNT(layout_hooks));
     }
-    if (menu_layout_full() != announced) {
-        announced = !announced;
-        rv_ui_refresh(self, "appearance"); /* the Menu Covers row comes or goes */
-    }
+    return hooked && full;
 }

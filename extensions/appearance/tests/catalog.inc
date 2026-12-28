@@ -4,8 +4,6 @@
  * with a wider palette, two ARGB ones for the calendar cell and the accent hue,
  * a paletted checkmark and a tile of a Settings icon. */
 #define CATALOG_COUNT 10
-#define CATALOG_BASE ((uintptr_t)host_bank)
-#define CATALOG_BANK_BYTES sizeof host_bank
 static const uint8_t fingerprint[RVT_FINGERPRINT_BYTES] = {1, 2, 3, 4, 5, 6, 7, 8};
 static const uint32_t catalog_offsets[CATALOG_COUNT + 1] = {
     AT_MASK | PAD(MASK_BYTES),     AT_PALETTED | PAD(PALETTED_BYTES),

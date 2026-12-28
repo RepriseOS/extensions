@@ -37,5 +37,5 @@ Fixes bugs and slowdowns that Apple's firmware has on its own. Each fix is a fil
 | | |
 |---|---|
 | Default | on |
-| Memory | image only, 5 KB of it for text sizes |
+| Memory | image, 2 KB of it for text sizes, plus 8 KB while Cover Flow is on the screen and for 3 seconds after |
 | Settings | none; Settings > Extensions turns all fixes off from the next restart |
