@@ -112,7 +112,7 @@ struct font_stream {
 
 /* Bound while a source's fonts draw. */
 static const struct rv_hook hooks[] = {
-    RV_HOOK_FILTER(RV_RAW_SITE(0), fonts_open_face),
+    RV_HOOK_FILTER(RV_SITE_FontFile_Construct_FT_New_Face_call, fonts_open_face),
     RV_HOOK_FILTER(RV_SITE_ScalableFont_GetGlyphIndex_slot, fonts_glyph_index),
     RV_HOOK_FILTER(RV_SITE_ScalableFont_GetGlyphMetrics_slot, fonts_glyph_metrics),
     RV_HOOK_FILTER(RV_SITE_ScalableFont_RenderGlyph_slot, fonts_glyph_render),
