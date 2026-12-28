@@ -3,7 +3,7 @@ SDK ?= ../osos-lab/rvx-sdk
 OUT ?= build
 extensions := album-artists album-glow appearance balance bass-enhancement battery-percentage \
               channels chapter-marks chapter-menu clicker-modes codec compressor \
-              cover-flow-antialiasing cover-grid crossfeed dsp dynamic-frame-rate equalizer eu-volume-limit extension-management \
+              cover-flow-antialiasing cover-flow-quick-scroll cover-grid crossfeed dsp dynamic-frame-rate equalizer eu-volume-limit extension-management \
               fatigue-reduction file-info firmware-fixes flac folder-sync hires-wav homebrew \
               iap-auth-bypass iap2 languages library-sorting \
               music-recap night-shift opus playback-log playback-queue progress-indicator \
@@ -43,6 +43,7 @@ check: check-credits
 	$(PYTHON) extensions/compressor/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/chapter-marks/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/chapter-menu/tests/run.py "$(abspath $(SDK))"
+	$(PYTHON) extensions/cover-flow-quick-scroll/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/cover-grid/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/crossfeed/tests/run.py "$(abspath $(SDK))"
 	$(PYTHON) extensions/dsp/tests/run.py "$(abspath $(SDK))"
