@@ -7,7 +7,7 @@ license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
 api = "3.0"
 stability = "beta"
-category = "system"
+category = "display"
 capabilities = ["background"]
 
 [[module]]

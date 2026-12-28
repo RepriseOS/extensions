@@ -899,9 +899,9 @@ static void unload(void)
 static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_USB_DispatchControlRead_call, on_usb_read),
     RV_HOOK_FILTER(RV_SITE_USB_DispatchNoDataRequest_call, on_usb_no_data),
-    RV_HOOK_FILTER(RV_RAW_SITE(0), pick_rate),
-    RV_HOOK_FILTER(RV_RAW_SITE(1), set_output_rate),
-    RV_HOOK_FILTER(RV_RAW_SITE(2), set_output_route),
+    RV_HOOK_FILTER(RV_SITE_DigitalAudio_ChooseRate_slot, pick_rate),
+    RV_HOOK_FILTER(RV_SITE_AudioMixer_SetOutputRate_literal, set_output_rate),
+    RV_HOOK_FILTER(RV_SITE_AudioMixer_SetOutputRoute_literal, set_output_route),
 };
 
 RV_DESCRIPTOR(descriptor, RV_HOOKS(hooks), RV_SETTINGS(settings), RV_SCREENS(screens),

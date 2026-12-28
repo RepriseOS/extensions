@@ -7,8 +7,8 @@ license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
 api = "3.0"
 stability = "beta"
-category = "system"
-capabilities = ["background", "colors", "raw-sites"]
+category = "display"
+capabilities = ["background", "colors"]
 content = ["Themes", "Fonts"]
 
 [[module]]
@@ -19,13 +19,6 @@ events = ["minute"]
 [[module]]
 name = "switch"
 trigger = "manual"
-
-[[site]]
-name = "font_open"
-address = "SITE_FontFile_Construct_FT_New_Face_call"
-expected = 0xebfabc34
-kind = "call"
-argc = 4
 
 [[asset]]
 name = "settings-appearance"

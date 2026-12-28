@@ -34,7 +34,6 @@ extern const struct fix cover_tiles;
 extern const struct fix gl_texture_loops;
 extern const struct fix gl_generated_loops;
 extern const struct fix cover_redraw;
-extern const struct fix cover_edges;
 extern const struct fix cover_arrival;
 extern const struct fix array_get;
 extern const struct fix font_lookup;
@@ -48,7 +47,6 @@ extern const struct fix copy_rows;
 extern const struct fix event_tables;
 extern const struct fix cover_paths;
 extern const struct fix menu_cover;
-extern const struct fix frame_rate;
 
 /* Notes the UI task. Call it there before text_width binds. */
 void text_width_start(void);

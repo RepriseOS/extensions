@@ -23,7 +23,8 @@
  * speed without input. */
 
 #include "osos-2.0.5.h"
-#include "../fix.h"
+#include "rv_api.h"
+#include "rv_sites.h"
 #include "rv_ui.h"
 
 enum {
@@ -375,4 +376,10 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_DaisyView_BeforeFrame_slot, on_daisy),
 };
 
-const struct fix frame_rate = FIX(hooks);
+RV_DESCRIPTOR(extension, RV_HOOKS(hooks));
+
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
+{
+    (void)handle;
+    return &extension;
+}

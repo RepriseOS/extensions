@@ -163,6 +163,7 @@ static int before(const struct reprise_extension *a, const struct reprise_extens
     X(effects, REPRISE_EXTENSION_CATEGORY_EFFECTS, RV_TEXT(effects), "effects", 0)     \
     X(media, REPRISE_EXTENSION_CATEGORY_MEDIA, RV_TEXT(media), "media", 0)             \
     X(codecs, REPRISE_EXTENSION_CATEGORY_CODECS, RV_TEXT(codecs), "codecs", 0)         \
+    X(display, REPRISE_EXTENSION_CATEGORY_DISPLAY, RV_TEXT(display), "display", 0)      \
     X(system, REPRISE_EXTENSION_CATEGORY_SYSTEM, RV_TEXT(system), "system", 0)         \
     X(other, REPRISE_EXTENSION_CATEGORY_OTHER, RV_TEXT(other), "other", 0)             \
     X(libraries, REPRISE_EXTENSION_CATEGORY_NONE, RV_TEXT(libraries), "libraries",     \
