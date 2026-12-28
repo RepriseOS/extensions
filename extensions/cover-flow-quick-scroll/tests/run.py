@@ -10,7 +10,16 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parent
 sdk = Path(sys.argv[1]).resolve()
-WIDE = ("MediaBrowser_", "MediaList_", "MediaEntry_", "MediaOrder_", "TrackData_")
+WIDE = (
+    "View_",
+    "TextView_",
+    "LayoutManager_",
+    "MediaBrowser_",
+    "MediaList_",
+    "MediaEntry_",
+    "MediaOrder_",
+    "TrackData_",
+)
 with tempfile.TemporaryDirectory(prefix="cover-flow-quick-scroll-tests-") as name:
     work = Path(name)
     # Widen the layouts that hold pointers for the host. The offsets of records stay.
@@ -26,7 +35,7 @@ with tempfile.TemporaryDirectory(prefix="cover-flow-quick-scroll-tests-") as nam
     )
     for header in ("rv_api.h", "rv_text.h", "rv_libc.h", "rv_ui.h", "rv_sites.h"):
         (work / header).write_text((sdk / header).read_text())
-    for test in ("blend", "labels", "wheel"):
+    for test in ("box", "labels", "wheel"):
         executable = work / test
         subprocess.run(
             [

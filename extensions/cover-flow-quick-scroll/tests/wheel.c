@@ -13,8 +13,8 @@ enum { ROWS = 100, FAST = 1000, NORMAL = 18000, SLOW = 30000 };
 
 static _Alignas(8) uint8_t view[0x400], wheel_state[0x40];
 static uint32_t album_rows = ROWS, event_speed, given_speed;
-static int touched, result_of_wheel, drawn, freed;
-static uint32_t drawn_label;
+static int touched, result_of_wheel, drawn;
+static uint32_t box; /* the label in it, 0 while it is hidden */
 
 static struct timer {
     void (*callback)(void *);
@@ -43,26 +43,15 @@ int WheelAccumulator_IsSlowTurn(void *state, uint32_t speed)
     return !((uint8_t *)state)[WheelAccumulator_accelerate] || !speed || speed >= 20000;
 }
 
-void *GLContext_GetCurrent(void)
+void box_show(uint32_t label)
 {
-    return NULL;
-}
-
-void GameGraphics_GetCurrentPixelBuffer(void **out)
-{
-    *out = NULL;
-}
-
-void box_draw(uint16_t *picture, uint32_t label)
-{
-    (void)picture;
     drawn++;
-    drawn_label = label;
+    box = label;
 }
 
-void box_free(void)
+void box_hide(void)
 {
-    freed++;
+    box = 0;
 }
 
 uint32_t labels_open(void *of)
@@ -160,13 +149,6 @@ static uint32_t row(void)
     return RV_FIELD(list, CoverFlowList_selected_row, uint32_t);
 }
 
-static int redraw(void)
-{
-    int asked = view[CoverFlowView_redraw];
-    view[CoverFlowView_redraw] = 0;
-    return asked;
-}
-
 static int album_steps; /* each step is an album at a normal speed */
 
 /* The firmware's part: it keeps the row in the list. */
@@ -212,7 +194,6 @@ static void open_at(uint32_t at)
     RV_FIELD(list, CoverFlowList_selected_row, uint32_t) = at;
     touched = 1;
     quick = QUICK_TIMES + 1;
-    redraw();
 }
 
 int main(void)
@@ -289,42 +270,53 @@ int main(void)
     /* A turn that stays fast goes from group to group. */
     open_at(0);
     assert(turn(8, NORMAL) == 8 && turn(16, NORMAL) == 16 && !shown && row() == 24);
-    assert(turn(16, FAST) == 6 && row() == 30 && shown == 'D' && timer.runs &&
-           redraw());
+    assert(turn(16, FAST) == 6 && row() == 30 && shown == 'D' && box == 'D' &&
+           timer.runs);
     assert(turn(1, SLOW) == 10 && shown == 'E'); /* one group for each step */
     assert(!wheel_state[WheelAccumulator_accelerate] && given_speed == 0);
     assert(turn(-3, FAST) == -10 && shown == 'D');
     assert(turn(0, FAST) == 0 && shown == 'D');
     lift();
-    assert(!shown && !timer.runs && redraw() && freed);
+    assert(!shown && !timer.runs && !box);
     assert(turn(4, NORMAL) == 4 && wheel_state[WheelAccumulator_accelerate]);
 
     /* The box goes by itself too. */
     open_at(10);
     turn(16, FAST);
     turn(16, FAST);
-    assert(shown && timer.runs);
-    redraw();
+    assert(shown && box == shown && timer.runs);
     timer.runs = 0;
     timer.callback(NULL);
-    assert(!shown && !hide && redraw());
+    assert(!shown && !hide && !box);
     assert(turn(2, NORMAL) == 2);
 
-    /* Cover Flow is closed when the time is over. */
-    open_at(10);
+    /* Another screen comes while the box shows. */
+    for (int slides = 0; slides < 2; slides++) {
+        open_at(10);
+        turn(16, FAST);
+        assert(box && timer.runs);
+        result_of_wheel = 0;
+        if (slides)
+            slide_screen(NULL, NULL);
+        else
+            show_screen(NULL, NULL, NULL);
+        assert(!shown && !box && !timer.runs);
+    }
+
+    /* The same label is written once. */
+    open_at(85);
+    turn(16, FAST);
+    int before = drawn;
     turn(16, FAST);
     turn(16, FAST);
-    redraw();
-    RV_FIELD(list, CoverFlowList_first, uint32_t) = 0;
-    timer.runs = 0;
-    timer.callback(NULL);
-    assert(!shown && !redraw());
+    assert(drawn == before && box == shown);
+    lift();
 
     /* The ends. */
     open_at(85);
     turn(16, FAST);
     turn(16, FAST);
-    assert(row() == 99 && !redraw() == !shown);
+    assert(row() == 99 && box == shown);
     lift();
 
     /* Rows 70 to 79 have no letter. The groups go over them in both directions. */
@@ -387,6 +379,6 @@ int main(void)
     long_gap = 0;
     leave_groups();
     unload();
-    assert(!timer.runs && !drawn && !drawn_label);
+    assert(!timer.runs && !box);
     return 0;
 }

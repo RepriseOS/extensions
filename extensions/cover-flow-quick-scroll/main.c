@@ -26,7 +26,6 @@ enum {
     RATE_MS = 200,       /* the rate is measured over this time */
     MOST_ALBUMS = 4,     /* for each step of the wheel */
     SHOWN_MS = 2000,     /* the box stays this long after the last step */
-    OUTERMOST = -30,     /* after the filters of the other extensions */
 };
 
 static void *browser; /* of the albums in Cover Flow */
@@ -44,18 +43,10 @@ static uint32_t word(const void *pointer)
     return (uint32_t)(uintptr_t)pointer;
 }
 
-static void draw_again(void)
-{
-    if (list && RV_FIELD(list, CoverFlowList_first, uint32_t)) /* else it is closed */
-        RV_FIELD(list - CoverFlowView_list, CoverFlowView_redraw, uint8_t) = 1;
-}
-
 static void leave_groups(void)
 {
     rv_timer_cancel(self, &hide);
-    box_free();
-    if (shown)
-        draw_again();
+    box_hide();
     shown = 0;
 }
 
@@ -86,8 +77,10 @@ static int step_group(uint32_t row, int direction)
     } else {
         rv_timer_cancel(self, &hide);
         hide = rv_timer_start(self, SHOWN_MS, 0, on_time, NULL);
-        shown = hide ? label : 0;
-        draw_again();
+        if (!hide)
+            leave_groups();
+        else if (label != shown)
+            box_show(shown = label);
     }
     return (int)to - (int)row;
 }
@@ -198,22 +191,22 @@ static uint32_t count_steps(void *wheel, uint32_t motion, uint32_t no_speed,
 
 static uint32_t draw_list(void *covers, const void *next)
 {
-    uint32_t result = rv_hook_next(next, word(covers), 0, 0, 0, 0, 0);
     list = covers;
-    if (!shown)
-        return result;
-    const uint8_t *context = GLContext_GetCurrent();
-    const uint8_t *tile =
-        context ? RV_FIELD(context, GLContext_tile, const uint8_t *) : NULL;
-    const uint8_t *surface =
-        tile ? RV_FIELD(tile, GLTile_surface, const uint8_t *) : NULL;
-    void *picture = NULL;
-    GameGraphics_GetCurrentPixelBuffer(&picture);
-    if (picture && surface &&
-        RV_FIELD(surface, GameSurface_width, int32_t) == SCREEN_WIDTH &&
-        RV_FIELD(surface, GameSurface_height, int32_t) == SCREEN_HEIGHT)
-        box_draw(picture, shown);
-    return result;
+    return rv_hook_next(next, word(covers), 0, 0, 0, 0, 0);
+}
+
+/* (manager, layout): another screen shows at once. The box belongs to it from now on. */
+static uint32_t show_screen(void *manager, void *layout, const void *next)
+{
+    leave_groups();
+    return rv_hook_next(next, word(manager), word(layout), 0, 0, 0, 0);
+}
+
+/* (manager): another screen slides in. */
+static uint32_t slide_screen(void *manager, const void *next)
+{
+    leave_groups();
+    return rv_hook_next(next, word(manager), 0, 0, 0, 0, 0);
 }
 
 /* Cover Flow opens: the firmware makes its rows, then its first picture. */
@@ -234,9 +227,12 @@ static void unload(void)
 static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_CoverFlowController_HandleWheel_ConsumeMotion_call,
                    count_steps),
-    RV_HOOK_FILTER_AT(RV_SITE_CoverFlowView_DrawList_call, draw_list, OUTERMOST),
+    RV_HOOK_FILTER(RV_SITE_CoverFlowView_DrawList_call, draw_list),
     RV_HOOK_FILTER(RV_SITE_CoverFlowModel_SelectAlbum_BuildMergedAlbums_call,
                    build_albums),
+    RV_HOOK_FILTER(RV_SITE_UI_DisplayPreparedLayout_call, show_screen),
+    RV_HOOK_FILTER(RV_SITE_UI_TransitionToLayout_FinishRunningAnimations_call,
+                   slide_screen),
 };
 
 static const struct rv_descriptor extension = {

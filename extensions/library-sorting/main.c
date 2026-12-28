@@ -433,7 +433,7 @@ static const struct rv_menu_entry entries[] = {
                                   .bitmap = RV_BITMAP("settings-sorting"))),
 };
 
-static const struct library_sorting_service service = {sort_jump_label};
+static const struct library_sorting_service service = {sort_jump_label, overlay_widen};
 
 static const struct rv_descriptor extension = {
     .size = sizeof extension,

@@ -13,6 +13,10 @@ struct library_sorting_service {
      * string of up to four characters: the first letter of its artist or name, or a
      * year in four digits, '#' for no year. 0 when the rows are in Apple's order. */
     int (*jump_label)(void *browser, int index, uint16_t *counted);
+    /* Makes the box of Apple's quick scroll overlay wide enough for four digits, or with
+     * `wide` 0 gives it Apple's width back. 0 when there is no wide box, for want of
+     * memory or with a picture it cannot be made from: three characters fit then. */
+    int (*widen_box)(int wide);
 };
 
 #endif
