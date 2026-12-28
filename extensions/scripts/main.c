@@ -2,11 +2,11 @@
 
 /* Scripts: text in scripts Apple's fonts lack. Apple's scalable fonts take a
  * missing character's glyph from the script's outlines, drawn at the font's
- * size. Text holding a right-to-left script is drawn in visual order, cut at
- * its start when it overflows, and scrolls from the right in a marquee. A
- * script's outlines are read when its text first shows, or when Languages'
- * chosen language uses it. Apple's glyph pass then builds the characters
- * that have shown. */
+ * size; the module `bidi` does that. Text holding a right-to-left script is
+ * drawn in visual order, cut at its start when it overflows, and scrolls from
+ * the right in a marquee. A script's outlines are read when its text first
+ * shows, or when Languages' chosen language uses it. Apple's glyph pass then
+ * builds the characters that have shown. */
 
 #include "../languages/service.h"
 #include "../shared/glyphs.h"
@@ -15,7 +15,6 @@
 #include "bidi_service.h"
 #include "emoji.h"
 #include "rv_menus.h"
-#include "font_glyphs.h"
 #include "labels.h"
 #include "list_preload.h"
 #include "marquee.h"
@@ -90,7 +89,8 @@ static int has_shown(int script, uint32_t cp)
     return seen[script][bit >> 3] >> (bit & 7) & 1;
 }
 
-/* 1 when the bidi module is loaded. It stays, and loads at boot from then on. */
+/* 1 when the bidi module is loaded, which holds the outlines too. It stays, and
+ * loads at boot from then on. */
 static int load_bidi(void)
 {
     if (bidi_loaded())
@@ -122,8 +122,7 @@ static int load(int script)
 {
     if (outlines_loaded(script))
         return 1;
-    if ((scripts[script].rtl && !load_bidi()) ||
-        (!keep_ahead(script) && !outlines_load(self, script)))
+    if (!load_bidi() || (!keep_ahead(script) && !outlines_load(self, script)))
         return 0;
     if (!labels && scripts[script].rtl) {
         labels = rv_alloc(self, sizeof *labels);
@@ -727,9 +726,6 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_MarqueeTextView_Draw_CopyVisibleRect_call, blit_marquee),
     RV_HOOK_FILTER(RV_SITE_MarqueeTextView_Draw_CopyWrappedRect_call, blit_marquee),
     RV_HOOK_FILTER(RV_SITE_UI_PreloadScreenGlyphs_BuildNormal_call, build_glyphs),
-    RV_HOOK_FILTER(RV_SITE_ScalableFont_GetGlyphIndex_slot, font_glyphs_index),
-    RV_HOOK_FILTER(RV_SITE_ScalableFont_GetGlyphMetrics_slot, font_glyphs_metrics),
-    RV_HOOK_FILTER(RV_SITE_ScalableFont_RenderGlyph_slot, font_glyphs_render),
 };
 
 static const rv_text_id styles[] = {
