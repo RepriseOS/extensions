@@ -495,8 +495,9 @@ static inline uint32_t half_turn(uint32_t value)
 
 /* Two rows, `part` of four from the upper points to the lower ones. `half` is half of
  * what the first sum gets. */
-FAST static void paint_rows(word *to, const uint32_t *upper, const uint32_t *end,
-                            uint32_t part, uint32_t half)
+FAST static inline __attribute__((always_inline)) void
+paint_rows(word *to, const uint32_t *upper, const uint32_t *end, uint32_t part,
+           uint32_t half)
 {
     enum { CHANNELS = 0x07e0f81f };
 
@@ -562,4 +563,33 @@ void glow_paint(uint16_t *picture, const struct glow_map *map)
                    points + map->from, points + map->to, (uint32_t)y % GLOW_STEP / 2,
                    y & 2 ? EACH(3, 11) : EACH(1, 9));
     }
+}
+
+void glow_fill_squares(uint16_t *picture, uint32_t two, int column, int row, int count)
+{
+    word *to = (word *)(picture + (row * GLOW_WIDTH + column) * GLOW_STEP);
+    for (int y = 0; y < GLOW_STEP; y++, to += (GLOW_WIDTH - count * GLOW_STEP) / 2)
+        for (int i = 0; i < count; i++, to += 4)
+            to[0] = two, to[1] = two, to[2] = two, to[3] = two;
+}
+
+FAST void glow_paint_squares(uint16_t *picture, const struct glow_map *map,
+                             uint16_t background, int column, int row, int count)
+{
+    const uint32_t plain = background * 0x10001u;
+    int end = column + count, from = map->from > column ? map->from : column,
+        to = map->to < end ? map->to : end;
+    if (from >= to || row < map->top || row >= map->bottom) {
+        glow_fill_squares(picture, plain, column, row, count);
+        return;
+    }
+    if (column < from)
+        glow_fill_squares(picture, plain, column, row, from - column);
+    if (to < end)
+        glow_fill_squares(picture, plain, to, row, end - to);
+    const uint32_t *points = map->points[row];
+    uint16_t *at = picture + (row * GLOW_WIDTH + from) * GLOW_STEP;
+    for (uint32_t part = 0; part < 4; part++, at += 2 * GLOW_WIDTH)
+        paint_rows((word *)at, points + from, points + to, part,
+                   part & 1 ? EACH(3, 11) : EACH(1, 9));
 }

@@ -12,7 +12,10 @@
  *
  * Both start in place of the branch into Apple's loop, with Apple's registers
  * and stack, and go on behind the loop. A tile with a choice of texture sizes
- * goes to Apple's loop. */
+ * goes to Apple's loop.
+ *
+ * In a frame of Cover Flow gl_polygon_tiles gives the row to cover_tiles_row first.
+ * gl_triangle_tiles has the depths of its tiles written before it draws. */
 
 
         .syntax unified
@@ -53,6 +56,19 @@ depth   .req r10
         .global gl_polygon_tiles
         .type   gl_polygon_tiles, %function
 gl_polygon_tiles:
+        ldr     r0, =cover_tiles_drawing
+        ldr     r0, [r0]
+        cmp     r0, #0
+        beq     1f
+        mov     r0, r4
+        add     r1, sp, #196
+        add     r2, sp, #152
+        add     r3, sp, #320
+        ldr     r12, =cover_tiles_row
+        blx     r12
+        cmp     r0, #0
+        ldrne   pc, =SITE_GLTile_FillPolygon_TilesDone
+1:
         ldrh    r0, [r4, #GLTile_mipmaps]
         cmp     r0, #0
         ldrne   pc, =SITE_GLTile_FillPolygon_Tiles
@@ -65,6 +81,16 @@ gl_polygon_tiles:
         .global gl_triangle_tiles
         .type   gl_triangle_tiles, %function
 gl_triangle_tiles:
+        ldr     r0, =cover_tiles_drawing
+        ldr     r0, [r0]
+        cmp     r0, #0
+        beq     1f
+        mov     r0, r4
+        ldr     r1, [sp, #168]
+        ldr     r2, [sp, #(336 + X)]
+        ldr     r12, =cover_tiles_spread_row
+        blx     r12
+1:
         ldrh    r0, [r4, #GLTile_mipmaps]
         cmp     r0, #0
         ldrne   pc, =SITE_GLTile_FillTriangle_Tiles

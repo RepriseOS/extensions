@@ -1,0 +1,88 @@
+name: Refresh Arcade engine
+on:
+  schedule:
+    - cron: '12 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: refresh-arcade
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.repository == 'RepriseOS/extensions' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      ARCADE: extensions/homebrew/arcade
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Copy the engine from PodBox
+        id: engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          current=$(cat "$ARCADE/podbox.lock")
+          # A file PodBox removed leaves the lock as it is, so CI fails on the PR.
+          status=0
+          "$ARCADE/update.sh" 2> "$RUNNER_TEMP/notes" || status=$?
+          cat "$RUNNER_TEMP/notes"
+          if [[ "$status" != 0 && "$status" != 3 ]]; then exit "$status"; fi
+          if git diff --quiet -- "$ARCADE/engine" && [[ "$status" == 0 ]]; then
+            git checkout --quiet -- "$ARCADE"
+            exit 0
+          fi
+          python3 tools/arcade_update.py "$current" "$RUNNER_TEMP/notes" > "$RUNNER_TEMP/body.md"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - name: Maintain one update PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANGED: ${{ steps.engine.outputs.changed }}
+          BRANCH: automation/arcade-engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          pr=$(gh pr list --base main --head "$BRANCH" --state open --json number,isCrossRepository \
+            --jq '.[] | select(.isCrossRepository == false) | .number')
+          previous="refs/remotes/origin/$BRANCH"
+          # Someone who adapts the player on this branch keeps it.
+          if git show-ref --verify --quiet "$previous" && ! git merge-base --is-ancestor "$previous" HEAD; then
+            if [[ $(git log -1 --format=%ae "$previous") != '41898282+github-actions[bot]@users.noreply.github.com' ]]; then
+              echo "::notice::$BRANCH has manual changes and stays as it is."
+              exit 0
+            fi
+          fi
+          if [[ -z "$CHANGED" ]]; then
+            if [[ -n "$pr" ]]; then gh pr close "$pr"; fi
+            exit 0
+          fi
+
+          title='chore(homebrew): update Arcade engine'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- "$ARCADE" extensions/homebrew/manifest.toml
+          parents=(-p HEAD)
+          if git show-ref --verify --quiet "$previous"; then
+            if git diff --cached --quiet "$previous" && [[ -n "$pr" ]]; then exit 0; fi
+            # Keep previous automation commits as parents so every push is fast-forward.
+            if ! git merge-base --is-ancestor "$previous" HEAD; then
+              parents=(-p HEAD -p "$previous")
+            fi
+          fi
+          tree=$(git write-tree)
+          commit=$(git commit-tree "$tree" "${parents[@]}" -m "$title" -m "PodBox $(cat "$ARCADE/podbox.lock")")
+          git push origin "$commit:refs/heads/$BRANCH"
+          if [[ -z "$pr" ]]; then
+            gh pr create --base main --head "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr edit "$pr" --body-file "$RUNNER_TEMP/body.md"
+          fi
+          gh workflow run extensions.yml --ref "$BRANCH"

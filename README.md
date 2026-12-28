@@ -57,7 +57,7 @@ Every codec uses the included [Codec library](extensions/codec/).
 | [Clicker Modes](extensions/clicker-modes/) | Lets Settings > Clicker choose the speaker, the headphones, both or off. |
 | [Extensions](extensions/extension-management/) | Lists the installed extensions in Settings > Extensions with their state and memory. Turns them on or off for the next boot. It also shows how the iPod's memory is used. |
 | [Firmware Fixes](extensions/firmware-fixes/) | Fixes bugs and slowdowns in Apple's firmware. Long AAC and Apple Lossless files play to the end. Seeks in them are fast. Waking from the idle clock lights the screen once Now Playing is back. |
-| [Homebrew](extensions/homebrew/) | Lists apps and games from `/Reprise/Apps` and `/Reprise/Games` under Extras and starts them without an Apple signature. |
+| [Homebrew](extensions/homebrew/) | Lists apps and games from `/Reprise/Apps` and `/Reprise/Games` under Extras and starts them without an Apple signature. Also plays PodBox Arcade games (`.pbg`). |
 | [iAP2 Accessories](extensions/iap2/) | Connects to car stereos, receivers and docks that speak iAP2 over USB, with digital audio, Now Playing, cover art, remote buttons and library browsing. Accessories that speak iAP1 get Apple's iAP1. |
 | [iAP Auth Bypass](extensions/iap-auth-bypass/) | Lets accessories use authentication-gated iAP commands without an Apple authentication chip. |
 | [Languages](extensions/languages/) | Adds languages Apple lacks to Settings > Language, and regional variants of Apple's languages. Apple's menus, the core and the extensions switch to the chosen language. |

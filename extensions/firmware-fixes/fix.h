@@ -30,6 +30,7 @@ extern const struct fix bitmap_blits;
 extern const struct fix text_width;
 extern const struct fix heap_index;
 extern const struct fix gl_tiles;
+extern const struct fix cover_tiles;
 extern const struct fix gl_texture_loops;
 extern const struct fix gl_generated_loops;
 extern const struct fix cover_redraw;

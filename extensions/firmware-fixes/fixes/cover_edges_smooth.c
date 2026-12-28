@@ -8,6 +8,7 @@
  * in each row. */
 
 #include "cover_edges.h"
+#include "cover_tiles.h"
 
 enum {
     DEPTH_FAR = 32767,
@@ -50,14 +51,29 @@ static inline uint16_t blend(uint32_t pixel, uint32_t other, uint32_t part)
     return (uint16_t)(mixed | mixed >> 16);
 }
 
-static inline uint16_t *depth_of(const struct edge_surface *from, int x, int y)
+static inline uint16_t *raw_depth(const struct edge_surface *from, int x, int y)
 {
     return &from->depth[from->width * (y & ~7) + 8 * ((x & ~7) + (y & 7)) + (x & 7)];
 }
 
 static inline int32_t depth_at(const struct edge_surface *from, int x, int y)
 {
-    return *depth_of(from, x, y);
+    return from->in_tiles ? cover_tiles_depth(x, y) : *raw_depth(from, x, y);
+}
+
+/* As cover_tiles_compare. */
+static struct depth_rows compare_rows(const struct edge_surface *from, int x, int y,
+                                      int32_t least, int32_t most)
+{
+    if (from->in_tiles)
+        return cover_tiles_compare(x, y, least, most);
+    struct depth_rows out = {0, 0};
+    const uint16_t *depth = raw_depth(from, x, y & ~7);
+    for (int row = 0; row < 8; row++, depth += 8) {
+        out.nearer |= (unsigned)(*depth < least) << row;
+        out.further |= (unsigned)(*depth > most) << row;
+    }
+    return out;
 }
 
 /* An edge from column `x` to `end`. y is 16.16 and the depth has DEPTH_SHIFT more
@@ -141,7 +157,10 @@ static int fill_missing(const struct edge_surface *to, int x, int row, int32_t o
     uint16_t *pixel = to->color + to->width * row + x;
     for (int i = 0; i < missing; i++, pixel += to->width) {
         *pixel = to->color[to->width * (row + missing) + x];
-        *depth_of(to, x, row + i) = (uint16_t)own;
+        if (to->in_tiles)
+            cover_tiles_set_depth(x, row + i, (uint16_t)own);
+        else
+            *raw_depth(to, x, row + i) = (uint16_t)own;
     }
     return 1;
 }
@@ -164,18 +183,15 @@ smooth_edge(const struct edge_surface *to, struct edge at, int number, int is_up
     int32_t slack = slack_of(&at);
     const int width = to->width;
     uint16_t *const color = to->color;
-    const uint16_t *const depths = to->depth;
     int row = -1;
     uint16_t *pixels = color;
-    const uint16_t *tiles = depths;
     for (; at.x < at.end; next(&at, 1)) {
         if (at.y >> 16 != row) {
             row = at.y >> 16;
             pixels = color + width * row;
-            tiles = depths + width * (row & ~7) + 8 * (row & 7);
         }
         int32_t own = at.depth >> DEPTH_SHIFT;
-        int32_t here = tiles[8 * at.x - 7 * (at.x & 7)] - own;
+        int32_t here = depth_at(to, at.x, row) - own;
         if (here < -slack) {
             if (hidden_on(to, &at, slack))
                 next(&at, HIDDEN - 1);
@@ -446,18 +462,23 @@ static void smooth_side_rows(const struct edge_surface *to, const struct side *s
     int32_t least = side->depth - side->slack, most = side->depth + side->slack;
     if (in < 0)
         part = WHOLE - part;
-    for (int row = from; row < end;) {
-        const uint16_t *here = depth_of(to, column, row);
-        const uint16_t *inner = depth_of(to, column + in, row);
-        const uint16_t *outer = depth_of(to, column - in, row);
-        uint16_t *pixel = to->color + width * row + column;
-        int tile_end = (row | 7) + 1; /* the depths go on elsewhere */
-        for (tile_end = tile_end < end ? tile_end : end; row < tile_end;
-             row++, here += 8, inner += 8, outer += 8, pixel += width) {
-            if (*here < least || *inner < least || *inner > most || *outer < least)
+    for (int row = from; row < end; row = (row | 7) + 1) {
+        int top = row & ~7;
+        struct depth_rows inner = compare_rows(to, column + in, row, least, most);
+        unsigned rows = 0xffu << (row - top) & ~(inner.nearer | inner.further);
+        if (end - top < 8)
+            rows &= (1u << (end - top)) - 1;
+        rows &= 0xff;
+        if (!rows)
+            continue;
+        struct depth_rows here = compare_rows(to, column, row, least, most);
+        rows &= ~(here.nearer | compare_rows(to, column - in, row, least, most).nearer);
+        uint16_t *pixel = to->color + width * top + column;
+        for (; rows; rows >>= 1, here.further >>= 1, pixel += width) {
+            if (!(rows & 1))
                 continue;
             uint32_t cover = pixel[in], beyond = pixel[-in];
-            if (!round && *here <= most)
+            if (!round && !(here.further & 1))
                 cover = *pixel;
             else if (!round)
                 beyond = *pixel;

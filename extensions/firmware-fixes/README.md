@@ -45,7 +45,7 @@ Cover edges and Cover pictures need API 2.52.
 Scrubbing knob needs API 2.53.
 Cover drawing and 3D drawing do more with API 2.54.
 Opening menus, Menu slides and Cover files need API 2.54.
-Menu rows and Screen updates need API 2.58.
+Menu rows and Screen updates need API 2.59.
 
 | | |
 |---|---|

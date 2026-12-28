@@ -24,7 +24,9 @@ enum {
     GLASS_LEVELS = 992 / 8 + 1,
     GLASS_CLEAR_FULL = 32,
     GLASS_SOFTEST = 3,
-    GLASS_STRIP = 16, /* columns that are softened at a time */
+    GLASS_STRIP = 16, /* columns that soften_columns() takes at a time */
+    GLASS_REACH = 5,  /* pixels on each side that the softest mean takes in */
+    GLASS_TALLEST = 80,
     GLASS_DIMS = 400, /* up to the brightest cell, a saturated green */
 };
 
@@ -72,6 +74,7 @@ struct glass_shape {
     uint8_t dim[GLASS_DIMS];
     uint8_t start[GLASS_RADIUS_MAX + 1]; /* by row: the first pixel of the pane */
     uint8_t flat[GLASS_RADIUS_MAX + 1];  /* and the first that is like the middle */
+    uint8_t whole[GLASS_RADIUS_MAX + 1]; /* and the first that the pane covers whole */
     /* The last pixel repeats up to the end of a cell. */
     struct glass_edge edge[GLASS_RADIUS_MAX + 1][GLASS_RADIUS_MAX + 1 + GLASS_CELL];
     /* How dark, of 256. */
@@ -91,8 +94,14 @@ struct glass_work {
     struct glass_cell cells[GLASS_ROWS][GLASS_COLUMNS];
     struct glass_cell around[2][GLASS_COLUMNS]; /* the colours at the top and bottom */
     uint32_t line[GLASS_COLUMNS];
+#ifndef __arm__
     uint32_t last[8][GLASS_STRIP], sums[4][GLASS_STRIP]; /* for soften_columns() */
-    uint16_t row[GLASS_WIDTH]; /* of a pane that is partly outside the picture */
+#endif
+    /* A row that needs pixels from outside the picture, its first and last repeated. */
+    uint16_t row[GLASS_WIDTH + 2 * GLASS_REACH];
+    uint32_t buffer[GLASS_WIDTH + 2 * GLASS_REACH];   /* for glass_loops.S */
+    uint32_t column[GLASS_TALLEST + 2 * GLASS_REACH]; /* two columns, likewise */
+    uint16_t kept[GLASS_TALLEST]; /* of the two columns, pixels that must not change */
 };
 
 enum { GLASS_ROUND = 255 };
@@ -117,17 +126,28 @@ uint32_t glass_selection_color(const struct glass_selection *s, int x, int y);
 /* `soft` is how far the clear part of the picture is out of focus: 0 is sharp. */
 void glass_make_shape(struct glass_shape *shape, int radius,
                       const struct glass_look *look, int light_text, int soft);
-/* The pane is at least 16 pixels and twice the radius high. It may lie partly outside the left or
- * right edge of the picture, but not outside the other two. */
+/* The pane is at least 16 pixels and twice the radius high. It may reach over the
+ * left or right edge of the picture and lies inside the other two. The picture
+ * begins at a word, and `stride` is even. */
 void glass_draw(uint16_t *picture, int width, int height, int stride,
                 const struct glass_rect *at, const struct glass_shape *shape,
                 const struct glass_look *look, struct glass_work *work);
 /* A part of a 32-bit layer as an RGB565 picture of `width` by `height`, and back: only
- * the pixels that differ from the layer change. */
-void glass_take(uint16_t *picture, int width, int height, const uint8_t *layer,
-                int stride);
-void glass_put(const uint16_t *picture, int width, int height, uint8_t *layer,
-               int stride);
+ * the pixels that differ from the layer change. `across`, from one row of the picture to
+ * the next, is even, and the picture begins at a word. */
+void glass_take(uint16_t *picture, int across, int width, int height,
+                const uint8_t *layer, int stride);
+void glass_put(const uint16_t *picture, int across, int width, int height,
+               uint8_t *layer, int stride);
+/* Whether a part of a layer has the pixels of `copy`, which has no space between rows. */
+int glass_same(const uint8_t *layer, int stride, const uint32_t *copy, int width,
+               int height);
+/* Rows of 32-bit pixels. */
+void glass_copy(uint8_t *to, int to_stride, const uint8_t *from, int from_stride,
+                int width, int height);
+/* What glass_draw() changes: the pane and its shadow, cut to the picture. */
+struct glass_rect glass_changes(const struct glass_rect *at,
+                                const struct glass_look *look, int width, int height);
 /* `over` on `under`, pixels of such a layer, as far as `part` of 255 goes. */
 uint32_t glass_mix_layers(uint32_t under, uint32_t over, unsigned part);
 /* `filled` in quarter pixels. Only the pixels inside `clip` change. */

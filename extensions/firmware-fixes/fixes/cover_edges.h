@@ -9,11 +9,12 @@ enum {
 };
 
 /* The picture and the depths behind it. Both have `width` pixels to a row. The
- * depths lie in tiles of 8 by 8, one tile after the other. */
+ * depths lie in tiles of 8 by 8, one tile after the other. Where `in_tiles` is set
+ * they are read with the functions in cover_tiles.h. */
 struct edge_surface {
     uint16_t *color;
     uint16_t *depth;
-    int width, height;
+    int width, height, in_tiles;
 };
 
 /* A cover in space, all 16.16. Its sides are upright: x and z are those of the
