@@ -12,6 +12,7 @@ static const char *const why_texts[] = {
     [WHY_DETECTS] = "the car started over during iAP2 twice",
     [WHY_BLOCKED] = "the car stopped reading",
     [WHY_DEAF] = "the car stopped hearing the iPod",
+    [WHY_NO_MEMORY] = "no memory for iAP2",
 };
 
 const char *route_why_text(uint8_t why)
@@ -54,6 +55,12 @@ uint32_t route_active(struct route_state *r, uint32_t us, uint32_t passed)
     return ACT_RELEASE_TX | ACT_RESET;
 }
 
+void route_no_memory(struct route_state *r)
+{
+    r->fallback = 1;
+    r->stall = WHY_NO_MEMORY;
+}
+
 uint32_t route_inactive(struct route_state *r, uint32_t us)
 {
     if (r->route == ROUTE_IAP2 && !r->reconnect_due)
@@ -93,6 +100,9 @@ void route_blocked(struct route_state *r)
 
 void route_idle(struct route_state *r, uint32_t us, int cable)
 {
+    /* The accessory did not come back after the reconnect. */
+    if (r->reconnecting && us - r->reconnect_us >= ROUTE_RECONNECT_US)
+        r->reconnecting = 0;
     if (cable && r->route == ROUTE_IDLE && r->inactive_us &&
         (r->fallback || (r->attempts && us - r->ended_us < ROUTE_FAILED_PLUG_US))) {
         r->inactive_us = us ? us : 1;

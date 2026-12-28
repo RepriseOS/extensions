@@ -5,18 +5,48 @@
 #include "rv_libc.h"
 #include "route.h"
 
-static struct trace_entry ring[TRACE_HEAD + TRACE_TAIL];
-static uint32_t next; /* the sequence number of the next entry */
+struct trace {
+    uint32_t next; /* the sequence number of the next entry */
+    struct trace_entry ring[TRACE_HEAD + TRACE_TAIL];
+};
+
+/* Shared under rv_irq_save. */
+static struct trace *trace;
 
 static struct trace_entry *slot(uint32_t seq)
 {
-    return ring + (seq < TRACE_HEAD ? seq : TRACE_HEAD + (seq - TRACE_HEAD) % TRACE_TAIL);
+    return trace->ring + (seq < TRACE_HEAD ? seq : TRACE_HEAD + (seq - TRACE_HEAD) % TRACE_TAIL);
+}
+
+void trace_open(rv_extension_handle self)
+{
+    if (trace)
+        return;
+    struct trace *made = rv_alloc(self, sizeof *made), *spare = made;
+    uint32_t irq = rv_irq_save();
+    if (!trace) {
+        trace = made;
+        spare = NULL;
+    }
+    rv_irq_restore(irq);
+    if (spare)
+        rv_free(self, spare);
+}
+
+void *trace_take(void)
+{
+    uint32_t irq = rv_irq_save();
+    void *block = trace;
+    trace = NULL;
+    rv_irq_restore(irq);
+    return block;
 }
 
 void trace_clear(void)
 {
     uint32_t irq = rv_irq_save();
-    next = 0;
+    if (trace)
+        trace->next = 0;
     rv_irq_restore(irq);
 }
 
@@ -24,12 +54,14 @@ void trace_add(enum trace_kind kind, uint16_t a, const uint8_t *data)
 {
     uint32_t ms = Clock_GetMicroseconds() / 1000;
     uint32_t irq = rv_irq_save();
-    struct trace_entry *e = slot(next++);
-    e->ms = ms;
-    e->kind = (uint8_t)kind;
-    e->a = a;
-    for (int i = 0; i < 4; i++)
-        e->data[i] = data ? data[i] : 0;
+    if (trace) {
+        struct trace_entry *e = slot(trace->next++);
+        e->ms = ms;
+        e->kind = (uint8_t)kind;
+        e->a = a;
+        for (int i = 0; i < 4; i++)
+            e->data[i] = data ? data[i] : 0;
+    }
     rv_irq_restore(irq);
 }
 
@@ -54,6 +86,7 @@ uint32_t trace_first(void)
 int trace_get(uint32_t *seq, struct trace_entry *entry)
 {
     uint32_t irq = rv_irq_save();
+    uint32_t next = trace ? trace->next : 0;
     int ok = *seq < next;
     if (ok && *seq >= TRACE_HEAD && *seq + TRACE_TAIL < next) {
         uint32_t skipped = next - TRACE_TAIL - *seq;
