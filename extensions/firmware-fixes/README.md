@@ -36,6 +36,7 @@ Fixes bugs and slowdowns that Apple's firmware has on its own. Each fix is a fil
 | Scrubbing knob | The knob in Now Playing stops at the ends of the bar and stays whole. The stock player cuts off up to half of it at the start and the end of a song. |
 | Time in Title | With Date & Time > Time in Title on, black title bars show the time too, for example on Brightness and in Cover Grid. The stock firmware shows it only in white title bars. |
 | About pages | In Settings > About, Previous slides back to the page before. The stock slide goes forward for every button. |
+| Docks and cars | A dock or a car can connect right after a computer is unplugged. It gets its answers once the library is loaded. Buttons pressed on a dock before that do nothing. The stock firmware crashes with a dock and stays on OK to Disconnect with a car that uses iAP1. |
 
 RepriseOS releases before API 2.42 run only Long audio, Fast seek and Time in Title. Those releases speed up reflections themselves.
 Time in Title needs API 2.21.
@@ -52,6 +53,7 @@ Menu cover needs API 2.60.
 Cover drawing does more with API 2.63.
 Cover arrival needs API 2.63.
 Cover motion needs API 2.65.
+Docks and cars needs API 2.67.
 
 | | |
 |---|---|
