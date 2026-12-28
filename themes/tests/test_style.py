@@ -10,7 +10,8 @@ import fixtures  # noqa: F401
 from rvt import rvtfile as format
 from rvt import style, theme
 
-STYLE_C = Path(__file__).resolve().parents[2] / "extensions" / "appearance" / "style.c"
+APPEARANCE = Path(__file__).resolve().parents[2] / "extensions" / "appearance"
+STYLE_C = APPEARANCE / "stock_color.c"
 
 
 def classic(appearance):
@@ -143,7 +144,7 @@ class StyleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exceeds 640"):
             style.encode(colors, 0, palettes, {640: "text"})
         with self.assertRaisesRegex(ValueError, "rendering flags"):
-            style.encode(colors, 16, palettes, {})
+            style.encode(colors, 32, palettes, {})
         for radii in (
             style.radii(12, 0, None, 0),
             style.radii(0, 15, None, 0),
@@ -168,8 +169,9 @@ class StyleTests(unittest.TestCase):
             {0: ("icon_tint", "darkness"), 1: ("icon_tint", "solid")},
         )
         data[429] |= format.TINT_DARKNESS
-        with self.assertRaisesRegex(ValueError, "two coverages"):
-            style.decode(bytes(data))
+        self.assertEqual(
+            style.decode(bytes(data))["tinted"][1], ("icon_tint", "shading")
+        )
         self.assertAlmostEqual(style.contrast("#000000", "#ffffff"), 21.0)
 
 

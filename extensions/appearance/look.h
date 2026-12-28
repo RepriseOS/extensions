@@ -60,15 +60,19 @@ enum look_pane { PANE_THEME, PANE_DARK, PANE_ACCENT, PANE_FONT };
 /* What the last switch could not do, or NULL; shown under `pane` only. */
 const char *look_problem(enum look_pane pane);
 
-/* Theme `id` ("" for Classic) in the current appearance and accent, from the
- * picker. */
+/* Theme `id` ("" for Classic) in the current appearance with its own choices,
+ * from the picker. */
 void look_select(const char *id);
 /* Theme `id`, or Classic in the `dark` or light appearance, with `accent`.
+ * A theme other than the stored one takes the accent kept for it instead.
  * A theme whose file is missing shows Classic and says so under Theme; the
  * stored id stays, so the theme returns when its file does. The file's
  * header is read on the core's reader task while the latch holds presses
- * off; the switch finishes in the read's callback. */
+ * off. The switch finishes after the read, once the progress page is still. */
 void look_switch(const char *id, int dark, unsigned accent, enum look_pane pane);
+/* look_switch at sunset and sunrise, without the progress page: the listener may be
+ * anywhere. */
+void look_switch_quietly(const char *id, int dark, unsigned accent);
 /* look_switch reading on the UI task, for the look at load: the first screen
  * shows it. */
 void look_switch_at_load(const char *id, int dark, unsigned accent);
@@ -78,9 +82,12 @@ void look_follow(enum follow_cause cause);
 /* Another accent on the current look. */
 void look_accent(unsigned accent);
 /* The fonts the Font setting and the look ask for, put on the screen: after a
- * running glyph pass, or by a switch waiting for its file when it finishes.
+ * running glyph pass or accent change, or by a switch waiting for its file when it
+ * finishes.
  * Without the memory for it the fonts stay and the Font pane says so. */
 void look_font(void);
+/* look_font for a choice on the Font screen: the fonts change behind the progress page. */
+void look_font_chosen(void);
 /* A switch is writing settings; their change callbacks are its own. */
 int look_busy(void);
 /* A restore failed this session: theming stays off until the next boot. */

@@ -13,7 +13,6 @@
 #include "render.h"
 #include "catalog.h"
 #include "ext.h"
-#include "glass_views.h"
 #include "osos-2.0.5.h"
 #include "rv_libc.h"
 #include "pixel.h"
@@ -262,6 +261,8 @@ static uint32_t text_color(uint32_t context, uint32_t rgba, uint32_t view,
 {
     uint8_t mapped[4];
     uint32_t id = view_id(view);
+    if (glass_holds((const void *)view))
+        return rv_hook_next(next, context, rgba, view, 0, 0, 0);
     const uint8_t *color = map_text((const uint8_t *)rgba, id, mapped);
     if (!style_from_theme() && style_accent_art_active() &&
         (focused_lock_digit(id) || focused_picker_value(id, (const void *)view)))
@@ -446,7 +447,8 @@ static int bind_reflection(int themed)
 static uint32_t bitmap_color(uint32_t context, uint32_t rgba, uint32_t view,
                              const void *next)
 {
-    const uint8_t *tinted = tint_mask_color((const void *)view);
+    const uint8_t *tinted =
+        glass_holds((const void *)view) ? NULL : tint_mask_color((const void *)view);
     return rv_hook_next(next, context, tinted ? (uint32_t)tinted : rgba, view, 0, 0, 0);
 }
 
@@ -467,7 +469,9 @@ static uint32_t keyboard_color(uint32_t context, uint32_t rgba, uint32_t view,
     enum bar_slot slot = bar_slot(rgba, view, KeyboardView_letter_color,
                                   KeyboardView_selected_letter_color);
     const uint8_t *color =
-        map_bar_label((const uint8_t *)rgba, slot, WELL_BLACK, mapped);
+        glass_holds((const void *)view)
+            ? (const uint8_t *)rgba
+            : map_bar_label((const uint8_t *)rgba, slot, WELL_BLACK, mapped);
     return rv_hook_next(next, context, (uint32_t)color, view, 0, 0, 0);
 }
 
@@ -480,12 +484,7 @@ static uint32_t option_bar_color(uint32_t context, uint32_t rgba, uint32_t view,
     unsigned well = RV_FIELD(view, OptionBarView_style, uint8_t);
     enum bar_slot slot = bar_slot(rgba, view, OptionBarView_label_color,
                                   OptionBarView_selected_label_color);
-    if (glass_holds((const void *)view) && slot != BAR_OTHER)
-        color = recolor(
-            color,
-            style_color(slot == BAR_SELECTED ? RVT_ROLE_ON_ACCENT : RVT_ROLE_TEXT),
-            mapped);
-    else if (well < WELLS)
+    if (well < WELLS && !glass_holds((const void *)view))
         color = map_bar_label(color, slot, well, mapped);
     return rv_hook_next(next, context, (uint32_t)color, view, 0, 0, 0);
 }
@@ -496,10 +495,9 @@ static uint32_t genius_label_color(uint32_t context, uint32_t rgba, uint32_t vie
                                    const void *next)
 {
     uint8_t mapped[4];
-    const uint8_t *color =
-        glass_holds((const void *)view)
-            ? recolor((const uint8_t *)rgba, style_color(RVT_ROLE_TEXT), mapped)
-            : map_text((const uint8_t *)rgba, view_id(view), mapped);
+    const uint8_t *color = glass_holds((const void *)view)
+                               ? (const uint8_t *)rgba
+                               : map_text((const uint8_t *)rgba, view_id(view), mapped);
     return rv_hook_next(next, context, (uint32_t)color, view, 0, 0, 0);
 }
 

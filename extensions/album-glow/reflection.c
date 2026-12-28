@@ -45,25 +45,25 @@ static inline uint32_t half_turn(uint32_t value)
     return value >> 16 | value << 16;
 }
 
-/* Adds to the pixels of a row in `bits`. */
-FAST static void add_some(uint16_t *row, uint32_t bits, const uint32_t *pair, int odd)
+/* Adds to the pixels of a row in `bits`. `turned` is `lift` for the pixels in turn. */
+FAST static void add_some(uint16_t *row, uint32_t bits, uint32_t lift, uint32_t turned)
 {
     for (int x = 0; bits; x += 2, bits >>= 2) {
+        word *both = (word *)(row + x);
         if ((bits & 3) == 3)
-            *(word *)(row + x) += pair[odd];
+            *both += lift;
         else if (bits & 1)
-            row[x] = (uint16_t)(row[x] + pair[odd]);
+            row[x] = (uint16_t)(row[x] + lift);
         else if (bits & 2)
-            row[x + 1] = (uint16_t)(row[x + 1] + pair[!odd]);
+            row[x + 1] = (uint16_t)(row[x + 1] + turned);
     }
 }
 
-FAST static inline void add_row(uint16_t *row, uint32_t bits, const uint32_t *pair,
-                                int odd)
+FAST static inline void add_row(uint16_t *row, uint32_t bits, uint32_t lift,
+                                uint32_t turned)
 {
     if (bits != 0xff) {
-        if (bits)
-            add_some(row, bits, pair, odd);
+        add_some(row, bits, lift, turned);
         return;
     }
     __asm__ volatile("ldm %[row], {r3, r4, r5, r12}\n"
@@ -73,45 +73,56 @@ FAST static inline void add_row(uint16_t *row, uint32_t bits, const uint32_t *pa
                      "add r12, r12, %[add]\n"
                      "stm %[row], {r3, r4, r5, r12}"
                      :
-                     : [row] "r"(row), [add] "r"(pair[odd])
+                     : [row] "r"(row), [add] "r"(lift)
                      : "r3", "r4", "r5", "r12", "memory");
 }
 
-/* Draws the picture and adds the glow, two rows at a time with one part and one
- * colour. The sides of a turned cover differ by less than a row within a tile. */
-FAST static void draw_tile(void *tile, int32_t *varyings, uint8_t *mask)
+/* What the pixels of a tile get added: a word to a row, for two pixels side by
+ * side. The two halves swap places in every other row. Returns 0 where it is
+ * nothing. The sides of a turned cover differ by less than a row within a tile. */
+FAST static int find_lift(const uint16_t *color, const int32_t t[4],
+                          uint32_t rows[TILE])
 {
-    const int32_t *t = &RV_FIELD(varyings, GLTileVaryings_t, int32_t);
     int32_t step = t[1] + t[3], at = t[0] + t[2] + step / 2;
-    uint16_t *row = RV_FIELD(tile, GLTile_color, uint16_t *);
-    uint16_t drawn[TILE / 2]; /* two rows each */
-    for (int y = 0; y < TILE / 2; y++)
-        drawn[y] = (uint16_t)(mask[2 * y] | mask[2 * y + 1] << 8);
-    apple_draw(tile, varyings, mask);
-    uint32_t offset = (uint32_t)(row - glow_picture);
+    uint32_t offset = (uint32_t)(color - glow_picture);
     if (!in_reflection || offset >= GLOW_WIDTH * GLOW_HEIGHT || offset % TILE)
-        return;
+        return 0;
     uint32_t top = offset / GLOW_WIDTH;
     const uint32_t *points =
         &glow_map->points[top / TILE][(offset - top * GLOW_WIDTH) / TILE];
     uint32_t upper = points[0] + points[1];
     uint32_t lower = points[GLOW_COLUMNS] + points[GLOW_COLUMNS + 1];
     if (upper * 4 == plain && lower * 4 == plain)
-        return;
-    for (int y = 0; y < TILE / 2; y++, row += 2 * GLOW_WIDTH, at += 2 * step) {
-        uint32_t bits = drawn[y];
-        uint32_t sum = upper * (uint32_t)(4 - y) + lower * (uint32_t)y;
-        if (!bits || sum == plain)
-            continue;
+        return 0;
+    uint32_t sum = upper * 4;
+    for (int y = 0; y < TILE; y += 2, at += 2 * step, sum += lower - upper) {
         int32_t place = at >> 12;
         uint32_t part = background_part[place < 0 ? 0 : place > STEPS ? STEPS : place];
         /* Whole words, as no channel leaves its range. */
         uint32_t lit = glow_part(sum, part), less = plain_part[part - LEAST_PART];
-        uint32_t pair[2] = {lit - less, half_turn(lit) - half_turn(less)};
-        add_row(row, bits & 0xff, pair, 0);
-        add_row(row + GLOW_WIDTH, bits >> 8, pair, 1);
+        rows[y] = sum == plain ? 0 : lit - less;
+        rows[y + 1] = sum == plain ? 0 : half_turn(lit) - half_turn(less);
     }
+    return 1;
 }
+
+/* Draws the picture and adds the glow. */
+FAST static void draw_tile(void *tile, int32_t *varyings, uint8_t *mask)
+{
+    uint16_t *row = RV_FIELD(tile, GLTile_color, uint16_t *);
+    uint32_t lift[TILE];
+    uint8_t drawn[TILE];
+    /* The draw function changes both. */
+    int lit = find_lift(row, &RV_FIELD(varyings, GLTileVaryings_t, int32_t), lift);
+    for (int y = 0; y < TILE; y++)
+        drawn[y] = mask[y];
+    apple_draw(tile, varyings, mask);
+    for (int y = 0; lit && y < TILE; y++, row += GLOW_WIDTH)
+        add_row(row, drawn[y], lift[y], lift[y ^ 1]);
+}
+
+const struct cover_lift_service reflection_lift = {COVER_LIFT_ID, (void *)draw_tile,
+                                                   find_lift};
 
 static uint32_t begin_draw(void *tile, const void *next)
 {
@@ -164,6 +175,12 @@ void reflection_begin(const uint16_t *picture, const struct glow_map *map,
 {
     glow_picture = picture;
     glow_map = map;
+    static int ready;
+    if (ready && glow_background == background) {
+        active = 1;
+        return;
+    }
+    ready = 1;
     glow_background = background;
     plain = glow_sum(background);
     for (uint32_t i = 0; i <= GLOW_PARTS - LEAST_PART; i++)

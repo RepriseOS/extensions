@@ -1,17 +1,18 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
 /* Now Playing draws its cover with GLES into a 320 by 240 RGB565 buffer: the
- * tilted, reflected artwork, then smoothed lines along its edges. A flat look
- * copies the artwork's pixels into the buffer instead, face on and unscaled
- * where the stock cover starts, and skips the edge lines. The look asks for
- * it with a flag; the Now Playing Cover setting can say otherwise. */
+ * tilted, reflected artwork, then smoothed lines along its edges. A round
+ * cover gets the lines of cover_lines_smooth. A flat look copies the
+ * artwork's pixels into the buffer, face on and unscaled where the stock
+ * cover starts, and skips the edge lines. The look asks for it with a flag.
+ * The Now Playing Cover setting can override the flag. */
 
 #include "flat_cover.h"
 #include "corner.h"
-#include "cover_background.h"
 #include "cover_corners.h"
 #include "ext.h"
 #include "osos-2.0.5.h"
+#include "parts.h"
 #include "rv_libc.h"
 #include "rv_ui.h"
 #include "rvt.h"
@@ -55,7 +56,9 @@ int flat_cover_flat(void)
 uint32_t flat_cover_view_draw(uint32_t view, uint32_t argument, uint32_t clip,
                               const void *next)
 {
-    cover_background_view((void *)view);
+    const struct themed_service *themed = themed_part();
+    if (themed)
+        themed->view((void *)view);
     drawing_view = (void *)view;
     uint32_t result = rv_hook_next(next, view, argument, clip, 0, 0, 0);
     drawing_view = NULL;
@@ -105,5 +108,9 @@ uint32_t flat_cover_renderer_draw(uint32_t renderer, const void *next)
 
 uint32_t flat_cover_edge_lines(uint32_t buffer, const void *next)
 {
-    return flat_cover_flat() ? 0 : rv_hook_next(next, buffer, 0, 0, 0, 0, 0);
+    if (flat_cover_flat())
+        return 0;
+    if (!cover_corners_smooth((void *)buffer))
+        return rv_hook_next(next, buffer, 0, 0, 0, 0, 0);
+    return 0;
 }

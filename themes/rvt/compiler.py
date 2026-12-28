@@ -109,17 +109,21 @@ def find_sources(folder: Path, appearance: str, catalog: Catalog) -> dict:
 
 
 def pixel_payload(
-    info: Entry, path: Path, where: str, tint: bool, icon: str
+    info: Entry, path: Path, where: str, coverage: str | None, icon: str
 ) -> tuple[bytes, int | None]:
     """The native payload of a PNG replacement, and the number of distinct
     colours (coverage levels for tinted art) when it exceeded the palette and
-    was reduced. Tinted art is stored in `icon`, the placeholder the iPod
-    rewrites."""
-    kind = bitmaps.tint_kind(info["format"]) if tint else None
+    was reduced. `coverage` is that of tinted art, None for other art. Tinted
+    art is stored in `icon`, the placeholder the iPod rewrites. Art that keeps
+    its shading is stored in its greys."""
+    shaded = coverage == "shading"
+    kind = bitmaps.tint_kind(info["format"]) if coverage and not shaded else None
     capacity = info["palette_colors"]
     reduced = None
     try:
         width, height, rgba = bitmaps.read_png(path.read_bytes())
+        if shaded and not bitmaps.gray(rgba):
+            raise ValueError("art that keeps its shading must be grey")
         if kind == "mask":
             rgba = bitmaps.gray_pixels(bitmaps.coverage(rgba))
         elif kind:
@@ -182,7 +186,11 @@ class Plan:
             where = self.origin[index]
             if source == "png":
                 payload, reduced = pixel_payload(
-                    info, path, where, index in self.tinted, self.colors["icon_tint"]
+                    info,
+                    path,
+                    where,
+                    self.tinted.get(index, (None, None))[1],
+                    self.colors["icon_tint"],
                 )
                 if reduced is not None:
                     self.reduced.append(
@@ -238,19 +246,26 @@ class Plan:
 
     def check_tints(self) -> None:
         """A tint needs stock art or a PNG, never a derivation; darkness
-        coverage needs the stock art."""
+        coverage needs the stock art, shading a PNG."""
         for index, (_, coverage) in self.tinted.items():
-            record = self.records.get(index)
+            name, record = self.name(index), self.records.get(index)
+            at = f"{self.appearance}.tint.{name}"
+            if coverage == "shading":
+                kind = bitmaps.tint_kind(self.catalog.assets[index]["format"])
+                if kind == "mask":
+                    fail(at, f"{name} is a mask, which has no shading")
+                if record is None:
+                    png = f"{self.appearance}/{APPLE}/{name}.png"
+                    fail(at, f"keep_shading needs {png}")
             if record is None:
                 continue
-            at = f"{self.appearance}.tint.{self.name(index)}"
             if record.kind != "pixels":
                 fail(
                     at,
                     f"{self.name(index)} is derived by {self.origin[index]}; "
                     "a tint cannot be combined with a derivation",
                 )
-            if coverage != "alpha":
+            if coverage not in ("alpha", "shading"):
                 fail(
                     f"{at}.coverage",
                     f"coverage needs stock art; remove {self.origin[index]}",

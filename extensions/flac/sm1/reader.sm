@@ -55,7 +55,7 @@
         nop()
         nop()
 }
-; Unsigned field of s11 bits (0..15) into d. s9 holds 0..23 MSB-aligned bits.
+; Unsigned field of s11 bits (0..16) into d. s9 holds 0..23 MSB-aligned bits.
 ; s8 is the exact number of remaining bytes in this packet.
 .macro bits(d) {
 again:

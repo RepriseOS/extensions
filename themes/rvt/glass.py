@@ -7,10 +7,10 @@ from rvt import rvtfile
 from rvt.errors import fail
 
 ELEMENTS = rvtfile.GLASS_ELEMENTS
-NOW_PLAYING, COVER_FLOW, SELECTION_BAR = ELEMENTS
+NOW_PLAYING, COVER_FLOW, SELECTION_BAR, QUICK_SCROLL, SEARCH = ELEMENTS
 # The elements the values directly in [<appearance>.glass] apply to. The
 # selection bar is an opaque bar with light on it, so its values are its own.
-PANES = (NOW_PLAYING, COVER_FLOW)
+PANES = (NOW_PLAYING, COVER_FLOW, QUICK_SCROLL, SEARCH)
 ACCENT = "accent"
 TINT = "tint"
 # Percent keys of a pane, their byte in the file, and the greatest percentage.
@@ -30,11 +30,14 @@ PERCENT = {
     "shadow": ("shadow", 100, 255),
 }
 BEND = "bend"
+SOFTNESS = "softness"
 RADIUS = "corner_radius"
-SHARED = (TINT, *PERCENT, BEND)
+SHARED = (TINT, *PERCENT, SOFTNESS, BEND)
 RADIUS_MAX = {
     NOW_PLAYING: rvtfile.GLASS_NOW_PLAYING_RADIUS_MAX,
     COVER_FLOW: rvtfile.GLASS_COVER_FLOW_RADIUS_MAX,
+    QUICK_SCROLL: rvtfile.GLASS_QUICK_SCROLL_RADIUS_MAX,
+    SEARCH: rvtfile.GLASS_SEARCH_RADIUS_MAX,
 }
 FIT, SCRUBBER = "fit_controls", "round_scrubber"
 BAR_HEIGHT, GROOVE_COLOR, GROOVE_OPACITY = (
@@ -43,6 +46,15 @@ BAR_HEIGHT, GROOVE_COLOR, GROOVE_OPACITY = (
     "groove_opacity",
 )
 WIDTH_MIN, WIDTH_MAX = "min_width", "max_width"
+FIELD_COLOR, FIELD_OPACITY = "field_color", "field_opacity"
+BAR_RADIUS, CONTROL_RADIUS = "bar_corner_radius", "control_corner_radius"
+FIELD_RADIUS = "field_corner_radius"
+# The radii of what lies on a pane, with their greatest values.
+INNER_RADIUS_MAX = {
+    BAR_RADIUS: rvtfile.GLASS_BAR_RADIUS_MAX,
+    CONTROL_RADIUS: rvtfile.GLASS_CONTROL_RADIUS_MAX,
+    FIELD_RADIUS: rvtfile.GLASS_FIELD_RADIUS_MAX,
+}
 KEYS = {
     NOW_PLAYING: (
         *SHARED,
@@ -50,6 +62,8 @@ KEYS = {
         FIT,
         SCRUBBER,
         BAR_HEIGHT,
+        BAR_RADIUS,
+        CONTROL_RADIUS,
         GROOVE_COLOR,
         GROOVE_OPACITY,
     ),
@@ -63,37 +77,41 @@ KEYS = {
         "light_bottom",
         "edge_shade",
     ),
+    QUICK_SCROLL: (*SHARED, RADIUS),
+    SEARCH: (*SHARED, RADIUS, FIELD_COLOR, FIELD_OPACITY, FIELD_RADIUS),
 }
 
 # What a theme gets that only turns an element on.
 _LIGHT = {
-    TINT: "#ffffff",
-    "tint_top": 8,
-    "tint_bottom": 5,
-    "clearness": 34,
+    TINT: "#c8c8c8",
+    "tint_top": 40,
+    "tint_bottom": 40,
+    "clearness": 50,
     "saturation": 141,
+    SOFTNESS: 3,
     BEND: 9,
-    "light_top": 96,
-    "light_side": 53,
-    "light_bottom": 80,
+    "light_top": 100,
+    "light_side": 80,
+    "light_bottom": 90,
     "edge_reflection": 90,
     "edge_min_brightness": 100,
-    "edge_shade": 5,
-    "shadow": 15,
+    "edge_shade": 0,
+    "shadow": 12,
 }
 _DARK = {
     TINT: "#ffffff",
-    "tint_top": 6,
-    "tint_bottom": 2,
-    "clearness": 34,
+    "tint_top": 4,
+    "tint_bottom": 1,
+    "clearness": 50,
     "saturation": 125,
+    SOFTNESS: 3,
     BEND: 9,
     "light_top": 55,
     "light_side": 16,
     "light_bottom": 31,
     "edge_reflection": 90,
     "edge_min_brightness": 35,
-    "edge_shade": 3,
+    "edge_shade": 0,
     "shadow": 0,
 }
 _NOW_PLAYING = {
@@ -102,8 +120,19 @@ _NOW_PLAYING = {
     FIT: True,
     SCRUBBER: False,
     BAR_HEIGHT: 5,
+    BAR_RADIUS: rvtfile.GLASS_BAR_RADIUS_MAX,
+    CONTROL_RADIUS: rvtfile.GLASS_CONTROL_RADIUS_MAX,
 }
 _COVER_FLOW = {"edge_spill": 39, RADIUS: 22, WIDTH_MIN: 170, WIDTH_MAX: 300}
+_QUICK_SCROLL = {"edge_spill": 26, RADIUS: 18}
+# Less shows through where a row of letters is read.
+_SEARCH = {
+    "edge_spill": 26,
+    "clearness": 34,
+    RADIUS: rvtfile.GLASS_SEARCH_RADIUS_MAX,
+    FIELD_COLOR: "#ffffff",
+    FIELD_RADIUS: rvtfile.GLASS_FIELD_RADIUS_MAX,
+}
 _SELECTION_BAR = {
     TINT: ACCENT,
     "tint_top": 78,
@@ -120,6 +149,8 @@ DEFAULTS = {
         | {GROOVE_COLOR: "#000000", GROOVE_OPACITY: 15},
         COVER_FLOW: _LIGHT | _COVER_FLOW,
         SELECTION_BAR: _SELECTION_BAR,
+        QUICK_SCROLL: _LIGHT | _QUICK_SCROLL,
+        SEARCH: _LIGHT | _SEARCH | {FIELD_OPACITY: 92},
     },
     "dark": {
         NOW_PLAYING: _DARK
@@ -127,6 +158,8 @@ DEFAULTS = {
         | {GROOVE_COLOR: "#ffffff", GROOVE_OPACITY: 20},
         COVER_FLOW: _DARK | _COVER_FLOW,
         SELECTION_BAR: _SELECTION_BAR,
+        QUICK_SCROLL: _DARK | _QUICK_SCROLL,
+        SEARCH: _DARK | _SEARCH | {FIELD_OPACITY: 24},
     },
 }
 
@@ -143,16 +176,20 @@ def check(key: str, value, element: str | None, where: str):
 
     if key == TINT:
         return value if value == ACCENT else theme.color(value, where)
-    if key == GROOVE_COLOR:
+    if key in (GROOVE_COLOR, FIELD_COLOR):
         return theme.color(value, where)
     if key in PERCENT:
         return _whole(value, 0, PERCENT[key][1], where)
-    if key == GROOVE_OPACITY:
+    if key in (GROOVE_OPACITY, FIELD_OPACITY):
         return _whole(value, 0, 100, where)
     if key == BEND:
         return _whole(value, 0, rvtfile.GLASS_BEND_MAX, where)
+    if key == SOFTNESS:
+        return _whole(value, 0, rvtfile.GLASS_SOFTNESS_MAX, where)
     if key == RADIUS:
         return _whole(value, 0, RADIUS_MAX[element], where)
+    if key in INNER_RADIUS_MAX:
+        return _whole(value, 0, INNER_RADIUS_MAX[key], where)
     if key == BAR_HEIGHT:
         return _whole(value, rvtfile.GLASS_BAR_MIN, rvtfile.GLASS_BAR_MAX, where)
     if key in (WIDTH_MIN, WIDTH_MAX):
@@ -223,6 +260,7 @@ def encode(elements: dict) -> bytes:
             if key in values:
                 pane[byte[name]] = scaled(values[key], full)
         pane[byte["bend"]] = values.get(BEND, 0)
+        pane[byte["flags"]] |= values.get(SOFTNESS, 0) << rvtfile.GLASS_SOFTNESS_SHIFT
         pane[byte["radius"]] = values.get(RADIUS, 0)
         extra = byte["extra"]
         if element == NOW_PLAYING:
@@ -233,9 +271,17 @@ def encode(elements: dict) -> bytes:
             pane[extra] = values[BAR_HEIGHT]
             pane[extra + 1 : extra + 4] = bytes.fromhex(values[GROOVE_COLOR][1:])
             pane[extra + 4] = scaled(values[GROOVE_OPACITY], 255)
+            pane[extra + 5] = (
+                values[BAR_RADIUS]
+                | values[CONTROL_RADIUS] << rvtfile.GLASS_CONTROL_RADIUS_SHIFT
+            )
         elif element == COVER_FLOW:
             pane[extra] = values[WIDTH_MIN] // 2
             pane[extra + 1] = values[WIDTH_MAX] // 2
+        elif element == SEARCH:
+            pane[extra : extra + 3] = bytes.fromhex(values[FIELD_COLOR][1:])
+            pane[extra + 3] = scaled(values[FIELD_OPACITY], 255)
+            pane[extra + 4] = values[FIELD_RADIUS]
         at = rvtfile.GLASS_PANES + index * rvtfile.GLASS_PANE_BYTES
         data[at : at + len(pane)] = pane
     return bytes(data)
@@ -257,16 +303,28 @@ def decode(data: bytes, where: str) -> dict[str, dict[str, int]]:
             continue
         values = {name: pane[offset] for name, offset in byte.items()}
         extra = pane[byte["extra"] :]
+        softness = values["flags"] >> rvtfile.GLASS_SOFTNESS_SHIFT
+        values["flags"] &= (1 << rvtfile.GLASS_SOFTNESS_SHIFT) - 1
+        values[SOFTNESS] = softness
         del values["extra"]
         if element == NOW_PLAYING:
-            values |= {"bar_height": extra[0], "groove_color": extra[1:5].hex()}
+            values |= {
+                "bar_height": extra[0],
+                "groove_color": extra[1:5].hex(),
+                BAR_RADIUS: extra[5] & (1 << rvtfile.GLASS_CONTROL_RADIUS_SHIFT) - 1,
+                CONTROL_RADIUS: extra[5] >> rvtfile.GLASS_CONTROL_RADIUS_SHIFT,
+            }
         elif element == COVER_FLOW:
             values |= {"min_width": 2 * extra[0], "max_width": 2 * extra[1]}
+        elif element == SEARCH:
+            values |= {FIELD_COLOR: extra[:4].hex(), FIELD_RADIUS: extra[4]}
         if (
             values["bend"] > rvtfile.GLASS_BEND_MAX
             or values["clearness"] > rvtfile.GLASS_CLEARNESS_MAX
+            or softness > rvtfile.GLASS_SOFTNESS_MAX
             or values["flags"] & ~rvtfile.GLASS_FLAGS_ALL
             or values["radius"] > RADIUS_MAX.get(element, 0)
+            or any(values.get(k, 0) > most for k, most in INNER_RADIUS_MAX.items())
             or not rvtfile.GLASS_BAR_MIN
             <= values.get("bar_height", rvtfile.GLASS_BAR_MIN)
             <= rvtfile.GLASS_BAR_MAX

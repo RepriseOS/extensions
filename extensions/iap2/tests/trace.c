@@ -3,8 +3,10 @@
  * time of day. */
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
+#include "rv_api.h"
 #include "trace.h"
 
 static uint32_t clock_now;
@@ -22,6 +24,48 @@ uint32_t(rv_irq_save)(void)
 void(rv_irq_restore)(uint32_t state)
 {
     (void)state;
+}
+
+static int no_memory;
+
+void *(rv_alloc)(rv_extension_handle self, uint32_t bytes)
+{
+    (void)self;
+    return no_memory ? NULL : calloc(1, bytes);
+}
+
+void(rv_free)(rv_extension_handle self, void *block)
+{
+    (void)self;
+    free(block);
+}
+
+/* 1 when the trace holds an event. */
+static int holds_event(void)
+{
+    struct trace_entry e;
+    uint32_t seq = trace_first();
+    return trace_get(&seq, &e);
+}
+
+static void block(void)
+{
+    no_memory = 1;
+    trace_open(NULL);
+    trace_add(TRACE_ACTIVE, 1, NULL);
+    trace_clear();
+    assert(!holds_event() && !trace_take());
+    no_memory = 0;
+    trace_open(NULL);
+    trace_add(TRACE_ACTIVE, 1, NULL);
+    /* The next interface of the plug goes on with the block. */
+    trace_open(NULL);
+    assert(holds_event());
+    free(trace_take());
+    assert(!holds_event());
+    trace_open(NULL);
+    assert(!holds_event());
+    printf("ok   without a block the events are left out\n");
 }
 
 static void keeps_head_and_tail(void)
@@ -75,8 +119,10 @@ static void time_of_day(void)
 
 int main(void)
 {
+    block();
     keeps_head_and_tail();
     time_of_day();
+    free(trace_take());
     printf("iAP2 trace tests passed\n");
     return 0;
 }

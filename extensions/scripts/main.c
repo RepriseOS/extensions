@@ -2,11 +2,11 @@
 
 /* Scripts: text in scripts Apple's fonts lack. Apple's scalable fonts take a
  * missing character's glyph from the script's outlines, drawn at the font's
- * size. Text holding a right-to-left script is drawn in visual order, cut at
- * its start when it overflows, and scrolls from the right in a marquee. A
- * script's outlines are read when its text first shows, or when Languages'
- * chosen language uses it. Apple's glyph pass then builds the characters
- * that have shown. */
+ * size; the module `bidi` does that. Text holding a right-to-left script is
+ * drawn in visual order, cut at its start when it overflows, and scrolls from
+ * the right in a marquee. A script's outlines are read when its text first
+ * shows, or when Languages' chosen language uses it. Apple's glyph pass then
+ * builds the characters that have shown. */
 
 #include "../languages/service.h"
 #include "../shared/glyphs.h"
@@ -15,7 +15,6 @@
 #include "bidi_service.h"
 #include "emoji.h"
 #include "rv_menus.h"
-#include "font_glyphs.h"
 #include "labels.h"
 #include "list_preload.h"
 #include "marquee.h"
@@ -35,7 +34,8 @@ enum {
     READY_POLLS = 20,
     READY_POLL_MS = 250,
     SLOW_POLL_MS = 1000,
-    RETRY_ROOM = 64 * 1024
+    RETRY_ROOM = 64 * 1024,
+    OUTLINES_ROOM = 8 * 1024 /* more than any script's outlines */
 };
 
 static rv_extension_handle self;
@@ -51,6 +51,15 @@ static struct label_cache *labels;
  * failure. */
 static int held;
 static uint32_t held_free;
+
+/* The read of a script's outlines off the UI task, with loads to follow. */
+static struct {
+    struct rv_file *file;
+    uint8_t *data;
+    uint32_t bytes; /* read, 0 until then */
+    int script;
+} ahead;
+
 static int unordered; /* the views may hold text set before the bidi module loaded */
 
 /* After a failure the package is read again when disk mode ends, or once the
@@ -80,7 +89,8 @@ static int has_shown(int script, uint32_t cp)
     return seen[script][bit >> 3] >> (bit & 7) & 1;
 }
 
-/* 1 when the bidi module is loaded. It stays, and loads at boot from then on. */
+/* 1 when the bidi module is loaded, which holds the outlines too. It stays, and
+ * loads at boot from then on. */
 static int load_bidi(void)
 {
     if (bidi_loaded())
@@ -94,12 +104,25 @@ static int load_bidi(void)
     return bidi_loaded();
 }
 
+/* 1 when the script's outlines were read ahead. They move to a block of their
+ * size. */
+static int keep_ahead(int script)
+{
+    if (!ahead.bytes || ahead.script != script)
+        return 0;
+    uint8_t *data = rv_alloc(self, ahead.bytes);
+    if (!data)
+        return 0;
+    memcpy(data, ahead.data, ahead.bytes);
+    return outlines_keep(self, script, data, ahead.bytes);
+}
+
 /* 1 when the script's outlines are in memory. */
 static int load(int script)
 {
     if (outlines_loaded(script))
         return 1;
-    if ((scripts[script].rtl && !load_bidi()) || !outlines_load(self, script))
+    if (!load_bidi() || (!keep_ahead(script) && !outlines_load(self, script)))
         return 0;
     if (!labels && scripts[script].rtl) {
         labels = rv_alloc(self, sizeof *labels);
@@ -196,10 +219,15 @@ static void show_text(void)
     rv_ui_redraw(self);
 }
 
+static int needs_bidi(void)
+{
+    return !bidi_loaded() && (bidi_wanted() || rv_setting_get_int(self, KEY_RTL));
+}
+
 /* What the shown text and the settings ask for, 0 when a read failed. */
 static int read_wanted(void)
 {
-    if ((bidi_wanted() || rv_setting_get_int(self, KEY_RTL)) && !load_bidi())
+    if (needs_bidi() && !load_bidi())
         return 0;
     for (int s = 0; s < SCRIPT_COUNT; s++)
         if (wanted[s] && !load(s))
@@ -207,12 +235,70 @@ static int read_wanted(void)
     return 1;
 }
 
-/* UI task. Reads the wanted outlines, then builds their characters once
- * Apple's glyph pass is done. */
+static int reads_due(void)
+{
+    int due = needs_bidi();
+    for (int s = 0; s < SCRIPT_COUNT; s++)
+        due |= wanted[s] && !outlines_loaded(s);
+    return due;
+}
+
+static void load_and_build(int disk_runs);
+
+static void end_ahead(void)
+{
+    if (ahead.file)
+        rv_file_close(self, ahead.file);
+    if (ahead.data)
+        rv_free(self, ahead.data);
+    ahead.file = NULL;
+    ahead.data = NULL;
+    ahead.bytes = 0;
+}
+
+/* UI task. What the read did not bring loads on the UI task. */
+static void ahead_read(void *arg, int result, uint32_t got)
+{
+    (void)arg;
+    ahead.bytes = result == RV_OK ? got : 0;
+    load_and_build(1);
+    end_ahead();
+}
+
+/* A load on the UI task would hold the screen while the disk spins up. The
+ * outlines are read off it. The bidi module can only load on it, so the read
+ * also goes ahead of the module: it wakes the disk, and the firmware then has
+ * the package's place on the disk in memory. 0 when the read could not start. */
+static int read_ahead(void)
+{
+    if (ahead.file)
+        return 1;
+    ahead.script = 0;
+    for (int s = SCRIPT_COUNT - 1; s >= 0; s--)
+        if (wanted[s] && !outlines_loaded(s))
+            ahead.script = s;
+    ahead.data = rv_alloc(self, OUTLINES_ROOM);
+    if (ahead.data &&
+        rv_asset_open(self, scripts[ahead.script].asset, &ahead.file) != RV_OK)
+        ahead.file = NULL;
+    if (ahead.file && rv_file_read_async(self, ahead.file, ahead.data, OUTLINES_ROOM,
+                                         ahead_read, NULL) == RV_OK)
+        return 1;
+    end_ahead();
+    return 0;
+}
+
 static void load_wanted(void *arg)
 {
     (void)arg;
     timer_armed = 0;
+    load_and_build(0);
+}
+
+/* UI task. Reads the wanted outlines, then builds their characters once
+ * Apple's glyph pass is done. */
+static void load_and_build(int disk_runs)
+{
     static int initialised;
     if (!initialised) {
         initialised = 1;
@@ -220,7 +306,10 @@ static void load_wanted(void *arg)
     }
     want_ui_script();
     int rebuild = 0;
-    if (may_read()) {
+    /* The block of a read that ends here takes room of its own. */
+    if (disk_runs || may_read()) {
+        if (!disk_runs && reads_due() && read_ahead())
+            return;
         held = 0;
         if (!read_wanted())
             hold();
@@ -405,7 +494,7 @@ static uint32_t draw_text(uint32_t view, uint32_t text, uint32_t style,
 {
     const char *logical = (const char *)(uintptr_t)text;
     int candidate = observe(logical);
-    char visual[FIELD_BYTES + 3];
+    char visual[LINE_BYTES + 3];
     struct emoji_line line;
     int emoji = candidate && emoji_prepare(&line, logical, visual + 3, labels);
     const char *display =
@@ -460,12 +549,12 @@ static RV_ARM uint32_t set_marquee_text(uint32_t string, const void *next)
 {
     uint32_t original = rv_hook_next(next, string, 0, 0, 0, 0, 0);
     int candidate = observe((const char *)(uintptr_t)original);
-    char visual[FIELD_BYTES];
+    char visual[LINE_BYTES];
     const char *logical = (const char *)(uintptr_t)original;
     struct emoji_line line;
     const char *display = candidate && emoji_prepare(&line, logical, visual, labels)
                               ? line.text
-                              : bidi_visual(logical, visual, sizeof visual);
+                              : bidi_visual(logical, visual, FIELD_BYTES);
     if (display == (const char *)(uintptr_t)original)
         return original;
     NativeString_AssignUtf8((void *)(uintptr_t)string, display);
@@ -529,7 +618,7 @@ static uint32_t draw_marquee(uint32_t view, uint32_t text, uint32_t style,
     int candidate = observe(logical);
     struct marquee_draw draw, *old = scrolling;
     draw.graphics = view + TextView_context;
-    char visual[FIELD_BYTES];
+    char visual[LINE_BYTES];
     scrolling =
         candidate && emoji_prepare(&draw.line, logical, visual, labels) ? &draw : NULL;
     struct marquee_draw *previous = rtl_marquee;
@@ -637,9 +726,6 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_MarqueeTextView_Draw_CopyVisibleRect_call, blit_marquee),
     RV_HOOK_FILTER(RV_SITE_MarqueeTextView_Draw_CopyWrappedRect_call, blit_marquee),
     RV_HOOK_FILTER(RV_SITE_UI_PreloadScreenGlyphs_BuildNormal_call, build_glyphs),
-    RV_HOOK_FILTER(RV_SITE_ScalableFont_GetGlyphIndex_slot, font_glyphs_index),
-    RV_HOOK_FILTER(RV_SITE_ScalableFont_GetGlyphMetrics_slot, font_glyphs_metrics),
-    RV_HOOK_FILTER(RV_SITE_ScalableFont_RenderGlyph_slot, font_glyphs_render),
 };
 
 static const rv_text_id styles[] = {

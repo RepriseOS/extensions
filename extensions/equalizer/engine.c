@@ -15,7 +15,7 @@
 
 #include "engine.h"
 #include "osos-2.0.5.h"
-#include "dsp.h"
+#include "../shared/output.h"
 #include "rv_libc.h"
 
 /* The saved band types are the library's filter types. */
@@ -61,6 +61,27 @@ static uint32_t native_precut;
 static struct dsp_stage playing[EQ_BANDS], fading[EQ_BANDS];
 static struct rv_fade fade;
 static struct dsp_limiter limiter;
+static struct output_cursor cursor;
+
+static void check_queue(void)
+{
+    if (!output_changed(&cursor))
+        return;
+    cursor.expected = 0;
+    fade = (struct rv_fade){0};
+    dsp_cascade_rest(playing, EQ_BANDS);
+    dsp_limiter_rest(&limiter);
+}
+
+/* Speed processing follows EQ and can change the number of frames written. */
+void eq_output_frames(uint32_t frames)
+{
+    /* Apple skips the EQ callback on empty or bypassed blocks. */
+    if (!frames)
+        return;
+    check_queue();
+    output_expect(&cursor, frames);
+}
 
 static int supported(unsigned int rate)
 {
@@ -238,6 +259,7 @@ void eq_process(struct ThreeBandEQ *eq, int16_t *samples, uint32_t frames,
     }
     *output = samples;
     *output_frames = frames;
+    check_queue();
     if (rv_handoff_pending(&handoff) && !rv_fade_switching(&fade))
         take();
     if (rest_pending) {

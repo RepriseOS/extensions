@@ -94,14 +94,19 @@ static inline void stop_artwork(void *player)
     ArtworkSession_Stop((uint8_t *)player + MediaPlayer_artwork_session);
 }
 
-/* After a change the prepared next track may be the wrong one, and the source
- * caches the track order. */
+/* The player and the audio task load the next track ahead of time, the audio
+ * task by its list index. Setting the source makes it look the track up again. */
+static inline void drop_loaded_next(void *player)
+{
+    MediaPlayer_ClearPreparedTrack(player);
+    Audio_SetPlaybackSource(RV_FIELD(player, MediaPlayer_playback_source, void *));
+}
+
 static inline void changed(void *player)
 {
     if (RV_FIELD(player, MediaPlayer_current_track, void *))
         MediaPlayer_RebuildArtwork(player);
-    MediaPlayer_ClearPreparedTrack(player);
-    Audio_SetPlaybackSource(RV_FIELD(player, MediaPlayer_playback_source, void *));
+    drop_loaded_next(player);
 }
 
 /* A new entry from a library record at a playback index. */

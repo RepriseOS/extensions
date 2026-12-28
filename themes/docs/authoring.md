@@ -85,10 +85,10 @@ Roles left out keep their Classic value, except `icon_tint`, which follows `acce
 | `text` | `#000000` | `#e8e8e8` | Native text; labels on dark art |
 | `accent_fill` | `#236cc5` | `#00a1ff` | Native accent fills; stock progress, dot, star and playback art the theme leaves stock |
 | `accent_text` | `#3185d0` | `#00a1ff` | Native accent text, the Search caret |
-| `on_accent` | `#ffffff` | `#ffffff` | Selected-row text and tinted icons on the selection bar, the highlighted Search key, the selected calendar day |
+| `on_accent` | `#ffffff` | `#ffffff` | Selected-row text and tinted icons on the selection bar, the Settings icons of extensions under `icons_on_accent`, the highlighted Search key, the selected calendar day |
 | `selection` | `#236cc5` | `#00a1ff` | The list selection bar; stock selection and focus art the theme leaves stock |
 | `cover_border` | `#7e8183` | `#383838` | Cover Flow border |
-| `icon_tint` | `#3185d0` | `#00a1ff` | Tinted icons: the Settings icons of extensions and the bitmaps `[tint]` lists under it |
+| `icon_tint` | `#3185d0` | `#00a1ff` | Tinted icons: the Settings icons of extensions, unless `icons_on_accent` is on, and the bitmaps `[tint]` lists under it |
 | `selection_start` | derived | derived | The top row of the selection bar's gradient |
 | `selection_end` | derived | derived | The bottom row of the selection bar's gradient |
 | `selection_top_line` | derived | derived | The line above the selection bar's gradient |
@@ -154,6 +154,10 @@ From Classic light's black text, `dim` and `paragraph` are the greys of Apple's 
 
 A role the theme sets keeps that colour. The zero line of an editor's plot is halfway between `separator` and `dim`.
 
+### The listener's choices
+
+The iPod keeps the choices in Settings > Appearance for each theme. A listener who chooses your theme for the first time sees it as you made it. A choice made in another theme does not change yours. Dark Mode applies to every theme.
+
 ### Menu Covers
 
 `menu_covers_default`, directly in `[light]` or `[dark]`, sets whether the Main and Music menus show the highlighted row's cover until the listener changes Menu Covers. The default is `true`. Full-width menus show no covers.
@@ -164,7 +168,8 @@ A role the theme sets keeps that colour. The zero line of an editor's plot is ha
 |---|---|---|
 | `flat_selection` | `false` | `true`: the derived selection bar roles are `selection`, so the bar is one colour. `false`: they are the gradient [Selection bar](#selection-bar) describes. Roles the theme sets keep their colour either way |
 | `flat_now_playing` | `false` | `true`: the cover face-on, no reflection; Cover Flow is unchanged. `false`: the tilted cover with its reflection. The flag holds until the listener changes Now Playing Cover |
-| `flat_icons` | `false` | `true`: the Settings icons of [extensions](#extension-bitmaps) the theme does not replace are drawn without their reflection. `false`: they keep it |
+| `flat_icons` | `false` | `true`: the Settings icons the theme does not replace are drawn without their reflection. This covers Apple's icons, those of [extensions](#extension-bitmaps) and the tiles behind them. Your own PNGs are drawn as they are. `false`: the icons keep their reflection |
+| `icons_on_accent` | `false` | `true`: the Settings icons of extensions take `on_accent`. Use it when the tile behind them has the accent colour. In Mono they take `background`. Small icons in rows keep `icon_tint`. `false`: the Settings icons of extensions take `icon_tint` |
 | `full_width_menus` | `false` | `true`: the menus are full width and show no preview. The [Appearance README](../../extensions/appearance/README.md) lists the menus that stay split. `false`: the menus are split. The flag holds until the listener changes Menu Layout |
 | `selection_bar_radius` | `0` | the corner radius of the selection bar in pixels, 0 to 11. `0`: Apple's square bar. Rounded in the Bar Corners row is `6`, Pill is `11`. With a radius the bar leaves a gap to the edges of the screen, and the text moves in for the larger ones. Applies until the listener changes Bar Corners |
 | `playback_bar_radius` | `0` | the corner radius in pixels, 0 to 14, of the bar in Now Playing and in the video player. It shows playback, scrubbing, volume and, for videos, brightness. The bar uses at most half its height, `7` with Apple's art. `0`: square. Rounded in the Bar Corners row is `5`, Pill is half the height. The reflection under the bar gets the same corners. It works without `selection_bar_radius`. Applies until the listener changes Bar Corners |
@@ -179,48 +184,51 @@ Screens RepriseOS draws itself use `dim`, `paragraph`, `fill`, `separator` and `
 
 ### Glass
 
-`[light.glass]` and `[dark.glass]` put glass panes behind the controls of Now Playing and the title in Cover Flow. An empty table is enough. Without the table there is no glass. Glass works with tilted, flat and round covers and with Album Glow.
+`[light.glass]` and `[dark.glass]` put glass panes behind the controls of Now Playing, the title in Cover Flow, the letter shown while scrolling fast and the Search box. An empty table is enough. Without the table there is no glass. The listener can choose On or Off in the Glass row. On shows the default look in every theme. Off shows no panes. The row does not change the selection bar. Glass works with tilted, flat and round covers and with Album Glow.
 
 ```toml
-[light.glass]           # both panes, with the default look
-clearness = 40          # a value for both
+[light.glass]           # all four panes, with the default look
+clearness = 40          # a value for all four
 
 [light.glass.now_playing]
 round_scrubber = true   # a value for one
 
 [dark.glass]
-cover_flow = false      # only Now Playing
+cover_flow = false      # no pane in Cover Flow
 selection_bar = true    # and a glass bar in lists
 ```
 
 | Element | Default | What it is |
 |---|---|---|
-| `now_playing` | on | a pane behind the times, the volume, the rating, the shuffle choice and Genius. The playback and volume bars are slim, with round ends. Chapters are gaps in the playback bar. The pane slides with its controls |
-| `cover_flow` | on | a pane behind the album and the artist. It is as wide as the longer line needs |
+| `now_playing` | on | a pane behind the times, the volume, the rating, the shuffle choice and Genius. The playback and volume bars are slim. Chapters are gaps in the playback bar. The pane slides with its controls |
+| `cover_flow` | on | a pane behind the album and the artist. It is as wide as the longer line needs, up to `max_width`. A line that does not fit scrolls between the round corners |
+| `quick_scroll` | on | a pane behind the letter shown while scrolling fast. It takes the place of the dark tile |
+| `search` | on | a pane behind the letters of Search and the field with the typed text |
 | `selection_bar` | off | light and shade on the bar behind the highlighted row in lists |
 
-An element is `true`, `false` or a table of its own values. A value in `[<appearance>.glass]` applies to `now_playing` and `cover_flow`. A value in the element's table comes first. The selection bar only takes values from its own table.
+An element is `true`, `false` or a table of its own values. A value in `[<appearance>.glass]` applies to the four panes. A value in the element's table comes first. The selection bar only takes values from its own table.
 
 The panes blur what lies behind them. Where that is too bright or too dark for the `text` colour, the pane is made darker or lighter. The accent colours the playback bar and the chosen shuffle mode. The theme's own art is used for the scrubber, the volume icons, the stars, the shuffle icon and the knob of Genius, so draw it for a pane.
 
-**Both panes**
+**All four panes**
 
 | Key | Values | Light | Dark | |
 |---|---|---|---|---|
-| `tint` | a colour or `"accent"` | `"#ffffff"` | `"#ffffff"` | the colour of the glass |
-| `tint_top` | 0 to 100 | `8` | `6` | percent of the tint at the top |
-| `tint_bottom` | 0 to 100 | `5` | `2` | percent of the tint at the bottom |
-| `clearness` | 0 to 100 | `34` | `34` | percent of the picture behind that shows sharp. `0` is frosted glass |
+| `tint` | a colour or `"accent"` | `"#c8c8c8"` | `"#ffffff"` | the colour of the glass |
+| `tint_top` | 0 to 100 | `40` | `4` | percent of the tint at the top. More makes the pane more even and less see-through |
+| `tint_bottom` | 0 to 100 | `40` | `1` | percent of the tint at the bottom |
+| `clearness` | 0 to 100 | `50`, Search `34` | `50`, Search `34` | percent of the picture behind that shows less blurred. `0` is frosted glass |
+| `softness` | 0 to 3 | `3` | `3` | how blurred that part is. `0` shows it sharp |
 | `saturation` | 0 to 200 | `141` | `125` | strength of the colours behind, in percent. `100` leaves them |
 | `bend` | 0 to 10 | `9` | `9` | how far the edge bends the picture, in pixels |
-| `light_top` | 0 to 100 | `96` | `55` | light on the upper edge, in percent |
-| `light_side` | 0 to 100 | `53` | `16` | light on the round ends |
-| `light_bottom` | 0 to 100 | `80` | `31` | light on the lower edge |
+| `light_top` | 0 to 100 | `100` | `55` | light on the upper edge, in percent |
+| `light_side` | 0 to 100 | `80` | `16` | light on the round ends |
+| `light_bottom` | 0 to 100 | `90` | `31` | light on the lower edge |
 | `edge_reflection` | 0 to 100 | `90` | `90` | percent of that light that takes the colours around the pane. `0` is white light |
 | `edge_min_brightness` | 0 to 100 | `100` | `35` | the least brightness of these colours, in percent |
 | `edge_spill` | 0 to 100 | `26`, Cover Flow `39` | `26`, Cover Flow `39` | percent of these colours that runs into the pane |
-| `edge_shade` | 0 to 100 | `5` | `3` | percent of shade just inside the edge |
-| `shadow` | 0 to 100 | `15` | `0` | percent of shadow around the pane |
+| `edge_shade` | 0 to 100 | `0` | `0` | percent of shade just inside the edge |
+| `shadow` | 0 to 100 | `12` | `0` | percent of shadow around the pane |
 
 **`now_playing`**
 
@@ -230,6 +238,8 @@ The panes blur what lies behind them. Where that is too bright or too dark for t
 | `fit_controls` | `true`, `false` | `true` | `true` | `true`: the panes of the rating, the shuffle choice and Genius are as wide as these. `false`: all are as wide as the playback pane |
 | `round_scrubber` | `true`, `false` | `false` | `false` | `true`: a white round scrubber in place of the art |
 | `bar_height` | 2 to 9 | `5` | `5` | of the playback and volume bars, in pixels |
+| `bar_corner_radius` | 0 to 5 | `5` | `5` | of these bars. From half of `bar_height` on, the ends are round |
+| `control_corner_radius` | 0 to 12 | `12` | `12` | of the field behind the chosen shuffle mode, and of the slider of Genius |
 | `groove_color` | a colour | `"#000000"` | `"#ffffff"` | of the empty part of the bars and of the slider of Genius |
 | `groove_opacity` | 0 to 100 | `15` | `20` | of the groove, in percent |
 
@@ -240,6 +250,21 @@ The panes blur what lies behind them. Where that is too bright or too dark for t
 | `corner_radius` | 0 to 22 | `22` | `22` | of the pane, in pixels. `22` makes round ends |
 | `min_width` | 60 to 300 | `170` | `170` | the least width, in pixels. Odd values round down |
 | `max_width` | 60 to 300 | `300` | `300` | the greatest width |
+
+**`quick_scroll`**
+
+| Key | Values | Light | Dark | |
+|---|---|---|---|---|
+| `corner_radius` | 0 to 33 | `18` | `18` | of the pane, in pixels |
+
+**`search`**
+
+| Key | Values | Light | Dark | |
+|---|---|---|---|---|
+| `corner_radius` | 0 to 21 | `21` | `21` | of the pane, in pixels. `21` makes round ends |
+| `field_color` | a colour | `"#ffffff"` | `"#ffffff"` | of the field with the typed text |
+| `field_opacity` | 0 to 100 | `92` | `24` | of the field, in percent |
+| `field_corner_radius` | 0 to 13 | `13` | `13` | of the field. `13` makes round ends |
 
 **`selection_bar`**
 
@@ -394,7 +419,18 @@ Coverage comes from the PNG if there is one (its alpha, else its gray level; col
 | BGRA8888 | No | Pixels rewritten, alpha kept |
 | RGB565 | Cannot be tinted | |
 
-`darkness_coverage` lists tinted bitmaps whose coverage is their darkness instead of their alpha, for stock glyphs drawn black on transparent. `solid_coverage` lists tinted bitmaps drawn flat: coverage levels from 150 of 255 up become full and lower levels stay, for stock masks with gloss in their levels, such as the Apple logo. A bitmap can be in only one of the two, and both apply to stock bitmaps only, not to a PNG. A tinted bitmap cannot also be derived.
+`darkness_coverage` lists tinted bitmaps whose coverage is their darkness instead of their alpha, for stock glyphs drawn black on transparent. `solid_coverage` lists tinted bitmaps drawn flat: coverage levels from 150 of 255 up become full and lower levels stay, for stock masks with gloss in their levels, such as the Apple logo. Both apply to stock bitmaps only. A bitmap can be in one list only. A tinted bitmap cannot also be derived.
+
+`keep_shading` lists tinted bitmaps whose PNG is drawn in shades of the role. Middle grey (`#808080`) becomes the colour itself. Lighter greys go toward white, darker ones toward black. The alpha stays. A tile keeps its bright rim and its shine this way, in every accent and in Mono. The PNG must be grey. Masks and extension bitmaps have one colour only. With an accent-coloured tile, set `icons_on_accent` so the icons of extensions stay readable on it.
+
+```toml
+[light.rendering]
+icons_on_accent = true
+
+[light.tint]
+icon_tint = ["Settings_BasePanel_Image"]
+keep_shading = ["Settings_BasePanel_Image"]
+```
 
 ### Derived art
 
@@ -472,7 +508,7 @@ A `[tint]` role can list a picture as `<id>/<asset>` (`reprise/<asset>` for the 
 
 An unknown (id, asset) compiles only as a Settings icon, from a 78 x 121 coverage PNG, with a warning. Any other size is an error asking for `--extension`. The iPod ignores bitmaps no installed extension uses.
 
-A Settings icon's art box is rows 12..62, centred on column 39. Stock icons hold their reflection from row 79 down. With `flat_icons` ([Rendering](#rendering)) off, an icon with nothing below row 78 is a warning, because the icons the theme leaves stock keep their reflection. Icons are coverage in both appearances, so one shape goes into both folders.
+A Settings icon's art box is rows 12..62, centred on column 39. Stock icons hold their reflection from row 79 down, the tiles behind them from row 78 down. With `flat_icons` ([Rendering](#rendering)) off, an icon with nothing below row 78 is a warning, because the icons the theme leaves stock keep their reflection. Icons are coverage in both appearances, so one shape goes into both folders.
 
 ## Limits
 

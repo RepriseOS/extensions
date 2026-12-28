@@ -41,6 +41,7 @@ struct glow_light {
  * much of 256 each zone gives to a column and to a row of points. */
 struct glow_shape {
     uint8_t across[GLOW_COLUMNS], down[GLOW_ROWS];
+    uint16_t lower[GLOW_ROWS]; /* share of the lower edge, out of 256 */
     uint16_t column_zones[GLOW_COLUMNS][GLOW_ZONES], row_zones[GLOW_ROWS][GLOW_ZONES];
 };
 
@@ -66,6 +67,11 @@ void glow_make_even_map(struct glow_map *map, uint16_t background,
                         const uint8_t rgb[3]);
 /* `picture` holds the plain background. */
 void glow_paint(uint16_t *picture, const struct glow_map *map);
+/* The same for `count` squares of a row, and the plain background where the map has no
+ * light. */
+void glow_paint_squares(uint16_t *picture, const struct glow_map *map,
+                        uint16_t background, int column, int row, int count);
+void glow_fill_squares(uint16_t *picture, uint32_t two, int column, int row, int count);
 /* Eight points of a colour. */
 uint32_t glow_sum(uint16_t color);
 

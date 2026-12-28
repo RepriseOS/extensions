@@ -40,38 +40,42 @@ def crc16(data):
     return c
 
 
-def make_flac(rate, bits, frames_samples):
-    """Build a minimal valid stereo FLAC file with 192-sample verbatim frames."""
-    blocksize = 192
-    total_samples = blocksize * len(frames_samples)
-    assert rate in (44100, 96000)
+def make_flac(rate, bits, frames, *, mono_blocksize=None):
+    """Build a minimal FLAC with verbatim stereo or supplied mono subframes."""
+    blocksize = mono_blocksize or len(frames[0][0])
+    block_code = {192: 1, 4096: 12}[blocksize]
+    total_samples = blocksize * len(frames)
     assert bits in (16, 24)
-    rate_code = 0x9 if rate == 44100 else 0xB
+    rate_code = {44100: 9, 48000: 10, 96000: 11}[rate]
     bits_code = 0x4 if bits == 16 else 0x6
 
     # STREAMINFO block (last metadata block, type 0, 34 bytes)
     info = bytearray(34)
     struct.pack_into(">HH", info, 0, blocksize, blocksize)
     # min/max framesize left 0 (unknown)
-    packed = (rate << 44) | ((2 - 1) << 41) | ((bits - 1) << 36) | total_samples
+    stereo = int(mono_blocksize is None)
+    packed = (rate << 44) | (stereo << 41) | ((bits - 1) << 36) | total_samples
     info[10:18] = packed.to_bytes(8, "big")
     out = bytearray(b"fLaC")
     out += bytes([0x80, 0x00, 0x00, 34]) + info
 
-    for idx, (left, right) in enumerate(frames_samples):
-        assert len(left) == blocksize and len(right) == blocksize
+    for idx, frame in enumerate(frames):
+        if stereo:
+            assert len(frame) == 2 and all(len(ch) == blocksize for ch in frame)
         hdr = bytearray(
             [
                 0xFF,
                 0xF8,
-                (0x1 << 4) | rate_code,
-                (0x1 << 4) | (bits_code << 1),
+                (block_code << 4) | rate_code,
+                (stereo << 4) | (bits_code << 1),
                 idx,
             ]
         )
         hdr.append(crc8(hdr))
         body = bytearray(hdr)
-        for ch in (left, right):
+        if not stereo:
+            body.extend(frame)
+        for ch in frame if stereo else ():
             body.append(0x02)  # 0 pad + VERBATIM (000001) + 0 wasted
             if bits == 16:
                 for s in ch:
@@ -136,9 +140,41 @@ with tempfile.TemporaryDirectory(prefix="flac-tests-") as name:
     pkt16 = work / "test16.pkt"
     flac16.write_bytes(make_flac(44100, 16, f16_frames))
     flac24.write_bytes(make_flac(96000, 24, f24_frames))
+    full = [work / f"full-{rate}.flac" for rate in (44100, 48000)]
+    frame = [([i - 2048 for i in range(4096)], [2048 - i for i in range(4096)])]
+    for path, rate in zip(full, (44100, 48000)):
+        path.write_bytes(make_flac(rate, 16, frame))
 
+    # Fixed order 1, an initial S24 sample and 191 residuals. Use both
+    # a Rice2 parameter above 16 and raw signed escape coding.
+    mono = work / "mono.flac"
+    pkt24 = work / "mono.pkt"
+    bodies, expected24 = [], bytearray()
+    seed = 0x12345678
+    for escape in (False, True):
+        sample = -8388608 if escape else 8388607
+        code = "00010010" + format(sample & 0xFFFFFF, "024b")
+        code += "000000111111000" if escape else "01000010100"
+        for i in range(192):
+            if i:
+                delta = (i * 193 % 41000) * (1 if escape else -1)
+                sample += delta
+                if escape:
+                    code += format(delta & 0xFFFFFF, "024b")
+                else:
+                    folded = (delta << 1) ^ (delta >> 31)
+                    code += "1" + format(folded, "020b")
+            for _ in range(2):
+                v = sample << 5
+                for sign in (1, -1):
+                    seed = (1664525 * seed + 1013904223) & 0xffffffff
+                    v += sign * (seed >> 19)
+                expected24 += struct.pack("<h", max(-32768, min(32767, (v + 4096) >> 13)))
+        code += "0" * (-len(code) % 8)
+        bodies.append(int(code, 2).to_bytes(len(code) // 8, "big"))
+    mono.write_bytes(make_flac(44100, 24, bodies, mono_blocksize=192))
     exe = work / "test_sm1"
-    run(
+    compile_args = [
         cc,
         "-std=c11",
         "-O2",
@@ -164,8 +200,10 @@ with tempfile.TemporaryDirectory(prefix="flac-tests-") as name:
         str(ext / "libffmpegFLAC/decoder.c"),
         "-o",
         str(exe),
-    )
-    run(str(exe), str(flac16), str(pkt16), str(flac24), str(low24))
+    ]
+    for flags in ([], ["-DFLAC_SM1_MONO24"]):
+        run(*compile_args, *flags)
+        run(exe, flac16, pkt16, flac24, low24, *full, mono, pkt24)
 
     if x17:
         pcm = work / "test16.pcm"
@@ -176,5 +214,8 @@ with tempfile.TemporaryDirectory(prefix="flac-tests-") as name:
                 expected += struct.pack("<hh", lsamp, rsamp)
         actual = pcm.read_bytes()
         # The second pass drains each frame through three 64-frame slots.
-        assert actual == bytes(expected) * 2, (len(actual), 2 * len(expected))
+        reference = expected * 2 + expected[37 * 4:] + expected[174 * 4:]
+        assert actual == reference, (len(actual), len(reference))
+        run(x17, "play", flac_x17i, "-p", pkt24, "-o", pcm, "--configure-arm", "--poison", "42")
+        assert pcm.read_bytes() == expected24 * 2
 print("FLAC SM1 handoff tests passed")

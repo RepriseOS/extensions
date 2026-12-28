@@ -16,13 +16,17 @@ Fixes bugs and slowdowns that Apple's firmware has on its own. Each fix is a fil
 | Bitmap drawing | Text and pictures with transparency or a colour palette draw with fewer CPU instructions. They look the same. |
 | Text pages | Long texts such as Legal, licences and notices open and scroll faster. They look the same. The stock firmware measures the whole text again for every picture it draws. |
 | Cover drawing | Cover Flow and the Now Playing cover draw with fewer CPU instructions. They look the same. |
-| Cover edges | The slanted edges of covers are smooth while Cover Flow moves. The stock player smooths them once the covers stand still. |
-| Cover pictures | The pictures on turned covers in Cover Flow have smooth lines and letters. The stock player draws them in steps. |
+| Cover arrival | Covers in Cover Flow come to rest without a late jump. In the stock player their picture and sides move by a pixel after they seem to stand still. |
+| Cover motion | Covers in Cover Flow move at an even speed while you turn the wheel, and stay closer to it. The stock player starts the movement again at full speed with every album. |
 | 3D drawing | Apps and games that draw 3D pictures with Apple's GL need fewer CPU instructions for some kinds of surfaces. They look the same. |
 | Now Playing cover | A scrolling title on Now Playing takes much less work. The stock player draws the cover and its reflection again for every step of the title. |
 | Menu lists | Scrolling and opening menus takes fewer CPU instructions. |
-| Opening menus | Menus open and close with fewer CPU instructions. The lists of what their buttons and rows do take less memory. |
+| Opening menus | Menus open and close with fewer CPU instructions. The lists of what their buttons and rows do take less memory. They are read once for each press. The stock firmware reads them up to three times. |
 | Menu slides | Sliding menus copy their pictures with fewer CPU instructions. They look the same. |
+| Menu rows | A menu that slides in or out draws its rows once per slide. The slide looks the same. |
+| Menu cover | The moving cover behind a menu is prepared with fewer CPU instructions. The pictures of a sliding menu are too. They look the same. |
+| Screen updates | When several places on the screen change at once, only those places are drawn. |
+| Music playback | Music plays with fewer CPU instructions. It sounds the same. |
 | Cover files | Lists with covers open faster in large libraries. The stock firmware looks up the picture file on the disk again for every cover. |
 | Font search | Text finds its font with fewer CPU instructions. The stock firmware compares the names of all loaded fonts each time. |
 | Filled areas | Wide areas in one colour fill with fewer CPU instructions. |
@@ -37,13 +41,17 @@ Text pages needs API 2.44.
 Menu slide needs API 2.45.
 Memory search needs API 2.46.
 Cover drawing, 3D drawing, Now Playing cover, Menu lists, Font search, Filled areas, Opening files, Sorting and Game sounds need API 2.49.
-Cover edges and Cover pictures need API 2.52.
 Scrubbing knob needs API 2.53.
 Cover drawing and 3D drawing do more with API 2.54.
 Opening menus, Menu slides and Cover files need API 2.54.
+Menu rows and Screen updates need API 2.59.
+Menu cover needs API 2.60.
+Cover drawing does more with API 2.63.
+Cover arrival needs API 2.63.
+Cover motion needs API 2.65.
 
 | | |
 |---|---|
 | Default | on |
-| Memory | image only, 5 KB of it for text sizes |
+| Memory | image, 2 KB of it for text sizes, plus 8 KB while Cover Flow is on the screen and for 3 seconds after |
 | Settings | none; Settings > Extensions turns all fixes off from the next restart |

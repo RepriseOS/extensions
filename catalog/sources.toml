@@ -239,3 +239,18 @@ repo = "matteosandrin/ipod-skip"
 repo = "RepriseOS/repriseos-extensions"
 path = "extensions/album-glow"
 tag_prefix = "album-glow/v"
+
+[dynamic-frame-rate]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/dynamic-frame-rate"
+tag_prefix = "dynamic-frame-rate/v"
+
+[cover-flow-antialiasing]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/cover-flow-antialiasing"
+tag_prefix = "cover-flow-antialiasing/v"
+
+[cover-flow-quick-scroll]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/cover-flow-quick-scroll"
+tag_prefix = "cover-flow-quick-scroll/v"

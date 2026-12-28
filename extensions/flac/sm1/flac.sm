@@ -74,6 +74,7 @@
 .const SHIFT16 = 0x2153
 .const DITHER_R = 0x2154
 .const FASTMODE = 0x2155
+.const MONO24 = 0x2156
 ; A8 = index; x03.xrd's address is A[(a_hi << 2) | a_lo].
 .macro xindex(index) {
         ldi s13, #2
@@ -150,6 +151,7 @@ no_reset:
         ldi s3, #0
         st(3, DIRECT)
         st(3, FAST16)
+        st(3, MONO24)
         ld(s4, WIDTH)
         ldi s5, #16
         sub(s5, s4, s5)
@@ -170,11 +172,16 @@ no_reset:
         ldi s5, #24
         sub(s4, s5, s4)
         neg(no_direct)
+        ld(s4, ASSIGN)
+        zero(set_mono24)
         ld(s4, FLAGS)
         ldi s5, #8
         x18.and s4, s4, s5
         zero(no_direct)
         go(set_direct)
+set_mono24:
+        st(14, MONO24)
+        go(no_direct)
 set_fast16:
         st(14, FAST16)
 set_direct:
@@ -385,6 +392,8 @@ residuals:
         ldi s3, #0
         st(3, FASTMODE)
         ld(s4, FAST16)
+        ld(s3, MONO24)
+        add(s4, s4, s3)
         zero(fastmode_done)
         ld(s4, WASTED)
         ptst p3, s0, #29, #11
@@ -396,6 +405,11 @@ residuals:
         ld(s6, LENGTH)
         sub(s4, s6, s5)
         neg(fastmode_done)
+        ld(s4, MONO24)
+        ptst p3, s0, #29, #11
+        jmp #2, #3, set_fm1
+        nop()
+        nop()
         ld(s4, ASSIGN)
         zero(fastmode_done)
         ld(s4, LANE)
@@ -429,15 +443,12 @@ partition:
         zero(escape_param)
         ldi s3, #0
         st(3, ESCAPE)
-        ; Use fast single-limb 24-bit loop when PREC <= 24, ESCAPE == 0, RPARAM <= 23.
+        ; Modulo 24 bits, the low 24 residual bits suffice after prediction.
         ld(s4, PREC)
         ldi s5, #24
         sub(s4, s5, s4)
         neg(rice_sample)
         ld(s7, RPARAM)
-        ldi s5, #23
-        sub(s4, s5, s7)
-        neg(rice_sample)
         ld(s1, LEFT)
         mov(s4, s1)
         zero(partition_end)
@@ -452,6 +463,17 @@ escape_param:
         field(s3, 5)
         st(3, RPARAM)
         st(14, ESCAPE)
+        ld(s4, MONO24)
+        zero(partition_sample)
+        ; Route raw residuals through the same X-memory predictor as Rice.
+        add(s3, s3, s14)
+        st(3, ESCAPE)
+        ldi s3, #0
+        st(3, RPARAM)
+        ld(s1, LEFT)
+        mov(s4, s1)
+        zero(partition_end)
+        go(fast_rice_k0)
 partition_sample:
         ld(s4, LEFT)
         zero(partition_end)
@@ -467,56 +489,59 @@ zero_residual:
         ldi s2, #0
         go(predict)
 
-; Fast single-limb (24-bit signed) sample loop: s1 = LEFT, s7 = RPARAM (1..15).
-fast_rice_k:
-        ldi s2, #0
-fast_uk:
+; Fast single-limb (24-bit signed) sample loop: s1 = LEFT, s7 = RPARAM (1..30).
+; Count a unary prefix, refilling one or two whole bytes only when empty.
+.macro fast_unary() {
+again:
         lshift(s6, s14, s9)
         x01.norm s12, s6
         sub(s4, s12, s10)
         ptst p3, s0, #13, #11
-        jmp #3, #3, fast_uhit_k
+        jmp #3, #3, hit
         add(s6, s12, s14)
-        nop()
-        add(s2, s2, s10)
-        ldi s9, #0
-        ldi s10, #0
         mov(s4, s8)
-        zero(bad_frame)
+        ptst p3, s0, #29, #11
+        jmp #3, #3, bad_frame
+        add(s2, s2, s10)
         ldi s5, #2
         sub(s4, s8, s5)
         ptst p3, s0, #13, #11
-        jmp #3, #3, fast_uone_k
-        nop()
-        nop()
-        byte(s9)
+        jmp #3, #3, one
+        x16.getb #7, #7
+        x02.asrc s9, A15
+        sub(s9, s9, s14)
         byte(s13)
         ldi s6, #-16
         lshift(s9, s6, s9)
         ldi s6, #-8
         lshift(s13, s6, s13)
         add(s9, s9, s13)
-        ldi s10, #16
-        jmp #1, #0, fast_uk
+        jmp #1, #0, again
         sub(s8, s8, s5)
-        nop()
-fast_uone_k:
-        byte(s9)
+        ldi s10, #16
+one:
+        sub(s9, s9, s14)
         ldi s6, #-16
         lshift(s9, s6, s9)
-        ldi s10, #8
-        jmp #1, #0, fast_uk
+        jmp #1, #0, again
         sub(s8, s8, s14)
-        nop()
-fast_uhit_k:
+        ldi s10, #8
+hit:
         add(s2, s2, s12)
         sub(s10, s10, s6)
         sub(s6, s0, s6)
         lshift(s9, s6, s9)
+}
+fast_rice_k:
+        ldi s2, #0
+fast_uk:
+        fast_unary()
         ldi s11, #16
         sub(s4, s11, s7)
-        neg(fast_bigk)
+        ptst p3, s0, #13, #11
+        jmp #3, #3, fast_bigk
         mov(s11, s7)
+        nop()
         bits(s3)
 fast_k_have_rem:
         sub(s6, s14, s7)
@@ -524,81 +549,64 @@ fast_k_have_rem:
         lshift(s4, s14, s3)
         add(s2, s2, s4)
         x18.and s4, s3, s14
-        ptst p3, s0, #29, #11
-        jmp #3, #3, fast_predict_chk
-        ld(s6, ORDER)
-        nop()
-        sub(s2, s0, s2)
-        jmp #1, #0, fast_predict_chk
-        sub(s2, s2, s14)
-        ld(s6, ORDER)
+        jmp #1, #0, fast_unfold
+        sub(s4, s0, s4)
+        alu s2, s2, s4, #22
 fast_bigk:
-        ldi s11, #8
-        bits(s3)
-        ldi s11, #8
+        ; Fold the upper k-16 bits into the quotient, then handle k=16.
+        ldi s11, #16
         sub(s11, s7, s11)
-        bits(s4)
+        bits(s3)
         sub(s6, s0, s11)
-        lshift(s3, s6, s3)
-        jmp #1, #0, fast_k_have_rem
-        add(s3, s3, s4)
+        lshift(s2, s6, s2)
+        add(s2, s2, s3)
+        ldi s7, #16
+        mov(s11, s7)
+        bits(s3)
+        go(fast_k_have_rem)
+fast_escape:
+        mov(s4, s7)
+        zero(fast_predict)
+        ldi s4, #16
+        sub(s4, s4, s7)
+        neg(escape_large)
+        mov(s11, s7)
+        bits(s2)
+        go(escape_signed)
+escape_large:
+        ldi s11, #16
+        sub(s11, s7, s11)
+        bits(s2)
+        ldi s11, #16
+        bits(s3)
+        ldi s6, #-16
+        lshift(s2, s6, s2)
+        add(s2, s2, s3)
+escape_signed:
+        ldi s6, #24
+        sub(s4, s7, s6)
+        ptst p3, s0, #13, #11
+        jmp #2, #3, fast_predict
+        sub(s6, s0, s4)
         nop()
-
+        jmp #1, #0, fast_predict
+        shift(s2, s4, s2)
+        shift(s2, s6, s2)
 ; Fast single-limb loop for RPARAM == 0: s1 = LEFT.
 fast_rice_k0:
         ldi s2, #0
 fast_uk0:
-        lshift(s6, s14, s9)
-        x01.norm s12, s6
-        sub(s4, s12, s10)
-        ptst p3, s0, #13, #11
-        jmp #3, #3, fast_uhit_k0
-        add(s6, s12, s14)
+        ld(s4, ESCAPE)
+        ptst p3, s0, #29, #11
+        jmp #2, #3, fast_escape
+        sub(s7, s4, s14)
         nop()
-        add(s2, s2, s10)
-        ldi s9, #0
-        ldi s10, #0
-        mov(s4, s8)
-        zero(bad_frame)
-        ldi s5, #2
-        sub(s4, s8, s5)
-        ptst p3, s0, #13, #11
-        jmp #3, #3, fast_uone_k0
-        nop()
-        nop()
-        byte(s9)
-        byte(s13)
-        ldi s6, #-16
-        lshift(s9, s6, s9)
-        ldi s6, #-8
-        lshift(s13, s6, s13)
-        add(s9, s9, s13)
-        ldi s10, #16
-        jmp #1, #0, fast_uk0
-        sub(s8, s8, s5)
-        nop()
-fast_uone_k0:
-        byte(s9)
-        ldi s6, #-16
-        lshift(s9, s6, s9)
-        ldi s10, #8
-        jmp #1, #0, fast_uk0
-        sub(s8, s8, s14)
-        nop()
-fast_uhit_k0:
-        add(s2, s2, s12)
-        sub(s10, s10, s6)
-        sub(s6, s0, s6)
-        lshift(s9, s6, s9)
+        fast_unary()
         x18.and s4, s2, s14
         lshift(s2, s14, s2)
-        ptst p3, s0, #29, #11
-        jmp #3, #3, fast_predict_chk
-        ld(s6, ORDER)
-        nop()
-        sub(s2, s0, s2)
-        sub(s2, s2, s14)
-
+        sub(s4, s0, s4)
+        alu s2, s2, s4, #22
+fast_unfold:
 fast_predict:
         ld(s6, ORDER)
 fast_predict_chk:
@@ -612,140 +620,38 @@ fast_predict_chk:
         sub(s3, s4, s3)
         xindex(s3)
         x03.tap0 s12, #8, s0, s5, s7
-        lde e7, #COEF
-        ldi s4, #9
-        sub(s4, s6, s4)
-        ptst p3, s0, #13, #11
-        jmp #3, #3, fast_le8
-        ldi s4, #13
-        sub(s4, s6, s4)
-        ptst p3, s0, #13, #11
-        jmp #3, #3, fast_9_12
-        ldi s4, #12
-        nop()
-        sub(s6, s6, s4)
-fast_tail:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
+        lde e8, #COEF
+; Every path has at least one tap. Each branch issues one in its two slots.
+.macro predict_tap() {
+        x19.ld s3, #4, e8, #2
         x03.tap s12, #8, s3, s5, s7
-        sub(s6, s6, s14)
-        mov(s4, s6)
-        ptst p3, s0, #29, #11
-        jmp #2, #3, fast_tail
-        nop()
-        nop()
-        go(fast_tap12)
-fast_le8:
+}
+fast_group:
         ldi s4, #5
         sub(s4, s6, s4)
         ptst p3, s0, #13, #11
-        jmp #3, #3, fast_le4
-        ldi s4, #7
-        sub(s4, s6, s4)
-        ptst p3, s0, #13, #11
-        jmp #3, #3, fast_5_6
-        ldi s4, #7
-        sub(s4, s6, s4)
-        ptst p3, s0, #29, #11
-        jmp #3, #3, fast_tap7
-        nop()
-        nop()
-        go(fast_tap8)
-fast_5_6:
-        ldi s4, #5
-        sub(s4, s6, s4)
-        ptst p3, s0, #29, #11
-        jmp #3, #3, fast_tap5
-        nop()
-        nop()
-        go(fast_tap6)
-fast_le4:
-        ldi s4, #3
-        sub(s4, s6, s4)
-        ptst p3, s0, #13, #11
-        jmp #3, #3, fast_1_2
-        ldi s4, #3
-        sub(s4, s6, s4)
-        ptst p3, s0, #29, #11
-        jmp #3, #3, fast_tap3
-        nop()
-        nop()
-        go(fast_tap4)
-fast_1_2:
+        jmp #3, #3, fast_last
+        predict_tap()
+        ldi s4, #4
+        sub(s6, s6, s4)
+        predict_tap()
+        predict_tap()
+        jmp #1, #0, fast_group
+        predict_tap()
+fast_last:
         sub(s4, s6, s14)
         ptst p3, s0, #29, #11
-        jmp #3, #3, fast_tap1
-        nop()
-        nop()
-        go(fast_tap2)
-fast_9_12:
-        ldi s4, #11
+        jmp #3, #3, fast_quant
+        ldi s4, #3
         sub(s4, s6, s4)
         ptst p3, s0, #13, #11
-        jmp #3, #3, fast_9_10
-        ldi s4, #11
-        sub(s4, s6, s4)
+        jmp #3, #3, fast_quant
+        predict_tap()
         ptst p3, s0, #29, #11
-        jmp #3, #3, fast_tap11
-        nop()
-        nop()
-        go(fast_tap12)
-fast_9_10:
-        ldi s4, #9
-        sub(s4, s6, s4)
-        ptst p3, s0, #29, #11
-        jmp #3, #3, fast_tap9
-        nop()
-        nop()
-        go(fast_tap10)
-fast_tap12:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
-        x03.tap s12, #8, s3, s5, s7
-fast_tap11:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
-        x03.tap s12, #8, s3, s5, s7
-fast_tap10:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
-        x03.tap s12, #8, s3, s5, s7
-fast_tap9:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
-        x03.tap s12, #8, s3, s5, s7
-fast_tap8:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
-        x03.tap s12, #8, s3, s5, s7
-fast_tap7:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
-        x03.tap s12, #8, s3, s5, s7
-fast_tap6:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
-        x03.tap s12, #8, s3, s5, s7
-fast_tap5:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
-        x03.tap s12, #8, s3, s5, s7
-fast_tap4:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
-        x03.tap s12, #8, s3, s5, s7
-fast_tap3:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
-        x03.tap s12, #8, s3, s5, s7
-fast_tap2:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
-        x03.tap s12, #8, s3, s5, s7
-fast_tap1:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
-        x03.tap s12, #8, s3, s5, s7
+        jmp #3, #3, fast_quant
+        predict_tap()
+        predict_tap()
+fast_quant:
         ld(s6, QUANT)
         add(s6, s6, s14)
         lshift(s3, s6, s7)
@@ -850,11 +756,9 @@ fast_d16_write:
         ldi s6, #(PLANE - 1)
         add(s6, s6, s5)
         x17.mve e4, s6
-        x17.sty e4, #7, #0
-        add(s6, s6, s14)
-        x17.mve e4, s6
+        jmp #1, #0, fast_next
+        x17.styi e4, #7, #0, e4
         x17.sty e4, #2, #0
-        go(fast_next)
 fast_lane1_general:
         ; First plane is in LDATA:Y[0x107f], second in s2.
         ldi s6, #LDATA
@@ -952,6 +856,11 @@ fast_mono:
         nop()
         go(fast_d16_put)
 fast_mono_general:
+        ld(s4, MONO24)
+        ptst p3, s0, #29, #11
+        jmp #2, #3, fast_mode1
+        nop()
+        nop()
         ldi s6, #16
         shift(s7, s6, s2)
         x18.and s3, s2, s15
@@ -1007,10 +916,10 @@ fast_next:
         ld(s7, RPARAM)
         mov(s4, s7)
         ptst p3, s0, #29, #11
-        jmp #3, #3, fast_uk0
+        jmp #2, #3, fast_uk
         ldi s2, #0
         nop()
-        go(fast_uk)
+        go(fast_uk0)
 rice:
         ; Build the unary quotient in s2 using x01.norm on s9 >>> 1 (bit 23 = 0).
         ldi s2, #0
@@ -1158,13 +1067,73 @@ constant_loop:
         neg(constant_loop)
         go(lane_done)
 verbatim:
+        ; Byte-aligned independent S16 channels need no predictor history.
+        ; Keep the left lane in X even for a verbatim body: the right lane
+        ; can still use a predictor and fetch the left samples from there.
+        ld(s4, FAST16)
+        zero(verbatim_general)
+        ld(s4, ASSIGN)
+        sub(s4, s4, s14)
+        ptst p3, s0, #29, #11
+        jmp #2, #3, verbatim_general
+        ld(s4, PREC)
+        ldi s5, #16
+        sub(s4, s4, s5)
+        ptst p3, s0, #29, #11
+        jmp #2, #3, verbatim_general
+        ld(s4, START)
+        add(s4, s4, s10)
+        ptst p3, s0, #29, #11
+        jmp #2, #3, verbatim_general
+        ld(s5, COUNT)
+        ld(s4, LENGTH)
+        sub(s4, s4, s5)
+        neg(verbatim_general)
+        add(s4, s5, s5)
+        sub(s4, s8, s4)
+        neg(bad_frame)
+        mov(s8, s4)
+        ldi s3, #LDATA
+        xindex(s3)
+        ld(s4, LANE)
+        lde e7, #PLANE
+        zero(verbatim_left)
+.macro read_s16() {
+        x16.getb #7, #7
+        x02.asrc s3, A15
+        alu.m s3, s0, s3, #0, #4, #8
+        byte(s2)
+        add(s3, s3, s2)
+}
+verbatim_right:
+        read_s16()
+        x03.tap0 s12, #8, s0, s4, s7
+        sub(s5, s5, s14)
+        mov(s4, s5)
+        ptst p3, s0, #29, #11
+        jmp #2, #3, verbatim_right
+        x17.styi e7, #4, #1, e7
+        x17.styi e7, #3, #0, e7
+        go(lane_done)
+verbatim_left:
+        read_s16()
+        alu.m s3, s0, s3, #0, #0, #8
+        alu.m s3, s0, s3, #3, #0, #8
+        sub(s5, s5, s14)
+        mov(s4, s5)
+        ptst p3, s0, #29, #11
+        jmp #2, #3, verbatim_left
+        xwrite(3)
+        nop()
+        go(lane_done)
+verbatim_general:
         ld(s7, PREC)
         call(read_signed)
         call(save_sample)
         ld(s3, INDEX)
         ld(s5, COUNT)
         sub(s4, s3, s5)
-        neg(verbatim)
+        neg(verbatim_general)
 lane_done:
         ld(s4, LANE)
         ptst p3, s0, #29, #11
@@ -1193,7 +1162,7 @@ prediction:
         x18.and s3, s3, s6
         ldi s6, #0x209c
         sub(s3, s6, s3)
-        lde e7, #COEF
+        lde e8, #COEF
         ldi s5, #0
         ldi s7, #0
         ld(s6, ORDER)
@@ -1208,15 +1177,12 @@ prediction:
         xindex(s3)
         ld(s6, ORDER)
 narrow_dot:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
-        x03.tap s12, #8, s3, s5, s7
         sub(s6, s6, s14)
         mov(s4, s6)
         ptst p3, s0, #29, #11
         jmp #2, #3, narrow_dot
-        nop()
-        nop()
+        x19.ld s3, #4, e8, #2
+        x03.tap s12, #8, s3, s5, s7
         ldi s1, #0
         ldi s2, #0
         go(dot_done)
@@ -1234,7 +1200,7 @@ wide_dot:
         sub(s3, s3, s13)
         xindex(s3)
         x03.tap0 s12, #8, s0, s5, s7
-        lde e7, #COEF
+        lde e8, #COEF
         ldi s4, #9
         sub(s4, s6, s4)
         ptst p3, s0, #13, #11
@@ -1247,16 +1213,13 @@ wide_dot:
         nop()
         sub(s6, s6, s4)
 wide_tail:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
-        x03.tap s12, #8, s3, s5, s7
-        x03.tap s11, #12, s3, s1, s2
+        x19.ld s3, #4, e8, #2
         sub(s6, s6, s14)
         mov(s4, s6)
         ptst p3, s0, #29, #11
         jmp #2, #3, wide_tail
-        nop()
-        nop()
+        x03.tap s12, #8, s3, s5, s7
+        x03.tap s11, #12, s3, s1, s2
         go(wide_tap12)
 wide_le8:
         ldi s4, #5
@@ -1322,63 +1285,51 @@ wide_9_10:
         nop()
         go(wide_tap10)
 wide_tap12:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
+        x19.ld s3, #4, e8, #2
         x03.tap s12, #8, s3, s5, s7
         x03.tap s11, #12, s3, s1, s2
 wide_tap11:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
+        x19.ld s3, #4, e8, #2
         x03.tap s12, #8, s3, s5, s7
         x03.tap s11, #12, s3, s1, s2
 wide_tap10:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
+        x19.ld s3, #4, e8, #2
         x03.tap s12, #8, s3, s5, s7
         x03.tap s11, #12, s3, s1, s2
 wide_tap9:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
+        x19.ld s3, #4, e8, #2
         x03.tap s12, #8, s3, s5, s7
         x03.tap s11, #12, s3, s1, s2
 wide_tap8:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
+        x19.ld s3, #4, e8, #2
         x03.tap s12, #8, s3, s5, s7
         x03.tap s11, #12, s3, s1, s2
 wide_tap7:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
+        x19.ld s3, #4, e8, #2
         x03.tap s12, #8, s3, s5, s7
         x03.tap s11, #12, s3, s1, s2
 wide_tap6:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
+        x19.ld s3, #4, e8, #2
         x03.tap s12, #8, s3, s5, s7
         x03.tap s11, #12, s3, s1, s2
 wide_tap5:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
+        x19.ld s3, #4, e8, #2
         x03.tap s12, #8, s3, s5, s7
         x03.tap s11, #12, s3, s1, s2
 wide_tap4:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
+        x19.ld s3, #4, e8, #2
         x03.tap s12, #8, s3, s5, s7
         x03.tap s11, #12, s3, s1, s2
 wide_tap3:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
+        x19.ld s3, #4, e8, #2
         x03.tap s12, #8, s3, s5, s7
         x03.tap s11, #12, s3, s1, s2
 wide_tap2:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
+        x19.ld s3, #4, e8, #2
         x03.tap s12, #8, s3, s5, s7
         x03.tap s11, #12, s3, s1, s2
 wide_tap1:
-        ldy s3, e7
-        x18.eagu e7, e7, #2
+        x19.ld s3, #4, e8, #2
         x03.tap s12, #8, s3, s5, s7
         x03.tap s11, #12, s3, s1, s2
 dot_done:
@@ -1577,6 +1528,7 @@ first_lane:
         jmp #3, #3, first_lane_general
         nop()
         nop()
+save_single_limb:
         ldi s6, #-16
         shift(s4, s6, s1)
         add(s4, s4, s2)
@@ -1596,6 +1548,9 @@ first_lane_general:
         x17.sty e4, #2, #0
         ret()
 mono:
+        ld(s4, MONO24)
+        ptst p3, s0, #29, #11
+        jmp #2, #3, save_single_limb
         mov(s7, s1)
         mov(s3, s2)
 .macro direct_dither_round16(done_lbl) {
@@ -1612,10 +1567,10 @@ mono:
         ld(s2, SEEDH)
         x18.and s1, s1, s15
         x18.and s2, s2, s15
-        random_byte()
+        random_step_imm()
         ldi s6, #3
         shift(s12, s6, s2)
-        random_byte()
+        random_step_imm()
         ldi s6, #3
         shift(s6, s6, s2)
         sub(s12, s12, s6)
@@ -1669,24 +1624,25 @@ direct_stereo_out:
         ldi s13, #0
         nop()
         ldi s13, #-3233
-        x18.and s13, s13, s15
+        ldi s6, #-8
+        alu s13, s6, s13, #6
         ld(s1, SEEDL)
         ld(s2, SEEDH)
         x18.and s1, s1, s15
         x18.and s2, s2, s15
-        random_byte_c(s13)
+        random_step(s13)
         ldi s6, #3
         shift(s6, s6, s2)
         add(s12, s12, s6)
-        random_byte_c(s13)
+        random_step(s13)
         ldi s6, #3
         shift(s6, s6, s2)
         sub(s12, s12, s6)
-        random_byte_c(s13)
+        random_step(s13)
         ldi s6, #3
         shift(s6, s6, s2)
         st(6, DITHER_R)
-        random_byte_c(s13)
+        random_step(s13)
         ldi s6, #3
         shift(s6, s6, s2)
         ld(s13, DITHER_R)

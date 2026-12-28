@@ -162,7 +162,7 @@ static int size_triples(uint32_t used, uint32_t capacity)
 static int number_triples(void)
 {
     uint32_t slots = 64, used = 0, capacity = 0;
-    while (slots < table.count + table.count / 3)
+    while (slots < table.count || (slots - table.count + 1) * 3 <= table.count)
         slots *= 2;
     uint16_t *index = rv_alloc(self, slots * sizeof *index);
     if (!index)

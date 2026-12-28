@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* font_folder.c over font files made here: which files are fonts, how they
+/* font_folder.c and the Font screen of font_setting.c over font files made here: which files are fonts, how they
  * group into families, which one a family draws with, how the list's values
  * stand for them, and that the chosen one is kept by its file names. */
 
@@ -12,10 +12,89 @@
 #include <string.h>
 
 #include "../crc.c"
+#include "../font_place.c"
 #include "../font_source.c"
 #include "../font_folder.c"
+#include "../font_setting.c"
 
 rv_extension_handle self;
+const struct main_service *main_module;
+
+/* The folder module; there is no other. */
+static int folder_loaded, folder_fails;
+
+const void *part(unsigned module, int wanted)
+{
+    static const struct folder_service service = {
+        font_folder_read, font_folder_forget, font_folder_family,
+        font_folder_take, font_folder_find,   font_theme_name};
+    if (module != FOLDER_MODULE)
+        return NULL;
+    folder_loaded |= wanted && !folder_fails;
+    return folder_loaded ? &service : NULL;
+}
+
+static int fonts_borrowed; /* for the open Font screen */
+
+const void *part_borrow(unsigned module)
+{
+    fonts_borrowed |= module == FONTS_MODULE;
+    return NULL;
+}
+
+void part_return(unsigned module)
+{
+    fonts_borrowed &= module != FONTS_MODULE;
+}
+
+void rv_module_unload(rv_extension_handle s, uint32_t module)
+{
+    (void)s;
+    assert(module == FOLDER_MODULE && folder_loaded && !files);
+    folder_loaded = 0;
+}
+
+const struct themed_service *themed_load(void)
+{
+    return NULL;
+}
+
+const struct look *look_active(void)
+{
+    static const struct look look;
+    return &look;
+}
+
+const char *look_problem(enum look_pane pane)
+{
+    (void)pane;
+    return NULL;
+}
+
+int32_t rv_setting_get_int(rv_extension_handle s, uint16_t key)
+{
+    (void)s, (void)key;
+    return 0;
+}
+
+int rv_setting_set_int(rv_extension_handle s, uint16_t key, int32_t value)
+{
+    (void)s, (void)key, (void)value;
+    return RV_OK;
+}
+
+void *FontFile_slots[3];
+uint32_t FontCache_Instance[3];
+
+void *UI_GetSelectionModel(void)
+{
+    return NULL;
+}
+
+int SelectionModel_GlyphsReady(void *model)
+{
+    return model == NULL;
+}
 
 /* The folder: each file's name and bytes. */
 struct host_file {
@@ -91,6 +170,12 @@ int rv_file_read(rv_extension_handle s, struct rv_file *f, void *out, uint32_t n
     memcpy(out, f->of->bytes + f->at, *got);
     f->at += *got;
     return RV_OK;
+}
+
+int folder_has_files(const char *path)
+{
+    assert(!strcmp(path, FONT_FOLDER));
+    return in_folder != 0;
 }
 
 void rv_file_close(rv_extension_handle s, struct rv_file *f)
@@ -299,9 +384,15 @@ static void fresh(void)
     font_own_load();
 }
 
-static int listed(uint32_t value, const char *name)
+static int drawable(uint32_t value)
 {
-    return font_folder_has(value) && !strcmp(font_folder_name(value), name);
+    int usable;
+    return family_of(value, &usable) && usable;
+}
+
+static int row(uint32_t value, const char *name)
+{
+    return fonts_available(NULL, value) && !strcmp(fonts_label(NULL, value), name);
 }
 
 /* A family is one row, with its upright files nearest to 400 and 700. */
@@ -319,17 +410,18 @@ static void family_contracts(void)
     font("medium5.ttf", "Medium", 500, 0);
     font("._z-bold.ttf", "Hidden", 400, 0);
     font("notes.txt", "Notes", 400, 0);
-    assert(!font_folder_has(FONT_OWN) && !font_folder_has(FONT_FOUND) && !lists);
+    assert(!fonts_available(NULL, FONT_OWN) && !fonts_available(NULL, FONT_FOUND) &&
+           !lists);
     open_screen();
-    assert(listed(FONT_FOUND, "Alpha") && listed(FONT_FOUND + 1, "Medium") &&
-           listed(FONT_FOUND + 2, "Zeta") && !font_folder_has(FONT_FOUND + 3));
+    assert(row(FONT_FOUND, "Alpha") && row(FONT_FOUND + 1, "Medium") &&
+           row(FONT_FOUND + 2, "Zeta") && !fonts_available(NULL, FONT_FOUND + 3));
     assert(lists == 1 && !files_open);
     char source[FONT_SOURCE_BYTES];
-    source_of(found(FONT_FOUND), source);
+    source_of(found(0), source);
     assert(!strcmp(source, "/alone.ttf/"));
-    source_of(found(FONT_FOUND + 1), source);
+    source_of(found(1), source);
     assert(!strcmp(source, "/medium.ttf/"));
-    source_of(found(FONT_FOUND + 2), source);
+    source_of(found(2), source);
     assert(!strcmp(source, "/z-regular.ttf/z-bold.OTF"));
 }
 
@@ -339,9 +431,9 @@ static void refused(const char *name, struct host_file *f)
     strcpy(f->name, name);
     font_folder_drop();
     open_screen();
-    assert(listed(FONT_FOUND, "Good") && font_folder_usable(FONT_FOUND));
-    assert(listed(FONT_FOUND + 1, name) && !font_folder_usable(FONT_FOUND + 1));
-    assert(!font_folder_choose(FONT_FOUND + 1) && !writes);
+    assert(row(FONT_FOUND, "Good") && drawable(FONT_FOUND));
+    assert(row(FONT_FOUND + 1, name) && !drawable(FONT_FOUND + 1));
+    assert(!own_choose(FONT_FOUND + 1 - FONT_FOUND) && !writes);
     in_folder--;
 }
 
@@ -386,7 +478,7 @@ static void refusal_contracts(void)
     font(longer, "Longer", 400, 0);
     font_folder_drop();
     open_screen();
-    assert(font_folder_has(FONT_FOUND + 1) && !font_folder_usable(FONT_FOUND + 1));
+    assert(fonts_available(NULL, FONT_FOUND + 1) && !drawable(FONT_FOUND + 1));
 }
 
 /* The chosen font is FONT_OWN; the others move up, and as many rows stay. */
@@ -398,46 +490,46 @@ static void choice_contracts(void)
     font("b-bold.ttf", "Beta", 700, 0);
     font("c.ttf", "Gamma", 400, 0);
     open_screen();
-    assert(font_folder_has(FONT_FOUND + 2) && font_folder_choose(FONT_FOUND + 1));
-    assert(!strcmp(font_own_source(), "/b.ttf/b-bold.ttf") && listed(FONT_OWN, "Beta"));
-    assert(listed(FONT_FOUND, "Alpha") && listed(FONT_FOUND + 1, "Gamma") &&
-           !font_folder_has(FONT_FOUND + 2));
+    assert(fonts_available(NULL, FONT_FOUND + 2) &&
+           own_choose(FONT_FOUND + 1 - FONT_FOUND));
+    assert(!strcmp(own_source, "/b.ttf/b-bold.ttf") && row(FONT_OWN, "Beta"));
+    assert(row(FONT_FOUND, "Alpha") && row(FONT_FOUND + 1, "Gamma") &&
+           !fonts_available(NULL, FONT_FOUND + 2));
     /* A restart reads the setting alone. */
     font_folder_drop();
     memset(own_name, 0, sizeof own_name);
     memset(own_source, 0, sizeof own_source);
     lists = 0;
     font_own_load();
-    assert(listed(FONT_OWN, "Beta") &&
-           !strcmp(font_own_source(), "/b.ttf/b-bold.ttf") && !lists);
+    assert(row(FONT_OWN, "Beta") && !strcmp(own_source, "/b.ttf/b-bold.ttf") && !lists);
     /* The bold file went: it returns with its file. */
     folder[2].name[0] = '.';
     open_screen();
-    assert(listed(FONT_FOUND + 1, "Gamma") && !fonts_drawn_again &&
-           !strcmp(font_own_source(), "/b.ttf/b-bold.ttf"));
+    assert(row(FONT_FOUND + 1, "Gamma") && !fonts_drawn_again &&
+           !strcmp(own_source, "/b.ttf/b-bold.ttf"));
     /* Another one came: it is chosen with the font and draws. */
     strcpy(folder[2].name, "b-new.ttf");
     font_folder_drop();
     open_screen();
-    assert(fonts_drawn_again == 1 && !strcmp(font_own_source(), "/b.ttf/b-new.ttf"));
+    assert(fonts_drawn_again == 1 && !strcmp(own_source, "/b.ttf/b-new.ttf"));
     /* The font went: it stays chosen, and the others are all listed. */
     font_folder_drop();
     folder[1].name[0] = '.';
     folder[2].name[0] = '.';
     open_screen();
-    assert(listed(FONT_OWN, "Beta") && listed(FONT_FOUND + 1, "Gamma"));
+    assert(row(FONT_OWN, "Beta") && row(FONT_FOUND + 1, "Gamma"));
     /* A setting that is not written leaves the font before. */
     write_fails = 1;
-    assert(!font_folder_choose(FONT_FOUND) && listed(FONT_OWN, "Beta") &&
-           !strcmp(font_own_source(), "/b.ttf/b-new.ttf"));
+    assert(!own_choose(FONT_FOUND - FONT_FOUND) && row(FONT_OWN, "Beta") &&
+           !strcmp(own_source, "/b.ttf/b-new.ttf"));
     write_fails = 0;
-    font_own_forget();
-    assert(!font_folder_has(FONT_OWN) && !stored_bytes);
+    own_forget();
+    assert(!fonts_available(NULL, FONT_OWN) && !stored_bytes);
     /* A setting cut short is none. */
     stored_bytes = 3;
     memcpy(stored, "Bet", 3);
     font_own_load();
-    assert(!font_folder_has(FONT_OWN));
+    assert(!fonts_available(NULL, FONT_OWN));
 }
 
 /* font_folder_font gives a family without its bold file the regular one. */
@@ -483,17 +575,31 @@ static void list_contracts(void)
     refreshed = 0;
     font_folder_opened(NULL);
     for (int i = 0; i < FILES; i++) {
-        assert(ticking && !refreshed && !font_folder_has(FONT_FOUND));
+        assert(ticking && !refreshed && !fonts_available(NULL, FONT_FOUND));
         fire(&ticking);
     }
     assert(!ticking && refreshed == 1 && allocations == 1);
-    assert(font_folder_has(FONT_FOUND + FONTS_LISTED - 1));
+    assert(fonts_borrowed);
+    assert(fonts_available(NULL, FONT_FOUND + FONTS_LISTED - 1));
     font_folder_closed(NULL);
     font_folder_opened(NULL);
-    assert(!timed && !ticking && font_folder_has(FONT_FOUND));
+    assert(!timed && !ticking && fonts_available(NULL, FONT_FOUND));
+    /* A theme brings another chosen font: an open screen reads the folder again,
+     * a closed one drops its list. */
+    font_folder_restart();
+    assert(ticking && !fonts_available(NULL, FONT_FOUND));
+    while (ticking)
+        fire(&ticking);
+    assert(fonts_available(NULL, FONT_FOUND));
+    font_folder_closed(NULL);
+    font_folder_restart();
+    assert(!allocations && !timed && !ticking && !fonts_borrowed);
+    font_folder_opened(NULL);
+    while (ticking)
+        fire(&ticking);
     font_folder_closed(NULL);
     fire(&timed);
-    assert(!allocations && !timed && !font_folder_has(FONT_FOUND));
+    assert(!allocations && !timed && !fonts_available(NULL, FONT_FOUND));
     /* The screen closes before all are read. */
     font_folder_opened(NULL);
     fire(&ticking);
@@ -504,11 +610,19 @@ static void list_contracts(void)
     /* Without memory there is no list. */
     alloc_fails = 1;
     open_screen();
-    assert(!font_folder_has(FONT_FOUND) && !file_count);
+    assert(!fonts_available(NULL, FONT_FOUND) && !file_count);
     alloc_fails = 0;
     fresh();
+    /* Nor without the module. An empty folder needs none. */
+    font("a.ttf", "Alpha", 400, 0);
+    folder_fails = 1;
+    refreshed = 0;
     open_screen();
-    assert(!font_folder_has(FONT_FOUND));
+    assert(!fonts_available(NULL, FONT_FOUND) && !refreshed);
+    folder_fails = 0;
+    fresh();
+    open_screen();
+    assert(!fonts_available(NULL, FONT_FOUND) && !folder_loaded && fonts_borrowed);
 }
 
 int main(void)

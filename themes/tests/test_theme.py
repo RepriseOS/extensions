@@ -274,7 +274,7 @@ class ThemeTests(unittest.TestCase):
             "light.tint.darkness_coverage: Alpha has no tint role": 'darkness_coverage = ["Alpha"]\n',
             "light.tint.darkness: expected one of": 'darkness = ["Alpha"]\n',
             "light.tint.solid_coverage: Alpha has no tint role": 'solid_coverage = ["Alpha"]\n',
-            "already takes its coverage from darkness": (
+            "Alpha is already in darkness_coverage": (
                 'icon_tint = ["Alpha"]\ndarkness_coverage = ["Alpha"]\n'
                 'solid_coverage = ["Alpha"]\n'
             ),

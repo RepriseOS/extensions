@@ -51,13 +51,13 @@ Each section has its own CRC-32, so the iPod checks a pack without reading the f
 
 ## Glass
 
-A pack's glass, `RVT_GLASS_BYTES` (76) long. The iPod uses the first 76 bytes of a longer section. An appearance without the section has no glass. A reader that does not know the section draws the appearance without glass.
+A pack's glass, `RVT_GLASS_BYTES` (124) long. The iPod uses the first 124 bytes of a longer section. An appearance without the section has no glass. A reader that does not know the section draws the appearance without glass.
 
 | Offset | Size | Field |
 |---|---|---|
-| 0 | u8 | Bit `1 << rvt_glass_element` for each element that is glass: Now Playing, Cover Flow, the selection bar. At least one is set |
+| 0 | u8 | Bit `1 << rvt_glass_element` for each element that is glass: Now Playing, Cover Flow, the selection bar, the letter of fast scrolling, Search. At least one is set |
 | 1 | 3 | 0 |
-| 4 | 3 x 24 | One pane per element, in the order of `enum rvt_glass_element`. The pane of an element that is not glass is 0 |
+| 4 | 5 x 24 | One pane per element, in the order of `enum rvt_glass_element`. The pane of an element that is not glass is 0 |
 
 `enum rvt_glass_byte` in `rvt.h` describes the bytes of a pane. Strengths are of 255. The compiler writes a value for every key, so a reader needs no defaults. The selection bar's corner radius is the one in the [style prefix](#style-prefix), and must not be 0 when the bar is glass. The iPod refuses a section with a value outside its limits. It ignores flags that it does not know.
 
@@ -92,12 +92,12 @@ A pack is at least `RVT_PACK_HEADER_BYTES` (8) plus `RVT_STYLE_BYTES` long.
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 16 x 4 | Colour roles in `enum rvt_role` order: background, text, accent fill, accent text, on accent, selection, cover border, icon tint, selection start, selection end, selection top line, dim, paragraph, fill, separator, accent wash |
-| 64 | u8 | Rendering flags: `RVT_FLAG_MENU_COVERS_OFF`, `RVT_FLAG_FLAT_NOW_PLAYING`, `RVT_FLAG_FLAT_ICONS`, `RVT_FLAG_FULL_WIDTH_MENUS` |
+| 64 | u8 | Rendering flags: `RVT_FLAG_MENU_COVERS_OFF`, `RVT_FLAG_FLAT_NOW_PLAYING`, `RVT_FLAG_FLAT_ICONS`, `RVT_FLAG_FULL_WIDTH_MENUS`, `RVT_FLAG_ICONS_ON_ACCENT` |
 | 65 | u8 | Low four bits: corner radius of the selection bar in pixels, at most `RVT_SELECTION_RADIUS_MAX` (11); 0 is the square bar. High four bits: corner radius of the bar in Now Playing, at most `RVT_PLAYBACK_RADIUS_MAX` (14); 0 is square |
 | 66 | u8 | Corner radius of the pictures in tall list rows plus 1, at most `RVT_ARTWORK_RADIUS_MAX` (22) plus 1; 0 follows the selection bar, and must be 0 with the square bar |
 | 67 | u8 | Corner radius of the covers in Now Playing and Cover Flow, in pixels of a cover 128 pixels wide, at most `RVT_COVER_RADIUS_MAX` (64); 0 is square |
 | 68 | 10 x 9 x 4 | One palette per accent in `enum rvt_accent` order, each in `enum rvt_accent_slot` order: accent fill, accent text, selection, on accent, icon tint, selection start, selection end, selection top line, accent wash; a slot replaces the role of its name while that accent is picked |
-| 428 | `RVT_CATALOG_MAX` | One tint byte per catalog index: `RVT_TINT_NONE`, or `RVT_TINT_ROLE` plus one of the first `RVT_TINT_ROLES` roles, or-ed with `RVT_TINT_DARKNESS` when the coverage comes from darkness or with `RVT_TINT_SOLID` when every level from `RVT_SOLID_FLOOR` up is full, never both. A reader packs the roles two per byte, so `RVT_TINT_ROLE + RVT_TINT_ROLES` stays at most 16 |
+| 428 | `RVT_CATALOG_MAX` | One tint byte per catalog index: `RVT_TINT_NONE`, or `RVT_TINT_ROLE` plus one of the first `RVT_TINT_ROLES` roles, or-ed with `RVT_TINT_DARKNESS` when the coverage comes from darkness or with `RVT_TINT_SOLID` when every level from `RVT_SOLID_FLOOR` up is full. Both bits together are `RVT_TINT_SHADED`: the greys of the record become shades of the role. A reader packs the roles two per byte, so `RVT_TINT_ROLE + RVT_TINT_ROLES` stays at most 16 |
 
 ## Records
 
@@ -123,7 +123,7 @@ The pixel kinds replace the stock bytes. The other kinds are computed from them,
 
 **lz stream.** The layout is the one of extension packages. The core reads it in `core/runtime/loader/compression.c`, the SDK writes it in `rvx-sdk/rvx.py`, and `rvt.h` summarises it. Each group is a flag byte and up to 8 items, bit 0 first. A clear bit is a literal byte. A set bit is a two-byte match `LLLLDDDD DDDDDDDD` copying L + 3 bytes from D + 1 bytes back in the output; when L = 15, following bytes are added to the length while they are 255, plus the first that is not. Matches copy from the output itself. The stream has no length field: a decoder stops after the bitmap's bytes (catalog size minus `data_offset`), and the stream must end exactly at the record's end. For a notice or licence text, the section table gives the decoded bytes and the stream's end. A stream that ends early, overruns the output or copies from before its start makes the record or section invalid. The pack CRC applies to the stored bytes. The palette indices are checked after decoding.
 
-**Tint bytes.** On a paletted or BGRA8888 bitmap without a record, a tint byte tints the stock bitmap with the coverage its `RVT_TINT_DARKNESS` or `RVT_TINT_SOLID` bit names. With a pixel record, the coverage is the record's alpha. A tint byte on a derived bitmap is invalid. On a mask, a tint byte needs no record and keeps the stock levels unless it carries `RVT_TINT_SOLID`, which rewrites them (a 4-bit level counts as level x 17). RGB565 bitmaps take no tint.
+**Tint bytes.** On a paletted or BGRA8888 bitmap without a record, a tint byte tints the stock bitmap with the coverage its `RVT_TINT_DARKNESS` or `RVT_TINT_SOLID` bit names. With a pixel record, the coverage is the record's alpha. `RVT_TINT_SHADED` needs a pixel record of greys on a paletted or BGRA8888 bitmap: 128 becomes the role's colour, 255 white and 0 black. A tint byte on a derived bitmap is invalid. On a mask, a tint byte needs no record and keeps the stock levels unless it carries `RVT_TINT_SOLID`, which rewrites them (a 4-bit level counts as level x 17). RGB565 bitmaps take no tint.
 
 **Derived records.** `recolor` on RGB565 uses opaque, 5-6-5-exact colours. `invert` and `alias` are not for masks. `relight` needs a paletted bitmap of at most `RVT_SCRATCH_PIXELS` pixels with a palette of at least `icon_hi − bg_lo + 1` entries. A pack has at most `RVT_ALIASES_MAX` aliases, and an alias source is neither an alias nor tinted. An alias between equal layouts is a byte copy. Between differing layouts the iPod re-encodes the source's pixels, for bitmaps of at most `RVT_SCRATCH_PIXELS` pixels. If the source has more colours than a paletted target holds, the alias fails and the stock bitmap stays.
 

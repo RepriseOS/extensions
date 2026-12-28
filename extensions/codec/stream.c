@@ -12,10 +12,12 @@
 
 #include "block.h"
 #include "codec.h"
+#include "decode.h"
 #include "osos-2.0.5.h"
 #include "rate.h"
 #include "rv_api.h"
 #include "rv_libc.h"
+#include "sm1.h"
 #include "startup.h"
 #include "stream.h"
 
@@ -46,6 +48,7 @@ struct codec_stream {
     uint32_t file[MediaFile_bytes / sizeof(uint32_t)]; /* Apple's MediaFile on the file */
     uint8_t file_made, short_read, buffered_retry;
     uint8_t silent; /* the placeholder */
+    uint8_t pcm;    /* holds the decoder's sm1_pcm */
     uint32_t id;    /* Apple's stream id after the OpenStream call; STREAM_ID_NONE before */
     struct codec_format format;
     uint8_t pcm_order; /* raw 24-bit PCM: 1 big endian, 2 little endian */
@@ -234,6 +237,8 @@ static void parser_delete(struct codec_stream *stream)
     if (opening == stream)
         opening = 0;
     parser_destroy(stream);
+    if (stream->pcm)
+        sm1_pcm_release();
     unlink(stream);
     rv_free(codec_self, stream);
 }
@@ -443,16 +448,11 @@ enum codec_open_result stream_start(struct codec_stream *stream, const struct co
     void *state = 0;
     stream->short_read = 0;
     enum codec_open_result result = codec->framer.open(stream, &f, &state);
-    if (result != CODEC_OPEN_STARTED && result != CODEC_OPEN_RETRY && stream->short_read) {
-        /* A short header read must not permanently mark a playable file refused. */
-        stream->cache_bytes = stream->short_read = 0;
-        f = (struct codec_format){0};
-        state = NULL;
-        result = codec->framer.open(stream, &f, &state);
-        if (result == CODEC_OPEN_REFUSED && stream->short_read)
-            result = CODEC_OPEN_APPLE;
-    }
     stream->buffered_retry = 0;
+    /* open_codec retries once on a fresh buffered handle. An incomplete
+     * header on either attempt cannot prove the track is unplayable. */
+    if (result != CODEC_OPEN_STARTED && stream->short_read)
+        return CODEC_OPEN_RETRY;
     if (result != CODEC_OPEN_STARTED)
         return result;
     int stages = rate_stages(f.rate);
@@ -478,6 +478,14 @@ enum codec_open_result stream_start(struct codec_stream *stream, const struct co
     stream->framer = FRAMER_OPEN;
     link(stream);
     return CODEC_OPEN_STARTED;
+}
+
+int stream_prepare(struct codec_stream *stream)
+{
+    if (!decoder_plays_pcm(stream->codec, &stream->format))
+        return 1;
+    stream->pcm = sm1_pcm_hold() != 0;
+    return stream->pcm;
 }
 
 void stream_opening(struct codec_stream *stream)

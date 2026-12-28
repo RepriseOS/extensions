@@ -1,11 +1,15 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* void gl_soft_loop(tile, varyings, coverage)
+/* void gl_soft_loop(tile, varyings, coverage, down)
  *
  * Takes the arguments of gl_nearest_loop in gl_texture_loops.S. Each pixel is
- * the average of two texels on a diagonal. They lie half a texel apart, or half
- * a pixel apart across where the picture is squeezed more than that, up to 16
- * texels. Pictures that are not 128 texels wide go to gl_nearest_loop. */
+ * the average of two texels on a diagonal. Across they lie half a texel apart, or half
+ * a pixel where the picture is squeezed more than that, up to 16 texels. Where a pixel
+ * is two texels wide or more, it is the average of two such pairs side by side, and all
+ * four texels lie a quarter pixel apart: thin lines keep their weight. The upper one
+ * lies a quarter texel above the pixel and the lower one `down` below it, in 1/512
+ * texel up to half a texel. At rest a cover has its pixels on the border of two rows of
+ * texels and shows the upper one. Pictures that are not 128 texels wide go to gl_nearest_loop. */
 
 #include "osos-2.0.5.h"
 
@@ -33,16 +37,21 @@ bytes   .req lr         /* the coverage bytes */
         .equ    ROWS, 0
         .equ    STRIDE, 4
         .equ    SHIFT, 8
-        .equ    DOWN, 12                /* half a texel down */
+        .equ    DOWN, 12                /* `down` in units of t */
         .equ    LAST_S, 16
         .equ    LAST_T, 20
         .equ    SAVED, 24
         .equ    S_STEP, 36
         .equ    WIDE_DOWN, 40
-        .equ    FRAME, 44
+        .equ    MIDDLE, 44              /* from t to the middle of both texels */
+        .equ    PAIRS, 48               /* from the first pair to the second, or 0 */
+        .equ    FIRST, 52               /* the average of the first pair */
+        .equ    FRAME, 60
 
         .equ    HALF_TEXEL, 0x100
         .equ    WIDEST, 0x2000
+        .equ    TWO_PAIRS, 0x200        /* half a pixel from here on */
+        .equ    ALL_FOUR, 0x300         /* from the first to the last of four texels */
 
         /* a: the pixel at position. */
         .macro  sample position
@@ -61,8 +70,25 @@ bytes   .req lr         /* the coverage bytes */
         add     a, a, u, lsr #1
         .endm
 
-        /* apart and a from the values of s at both edges, in a and other.
-         * other: the step of s, u: the corners seen so far. */
+        /* a: the average of a and `with`. This one rounds up, as sample rounds down. */
+        .macro  average with
+        eor     u, a, \with
+        and     u, u, HALVES
+        orr     a, a, \with
+        sub     a, a, u, lsr #1
+        .endm
+
+        /* u: half of the way between both pairs, from the step of s in other. */
+        .macro  quarter
+        movs    u, other, asr #1
+        rsbmi   u, u, #0
+        cmp     u, #WIDEST
+        movhi   u, #WIDEST
+        mov     u, u, lsr #1
+        .endm
+
+        /* apart, from the first to the last texel, and a from the values of s at both
+         * edges, in a and other. other: the step of s, u: the corners seen so far. */
         .macro  across
         sub     other, other, a
         movs    other, other, asr #3
@@ -72,8 +98,13 @@ bytes   .req lr         /* the coverage bytes */
         movlo   apart, #HALF_TEXEL
         cmp     apart, #WIDEST
         movhi   apart, #WIDEST
+        cmp     apart, #TWO_PAIRS
+        addhs   apart, apart, apart, lsr #1
         sub     a, a, apart, lsr #1
+        /* The last sample is seven steps from the first. The next tile's
+         * first sample can be outside even when this row needs no clamp. */
         add     to, a, other, lsl #3
+        sub     to, to, other
         orr     u, a, to
         add     to, to, apart
         orr     u, u, to
@@ -85,11 +116,13 @@ bytes   .req lr         /* the coverage bytes */
         .type   gl_soft_loop, %function
 gl_soft_loop:
         ldr     r12, [r0, #GLTile_texture]
-        ldr     r3, [r12, #4]
-        cmp     r3, #7
+        ldr     r12, [r12, #4]
+        cmp     r12, #7
         bne     gl_nearest_loop
         push    {r4-r11, lr}
         sub     sp, sp, #FRAME
+        ldr     r12, [r0, #GLTile_texture]
+        mov     r7, r3
         ldr     texels, [r12]
         ldr     r4, [r12, #8]
         ldr     tile, [r0]
@@ -100,14 +133,20 @@ gl_soft_loop:
         mov     r2, #8
         rsb     r4, r4, #32
         sub     r6, r4, #17
-        mov     r7, #1
+        mov     r8, #1
+        mov     r8, r8, lsl r6          /* half a texel */
         mov     r7, r7, lsl r6
+        mov     r7, r7, lsr #8
+        sub     r8, r7, r8
+        mov     r8, r8, asr #1
+        str     r8, [sp, #MIDDLE]
         rsb     r8, r7, #0x10000
         sub     r8, r8, #1
         stmia   sp, {r2, r3, r4, r7}
         str     r8, [sp, #LAST_T]
         mov     COLUMNS, #0xfe
-        ldr     HALVES, =0xf7de
+        mov     HALVES, #0xf700
+        orr     HALVES, HALVES, #0xde
 
         ldmia   bytes, {r8, r9}
         and     r8, r8, r9
@@ -125,22 +164,28 @@ row:    ldrb    to, [bytes], #1
 
         ldr     place, [edges, #16]
         ldr     step, [edges, #24]
-        ldr     to, [sp, #DOWN]
+        ldr     to, [sp, #MIDDLE]
         sub     step, step, place
         mov     step, step, asr #3
+        add     place, place, to
+        ldr     to, [sp, #DOWN]
         sub     place, place, to, lsr #1
         orr     u, u, place
         add     to, to, place
         orr     u, u, to
         add     to, to, step, lsl #3
+        sub     to, to, step
         orr     u, u, to
         add     to, place, step, lsl #3
+        sub     to, to, step
         orr     u, u, to
         ldr     to, [sp, #DOWN]
         cmp     u, #0x10000
         bhs     edge_row
 
-        /* Both places stay inside the picture, so t and s step together. */
+        /* All places stay inside the picture, so t and s step together. */
+        cmp     apart, #ALL_FOUR
+        bhs     wide_row
         add     apart, apart, to, lsl #16
         add     place, a, place, lsl #16
         add     step, other, step, lsl #16
@@ -181,7 +226,30 @@ part_row:
         .endr
         b       next_row
 
-        /* Keeps both texels of a pixel inside the picture. */
+wide_row:
+        quarter
+        add     apart, u, to, lsl #16
+        mov     to, u, lsl #1
+        add     place, a, place, lsl #16
+        add     step, other, step, lsl #16
+        str     edges, [sp, #SAVED]
+first   .req r12
+        .irp    n, 0, 1, 2, 3, 4, 5, 6, 7
+        tst     shift, #0x100 << \n
+        beq     1f
+        sample  place
+        mov     first, a
+        add     place, place, to
+        sample  place
+        average first
+        sub     place, place, to
+        strh    a, [tile, #2 * \n]
+1:      add     place, place, step
+        .endr
+        ldr     edges, [sp, #SAVED]
+        b       next_row
+
+        /* Keeps all texels of a pixel inside the picture. */
 t       .req r0
 t_step  .req r2
 s       .req r11
@@ -191,6 +259,13 @@ edge_row:
         rsb     u, apart, #0x10000
         sub     u, u, #1
         str     u, [sp, #LAST_S]
+        mov     u, #0
+        cmp     apart, #ALL_FOUR
+        blo     1f
+        quarter
+        mov     apart, u
+        mov     u, u, lsl #1
+1:      str     u, [sp, #PAIRS]
         add     apart, apart, to, lsl #16
         mov     to, tile
         add     u, sp, #SAVED
@@ -210,7 +285,15 @@ edge_row:
         movhi   held, u
         orr     held, a, held, lsl #16
         sample  held
-        strh    a, [to, #2 * \n]
+        ldr     other, [sp, #PAIRS]
+        cmp     other, #0
+        beq     2f
+        add     held, held, other
+        str     a, [sp, #FIRST]
+        sample  held
+        ldr     other, [sp, #FIRST]
+        average other
+2:      strh    a, [to, #2 * \n]
 1:      add     s, s, s_step
         add     t, t, t_step
         .endr
@@ -231,6 +314,7 @@ wide    .req lr         /* from t at the left edge to t at the right */
         sub     to, to, #8
         orr     u, u, to
         add     to, \value, apart, lsr #17
+        add     to, to, #1      /* an odd distance rounds up */
         orr     u, u, to
         .endm
 
@@ -242,6 +326,8 @@ whole_tile:
         ldr     a, [edges]
         ldr     other, [edges, #8]
         across
+        cmp     apart, #ALL_FOUR
+        bhs     row
         ldr     to, [sp, #DOWN]
         add     apart, apart, to, lsl #16
         str     tile, [sp, #SAVED]
@@ -250,6 +336,9 @@ whole_tile:
         str     other, [sp, #S_STEP]
         add     r12, edges, #16
         ldmia   r12, {r0, r2, r11, lr}  /* t and its step down, left and right */
+        ldr     r12, [sp, #MIDDLE]
+        add     r0, r0, r12
+        add     r11, r11, r12
         corner  r0
         corner  r11
         rsb     other, r2, r2, lsl #3

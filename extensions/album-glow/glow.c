@@ -1,20 +1,17 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* The colours of the glow, and the glow itself. The colour of a part of a cover is that
- * of the strongest group of neighbouring hues in it. The average of a whole cover is
- * often a brown that is nowhere on it.
+/* The colours of the glow, and the glow itself.
  *
  * Based on RevisionOS Ambient Art by 0xAu (github.com/aurelian-th/ipod-things). */
 
 #include "glow.h"
 
+#include "../shared/cover_color.h"
+
 #define FAST __attribute__((optimize("O2"))) /* runs in each frame */
 
 enum {
     GRID_BITS = 4,    /* 16 samples along each side of a cover */
-    HUES = 24,        /* groups of 15 degrees */
-    COLORFUL = 24,    /* the least difference of the channels that has a hue */
-    ENOUGH = 2500,    /* the least weight of a hue, of 256 samples */
     ZONE_BITS = 3,    /* 8 samples along each side of a zone */
     ZONE_FULL = 6000, /* the weight at which a zone has only its own colour */
     DARK_PEAK = 168,  /* the strongest channel on a dark background */
@@ -24,103 +21,12 @@ enum {
     TINT_MOST = 210,
 };
 
-static int luma(int red, int green, int blue)
-{
-    return (54 * red + 183 * green + 19 * blue) >> 8;
-}
-
-static void unpack(uint16_t pixel, int rgb[3])
-{
-    int red = pixel >> 11, green = pixel >> 5 & 63, blue = pixel & 31;
-    rgb[0] = red << 3 | red >> 2;
-    rgb[1] = green << 2 | green >> 4;
-    rgb[2] = blue << 3 | blue >> 2;
-}
-
-static int largest(const int rgb[3])
-{
-    int most = rgb[0] > rgb[1] ? rgb[0] : rgb[1];
-    return most > rgb[2] ? most : rgb[2];
-}
-
-static int smallest(const int rgb[3])
-{
-    int least = rgb[0] < rgb[1] ? rgb[0] : rgb[1];
-    return least < rgb[2] ? least : rgb[2];
-}
-
-/* 0 to HUES - 1; `range` is the difference of the largest and smallest channel. */
-static int hue_group(const int rgb[3], int range)
-{
-    int most = largest(rgb), sixth = HUES / 6, at;
-    if (most == rgb[0])
-        at = (rgb[1] - rgb[2]) * sixth / range;
-    else if (most == rgb[1])
-        at = 2 * sixth + (rgb[2] - rgb[0]) * sixth / range;
-    else
-        at = 4 * sixth + (rgb[0] - rgb[1]) * sixth / range;
-    return at < 0 ? at + HUES : at;
-}
-
-/* The main colour of a part of a cover. Returns the weight of its hues, or 0 for a
- * grey. `bright` is the average brightness. */
-static uint32_t pick(const uint16_t *cover, int width, int height, int stride, int bits,
-                     uint8_t rgb[3], int *bright)
-{
-    struct {
-        uint32_t weight, sum[3];
-    } hues[HUES] = {0};
-
-    int grey = 0;
-    for (int i = 0; i < 1 << 2 * bits; i++) {
-        int x = (2 * (i & ((1 << bits) - 1)) + 1) * width >> (bits + 1);
-        int y = (2 * (i >> bits) + 1) * height >> (bits + 1);
-        int color[3];
-        unpack(cover[y * stride + x], color);
-        grey += luma(color[0], color[1], color[2]);
-        int range = largest(color) - smallest(color);
-        if (range < COLORFUL)
-            continue;
-        uint32_t weight = (uint32_t)(range * range) >> 6;
-        int hue = hue_group(color, range);
-        hues[hue].weight += weight;
-        for (int c = 0; c < 3; c++)
-            hues[hue].sum[c] += weight * (uint32_t)color[c];
-    }
-    *bright = grey >> 2 * bits;
-    uint32_t best = 0;
-    int middle = 0;
-    for (int i = 0; i < HUES; i++) {
-        uint32_t weight = hues[(i + HUES - 1) % HUES].weight + 2 * hues[i].weight +
-                          hues[(i + 1) % HUES].weight;
-        if (weight > best) {
-            best = weight;
-            middle = i;
-        }
-    }
-    best <<= 8 - 2 * bits;
-    if (best < ENOUGH) {
-        rgb[0] = rgb[1] = rgb[2] = (uint8_t)*bright;
-        return 0;
-    }
-    uint32_t weight = 0, sum[3] = {0};
-    for (int i = HUES - 1; i <= HUES + 1; i++) {
-        int hue = (middle + i) % HUES;
-        weight += hues[hue].weight;
-        for (int c = 0; c < 3; c++)
-            sum[c] += hues[hue].sum[c];
-    }
-    for (int c = 0; c < 3; c++)
-        rgb[c] = (uint8_t)(sum[c] / weight);
-    return best;
-}
-
 /* A pale colour gets more of its hue. The strongest channel stays. */
 static void enrich(uint8_t rgb[3])
 {
     int color[3] = {rgb[0], rgb[1], rgb[2]};
-    int most = largest(color), range = most - smallest(color);
-    if (range < COLORFUL / 2 || 2 * range >= most)
+    int most = color_largest(color), range = most - color_smallest(color);
+    if (range < COVER_COLORFUL / 2 || 2 * range >= most)
         return;
     int wanted = 4 * range < most ? 2 * range : most / 2;
     for (int c = 0; c < 3; c++)
@@ -133,10 +39,10 @@ static void enrich(uint8_t rgb[3])
 static void set_apart(uint8_t rgb[3], int edge)
 {
     int color[3] = {rgb[0], rgb[1], rgb[2]};
-    int most = largest(color), bright = luma(color[0], color[1], color[2]);
+    int most = color_largest(color), bright = color_luma(color[0], color[1], color[2]);
     if (edge * 8 < bright * 5)
         return;
-    int part = most ? (most - smallest(color)) * 256 / most : 0;
+    int part = most ? (most - color_smallest(color)) * 256 / most : 0;
     part = part < 128 ? 128 : part > 192 ? 192 : part;
     part = bright ? part * edge / bright : 256;
     part = part < 108 ? 108 : part > 256 ? 256 : part;
@@ -150,7 +56,7 @@ void glow_pick(const uint16_t *cover, int width, int height, int stride,
 {
     uint8_t peak[3];
     int bright;
-    pick(cover, width, height, stride, GRID_BITS, colors->main, &bright);
+    cover_color_pick(cover, width, height, stride, GRID_BITS, colors->main, &bright);
     glow_peak(colors->main, peak);
     for (int edge = 0; edge < GLOW_EDGES; edge++)
         for (int i = 0; i < GLOW_ZONES; i++) {
@@ -166,8 +72,8 @@ void glow_pick(const uint16_t *cover, int width, int height, int stride,
                 w = width / GLOW_ZONES;
             }
             uint8_t rgb[3], *to = colors->edge[edge][i];
-            uint32_t own =
-                pick(cover + y * stride + x, w, h, stride, ZONE_BITS, rgb, &bright);
+            uint32_t own = cover_color_pick(cover + y * stride + x, w, h, stride,
+                                            ZONE_BITS, rgb, &bright);
             own = own > ZONE_FULL ? 256 : own * 256 / ZONE_FULL;
             enrich(rgb);
             glow_peak(rgb, to);
@@ -180,8 +86,8 @@ void glow_pick(const uint16_t *cover, int width, int height, int stride,
 int glow_is_dark(uint16_t background)
 {
     int rgb[3];
-    unpack(background, rgb);
-    return luma(rgb[0], rgb[1], rgb[2]) < 128;
+    color_unpack(background, rgb);
+    return color_luma(rgb[0], rgb[1], rgb[2]) < 128;
 }
 
 /* A colour keeps its hue at any brightness. A grey keeps its brightness too, so that
@@ -189,13 +95,13 @@ int glow_is_dark(uint16_t background)
 void glow_peak(const uint8_t rgb[3], uint8_t peak[3])
 {
     int color[3] = {rgb[0], rgb[1], rgb[2]};
-    int most = largest(color), range = most - smallest(color);
-    int wanted = range < COLORFUL / 2 ? 44 + most * 3 / 16 : DARK_PEAK;
+    int most = color_largest(color), range = most - color_smallest(color);
+    int wanted = range < COVER_COLORFUL / 2 ? 44 + most * 3 / 16 : DARK_PEAK;
     if (!most)
         color[0] = color[1] = color[2] = most = 1;
     for (int c = 0; c < 3; c++)
         color[c] = color[c] * wanted / most;
-    int bright = luma(color[0], color[1], color[2]);
+    int bright = color_luma(color[0], color[1], color[2]);
     for (int c = 0; c < 3; c++) {
         if (bright > DARK_LUMA)
             color[c] = color[c] * DARK_LUMA / bright;
@@ -208,15 +114,15 @@ void glow_peak(const uint8_t rgb[3], uint8_t peak[3])
 void glow_tint(const uint8_t rgb[3], uint16_t background, int part, uint8_t tint[3])
 {
     int color[3] = {rgb[0], rgb[1], rgb[2]}, behind[3];
-    unpack(background & ~(1 << 5), behind);
+    color_unpack(background & ~(1 << 5), behind);
     behind[1] = behind[1] >> 3 << 3 | behind[1] >> 5;
-    int most = largest(color);
+    int most = color_largest(color);
     int wanted = most < TINT_LEAST ? TINT_LEAST : most > TINT_MOST ? TINT_MOST : most;
     if (!most)
         color[0] = color[1] = color[2] = most = 1;
     for (int c = 0; c < 3; c++)
         color[c] = color[c] * wanted / most;
-    int grey = luma(color[0], color[1], color[2]);
+    int grey = color_luma(color[0], color[1], color[2]);
     for (int c = 0; c < 3; c++) {
         int soft = (color[c] * 3 + grey) / 4;
         int value = (behind[c] * (256 - part) + soft * part + 128) >> 8;
@@ -268,6 +174,12 @@ static int row_y(int row)
     return row * GLOW_STEP + 1;
 }
 
+/* 0 to 256 from `start` to `end`. */
+static int between(int at, int start, int end)
+{
+    return at <= start ? 0 : at >= end ? 256 : (at - start) * 256 / (end - start);
+}
+
 void glow_make_shape(struct glow_shape *shape, const struct glow_light *light)
 {
     for (int i = 0; i < GLOW_COLUMNS; i++) {
@@ -278,6 +190,7 @@ void glow_make_shape(struct glow_shape *shape, const struct glow_light *light)
     }
     for (int i = 0; i < GLOW_ROWS; i++) {
         int y = row_y(i);
+        shape->lower[i] = (uint16_t)between(y, light->top, light->bottom);
         shape->down[i] =
             (uint8_t)(y < light->top ? falloff(light->top - y, light->above)
                                      : falloff(y - light->bottom, light->below));
@@ -338,12 +251,6 @@ FAST static void mix_zones(int16_t to[3], const uint16_t parts[GLOW_ZONES],
         to[c] = (int16_t)limit(sum[c] >> 8, behind[c]);
 }
 
-/* 0 to 256 from `start` to `end`. */
-static int between(int at, int start, int end)
-{
-    return at <= start ? 0 : at >= end ? 256 : (at - start) * 256 / (end - start);
-}
-
 /* A square has light if one of the points around it has. */
 static void set_range(struct glow_map *map, int from, int to, int top, int bottom)
 {
@@ -382,7 +289,22 @@ FAST void glow_make_map(struct glow_map *map, const struct glow_light *light,
     for (int j = 0; j < GLOW_ROWS; j++) {
         uint32_t *to = map->points[j];
         int32_t down = shape->down[j];
-        int y = row_y(j), lower = between(y, light->top, light->bottom);
+        int y = row_y(j), lower = shape->lower[j];
+        /* In Cover Flow only the upper and lower edges contribute. Outside
+         * the cover, an entire row uses one of those edges unmixed. */
+        if (!light->rows && (lower == 0 || lower == 256)) {
+            const int16_t (*edge)[3] = lower ? under : above;
+            for (int i = 0; i < GLOW_COLUMNS; i++) {
+                int32_t strength = shape->across[i] * down >> 8;
+                int32_t rest = 256 - strength;
+                to[i] = strength
+                            ? point((behind[0] * rest >> 8) + edge[i][0] * strength,
+                                    (behind[1] * rest >> 8) + edge[i][1] * strength,
+                                    (behind[2] * rest >> 8) + edge[i][2] * strength)
+                            : plain;
+            }
+            continue;
+        }
         int off = y < light->top ? light->top - y : y - light->bottom;
         int16_t left[3], right[3];
         off = off < 0 ? 0 : off * off;
@@ -479,8 +401,9 @@ static inline uint32_t half_turn(uint32_t value)
 
 /* Two rows, `part` of four from the upper points to the lower ones. `half` is half of
  * what the first sum gets. */
-FAST static void paint_rows(word *to, const uint32_t *upper, const uint32_t *end,
-                            uint32_t part, uint32_t half)
+FAST static inline __attribute__((always_inline)) void
+paint_rows(word *to, const uint32_t *upper, const uint32_t *end, uint32_t part,
+           uint32_t half)
 {
     enum { CHANNELS = 0x07e0f81f };
 
@@ -546,4 +469,33 @@ void glow_paint(uint16_t *picture, const struct glow_map *map)
                    points + map->from, points + map->to, (uint32_t)y % GLOW_STEP / 2,
                    y & 2 ? EACH(3, 11) : EACH(1, 9));
     }
+}
+
+void glow_fill_squares(uint16_t *picture, uint32_t two, int column, int row, int count)
+{
+    word *to = (word *)(picture + (row * GLOW_WIDTH + column) * GLOW_STEP);
+    for (int y = 0; y < GLOW_STEP; y++, to += (GLOW_WIDTH - count * GLOW_STEP) / 2)
+        for (int i = 0; i < count; i++, to += 4)
+            to[0] = two, to[1] = two, to[2] = two, to[3] = two;
+}
+
+FAST void glow_paint_squares(uint16_t *picture, const struct glow_map *map,
+                             uint16_t background, int column, int row, int count)
+{
+    const uint32_t plain = background * 0x10001u;
+    int end = column + count, from = map->from > column ? map->from : column,
+        to = map->to < end ? map->to : end;
+    if (from >= to || row < map->top || row >= map->bottom) {
+        glow_fill_squares(picture, plain, column, row, count);
+        return;
+    }
+    if (column < from)
+        glow_fill_squares(picture, plain, column, row, from - column);
+    if (to < end)
+        glow_fill_squares(picture, plain, to, row, end - to);
+    const uint32_t *points = map->points[row];
+    uint16_t *at = picture + (row * GLOW_WIDTH + from) * GLOW_STEP;
+    for (uint32_t part = 0; part < 4; part++, at += 2 * GLOW_WIDTH)
+        paint_rows((word *)at, points + from, points + to, part,
+                   part & 1 ? EACH(3, 11) : EACH(1, 9));
 }

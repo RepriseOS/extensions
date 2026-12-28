@@ -24,6 +24,7 @@ unsigned int eq_custom_response(int16_t *hundredths, unsigned int points);
 /* Hook handlers: load and reset on the task that changed the setting or
  * prepared a track, process on the PCM output pump task. */
 void eq_load(struct ThreeBandEQ *eq, const void *next_hook);
+void eq_output_frames(uint32_t frames);
 void eq_reset(struct ThreeBandEQ *eq, const void *next_hook);
 void eq_process(struct ThreeBandEQ *eq, int16_t *samples, uint32_t frames,
                 int16_t **output, const void *next_hook, uint32_t *output_frames);

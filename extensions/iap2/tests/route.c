@@ -431,6 +431,39 @@ static void recovery(void)
     printf("ok   iAP2 that worked reconnects as iAP2\n");
 }
 
+/* The cable comes out during a reconnect: the plug is forgotten once the
+ * reconnect's window is over. */
+static void reconnect_unplugged(void)
+{
+    struct route_state r;
+    route_init(&r);
+    route_active(&r, 1000000, 0);
+    route_reconnecting(&r, 2000000, 1);
+    route_inactive(&r, 2100000);
+    route_idle(&r, 2000000 + ROUTE_RECONNECT_US - 1, 0);
+    assert(r.reconnecting && r.inactive_us);
+    route_idle(&r, 2000000 + ROUTE_RECONNECT_US, 0);
+    assert(!r.reconnecting && !r.inactive_us);
+    printf("ok   a reconnect that leads nowhere ends\n");
+}
+
+static void no_memory(void)
+{
+    struct route_state r;
+    route_init(&r);
+    route_active(&r, 1000000, 0);
+    route_no_memory(&r);
+    run(&r, 0, 200, &down, 0);
+    assert(route_detect(&r) == 0 && route_link_packet(&r) == 0);
+    assert(run(&r, 200, 1000, &down, 2) == 0);
+    assert(r.route == ROUTE_IAP1 && r.stall == WHY_NO_MEMORY);
+    /* The next plug tries again. */
+    route_inactive(&r, 5000000);
+    route_active(&r, 5000000 + ROUTE_SAME_PLUG_US + 1, 2);
+    assert(route_detect(&r) == (ACT_CLAIM_TX | ACT_ANSWER) && r.stall == WHY_NONE);
+    printf("ok   a plug without memory gets iAP1\n");
+}
+
 int main(void)
 {
     iap2_car();
@@ -455,6 +488,8 @@ int main(void)
     repeated_detects();
     blocked_send();
     recovery();
+    reconnect_unplugged();
+    no_memory();
     printf("iAP2 route tests passed\n");
     return 0;
 }

@@ -19,9 +19,10 @@
 #define PALETTED_BYTES (HEADER + 4 + 2 * 4 + 4 * 2) /* 2 colours, 4 by 2 at 8 bits */
 #define RGB_BYTES (HEADER + 2 * 3)   /* 1 by 3 RGB565, stride 2: padded in the bank */
 #define ARGB_BYTES (HEADER + 16 * 2) /* 4 by 2 BGRA, stride 16 */
-#define WIDE_BYTES (HEADER + 4 + 4 * 4 + 4 * 2) /* 4 colours, 4 by 2 at 8 bits */
-#define CELL_BYTES (HEADER + 24 * 6)            /* 6 by 6 BGRA, stride 24 */
-#define HUE_BYTES (HEADER + 8)                  /* 2 by 1 BGRA, stride 8 */
+#define WIDE_BYTES (HEADER + 4 + 4 * 4 + 4 * 2)     /* 4 colours, 4 by 2 at 8 bits */
+#define CELL_BYTES (HEADER + 24 * 6)                /* 6 by 6 BGRA, stride 24 */
+#define HUE_BYTES (HEADER + 8)                      /* 2 by 1 BGRA, stride 8 */
+#define TILE_BYTES (HEADER + 4 + 2 * 4 + 156 * 121) /* 2 colours, 78 by 121 at 16 */
 #define ALIGNED(n) (((n) + 3) & ~3u)
 #define PAD(n) (ALIGNED(n) - (n))
 
@@ -35,7 +36,8 @@ enum {
     AT_CELL = AT_WIDE + ALIGNED(WIDE_BYTES),
     AT_HUE = AT_CELL + ALIGNED(CELL_BYTES),
     AT_MARK = AT_HUE + ALIGNED(HUE_BYTES),
-    BANK_END = AT_MARK + PALETTED_BYTES,
+    AT_TILE = AT_MARK + ALIGNED(PALETTED_BYTES),
+    BANK_END = AT_TILE + TILE_BYTES,
 };
 
 enum {
@@ -47,7 +49,8 @@ enum {
     WIDE = 5,
     CELL = 6,
     HUE = 7,
-    MARK = 8
+    MARK = 8,
+    ICON_TILE = 9
 };
 
 static uint8_t host_bank[BANK_END];
@@ -55,8 +58,8 @@ static uint8_t stock_bank[sizeof host_bank];
 
 uint8_t Palette_White[4] = {255, 255, 255, 255};
 
-/* The main module's sources, then the switch module's; switch.c defines
- * `self` and `main_module`. */
+/* The modules' sources in one program. switch.c defines `self` and `main_module`. */
+#include "../bmap.c"
 #include "../catalog.c"
 #include "../crc.c"
 
@@ -80,14 +83,22 @@ uint8_t Palette_White[4] = {255, 255, 255, 255};
 #include "../cover_background.c"
 #include "../cover_corners.c"
 #include "../flat_cover.c"
+#include "../cover_lines.c"
+#include "../font_place.c"
 #include "../font_source.c"
 #include "../assets.c"
 #include "../latch.c"
 #include "../look.c"
+#include "../page.c"
+#include "../font_change.c"
 #include "../lz.c"
 #include "../render.c"
 #include "../selection_bar.c"
 #include "../style.c"
+#include "../stock_color.c"
+#include "../color_mix.c"
+#include "../colors.c"
+#include "../theme_file.c"
 #include "../theme.c"
 #include "../theme_picker.c"
 #include "../tint.c"
@@ -98,6 +109,25 @@ uint8_t Palette_White[4] = {255, 255, 255, 255};
 #include "../stock.c"
 #include "../switch.c"
 
+/* The themed module's table beside the switch module's. */
+struct themed_descriptor {
+    uint32_t size;
+    const struct themed_service *themed_table;
+};
+
+#define rv_descriptor themed_descriptor
+#define service themed_table
+#define module themed_entry_table
+#define rv_module_entry themed_entry
+#include "../themed_module.c"
+#undef rv_descriptor
+#undef service
+#undef module
+#undef rv_module_entry
+static uint16_t host_drive[256]; /* the drive's ATA IDENTIFY data */
+#define ATA_Identify host_drive
+#include "../parts.c"
+
 /* Apple's fonts are not in host memory: a font switch only notes its id. */
 static const char *font_drawn = "", *font_wanted = "";
 static int font_settled = 1, font_memory = 1, font_refused, font_closed, font_switches;
@@ -107,9 +137,25 @@ int fonts_drawn(const char *id)
     return !font_refused && !strcmp(id, font_drawn);
 }
 
+static int font_by_setting; /* the source follows the Font setting */
+static int font_loads, font_choices;
+
 const char *fonts_wanted(void)
 {
+    extern int32_t rv_setting_get_int(rv_extension_handle, uint16_t);
+    if (font_by_setting)
+        return rv_setting_get_int(NULL, KEY_FONT) ? "@chosen" : "";
     return font_wanted;
+}
+
+#define FONT_SOURCE(id) "@" #id,
+const char *const font_bundled[FONT_BUNDLED] = {RVT_FONT_FAMILIES(FONT_SOURCE)};
+
+static int font_module_fails;
+
+int fonts_ready(const char *id)
+{
+    return !id[0] || !font_module_fails;
 }
 
 int fonts_streamed(void)
@@ -122,6 +168,21 @@ int fonts_settled(void)
     return font_settled;
 }
 
+/* The choice of a font is tested in tests/font_folder.c. */
+void font_folder_restart(void)
+{
+}
+
+void font_own_load(void)
+{
+    font_loads++;
+}
+
+void fonts_chosen(void)
+{
+    font_choices++;
+}
+
 int fonts_reopen(const char *id)
 {
     font_switches++;
@@ -130,6 +191,29 @@ int fonts_reopen(const char *id)
         font_refused = 0;
     }
     return font_memory;
+}
+
+/* A change in steps: `font_steps` of them, then the switch above. */
+static int font_steps = 3, font_step_at;
+static const char *font_begun;
+
+void fonts_begin(const char *id)
+{
+    font_begun = id;
+    font_step_at = 0;
+}
+
+int fonts_step(void)
+{
+    assert(font_settled);
+    if (++font_step_at < font_steps)
+        return FONTS_MORE;
+    return fonts_reopen(font_begun) ? FONTS_DONE : FONTS_FAILED;
+}
+
+uint32_t fonts_percent(void)
+{
+    return 100 * (uint32_t)font_step_at / (uint32_t)font_steps;
 }
 
 void FontCache_CloseAll(void)
@@ -164,7 +248,10 @@ static uint8_t host_zones[TimeZone_Count * TimeZone_bytes];
 #define TimeZones host_zones
 static uint8_t host_preferences[PreferencesFile_time_zone_id + 4];
 static uint8_t host_browser[MediaBrowser_preferences + sizeof(void *)];
-static uint8_t host_app[App_browser + sizeof(void *)];
+static uint8_t host_app[App_disk_mode_state + 1 > App_browser + sizeof(void *)
+                            ? App_disk_mode_state + 1
+                            : App_browser + sizeof(void *)] = {[App_disk_mode_state] =
+                                                                   DiskModeState_Idle};
 void *App = host_app;
 #include "../../shared/sun.c"
 #include "../../shared/schedule.c"
@@ -260,8 +347,13 @@ static uint8_t host_power[PowerController_backlight_timer + EventTimer_deadline_
 void *PowerController_Instance = host_power;
 static uint32_t idle_ms;
 
+static int slice_clock; /* each look at the clock is a slice later */
+
 uint32_t Clock_GetMicroseconds(void)
 {
+    static uint32_t slices;
+    if (slice_clock)
+        return slices += SLICE_US + 1;
     return idle_ms * 1000;
 }
 
@@ -370,43 +462,12 @@ void GraphicsContext_CopyRect(void *to, void *from, const int32_t *source,
 #include "../list_rows.c"
 
 /* Tested in tests/playback_bar.c. */
-void playback_bar_set(int value)
+void playback_bar_shape(int radius)
 {
-    (void)value;
-}
-
-void playback_bar_follow(void)
-{
+    (void)radius;
 }
 
 /* The drawing is tested in tests/glass.c. */
-#include "../glass_views.h"
-static uint8_t glass_section[RVT_GLASS_BYTES];
-static int glass_given;
-
-void glass_set(const uint8_t *section)
-{
-    glass_given = section != NULL;
-    if (section)
-        memcpy(glass_section, section, sizeof glass_section);
-}
-
-void glass_follow(void)
-{
-}
-
-const uint8_t *glass_pane(unsigned element)
-{
-    (void)element;
-    return NULL;
-}
-
-int glass_holds(const void *view)
-{
-    (void)view;
-    return 0;
-}
-
 uint32_t glass_selection_color(const struct glass_selection *s, int x, int y)
 {
     (void)s;
@@ -416,7 +477,11 @@ uint32_t glass_selection_color(const struct glass_selection *s, int x, int y)
 }
 
 #include "../menu_layout.c"
+/* dark_mode.c has a `choice` too. */
+#define choice covers_choice
 #include "../menu_covers.c"
+#undef choice
+#include "../choices.c"
 
 /* The file under test: an rv_file is a cursor into a byte buffer. */
 struct rv_file {
@@ -557,6 +622,14 @@ static void read_deliver(int result)
     read_waiting.done(read_waiting.arg, result, got);
 }
 
+/* The same for a look: one from the Themes folder wakes the disk first. */
+static void look_delivers(int result)
+{
+    if (waiting && !waiting->file)
+        read_deliver(RV_OK);
+    read_deliver(result);
+}
+
 int rv_file_seek(rv_extension_handle s, struct rv_file *f, uint32_t offset)
 {
     (void)s;
@@ -606,6 +679,15 @@ void rv_free(rv_extension_handle s, void *block)
     free(block);
 }
 
+static void (*during_next)(void); /* what the firmware does then */
+
+/* Firmware Fixes is not there. */
+const void *rv_extension_service(const char *id)
+{
+    (void)id;
+    return NULL;
+}
+
 /* rv_hook_next records what a handler passed on and returns `next_result`. */
 static uint32_t passed[7], next_result = 0x600d;
 
@@ -615,6 +697,8 @@ uint32_t rv_hook_next(const void *next, uint32_t a, uint32_t b, uint32_t c, uint
     (void)next;
     passed[0] = a, passed[1] = b, passed[2] = c, passed[3] = d, passed[4] = e,
     passed[5] = f;
+    if (during_next)
+        during_next();
     return next_result;
 }
 
@@ -735,8 +819,18 @@ int rv_content_list(rv_extension_handle s, const char *name,
     return RV_OK;
 }
 
-/* The settings store: ints by key, and the theme id string. */
-static int32_t setting_ints[8];
+/* The settings store: ints by key, the theme id string, and the blobs. */
+static int32_t setting_ints[KEY_GLASS + 1];
+/* The change callback ignores writes made while look_busy. */
+static int writes_are_the_switchs;
+
+static struct {
+    uint16_t key;
+    uint32_t bytes;
+    uint8_t data[255];
+} blobs[16];
+
+static unsigned blob_count;
 static char theme_id_setting[RVT_ID_BYTES];
 
 int32_t rv_setting_get_int(rv_extension_handle s, uint16_t key)
@@ -748,6 +842,7 @@ int32_t rv_setting_get_int(rv_extension_handle s, uint16_t key)
 int rv_setting_set_int(rv_extension_handle s, uint16_t key, int32_t value)
 {
     (void)s;
+    assert(!writes_are_the_switchs || look_busy());
     setting_ints[key] = value;
     if (key == KEY_DARK)
         dark_mode_set(value);
@@ -758,7 +853,16 @@ uint32_t rv_setting_read(rv_extension_handle s, uint16_t key, void *out,
                          uint32_t capacity)
 {
     (void)s;
-    assert(key == KEY_THEME);
+    if (key != KEY_THEME) {
+        assert(key == KEY_FONT_FILES || key >= KEY_CHOICES);
+        for (unsigned i = 0; i < blob_count; i++)
+            if (blobs[i].key == key) {
+                uint32_t bytes = blobs[i].bytes < capacity ? blobs[i].bytes : capacity;
+                memcpy(out, blobs[i].data, bytes);
+                return bytes;
+            }
+        return 0;
+    }
     uint32_t n = (uint32_t)strlen(theme_id_setting);
     memcpy(out, theme_id_setting, n < capacity ? n : capacity);
     return n;
@@ -768,6 +872,20 @@ int rv_setting_write(rv_extension_handle s, uint16_t key, uint8_t type,
                      const void *data, uint32_t bytes)
 {
     (void)s;
+    if (key != KEY_THEME) {
+        unsigned i = 0;
+        assert(type == RV_SETTING_TYPE_BLOB && bytes <= 255 &&
+               (key == KEY_FONT_FILES || key >= KEY_CHOICES));
+        while (i < blob_count && blobs[i].key != key)
+            i++;
+        assert(i < sizeof blobs / sizeof *blobs);
+        if (i == blob_count)
+            blob_count++;
+        blobs[i].key = key;
+        blobs[i].bytes = bytes;
+        memcpy(blobs[i].data, data, bytes);
+        return RV_OK;
+    }
     assert(key == KEY_THEME && type == RV_SETTING_TYPE_STRING &&
            bytes < sizeof theme_id_setting);
     memset(theme_id_setting, 0, sizeof theme_id_setting);
@@ -778,22 +896,38 @@ int rv_setting_write(rv_extension_handle s, uint16_t key, uint8_t type,
 /* The switch module loads on request; the classic asset holds Classic's
  * colours in both appearances. */
 static int module_loaded, module_load_fails;
+static unsigned loaded, load_failures; /* a bit for each module */
+
+/* The drawing is tested in tests/glass.c. */
+static int host_glass_follow(int choice, const uint8_t *theme)
+{
+    (void)choice, (void)theme;
+    return 0;
+}
+
+static void host_rows_follow(int radius, int pictures, int playback,
+                             const uint8_t *glass)
+{
+    (void)playback;
+    rows_shape(radius, pictures, glass);
+}
 
 int rv_module_load(rv_extension_handle s, uint32_t module)
 {
     (void)s;
-    assert(module == SWITCH_MODULE);
-    if (module_load_fails)
+    if ((module == SWITCH_MODULE && module_load_fails) || load_failures & 1u << module)
         return RV_NO_MEMORY;
-    module_loaded = 1;
+    module_loaded |= module == SWITCH_MODULE;
+    loaded |= 1u << module;
     return RV_OK;
 }
 
 void rv_module_unload(rv_extension_handle s, uint32_t module)
 {
     (void)s;
-    assert(module == SWITCH_MODULE);
-    module_loaded = 0;
+    assert(module <= LAYOUT_MODULE);
+    module_loaded &= module != SWITCH_MODULE;
+    loaded &= ~(1u << module);
 }
 
 int rv_asset_open(rv_extension_handle s, const char *name, struct rv_file **file)
@@ -855,56 +989,162 @@ int rv_asset_set_provider(rv_extension_handle s, const struct rv_asset_provider 
     return RV_OK;
 }
 
-static const struct main_service host_service = {
+static void white_behind(uint8_t *rgba)
+{
+    memset(rgba, 255, 4);
+}
+
+struct main_service main_table = {
+    .cover_curve = {COVER_CURVE_ID, corners_drops, corners_blend, corners_quad},
     .state = &look_state,
-    .catalog_count = catalog_count,
-    .catalog_fingerprint = catalog_fingerprint,
-    .catalog_data = catalog_data,
-    .catalog_size = catalog_size,
-    .catalog_layout = catalog_layout,
-    .catalog_argb = catalog_argb,
-    .catalog_calendar_cell = catalog_calendar_cell,
-    .style_set = style_set,
+    .style_color = style_stock_color,
+    .background = white_behind,
+    .cover_view = flat_cover_view,
     .glass_set = glass_set,
-    .style_reset = style_reset,
-    .style_set_dark = style_set_dark,
-    .style_set_accent = style_set_accent,
-    .tint_refresh = tint_refresh,
-    .style_color = style_color,
-    .style_dark = style_dark,
-    .style_from_theme = style_from_theme,
-    .style_mono = style_mono,
-    .style_accent_art_active = style_accent_art_active,
-    .color_mix = color_mix,
-    .tint_each_pixel = tint_each_pixel,
-    .assets_reserve = assets_reserve,
-    .assets_commit = assets_commit,
-    .assets_drop = assets_drop,
+    .themed = themed_load,
+    .font_bundled = font_bundled,
 };
+
+/* The font files a change reads, one at a time. */
+static int holds_wait, holds, releases;
+static void (*hold_waiting)(void);
+
+static int host_hold(const char *id, int font, void (*ready)(void))
+{
+    (void)id;
+    assert(!hold_waiting && font == holds % FONT_COUNT);
+    holds++;
+    if (!holds_wait)
+        return 0;
+    hold_waiting = ready;
+    return 1;
+}
+
+static void hold_next(void)
+{
+    void (*ready)(void) = hold_waiting;
+    assert(ready);
+    hold_waiting = NULL;
+    ready();
+}
+
+static void host_release(void)
+{
+    hold_waiting = NULL;
+    releases++;
+}
 
 const void *rv_module_service(rv_extension_handle s, uint32_t module)
 {
+    static const struct corners_service host_corners = {
+        {COVER_CURVE_ID, corners_drops, corners_blend, corners_quad},
+        corners_follow,
+        cover_lines_smooth};
+    static const struct rows_service host_rows = {host_rows_follow, rows_restore};
+    static const struct glass_service host_glass = {host_glass_follow, NULL};
+    static const struct layout_service host_layout = {full_menus_follow};
+    static const struct fonts_service host_fonts = {.hold = host_hold,
+                                                    .release = host_release};
+    const void *const tables[] = {&main_table,   &service,   &themed_table,
+                                  &host_corners, &host_rows, &host_glass,
+                                  &host_layout,  &host_fonts};
     (void)s;
-    if (module == SWITCH_MODULE)
-        return module_loaded ? (const void *)&service : NULL;
-    assert(module == 0);
-    return &host_service;
+    assert(module < RV_COUNT(tables));
+    return !module || loaded & 1u << module ? tables[module] : NULL;
 }
 
-static int timers;
+static int timers, timers_fail;
+
+static struct timer_slot {
+    void (*callback)(void *arg);
+    uint32_t ms;
+    int repeat;
+} timer_slots[24];
 
 struct rv_timer *rv_timer_start(rv_extension_handle s, uint32_t ms, int repeat,
                                 void (*callback)(void *arg), void *arg)
 {
-    (void)s, (void)ms, (void)repeat, (void)callback, (void)arg;
+    (void)s, (void)arg;
+    if (timers_fail)
+        return NULL;
     timers++;
+    for (unsigned i = 0; i < RV_COUNT(timer_slots); i++)
+        if (!timer_slots[i].callback) {
+            timer_slots[i] = (struct timer_slot){callback, ms, repeat};
+            return (struct rv_timer *)&timer_slots[i];
+        }
+    /* Contracts that call a callback themselves leave its timer. */
     return (struct rv_timer *)&timers;
+}
+
+/* The timer of `callback` runs out; 0 without one. */
+static int timer_fires(void (*callback)(void *arg))
+{
+    for (unsigned i = RV_COUNT(timer_slots); i--;)
+        if (timer_slots[i].callback == callback) {
+            if (!timer_slots[i].repeat) {
+                timer_slots[i].callback = NULL;
+                timers--;
+            }
+            callback(NULL);
+            return 1;
+        }
+    return 0;
+}
+
+static void (*posts[4])(void *arg);
+
+int(rv_ui_post)(rv_extension_handle s, void (*callback)(void *arg), void *arg)
+{
+    (void)s, (void)arg;
+    for (unsigned i = 0; i < RV_COUNT(posts); i++)
+        if (!posts[i]) {
+            posts[i] = callback;
+            return RV_OK;
+        }
+    return RV_NO_MEMORY;
+}
+
+static void posts_run(void)
+{
+    for (unsigned i = 0; i < RV_COUNT(posts); i++) {
+        void (*post)(void *arg) = posts[i];
+        posts[i] = NULL;
+        if (post)
+            post(NULL);
+    }
+}
+
+static int pages, page_pushes, page_fails;
+static const char *page_up;
+
+int(rv_ui_push)(rv_extension_handle s, const char *screen, void *arg)
+{
+    (void)s, (void)arg;
+    assert((!strcmp(screen, "applying") || !strcmp(screen, "applying-steps")) &&
+           !pages);
+    page_up = screen;
+    if (page_fails)
+        return RV_NO_MEMORY;
+    page_pushes++;
+    pages = 1;
+    return RV_OK;
+}
+
+int(rv_ui_close)(rv_extension_handle s, const char *screen)
+{
+    (void)s;
+    assert(!pages || !strcmp(screen, page_up));
+    pages = 0;
+    return RV_OK;
 }
 
 void rv_timer_stop(rv_extension_handle s, struct rv_timer *timer)
 {
-    (void)s, (void)timer;
+    (void)s;
     timers--;
+    if ((void *)timer != &timers)
+        ((struct timer_slot *)timer)->callback = NULL;
 }
 
 static int reload_offers, reloads;
@@ -955,7 +1195,8 @@ static void bmap(uint8_t *p, uint32_t format, uint32_t stride, uint32_t depth,
  * pixel, as a relight expects; bitmap 3 is black and white; bitmap 5 holds
  * the stock accent blue. Bitmap 6 is a selected calendar cell made up for the
  * tests: blue, with white corners and the pixels beside them halfway to white.
- * Bitmap 7 holds a bluish pixel and a grey one. Bitmap 8 is a black checkmark. */
+ * Bitmap 7 holds a bluish pixel and a grey one. Bitmap 8 is a black checkmark.
+ * Bitmap 9 is black in all rows; its second colour is clear. */
 static const uint8_t LIGHT[4] = {247, 244, 240, 255}, ICON[4] = {216, 208, 200, 255};
 static const uint8_t BLACK[4] = {0, 0, 0, 255}, WHITE[4] = {255, 255, 255, 255};
 static const uint8_t BLUE[4] = {197, 108, 35, 255}, GREY[4] = {128, 128, 128, 255};
@@ -1022,6 +1263,10 @@ static void build_bank(void)
     memcpy(p + HEADER + 4, BLACK, 4);
     memcpy(p + HEADER + 8, (uint8_t[]){0, 0, 0, 128}, 4);
     memcpy(p + HEADER + 12, (uint8_t[]){0, 1, 0, 1, 1, 0, 1, 0}, 8);
+    p = host_bank + AT_TILE;
+    bmap(p, BMapFormat_Indexed16, 156, 16, 78, 121, TILE_BYTES);
+    put32(p + HEADER, 2);
+    memcpy(p + HEADER + 4, BLACK, 4);
     memcpy(stock_bank, host_bank, sizeof host_bank);
     for (uint32_t i = 0; i < CATALOG_COUNT; i++)
         catalog_crcs[i] =
@@ -1376,10 +1621,22 @@ static void glass_sections(const struct built *plain)
          RVT_GLASS_WIDTH_MIN / 2 - 1},
         {RVT_GLASS_PANES + RVT_GLASS_PANE_BYTES + RVT_GLASS_EXTRA + 1,
          RVT_GLASS_WIDTH_MAX / 2 + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_QUICK_SCROLL * RVT_GLASS_PANE_BYTES +
+             RVT_GLASS_RADIUS,
+         RVT_GLASS_QUICK_SCROLL_RADIUS_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_SEARCH * RVT_GLASS_PANE_BYTES + RVT_GLASS_RADIUS,
+         RVT_GLASS_SEARCH_RADIUS_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_EXTRA + 5, RVT_GLASS_BAR_RADIUS_MAX + 1},
+        {RVT_GLASS_PANES + RVT_GLASS_EXTRA + 5, (RVT_GLASS_CONTROL_RADIUS_MAX + 1)
+                                                    << RVT_GLASS_CONTROL_RADIUS_SHIFT},
+        {RVT_GLASS_PANES + RVT_GLASS_SEARCH * RVT_GLASS_PANE_BYTES + RVT_GLASS_EXTRA +
+             4,
+         RVT_GLASS_FIELD_RADIUS_MAX + 1},
     };
     struct look look = TEST_LOOK;
-    uint8_t good[RVT_GLASS_BYTES + 40] = {1 << RVT_GLASS_NOW_PLAYING |
-                                          1 << RVT_GLASS_COVER_FLOW};
+    uint8_t good[RVT_GLASS_BYTES + 40] = {
+        1 << RVT_GLASS_NOW_PLAYING | 1 << RVT_GLASS_COVER_FLOW |
+        1 << RVT_GLASS_QUICK_SCROLL | 1 << RVT_GLASS_SEARCH};
     good[RVT_GLASS_PANES + RVT_GLASS_EXTRA] = 5;
     uint8_t *flow = good + RVT_GLASS_PANES + RVT_GLASS_PANE_BYTES;
     flow[RVT_GLASS_EXTRA] = RVT_GLASS_WIDTH_MIN / 2;
@@ -1389,27 +1646,27 @@ static void glass_sections(const struct built *plain)
         b = *plain;
         memcpy(b.bytes + b.size, good, size);
         file_section(&b, RVT_HASH_DARK_GLASS, size);
-        glass_given = 0;
-        assert(switch_to(&b, &look) == SWITCH_OK && glass_given &&
-               !memcmp(glass_section, good, RVT_GLASS_BYTES));
+        glass_of_look[0] = 0;
+        assert(switch_to(&b, &look) == SWITCH_OK && glass_of_look[0] &&
+               !memcmp(glass_of_look, good, RVT_GLASS_BYTES));
     }
     for (unsigned i = 0; i < RV_COUNT(refused); i++) {
         b = *plain;
         memcpy(b.bytes + b.size, good, RVT_GLASS_BYTES);
         b.bytes[b.size + refused[i].at] = refused[i].value;
         file_section(&b, RVT_HASH_DARK_GLASS, RVT_GLASS_BYTES);
-        assert(switch_to(&b, &look) == SWITCH_LOAD_FAILED && glass_given);
+        assert(switch_to(&b, &look) == SWITCH_LOAD_FAILED && glass_of_look[0]);
     }
     b = *plain;
     memcpy(b.bytes + b.size, good, RVT_GLASS_BYTES);
     file_section(&b, RVT_HASH_DARK_GLASS, RVT_GLASS_BYTES);
     b.bytes[b.size - 1] ^= 1;
-    assert(switch_to(&b, &look) == SWITCH_LOAD_FAILED && glass_given);
+    assert(switch_to(&b, &look) == SWITCH_LOAD_FAILED && glass_of_look[0]);
     b = *plain;
     file_section(&b, RVT_HASH_DARK_GLASS, RVT_GLASS_BYTES - 1);
-    assert(switch_to(&b, &look) == SWITCH_LOAD_FAILED && glass_given);
+    assert(switch_to(&b, &look) == SWITCH_LOAD_FAILED && glass_of_look[0]);
     b = *plain;
-    assert(switch_to(&b, &look) == SWITCH_OK && !glass_given);
+    assert(switch_to(&b, &look) == SWITCH_OK && !glass_of_look[0]);
 }
 
 static void reader_contracts(void)
@@ -1551,8 +1808,14 @@ static void reader_contracts(void)
            look.fonts == 1);
     rv_file_close(NULL, opened);
     assert(!theme_font(provided_id, FONT_BOLD, &opened, &place));
-    char font_name[RVT_NAME_BYTES];
-    assert(theme_font_name(provided_id, font_name) && !strcmp(font_name, "Figtree"));
+    uint8_t header_of[RVT_HEADER_MAX_BYTES];
+    const char *family;
+    assert(!theme_font_place(provided_id, FONT_BOLD, header_of, &opened, &place,
+                             &family) &&
+           !family);
+    assert(theme_font_place(provided_id, FONT_REGULAR, header_of, &opened, &place,
+                            &family));
+    rv_file_close(NULL, opened);
     provided = NULL;
     /* The switch sees the file main checked, by its header checksum. */
     build(&b, two, 2, NULL);
@@ -1576,13 +1839,13 @@ static void reader_contracts(void)
     for (unsigned i = 0; i < sizeof good_ids / sizeof *good_ids; i++) {
         memset(id, 0, sizeof id);
         strcpy(id, good_ids[i]);
-        assert(id_valid(id));
+        assert(theme_id_valid(id));
     }
     for (unsigned i = 0; i < sizeof bad_ids / sizeof *bad_ids; i++) {
         memset(id, 0, sizeof id);
         memcpy(id, bad_ids[i],
                strlen(bad_ids[i]) < sizeof id ? strlen(bad_ids[i]) : sizeof id);
-        assert(!id_valid(id));
+        assert(!theme_id_valid(id));
     }
     uint8_t name[RVT_NAME_BYTES] = "Caf\xc3\xa9";
     assert(name_valid(name, sizeof name));
@@ -1636,7 +1899,7 @@ static void reader_contracts(void)
 
     /* Solid coverage rewrites a mask's stock levels: full from the floor up,
      * the rest kept; on a palette it rounds the alpha the same way. Both
-     * coverage bits together are invalid. */
+     * coverage bits together keep the shading of a record's art, and need one. */
     tint[MASK] = (RVT_TINT_ROLE + RVT_ROLE_TEXT) | RVT_TINT_SOLID;
     build(&b, NULL, 0, tint);
     assert(apply(&b, assets) && bit_test(assets, MASK));
@@ -1652,6 +1915,12 @@ static void reader_contracts(void)
     assert(apply(&b, assets) && bit_test(assets, PALETTED));
     assert(catalog_data(PALETTED)[at_data(PALETTED) + 3] == 255 &&
            catalog_data(PALETTED)[at_data(PALETTED) + 7] == 255);
+    reset_bank();
+    tint[PALETTED] = (RVT_TINT_ROLE + RVT_ROLE_TEXT) | RVT_TINT_SHADED;
+    build(&b, NULL, 0, tint);
+    assert(!apply(&b, assets));
+    build(&b, two, 2, tint);
+    assert(apply(&b, assets) && bit_test(assets, PALETTED));
     reset_bank();
     tint[PALETTED] = 0;
 
@@ -3215,6 +3484,64 @@ static void retint_contracts(void)
     assert(cell[0] == cell[1] && cell[1] == cell[2] && cell[3] == 255);
 }
 
+/* The tile loses its reflection, unless the theme has art for it. */
+static void flat_icon_contracts(void)
+{
+    static struct built b;
+    static uint8_t art[TILE_BYTES - HEADER - 4];
+    uint8_t prefix[RVT_STYLE_BYTES];
+    uint32_t assets[BITMAP_WORDS];
+    const uint8_t *row = catalog_data(ICON_TILE) + HEADER + 12;
+    prefix_plain(prefix);
+    build_file_at(&b, "test", "Test", NULL, 0, NULL, 0, NULL, prefix);
+    assert(apply(&b, assets) && !bit_test(assets, ICON_TILE) && bank_is_stock());
+    prefix[RVT_STYLE_FLAGS] = RVT_FLAG_FLAT_ICONS;
+    build_file_at(&b, "test", "Test", NULL, 0, NULL, 0, NULL, prefix);
+    assert(apply(&b, assets) && bit_test(assets, ICON_TILE) && !bit_test(assets, MASK));
+    for (unsigned y = 0; y < 121; y++, row += 156)
+        for (unsigned x = 0; x < 78; x++)
+            assert(le16(row + x * 2) == (y >= 78));
+    reset_bank();
+    memcpy(art, stock_bank + AT_TILE + HEADER + 4, sizeof art);
+    struct rec own = pixels(ICON_TILE, art);
+    build_file_at(&b, "test", "Test", NULL, 0, &own, 1, NULL, prefix);
+    assert(apply(&b, assets) && bit_test(assets, ICON_TILE) && bank_is_stock());
+}
+
+/* Greys stay as shades of the role, also after another accent and a highlight. */
+static void shade_contracts(void)
+{
+    uint8_t prefix[RVT_STYLE_BYTES], *tint = prefix + RVT_STYLE_TINTS;
+    static const uint8_t roles[RVT_ROLES][3] = {[RVT_ROLE_ON_ACCENT] = {200, 0, 100},
+                                                [RVT_ROLE_ICON_TINT] = {100, 20, 0}};
+    static const uint8_t icon[4] = {0, 20, 100, 77}, light[4] = {255, 255, 255, 255};
+    uint8_t *entry = catalog_data(SECOND) + at_data(SECOND);
+    uint8_t *pixel = catalog_data(ARGB) + HEADER;
+    prefix_custom(prefix, roles, 0, 0, NULL);
+    tint[SECOND] = (RVT_TINT_ROLE + RVT_ROLE_ICON_TINT) | RVT_TINT_SHADED;
+    tint[ARGB] = (RVT_TINT_ROLE + RVT_ROLE_ICON_TINT) | RVT_TINT_SHADED;
+    memcpy(entry, (uint8_t[]){128, 128, 128, 77, 255, 255, 255, 255}, 8);
+    memcpy(pixel, (uint8_t[]){0, 0, 0, 255, 64, 64, 64, 9}, 8);
+    style_set(prefix, 1);
+    tint_note_shades(tint);
+    for (int i = 0; i < 2; i++) {
+        tint_refresh();
+        assert(!memcmp(entry, icon, 4) && !memcmp(entry + 4, light, 4));
+        assert(!memcmp(pixel, (uint8_t[]){0, 0, 0, 255}, 4));
+        assert(abs(pixel[6] - 50) <= 1 && abs(pixel[5] - 10) <= 1 && !pixel[4] &&
+               pixel[7] == 9);
+    }
+    paint(SECOND, style_color(RVT_ROLE_ON_ACCENT));
+    assert(!memcmp(entry, (uint8_t[]){100, 0, 200, 77}, 4) &&
+           !memcmp(entry + 4, light, 4));
+    /* Without the greys the role covers all of it. */
+    tint_note_shades(NULL);
+    tint_refresh();
+    assert(!shades && !memcmp(entry, icon, 4) && !memcmp(entry + 4, icon, 3));
+    style_reset();
+    reset_bank();
+}
+
 /* Tinted art: a highlighted view draws a tinted paletted bitmap in on_accent
  * and puts the tint back; tinted ARGB art keeps its tint; masks are coloured
  * while drawing; an unknown bitmap takes the icon tint role under a theme. */
@@ -3240,7 +3567,7 @@ static void tint_contracts(void)
     assert(!memcmp(catalog_data(ARGB) + HEADER, (uint8_t[]){13, 12, 11, 255}, 4) &&
            catalog_data(ARGB)[HEADER + 31] == 0);
     /* Views and contexts as the hooks see them. */
-    static uint8_t view[0x200], context[0x40], bitmap[0x20], foreign[0x20],
+    static uint8_t view[0x200], context[0x40], bitmap[0x100], foreign[0x20],
         other_context[0x40];
     const uint8_t *pixels = catalog_data(SECOND) + HEADER;
     memcpy(bitmap + Bitmap_pixels, &pixels, sizeof pixels);
@@ -3285,6 +3612,17 @@ static void tint_contracts(void)
     assert(tint_mask_color(view)[0] == 88);
     *(uint32_t *)(view + View_flags) = 0;
     assert(tint_mask_color(view)[0] == 10);
+    /* On an accent-coloured tile the Settings icons take on_accent. */
+    int32_t *size = (int32_t *)(bitmap + Bitmap_bounds);
+    size[2] = ICON_HEIGHT, size[3] = ICON_WIDTH;
+    assert(tint_mask_color(view)[0] == 10);
+    prefix[RVT_STYLE_FLAGS] = RVT_FLAG_ICONS_ON_ACCENT;
+    style_set(prefix, 1);
+    assert(tint_mask_color(view)[0] == 88);
+    size[2] = size[3] = 12;
+    assert(tint_mask_color(view)[0] == 10);
+    prefix[RVT_STYLE_FLAGS] = 0;
+    style_set(prefix, 1);
     pixels = catalog_data(PALETTED) + HEADER;
     memcpy(bitmap + Bitmap_pixels, &pixels, sizeof pixels);
     assert(!tint_mask_color(view));
@@ -3624,7 +3962,7 @@ static void set_theme_radius(int radius)
 static int turned_coverage(const struct pose *pose, int x, int y)
 {
     int inside_count = 0;
-    double side = curve, turned = (double)circle / ROUND_STEPS;
+    double side = curve, turned = (double)form.circle / ROUND_STEPS;
     for (int i = 0; i < 256; i++) {
         double dx = x + (i % 16 - 7.5) / 16, dy = y + (i / 16 - 7.5) / 16;
         double s = pose->s + dx * pose->s_right;
@@ -3654,7 +3992,7 @@ static void turned_cover_contracts(void)
                 pose.s = pose.s_right / 2;
                 set_theme_radius(radius);
                 curve = WHOLE / COVER_SIDE * cover_corners_reach();
-                circle = cover_corners_round();
+                form.circle = cover_corners_round();
                 draw_cover_tiles(&pose, 1);
                 for (int y = 0; y < COVER_SIDE; y++)
                     for (int x = 0; x < width; x++) {
@@ -3670,7 +4008,7 @@ static void turned_cover_contracts(void)
     for (int width = 3; width < 16; width++) {
         struct pose pose = {.s_right = WHOLE / width, .t_right = 900, .t_down = 512};
         curve = WHOLE / COVER_SIDE * 23;
-        circle = 0;
+        form.circle = 0;
         pose.s = pose.s_right / 2;
         draw_cover_tiles(&pose, 0);
         for (int y = 0; y < COVER_SIDE; y++)
@@ -3702,7 +4040,178 @@ static void hidden_cover_contracts(void)
             assert(depth[i] == (shows ? NEW_DEPTH : 0));
         }
     }
+    /* Each half of a depth pair can change independently. A change must
+     * never add a pixel omitted from the original mask. */
+    static _Alignas(uint32_t) uint16_t depths[TILE * TILE];
+    RV_FIELD(tile, GLTile_depth, uint16_t *) = depths;
+    for (unsigned changed = 0; changed <= 255; changed++) {
+        uint8_t mask[TILE];
+        for (int i = 0; i < TILE * TILE; i++)
+            depths[i] = (uint16_t)(0x100 + i);
+        keep_depth(tile);
+        for (int i = 0; i < TILE * TILE; i++)
+            if (changed & (1u << (i % TILE)))
+                depths[i] ^= 0x8001;
+        for (int y = 0; y < TILE; y++)
+            mask[y] = (uint8_t)(255u >> y);
+        drop_hidden(tile, mask);
+        for (int y = 0; y < TILE; y++)
+            assert(mask[y] == (changed & (255u >> y)));
+    }
     apple.all = NULL;
+}
+
+/* A cover drawn later fills the pixels on the curve of the one before it, and they mix
+ * both. A nearer cover drawn over them stays. */
+static void late_blend_contracts(void)
+{
+    enum { BEHIND = 0x7800, GREY = 0x8410, RED = 0xf800, NEARER = 5 };
+
+    static uint16_t pixels[COVER_SIDE][COVER_SIDE], depths[COVER_SIDE * COVER_SIDE];
+    static uint8_t surface[0x100], tile[0x100];
+    static struct late kept[LATE];
+    const int step = WHOLE / COVER_SIDE;
+    const struct pose pose = {step / 2, step * 9 / 10, step, 0, step};
+    turn = 0;
+    rounding = ALL_FOUR;
+    for (int radius = 4; radius <= RVT_COVER_RADIUS_MAX; radius += 4) {
+        set_theme_radius(radius);
+        curve = WHOLE / COVER_SIDE * cover_corners_reach();
+        form.circle = cover_corners_round();
+        draw_cover_tiles(&pose, 0); /* white on black: the part of each pixel */
+        RV_FIELD(surface, GameSurface_pixels, uint16_t *) = pixels[0];
+        RV_FIELD(surface, GameSurface_depth, uint16_t *) = depths;
+        RV_FIELD(surface, GameSurface_width, uint32_t) = COVER_SIDE;
+        memset(pixels, 0, sizeof pixels);
+        memset(depths, 0xff, sizeof depths);
+        RV_FIELD(tile, GLTile_cover_tile_function, cover_all_fn *) = GLTile_TestDepth;
+        RV_FIELD(tile, GLTile_cover_spans_function, cover_spans_fn *) =
+            GLTile_TestDepthSpans;
+        RV_FIELD(tile, GLTile_draw_function, draw_fn *) = draw_white;
+        RV_FIELD(tile, GLTile_color_stride, int32_t) = COVER_SIDE;
+        RV_FIELD(tile, GLTile_surface, uint8_t *) = surface;
+        begin_draw(tile, NULL);
+        late = kept;
+        collecting = 1;
+        for (int i = 0; i < COVER_SIDE * COVER_SIDE / (TILE * TILE); i++) {
+            int left = i * TILE % COVER_SIDE, top = i * TILE / COVER_SIDE * TILE;
+            int32_t varyings[0x60 / 4], s = pose.s + left * step,
+                                        t = pose.t + top * step;
+            const int32_t across[] = {s, 0, s + TILE * step, 0};
+            const int32_t down[] = {t, step, t, step};
+            uint8_t mask[TILE];
+            memcpy((uint8_t *)varyings + GLTileVaryings_s, across, sizeof across);
+            memcpy((uint8_t *)varyings + GLTileVaryings_t, down, sizeof down);
+            RV_FIELD(tile, GLTile_color, uint16_t *) = &pixels[top][left];
+            RV_FIELD(tile, GLTile_depth, uint16_t *) =
+                surface_depth(surface, left, top);
+            cover_all(tile, varyings, mask);
+            draw_tile(tile, varyings, mask);
+        }
+        collecting = 0;
+        assert(late_count > 0);
+        for (int y = 0; y < COVER_SIDE; y++)
+            for (int x = 0; x < COVER_SIDE; x++) {
+                uint16_t *depth = surface_depth(surface, x, y);
+                assert(*depth == NEW_DEPTH || *depth == 0xffff);
+                if (*depth == NEW_DEPTH)
+                    continue;
+                *depth = y < COVER_SIDE / 2 ? BEHIND : NEARER;
+                pixels[y][x] = y < COVER_SIDE / 2 ? GREY : RED;
+            }
+        corners_blend();
+        assert(!late_count);
+        for (int y = 0; y < COVER_SIDE; y++)
+            for (int x = 0; x < COVER_SIDE; x++) {
+                int part = cover_pixels[y][x] >> 11, red = pixels[y][x] >> 11;
+                if (y < COVER_SIDE / 2)
+                    assert(abs(red - (part * 31 + (31 - part) * 16) / 31) <= 1);
+                else
+                    assert(part == 31 ? pixels[y][x] == 0xffff || pixels[y][x] == RED
+                                      : pixels[y][x] == RED);
+                if (part * 255 / 31 > MOSTLY + 9 && y < COVER_SIDE / 2)
+                    assert(*surface_depth(surface, x, y) == NEW_DEPTH);
+            }
+    }
+    late = NULL;
+    rounding = NONE;
+    apple.tile = NULL;
+}
+
+static uint8_t listed_surface[0x100];
+static uint16_t listed_pixels[TILE * TILE], listed_depths[TILE * TILE];
+
+static void draw_listed(void)
+{
+    assert(collecting && !late_count);
+    late_surface = listed_surface;
+    late[late_count++] = (struct late){
+        .x = 3, .y = 2, .part = MOSTLY, .color = 0xffff, .depth = NEW_DEPTH};
+}
+
+/* The list has memory only while the corners are round. The pixels kept while Cover
+ * Flow draws its covers are blended right after. A full list takes no more. */
+static void late_list_contracts(void)
+{
+    int before = allocations;
+    cover_corners_set(CORNERS_ROUNDED);
+    cover_corners_follow();
+    assert(corners_hooked && !late && allocations == before);
+    RV_FIELD(listed_surface, GameSurface_pixels, uint16_t *) = listed_pixels;
+    RV_FIELD(listed_surface, GameSurface_depth, uint16_t *) = listed_depths;
+    RV_FIELD(listed_surface, GameSurface_width, uint32_t) = TILE;
+    memset(listed_depths, 0xff, sizeof listed_depths);
+    during_next = draw_listed;
+    next_result = 0x600d;
+    assert(draw_list(1, NULL) == 0x600d && passed[0] == 1);
+    during_next = NULL;
+    assert(!collecting && !late_count && !late && allocations == before + 1);
+    assert(listed_pixels[2 * TILE + 3] == mix565(0xffff, 0, MOSTLY));
+    assert(*surface_depth(listed_surface, 3, 2) == NEW_DEPTH);
+
+    static uint8_t tile[0x100];
+    RV_FIELD(tile, GLTile_surface, uint8_t *) = listed_surface;
+    RV_FIELD(tile, GLTile_color, uint16_t *) = listed_pixels;
+    RV_FIELD(tile, GLTile_depth, uint16_t *) = listed_depths;
+    apple.all = GLTile_TestDepth;
+    for (int i = 0; i < 2; i++) {
+        edge[i].pixel = &listed_pixels[i];
+        edge[i].place = (uint8_t)i;
+    }
+    late = late_memory.block;
+    collecting = 1;
+    late_count = LATE - 1;
+    edges = 2;
+    assert(!keep_for_later(tile) && late_count == LATE - 1);
+    edges = 1;
+    assert(keep_for_later(tile) && late_count == LATE);
+    assert(!keep_for_later(tile) && late_count == LATE);
+    collecting = late_count = edges = 0;
+    late = NULL;
+    /* The memory goes once no frame came between two looks. */
+    late_memory.timer = NULL;
+    late_memory.used = 1;
+    scratch_idle(&late_memory);
+    assert(late_memory.block && !late_memory.used);
+    late_memory.timer = NULL;
+    scratch_idle(&late_memory);
+    assert(!late_memory.block && allocations == before);
+    draw_list(1, NULL);
+    assert(allocations == before + 1);
+    apple.all = NULL;
+
+    cover_corners_set(CORNERS_SQUARE);
+    cover_corners_follow();
+    assert(!corners_hooked && !late && allocations == before);
+    alloc_fails = 1; /* the corners are round all the same */
+    cover_corners_set(CORNERS_ROUNDED);
+    cover_corners_follow();
+    assert(corners_hooked && !late);
+    draw_list(1, NULL);
+    assert(!collecting);
+    cover_corners_set(CORNERS_SQUARE);
+    cover_corners_follow();
+    cover_corners_set(CORNERS_ROUNDED);
 }
 
 /* The start of the curve moves evenly while a cover turns. */
@@ -3744,7 +4253,7 @@ static void front_cover_contracts(void)
             for (rounding = ALL_FOUR; rounding <= TOP_TWO; rounding++) {
                 set_theme_radius(radius);
                 int from_corner = cover_corners_reach();
-                circle = cover_corners_round();
+                form.circle = cover_corners_round();
                 int height = rounding == ALL_FOUR ? COVER_SIDE - 1 : COVER_SIDE;
                 curve = step * from_corner;
                 draw_cover_tiles(rounding == ALL_FOUR ? &cover : &reflection, spans);
@@ -3753,7 +4262,7 @@ static void front_cover_contracts(void)
                         int covered = cover_pixels[y][x] >> 11, wanted = 31;
                         if (rounding == ALL_FOUR || y < COVER_SIDE / 2)
                             wanted = (int)eased_coverage(x, y, COVER_SIDE, height,
-                                                         from_corner, circle) >>
+                                                         from_corner, form.circle) >>
                                      3;
                         assert(abs(covered - wanted) <= 7);
                         check_depth(x, y);
@@ -3765,12 +4274,20 @@ static void front_cover_contracts(void)
             }
 }
 
+/* The shape corners_follow takes from main, without its hooks. */
+static void take_shape(void)
+{
+    cover_reach = cover_corners_reach();
+    cover_round = cover_corners_round();
+}
+
 /* A quad's functions are the firmware's again after it, and the page on the back
  * has half the curve. */
 static void cover_quad_contracts(void)
 {
     static uint8_t tile[0x100], renderer[0x200];
     int32_t points[12] = {0};
+    take_shape();
     uint32_t texture = 5;
     int32_t whole = WHOLE / COVER_SIDE * cover_corners_reach();
     RV_FIELD(tile, GLTile_cover_tile_function, cover_all_fn *) = GLTile_TestDepth;
@@ -3805,10 +4322,12 @@ static void cover_quad_contracts(void)
     draw_quad(1, renderer, NULL, TOP_TWO);
     assert(curve == whole / 2);
     set_theme_radius(RVT_COVER_RADIUS_MAX); /* the page has a limit of its own */
+    take_shape();
     draw_quad(1, renderer, NULL, TOP_TWO);
-    assert(curve == WHOLE / COVER_SIDE * PAGE_REACH / 2 && !circle);
+    assert(curve == WHOLE / COVER_SIDE * PAGE_REACH / 2 && !form.circle);
     style_reset();
     cover_corners_set(CORNERS_ROUNDED);
+    take_shape();
     texture = 6; /* the page exists, the front is showing */
     memcpy(renderer + ArtworkRenderer_back_texture, &texture, 4);
     draw_quad(1, renderer, NULL, TOP_TWO);
@@ -3883,6 +4402,49 @@ static void page_header_contracts(void)
     style_reset();
 }
 
+/* The curve given to other extensions is the one drawn, for every radius of a theme. */
+static void curve_service_contracts(void)
+{
+    static uint8_t renderer[0x200];
+    int32_t points[12] = {0};
+    uint32_t texture = 5;
+    const struct cover_curve_service *service = (const void *)&main_table;
+    assert(service->id == COVER_CURVE_ID);
+    RV_FIELD(renderer + ArtworkRenderer_cover_points, GLVertexArray_data,
+             const int32_t *) = points;
+    memcpy(renderer + ArtworkRenderer_cover_mesh + GLQuadMesh_texture, &texture, 4);
+    corners_hooked = 1;
+    for (int radius = 1; radius <= RVT_COVER_RADIUS_MAX; radius++)
+        for (int back = 0; back < 2; back++) {
+            set_theme_radius(radius);
+            uint32_t page = back ? texture : 0;
+            memcpy(renderer + ArtworkRenderer_back_texture, &page, 4);
+            draw_quad(1, renderer, NULL, ALL_FOUR);
+            const uint16_t *drops = service->drops();
+            assert(drops[0] == curve && !drops[COVER_CURVE_POINTS - 1]);
+            for (int i = 0; i < COVER_CURVE_POINTS; i++) {
+                double side = curve; /* all products are whole and below 2^53 */
+                double x = curve - i * (WHOLE / COVER_CURVE_SIDE), y = curve - drops[i];
+                assert(!i || drops[i] <= drops[i - 1]);
+                if (x <= 0) {
+                    assert(!drops[i]);
+                    continue;
+                }
+                for (int past = 0; past < 2; past++, y++) {
+                    double eased = side * side * side - x * x * x - y * y * y;
+                    double round = side * (side * side - x * x - y * y);
+                    int inside =
+                        eased * (ROUND_STEPS - form.circle) + round * form.circle >= 0;
+                    assert(past ? !inside || y > side : inside);
+                }
+            }
+        }
+    corners_hooked = 0;
+    assert(!service->drops());
+    style_reset();
+    cover_corners_set(CORNERS_ROUNDED);
+}
+
 static void corner_hook_contracts(void)
 {
     int before = binds;
@@ -3920,6 +4482,7 @@ static void cover_corners_contracts(void)
     front_cover_contracts();
     turned_cover_contracts();
     hidden_cover_contracts();
+    late_blend_contracts();
     turning_cover_contracts();
     set_theme_radius(44);
     assert(cover_corners_reach() == 62 && cover_corners_round() == 0);
@@ -3929,7 +4492,9 @@ static void cover_corners_contracts(void)
     cover_corners_set(CORNERS_ROUNDED);
     cover_quad_contracts();
     page_header_contracts();
+    curve_service_contracts();
     corner_hook_contracts();
+    late_list_contracts();
     cover_corners_set(CORNERS_THEME);
 
     uint16_t from[COVER_SIDE], to[COVER_SIDE];
@@ -4006,6 +4571,7 @@ static void picker_contracts(void)
     assert(theme_picker_initial(NULL) == 64 && !theme_picker_select(NULL, 65) &&
            !module_loaded);
     theme_picker_closed(NULL);
+    drop(NULL);
     assert(!allocations && !count && !overflow && !scanned);
     /* Sorting inside the list: inserted in place, the last entry dropped. */
     strcpy(look_state.active.id, "t005");
@@ -4013,30 +4579,44 @@ static void picker_contracts(void)
            !strcmp(entries[2].id, "t01"));
     assert(!strcmp(entries[63].id, "t62") && theme_picker_initial(NULL) == 2);
     theme_picker_closed(NULL);
+    drop(NULL);
     /* Listed already: nothing moves. */
     strcpy(look_state.active.id, "t10");
     assert(theme_picker_rows(NULL) == 66 && !strcmp(entries[10].id, "t10") &&
            !strcmp(entries[63].id, "t63"));
     assert(theme_picker_initial(NULL) == 11);
     theme_picker_closed(NULL);
+    drop(NULL);
     /* Room for every theme: the active one is among them or it is Classic's turn. */
     folder_count = 5;
     strcpy(look_state.active.id, "zzz");
     assert(theme_picker_rows(NULL) == 6 && theme_picker_initial(NULL) == 0);
     theme_picker_closed(NULL);
+    drop(NULL);
     strcpy(look_state.active.id, "t03");
     assert(theme_picker_rows(NULL) == 6 && theme_picker_initial(NULL) == 4);
     theme_picker_closed(NULL);
+    drop(NULL);
     /* An empty folder lists Classic alone; no memory for the list says so. */
     folder_count = 0;
     assert(theme_picker_rows(NULL) == 1 && !allocations);
     theme_picker_closed(NULL);
+    drop(NULL);
     folder_count = 5;
     alloc_fails = 1;
     assert(theme_picker_rows(NULL) == 2 &&
            !strcmp(theme_picker_row(NULL, 1, &detail), "Not enough memory"));
     theme_picker_closed(NULL);
+    drop(NULL);
     assert(!allocations);
+    loaded &= ~(1u << THEMED_MODULE);
+    load_failures = 1u << THEMED_MODULE;
+    assert(theme_picker_rows(NULL) == 2 &&
+           !strcmp(theme_picker_row(NULL, 1, &detail), "Restart the iPod"));
+    load_failures = 0;
+    loaded |= 1u << THEMED_MODULE;
+    theme_picker_closed(NULL);
+    drop(NULL);
     folder_count = 0;
     memset(&look_state.active, 0, sizeof look_state.active);
 }
@@ -4420,42 +5000,42 @@ static void waiting_contracts(void)
     redraws = 0;
     reads_wait = 1;
     look_switch(id, 0, ACCENT_DEFAULT, PANE_THEME);
-    assert(read_waiting.file && open_files == 1 && latch_held() && allocations == 1);
+    assert(read_waiting.file && open_files == 1 && latch_held() && !waiting->file);
     assert(!look_state.active.id[0] && !redraws && !module_loaded);
     /* A press meanwhile changes nothing. */
     look_switch("", 1, ACCENT_DEFAULT, PANE_DARK);
     assert(read_waiting.file && !look_state.active.dark &&
            setting_ints[KEY_DARK] == DARK_OFF);
-    read_deliver(RV_OK);
+    look_delivers(RV_OK);
     assert(!strcmp(look_state.active.id, "example") &&
            !strcmp(theme_id_setting, "example"));
     assert(redraws == 1 && !open_files && !allocations && !look_problem(PANE_THEME));
     latch_unload();
     /* Menu Layout and Menu Covers follow once the switch is done. */
     menu_layout_set(LAYOUT_FULL);
-    look_switch("", 0, ACCENT_DEFAULT, PANE_THEME);
+    look_switch(id, 1, ACCENT_DEFAULT, PANE_DARK);
     look_follow(FOLLOW_LOOK);
     look_follow(FOLLOW_SCHEDULE);
     assert(!hooked && waiting->cause == FOLLOW_LOOK);
-    read_deliver(RV_OK);
+    look_delivers(RV_OK);
     assert(hooked);
     menu_layout_set(LAYOUT_THEME);
     look_follow(FOLLOW_LOOK);
     assert(!hooked);
     latch_unload();
     look_switch(id, 0, ACCENT_DEFAULT, PANE_THEME);
-    read_deliver(RV_OK);
+    look_delivers(RV_OK);
     latch_unload();
     /* Classic dark reads its asset's header the same way. */
     look_switch("", 1, ACCENT_DEFAULT, PANE_DARK);
     assert(read_waiting.file == &classic_file && look_state.active.id[0]);
-    read_deliver(RV_OK);
+    look_delivers(RV_OK);
     assert(!look_state.active.id[0] && look_state.active.dark && !open_files &&
            !look_problem(PANE_DARK));
     latch_unload();
     /* A failed read: the switch reads the file again here. */
     look_switch(id, 1, ACCENT_DEFAULT, PANE_THEME);
-    read_deliver(RV_NOT_FOUND);
+    look_delivers(RV_NOT_FOUND);
     assert(!strcmp(look_state.active.id, "example") && look_state.active.dark &&
            !open_files && !allocations);
     latch_unload();
@@ -4463,7 +5043,7 @@ static void waiting_contracts(void)
      * settings follow the dark look once it is on the screen. */
     rv_setting_set_int(NULL, KEY_DARK, DARK_OFF);
     look_switch(id, 0, ACCENT_DEFAULT, PANE_DARK);
-    read_deliver(RV_OK);
+    look_delivers(RV_OK);
     latch_unload();
     rv_setting_set_int(NULL, KEY_DARK, DARK_ON);
     look_switch(id, 1, ACCENT_DEFAULT, PANE_DARK);
@@ -4473,7 +5053,7 @@ static void waiting_contracts(void)
     look_accent(ACCENT_FIRST);
     assert(setting_ints[KEY_DARK] == DARK_OFF &&
            setting_ints[KEY_ACCENT] == ACCENT_FIRST);
-    read_deliver(RV_OK);
+    look_delivers(RV_OK);
     assert(look_state.active.dark && setting_ints[KEY_DARK] == DARK_ON &&
            setting_ints[KEY_ACCENT] == ACCENT_DEFAULT && !open_files && !allocations);
     latch_unload();
@@ -4490,6 +5070,533 @@ static void waiting_contracts(void)
     latch_unload();
     look_unload();
     reads_wait = 0;
+}
+
+static int logged;
+
+uint32_t rv_log_write(rv_extension_handle s, uint32_t level, const char *format, ...)
+{
+    (void)s, (void)level, (void)format;
+    logged++;
+    return 0;
+}
+
+static void reset_choices(void)
+{
+    memset(&look_state, 0, sizeof look_state);
+    style_reset();
+    set_dark(0);
+    style_set_accent(ACCENT_DEFAULT);
+    memset(theme_id_setting, 0, sizeof theme_id_setting);
+    memset(setting_ints, 0, sizeof setting_ints);
+    rv_setting_set_int(NULL, KEY_DARK, DARK_OFF);
+    setting_ints[KEY_AVAILABLE] = 1;
+    blob_count = 0;
+    unreadable = NULL;
+    provided = NULL;
+    problem = 0;
+    standing_in = 0;
+}
+
+/* What the page's bar shows; -1 with the second line in its place. */
+static int bar_shown(void)
+{
+    uint32_t value = 0, maximum = 0;
+    page_bar(NULL, &value, &maximum);
+    assert(!maximum || (maximum == 100 && value <= 100));
+    return maximum ? (int)value : -1;
+}
+
+/* The change behind the page, from its wake read to the end, with the page open. */
+static void change_runs(void)
+{
+    posts_run();
+    assert(pages == 1 && page_is_open() && latch_held() && font_change_runs());
+    if (read_waiting.file)
+        look_delivers(RV_OK);
+    while (hold_waiting)
+        hold_next();
+    timer_fires(slid);
+    while (font_change_runs())
+        assert(timer_fires(steps));
+}
+
+static void nothing_left(int before)
+{
+    assert(!pages && !page_is_open() && !font_change_runs() && !open_files &&
+           !allocations && !read_waiting.file && !hold_waiting && timers == before &&
+           !module_loaded);
+}
+
+/* A chosen font changes behind the page: the disk wakes first, both files are read, the
+ * page has slid in, then the steps run a slice at a time. Theme, Dark Mode and Accent
+ * show the page only while the disk keeps them waiting. */
+static void page_contracts(void)
+{
+    char id[RVT_ID_BYTES] = "example";
+    int before;
+    reset_choices();
+    memset(timer_slots, 0, sizeof timer_slots);
+    before = timers;
+    font_by_setting = 0;
+    font_drawn = "";
+    font_wanted = "new";
+    font_settled = font_memory = 1;
+    font_refused = font_switches = 0;
+    page_pushes = holds = releases = 0;
+    assert(part(FONTS_MODULE, 1));
+    reads_wait = holds_wait = 1;
+    slice_clock = 1;
+
+    look_font_chosen();
+    /* Not from the setting's callback: its screen closes first. */
+    assert(!pages && read_waiting.file && !holds && latch_held());
+    posts_run();
+    assert(pages == 1 && !strcmp(page_message(NULL), "Applying Font Change…"));
+    assert(!bar_shown());
+    /* Presses meanwhile start nothing. */
+    look_font_chosen();
+    look_font();
+    look_switch(id, 1, ACCENT_DEFAULT, PANE_DARK);
+    assert(!look_state.active.dark && !font_switches);
+    look_follow(FOLLOW_LOOK);
+    look_delivers(RV_OK);
+    assert(holds == 1 && !font_step_at);
+    hold_next();
+    hold_next();
+    assert(!font_switches && !font_step_at);
+    assert(bar_shown() == FILES_PERCENT);
+    assert(timer_fires(slid) && font_step_at == 1);
+    int bar = bar_shown();
+    assert(bar > FILES_PERCENT);
+    /* A glyph pass or disk mode holds the next step. */
+    font_settled = 0;
+    assert(timer_fires(steps) && font_step_at == 1 && font_change_runs());
+    font_settled = 1;
+    /* The disk is read again so that it stays awake. */
+    assert(timer_fires(disk_keep) && read_waiting.file);
+    look_delivers(RV_OK);
+    /* Not once a computer has asked for it. */
+    host_app[App_disk_mode_state] = DiskModeState_Requested;
+    assert(timer_fires(disk_keep) && !read_waiting.file && !open_files);
+    host_app[App_disk_mode_state] = DiskModeState_Idle;
+    while (font_change_runs()) {
+        assert(timer_fires(steps) && bar_shown() >= bar);
+        bar = bar_shown();
+    }
+    /* It stays while the page slides out. */
+    assert(bar > FILES_PERCENT);
+    page_progress(1);
+    assert(bar_shown() == bar);
+    assert(font_switches == 1 && !strcmp(font_drawn, "new") && releases == 1 &&
+           !look_problem(PANE_FONT));
+    nothing_left(before);
+    presses_done();
+
+    /* Without memory for the glyphs: the pane says so, the page closes. */
+    font_wanted = "third";
+    font_memory = 0;
+    holds = 0;
+    look_font_chosen();
+    change_runs();
+    assert(!strcmp(font_drawn, "new") && look_problem(PANE_FONT));
+    nothing_left(before);
+    presses_done();
+    /* Nor for the module. */
+    font_memory = 1;
+    module_load_fails = 1;
+    holds = 0;
+    look_font_chosen();
+    change_runs();
+    assert(!strcmp(font_drawn, "new") && look_problem(PANE_FONT));
+    nothing_left(before);
+    presses_done();
+    module_load_fails = 0;
+    /* No page and no timers: the steps follow at the turns of the message loop. */
+    page_fails = timers_fail = 1;
+    holds = 0;
+    look_font_chosen();
+    posts_run();
+    assert(!pages);
+    look_delivers(RV_OK);
+    while (hold_waiting)
+        hold_next();
+    for (int turn = 0; font_change_runs(); turn++) {
+        assert(turn < 10);
+        posts_run();
+    }
+    assert(!strcmp(font_drawn, "third") && !look_problem(PANE_FONT));
+    page_fails = timers_fail = 0;
+    nothing_left(before);
+    presses_done();
+
+    /* A look whose file comes at once shows no page, a late one does. */
+    page_pushes = 0;
+    look_switch(id, 0, ACCENT_DEFAULT, PANE_THEME);
+    look_delivers(RV_OK);
+    assert(!page_pushes && !strcmp(look_state.active.id, id));
+    nothing_left(before);
+    presses_done();
+    look_switch("", 0, ACCENT_DEFAULT, PANE_THEME);
+    look_delivers(RV_OK);
+    presses_done();
+    look_switch("", 1, ACCENT_DEFAULT, PANE_DARK);
+    assert(timer_fires(late_over) && pages == 1);
+    assert(!strcmp(page_message(NULL), "Applying Dark Mode Change…"));
+    assert(bar_shown() < 0);
+    look_delivers(RV_OK);
+    assert(!look_state.active.dark);
+    assert(timer_fires(slid));
+    assert(look_state.active.dark);
+    nothing_left(before);
+    presses_done();
+    /* None at sunset. */
+    look_switch_quietly("", 0, ACCENT_DEFAULT);
+    assert(!timer_fires(late_over));
+    look_delivers(RV_OK);
+    assert(!look_state.active.dark && page_pushes == 1);
+    nothing_left(before);
+    presses_done();
+    /* A theme with another font: one page for both. */
+    page_pushes = holds = font_step_at = 0;
+    look_switch(id, 0, ACCENT_DEFAULT, PANE_THEME);
+    font_wanted = "";
+    assert(timer_fires(late_over));
+    look_delivers(RV_OK);
+    assert(bar_shown() < 0);
+    assert(timer_fires(slid) && font_change_runs() &&
+           !strcmp(look_state.active.id, id));
+    /* Long after the page has slid in. */
+    settles_at = Clock_GetMicroseconds() - 1000000;
+    look_delivers(RV_OK);
+    assert((int32_t)(settles_at - Clock_GetMicroseconds()) > 0);
+    while (hold_waiting)
+        hold_next();
+    /* The steps wait until the bar is in the place of the second line. */
+    assert(bar_shown() == FILES_PERCENT && !font_step_at);
+    change_runs();
+    assert(page_pushes == 1 && !font_drawn[0]);
+    nothing_left(before);
+    presses_done();
+
+    /* An accent waits for the disk too. */
+    look_switch("", 0, ACCENT_DEFAULT, PANE_THEME);
+    look_delivers(RV_OK);
+    presses_done();
+    setting_ints[KEY_ACCENT] = ACCENT_FIRST;
+    look_accent(ACCENT_FIRST);
+    assert(read_waiting.file && style_accent() == ACCENT_DEFAULT && latch_held());
+    look_accent(ACCENT_FIRST + 1);
+    look_switch(id, 0, ACCENT_DEFAULT, PANE_THEME);
+    look_delivers(RV_OK);
+    assert(style_accent() == ACCENT_FIRST && !look_state.active.id[0]);
+    nothing_left(before);
+    presses_done();
+
+    /* A font that waits for a glyph pass is not lost to an accent that waits. */
+    font_wanted = "new";
+    font_settled = 0;
+    look_font_chosen();
+    font_settled = 1;
+    setting_ints[KEY_ACCENT] = ACCENT_FIRST + 2;
+    look_accent(ACCENT_FIRST + 2);
+    assert(timer_fires(font_retry) && !font_change_runs());
+    /* Reset All Settings meanwhile. */
+    setting_ints[KEY_ACCENT] = ACCENT_FIRST + 3;
+    look_follow(FOLLOW_LOAD);
+    look_delivers(RV_OK);
+    assert(style_accent() == ACCENT_FIRST + 3);
+    presses_done();
+    holds = 0;
+    assert(timer_fires(font_retry) && font_change_runs());
+    change_runs();
+    assert(!strcmp(font_drawn, "new"));
+    nothing_left(before);
+    presses_done();
+    /* A theme's font that waits for a glyph pass has the page as well. */
+    look_switch(id, 0, ACCENT_DEFAULT, PANE_THEME);
+    font_wanted = "third";
+    font_settled = 0;
+    look_delivers(RV_OK);
+    assert(!strcmp(look_state.active.id, id) && !font_change_runs());
+    font_settled = 1;
+    presses_done();
+    holds = 0;
+    assert(timer_fires(font_retry) && font_change_runs());
+    change_runs();
+    assert(!strcmp(font_drawn, "third"));
+    nothing_left(before);
+    presses_done();
+    look_switch("", 0, ACCENT_DEFAULT, PANE_THEME);
+    look_delivers(RV_OK);
+    presses_done();
+    /* The theme's file is closed while the page slides in. */
+    look_switch(id, 0, ACCENT_DEFAULT, PANE_THEME);
+    assert(timer_fires(late_over));
+    look_delivers(RV_OK);
+    assert(waiting && !open_files);
+    assert(timer_fires(slid) && !strcmp(look_state.active.id, id));
+    nothing_left(before);
+    presses_done();
+    /* A computer has asked for the disk: the switch reads at once. */
+    host_app[App_disk_mode_state] = DiskModeState_Requested;
+    look_switch("", 0, ACCENT_DEFAULT, PANE_THEME);
+    assert(!read_waiting.file && !look_state.active.id[0]);
+    host_app[App_disk_mode_state] = DiskModeState_Idle;
+    nothing_left(before);
+    presses_done();
+    font_wanted = "";
+    look_font();
+    presses_done();
+
+    /* Unload while the steps run: the letters are there afterwards. */
+    font_wanted = "new";
+    font_switches = holds = 0;
+    look_font_chosen();
+    posts_run();
+    look_delivers(RV_OK);
+    while (hold_waiting)
+        hold_next();
+    assert(timer_fires(slid) && font_change_runs());
+    look_unload();
+    assert(font_switches == 1 && !font_drawn[0]);
+    assert(!timer_fires(steps));
+    nothing_left(before);
+    loaded &= ~(1u << FONTS_MODULE);
+    in_use &= ~(1u << FONTS_MODULE);
+    reads_wait = holds_wait = slice_clock = 0;
+    font_wanted = "";
+    reset_choices();
+}
+
+/* The message loop runs dry: a font that changes behind the page is there. */
+static void change_settles(void)
+{
+    if (font_change_runs())
+        change_runs();
+    latch_unload();
+}
+
+static void choose_theme(const char *id)
+{
+    writes_are_the_switchs = 1;
+    look_select(id);
+    change_settles();
+    writes_are_the_switchs = 0;
+    assert(!strcmp(look_state.active.id, id) && !strcmp(theme_id_setting, id));
+}
+
+/* A theme's choices leave with it and come back with it. One without a record
+ * starts on Theme. */
+static void choices_contracts(void)
+{
+    static const char files_a[] = "Font A\0/a.ttf/";
+    char id[RVT_ID_BYTES] = "example";
+    reset_choices();
+    /* Choices from before there were records belong to the stored theme. */
+    setting_ints[KEY_ACCENT] = ACCENT_FIRST + 2;
+    look_accent(ACCENT_FIRST + 2);
+    change_settles();
+    for (unsigned i = 1; i < CHOICES_KEPT; i++)
+        setting_ints[choice_keys[i]] = 1;
+    setting_ints[KEY_FONT] = FONT_OWN;
+    font_by_setting = 1;
+    font_drawn = "@chosen";
+    rv_setting_write(NULL, KEY_FONT_FILES, RV_SETTING_TYPE_BLOB, files_a,
+                     sizeof files_a);
+    choose_theme(id);
+    for (unsigned i = 0; i < CHOICES_KEPT; i++)
+        assert(!setting_ints[choice_keys[i]]);
+    assert(style_accent() == ACCENT_DEFAULT && bar_choice == BAR_THEME &&
+           layout_choice == LAYOUT_THEME && cover_choice == NP_COVER_THEME);
+    uint8_t font[255];
+    /* The font of the new theme's choice, in the same switch. */
+    assert(!font_drawn[0] && font_loads && font_choices);
+    assert(!rv_setting_read(NULL, KEY_FONT_FILES, font, sizeof font));
+    /* The theme never left Theme: only Classic has a record. */
+    assert(blob_count == 3);
+    choose_theme("");
+    assert(style_accent() == ACCENT_FIRST + 2 &&
+           setting_ints[KEY_ACCENT] == ACCENT_FIRST + 2 &&
+           setting_ints[KEY_FONT] == FONT_OWN && !strcmp(font_drawn, "@chosen") &&
+           bar_choice == BAR_SQUARE &&
+           setting_ints[KEY_COVER_CORNERS] == CORNERS_SQUARE && blob_count == 3);
+    assert(rv_setting_read(NULL, KEY_FONT_FILES, font, sizeof font) == sizeof files_a &&
+           !memcmp(font, files_a, sizeof files_a));
+
+    /* Each has its own; a choice taken back to Theme is kept too. */
+    choose_theme(id);
+    setting_ints[KEY_ACCENT] = ACCENT_FIRST + 4;
+    look_accent(ACCENT_FIRST + 4);
+    change_settles();
+    choose_theme("");
+    assert(style_accent() == ACCENT_FIRST + 2);
+    choose_theme(id);
+    assert(style_accent() == ACCENT_FIRST + 4);
+    setting_ints[KEY_ACCENT] = ACCENT_DEFAULT;
+    look_accent(ACCENT_DEFAULT);
+    change_settles();
+    choose_theme("");
+    choose_theme(id);
+    assert(style_accent() == ACCENT_DEFAULT && !setting_ints[KEY_ACCENT]);
+
+    /* Dark Mode keeps the theme and its choices. */
+    setting_ints[KEY_SELECTION_BAR] = BAR_PILL;
+    rv_setting_set_int(NULL, KEY_DARK, DARK_ON);
+    look_switch(id, 1, ACCENT_DEFAULT, PANE_DARK);
+    change_settles();
+    assert(setting_ints[KEY_SELECTION_BAR] == BAR_PILL);
+
+    /* Without memory for the switch the theme stays, and its choices do. */
+    module_load_fails = 1;
+    look_select("");
+    change_settles();
+    module_load_fails = 0;
+    assert(!strcmp(theme_id_setting, id) &&
+           setting_ints[KEY_SELECTION_BAR] == BAR_PILL &&
+           setting_ints[KEY_ACCENT] == ACCENT_DEFAULT);
+
+    /* Classic standing in for a lost file leaves the choices to the theme;
+     * choosing Classic takes Classic's. */
+    unreadable = "example";
+    look_switch(id, 1, ACCENT_DEFAULT, PANE_DARK);
+    change_settles();
+    assert(!look_state.active.id[0] && !strcmp(theme_id_setting, id) &&
+           setting_ints[KEY_SELECTION_BAR] == BAR_PILL);
+    choose_theme("");
+    assert(setting_ints[KEY_SELECTION_BAR] == BAR_SQUARE &&
+           style_accent() == ACCENT_FIRST + 2);
+    unreadable = NULL;
+    choose_theme(id);
+    assert(setting_ints[KEY_SELECTION_BAR] == BAR_PILL);
+    /* Presses while the switch waits for its file are not the old theme's. */
+    setting_ints[KEY_ACCENT] = ACCENT_FIRST + 4;
+    look_accent(ACCENT_FIRST + 4);
+    change_settles();
+    reads_wait = 1;
+    look_select("");
+    assert(read_waiting.file);
+    setting_ints[KEY_ACCENT] = ACCENT_FIRST + 1;
+    setting_ints[KEY_SELECTION_BAR] = BAR_ROUNDED;
+    look_delivers(RV_OK);
+    change_settles();
+    reads_wait = 0;
+    assert(!before && style_accent() == ACCENT_FIRST + 2 &&
+           setting_ints[KEY_SELECTION_BAR] == BAR_SQUARE);
+    choose_theme(id);
+    assert(style_accent() == ACCENT_FIRST + 4 &&
+           setting_ints[KEY_SELECTION_BAR] == BAR_PILL);
+
+    /* Another theme fails to load while Classic stands in: the theme stays
+     * stored with its choices. */
+    unreadable = "example";
+    look_switch(id, 1, ACCENT_FIRST + 4, PANE_DARK);
+    change_settles();
+    module_load_fails = 1;
+    look_select("");
+    change_settles();
+    module_load_fails = 0;
+    assert(standing_in && !strcmp(theme_id_setting, id) &&
+           setting_ints[KEY_SELECTION_BAR] == BAR_PILL &&
+           setting_ints[KEY_ACCENT] == ACCENT_FIRST + 4);
+    unreadable = NULL;
+    look_switch(id, 1, ACCENT_FIRST + 4, PANE_DARK);
+    change_settles();
+    assert(!strcmp(look_state.active.id, id) && !standing_in);
+    look_unload();
+
+    /* The stored theme fails to load at boot: Classic shows and is stored. The
+     * accent kept for it stays, though the screen has not got it. */
+    memset(&look_state, 0, sizeof look_state);
+    module_load_fails = 1;
+    look_switch_at_load(id, 0, ACCENT_FIRST + 4);
+    settings_write_back(0);
+    change_settles();
+    look_select(id); /* and once more */
+    settings_write_back(0);
+    module_load_fails = 0;
+    change_settles();
+    assert(!theme_id_setting[0] && !style_accent() &&
+           setting_ints[KEY_ACCENT] == ACCENT_FIRST + 2);
+    choose_theme(id);
+    assert(style_accent() == ACCENT_FIRST + 4);
+    choose_theme("");
+    assert(style_accent() == ACCENT_FIRST + 2);
+    /* An accent that cannot be put on is not kept. */
+    setting_ints[KEY_ACCENT] = ACCENT_FIRST + 1;
+    module_load_fails = 1;
+    look_accent(ACCENT_FIRST + 1);
+    module_load_fails = 0;
+    change_settles();
+    assert(setting_ints[KEY_ACCENT] == ACCENT_FIRST + 2);
+
+    /* The file is missing at boot and Classic fails to load for it: the theme
+     * keeps its accent. */
+    choose_theme(id);
+    look_unload();
+    memset(&look_state, 0, sizeof look_state);
+    unreadable = "example";
+    module_load_fails = 1;
+    look_switch_at_load(id, 0, ACCENT_FIRST + 4);
+    change_settles();
+    module_load_fails = 0;
+    unreadable = NULL;
+    assert(!strcmp(theme_id_setting, id) &&
+           setting_ints[KEY_ACCENT] == ACCENT_FIRST + 4);
+    look_switch(id, 0, ACCENT_FIRST + 4, PANE_THEME);
+    change_settles();
+    assert(style_accent() == ACCENT_FIRST + 4);
+
+    /* Reset All Settings while a switch waits: nothing from before comes back. */
+    reads_wait = 1;
+    look_select("");
+    memset(theme_id_setting, 0, sizeof theme_id_setting);
+    memset(setting_ints, 0, sizeof setting_ints);
+    rv_setting_set_int(NULL, KEY_DARK, DARK_OFF);
+    blob_count = 0;
+    look_follow(FOLLOW_LOAD);
+    look_delivers(RV_OK);
+    change_settles();
+    reads_wait = 0;
+    assert(!setting_ints[KEY_ACCENT] && !style_accent());
+    for (unsigned i = 0; i < blob_count; i++)
+        assert(blobs[i].key == KEY_FONT_FILES && !blobs[i].bytes);
+    look_unload();
+    font_by_setting = 0;
+    font_drawn = "";
+
+    /* A record from before a setting was added reads it as Theme. */
+    struct record r;
+    int found;
+    reset_choices();
+    uint32_t slot = record_find(id, &r, &found);
+    assert(!found && slot < SLOTS && !strcmp(r.id, id));
+    r.values[0] = ACCENT_FIRST;
+    r.values[1] = FONT_HELVETICA;
+    rv_setting_write(NULL, (uint16_t)(KEY_CHOICES + slot), RV_SETTING_TYPE_BLOB, &r,
+                     sizeof r.id + 1);
+    memset(&r, 1, sizeof r);
+    assert(record_find(id, &r, &found) == slot && found &&
+           r.values[0] == ACCENT_FIRST && !r.values[1]);
+    assert(choices_accent(id) == ACCENT_FIRST && choices_accent("") == ACCENT_DEFAULT);
+
+    /* Another theme in the slot: the next one is taken, up to the last try. */
+    blob_count = 0;
+    for (uint32_t i = 0; i < TRIES; i++) {
+        assert(record_find(id, &r, &found) == (slot + i) % SLOTS && !found);
+        memset(&r, 0, sizeof r);
+        r.id[0] = (char)('a' + i);
+        rv_setting_write(NULL, (uint16_t)(KEY_CHOICES + (slot + i) % SLOTS),
+                         RV_SETTING_TYPE_BLOB, &r, sizeof r);
+    }
+    assert(record_find(id, &r, &found) == SLOTS && !found && !r.values[0]);
+    setting_ints[KEY_ACCENT] = ACCENT_FIRST;
+    struct choices now;
+    choices_read(&now);
+    choices_swap(id, &now, "");
+    assert(blob_count == TRIES + 1 && !setting_ints[KEY_ACCENT] && logged == 1);
+    reset_choices();
+    choices_apply();
 }
 
 /* Sunrise and sunset against NOAA's formula in double precision, in UTC. */
@@ -5222,10 +6329,159 @@ static void bar_choice_contracts(void)
     list_rows_set(BAR_THEME);
 }
 
+/* Which modules are there: none for Apple's look, and on a hard disk those a setting
+ * alone can ask for. */
+static void parts_contracts(void)
+{
+    enum { ROTATION_RATE = 217, MODEL = 27 };
+
+    unsigned all_parts = 1u << THEMED_MODULE | 1u << CORNERS_MODULE |
+                         1u << ROWS_MODULE | 1u << GLASS_MODULE | 1u << LAYOUT_MODULE;
+    unsigned before = loaded;
+
+    static const struct {
+        uint16_t rate;
+        const char *model; /* two characters a word, the first in the high byte */
+        int flash;
+    } drives[] = {{1, "", 1},
+                  {0x100, "MK1634GAL", 1},
+                  {0x1068, "Flash", 0},
+                  {0, "", 0},
+                  {0, "TOSHIBA MK1634GAL", 0},
+                  {0, "HS12YHA", 0},
+                  {0, "SAMSUNG HS082HB", 0},
+                  {0, "Generic MK2 card", 0},
+                  {0, "SD Card MKS", 1}};
+
+    for (unsigned i = 0; i < RV_COUNT(drives); i++) {
+        memset(host_drive, 0, sizeof host_drive);
+        host_drive[ROTATION_RATE] = drives[i].rate;
+        for (unsigned c = 0; drives[i].model[c]; c++)
+            host_drive[MODEL + c / 2] |=
+                (uint16_t)(drives[i].model[c] << (c % 2 ? 0 : 8));
+        loaded = in_use = 0;
+        parts_load();
+        assert(loaded == (drives[i].flash ? 0 : all_parts));
+    }
+    /* On flash the Appearance menu has them all once its read is through. Those that no
+     * setting asked for go after it. */
+    static const struct rv_context menu;
+    int open_before = open_files, allocated = allocations;
+    loaded = in_use = 0;
+    reads_wait = 1;
+    parts_opened(&menu);
+    parts_opened(&menu);
+    assert(!loaded && !read_waiting.file && next_part);
+    wake_begin(NULL);
+    parts_opened(&menu);
+    assert(!loaded && !next_part && read_waiting.file && allocations == allocated + 1);
+    look_delivers(RV_OK);
+    for (unsigned i = 0; i < RV_COUNT(by_setting); i++)
+        load_next(NULL);
+    assert(loaded == all_parts && open_files == open_before &&
+           allocations == allocated);
+    /* None of them is one that a look has. */
+    assert(!part(CORNERS_MODULE, 0) && part(ROWS_MODULE, 1));
+    parts_closed(&menu);
+    leave(NULL);
+    assert(loaded == 1u << ROWS_MODULE);
+    parts_opened(&menu);
+    parts_closed(&menu); /* before it slid in */
+    assert(!next_part);
+    parts_opened(&menu);
+    wake_begin(NULL);
+    parts_closed(&menu); /* before the read was through */
+    /* The read keeps its file. It loads nothing for a menu that is gone. */
+    assert(open_files == open_before + 1);
+    look_delivers(RV_OK);
+    leave(NULL);
+    assert(loaded == 1u << ROWS_MODULE && open_files == open_before &&
+           allocations == allocated);
+    /* The Theme list borrows the colours; they go with the menu, unless a look or a
+     * setting took them meanwhile, before the read was through or between two parts. */
+    loaded = in_use = 0;
+    parts_opened(&menu);
+    wake_begin(NULL);
+    assert(part_borrow(THEMED_MODULE) && !part(THEMED_MODULE, 0));
+    parts_closed(&menu);
+    parts_opened(&menu); /* the same read serves it */
+    assert(!next_part);
+    parts_closed(&menu);
+    look_delivers(RV_OK);
+    leave(NULL);
+    assert(!loaded);
+    parts_opened(&menu);
+    wake_begin(NULL);
+    assert(part(THEMED_MODULE, 1) && part(GLASS_MODULE, 1));
+    look_delivers(RV_OK);
+    assert(loaded == (1u << THEMED_MODULE | 1u << GLASS_MODULE | 1u << CORNERS_MODULE));
+    parts_closed(&menu);
+    assert(!next_part && letting_go);
+    parts_opened(&menu); /* again within the two seconds */
+    assert(!letting_go && next_part);
+    parts_closed(&menu);
+    leave(NULL);
+    assert(loaded == (1u << THEMED_MODULE | 1u << GLASS_MODULE) &&
+           open_files == open_before && allocations == allocated);
+    read_waiting.file = NULL;
+    reads_wait = 0;
+    /* On flash one loads when a setting asks for it. Without memory for it covers and
+     * bars stay square, and the next change tries again. */
+    loaded = in_use = 0;
+    style_reset();
+    list_rows_set(BAR_SQUARE);
+    cover_corners_set(CORNERS_SQUARE);
+    look_follow(FOLLOW_LOOK);
+    assert(!loaded);
+    load_failures = all_parts;
+    list_rows_set(BAR_PILL);
+    cover_corners_set(CORNERS_ROUNDED);
+    menu_layout_set(LAYOUT_FULL);
+    glass_choose(GLASS_ON);
+    look_follow(FOLLOW_LOOK);
+    assert(!loaded && !bar_radius && !corners_hooked && !menu_layout_full() &&
+           !style_state->glass_holds);
+    /* The pane of the chosen value says why; there was memory, so the package file is
+     * another one. */
+    rv_setting_set_int(NULL, KEY_COVER_CORNERS, CORNERS_ROUNDED);
+    assert(!strcmp(cover_corners_trouble(NULL, CORNERS_ROUNDED), "Restart the iPod"));
+    assert(!cover_corners_trouble(NULL, CORNERS_SQUARE));
+    alloc_fails = 1;
+    cover_corners_follow();
+    assert(!strcmp(cover_corners_trouble(NULL, CORNERS_ROUNDED), "Not enough memory"));
+    /* The menu loads it later: the setting takes effect. A part that still fails does
+     * not hold up the ones after it. */
+    load_failures = 1u << THEMED_MODULE | 1u << ROWS_MODULE;
+    tried = 0;
+    for (unsigned i = 0; i < RV_COUNT(by_setting); i++)
+        load_next(NULL);
+    assert(corners_hooked && menu_layout_full() && !bar_radius &&
+           !cover_corners_trouble(NULL, CORNERS_ROUNDED));
+    rv_setting_set_int(NULL, KEY_COVER_CORNERS, CORNERS_THEME);
+    loaded &= ~(1u << GLASS_MODULE);
+    load_failures = 1u << GLASS_MODULE;
+    look_follow(FOLLOW_LOOK);
+    assert(loaded == (all_parts & ~(1u << GLASS_MODULE | 1u << THEMED_MODULE)) &&
+           bar_radius == 11 && corners_hooked && menu_layout_full());
+    list_rows_set(BAR_THEME);
+    cover_corners_set(CORNERS_THEME);
+    menu_layout_set(LAYOUT_THEME);
+    glass_choose(GLASS_THEME);
+    look_follow(FOLLOW_LOOK);
+    assert(!bar_radius && !corners_hooked && !menu_layout_full());
+    loaded = before;
+    in_use = ~0u;
+    load_failures = 0;
+}
+
 int main(void)
 {
+    main_table.style = style_state;
+    themed_load();
+    corners = part(CORNERS_MODULE, 1);
     rv_module_entry(NULL);
-    assert(main_module == &host_service);
+    themed_entry(NULL);
+    assert(main_module == &main_table && themed_module == &themed_table);
     build_bank();
     classic_load();
 
@@ -5244,6 +6500,8 @@ int main(void)
     bar_mapping();
     puts("PASS: colour mapping");
     tint_contracts();
+    shade_contracts();
+    flat_icon_contracts();
     retint_contracts();
     cover_contracts();
     cover_background_contracts();
@@ -5255,6 +6513,8 @@ int main(void)
     font_contracts();
     bundled_contracts();
     waiting_contracts();
+    page_contracts();
+    choices_contracts();
     puts("PASS: look fallback, waiting switch and unload");
     schedule_contracts();
     dark_mode_contracts();
@@ -5269,6 +6529,7 @@ int main(void)
     picture_clip_contracts();
     bar_choice_contracts();
     cover_corners_contracts();
+    parts_contracts();
     puts("PASS: Selection Bar");
     return 0;
 }

@@ -122,26 +122,23 @@ static struct MediaEntry *insert_at(void *player, struct MediaEntry *entry,
     return insert_after(player, entry, gap.anchor, gap.rank);
 }
 
-/* Removes the songs strictly between `from` and `to` in playback order, to the
- * end when `to` is NULL. One pass over the list: each removal drops the order
- * caches, so looking songs up by index in between would rebuild them every
- * time. A removed entry is freed at once. */
-static void remove_between(struct MediaList *list, struct MediaEntry *from,
-                           struct MediaEntry *to)
+/* Removes the songs after `from` in playback order, all of them when it is NULL.
+ * One pass over the list: each removal drops the order caches, so looking songs
+ * up by index in between would rebuild them every time. A removed entry is freed
+ * at once. */
+static void remove_after(struct MediaList *list, struct MediaEntry *from)
 {
     int reverse = reversed(list);
     if (shuffled(list)) {
         /* Shuffled songs play by rank, descending when reversed. */
-        uint32_t start = from ? rank_of(from) : 0, end = to ? rank_of(to) : 0;
+        uint32_t start = from ? rank_of(from) : 0;
         struct MediaEntry *entry =
             RV_FIELD(root_of(list), MediaEntry_group_first, struct MediaEntry *);
         while (entry) {
             struct MediaEntry *next =
                 RV_FIELD(entry, MediaEntry_next, struct MediaEntry *);
             uint32_t rank = rank_of(entry);
-            int between = reverse ? (!from || rank < start) && (!to || rank > end)
-                                  : (!from || rank > start) && (!to || rank < end);
-            if (between)
+            if (!from || (reverse ? rank < start : rank > start))
                 MediaEntry_Remove(entry);
             entry = next;
         }
@@ -152,7 +149,7 @@ static void remove_between(struct MediaList *list, struct MediaEntry *from,
                  : RV_FIELD(root_of(list),
                             reverse ? MediaEntry_group_last : MediaEntry_group_first,
                             struct MediaEntry *);
-        while (entry && entry != to) {
+        while (entry) {
             struct MediaEntry *next = RV_FIELD(entry, step, struct MediaEntry *);
             MediaEntry_Remove(entry);
             entry = next;
@@ -161,7 +158,7 @@ static void remove_between(struct MediaList *list, struct MediaEntry *from,
     MediaList_NotifyChanged(list);
 }
 
-/* Removes one song at playback index `index`, never the current one. */
+/* Removes one song at playback index `index`, always after the current one. */
 static void remove_one(void *player, uint32_t index)
 {
     struct MediaEntry *entry = PlaybackList_GetEntryByIndex(view_of(player), index);
@@ -169,8 +166,6 @@ static void remove_one(void *player, uint32_t index)
         return;
     MediaEntry_Remove(entry);
     MediaList_NotifyChanged(list_of(player));
-    if ((int32_t)index < *current_index(player))
-        --*current_index(player);
 }
 
 static struct MediaEntry *item_entry(struct MediaItem *item)
@@ -344,24 +339,14 @@ void queue_text(uint32_t row, int artist, char *out, uint32_t capacity)
     rv_player_unlock(player);
 }
 
+/* The list stays as it is. The audio task looks the song up by its index later,
+ * without the player lock. Previous goes back through the skipped songs. */
 void queue_play(uint32_t row)
 {
     void *player = rv_player_lock();
     if (editable(player) && row < upcoming(player)) {
-        struct MediaEntry *current = current_entry(player);
-        uint32_t first = first_pending(player);
-        struct MediaEntry *selected =
-            PlaybackList_GetEntryByIndex(view_of(player), first + row);
-        if (selected) {
-            stop_artwork(player);
-            if (row)
-                remove_between(list_of(player), current, selected);
-            /* Keep the old current entry alive until Apple has saved its
-             * position and installed the selected track. */
-            if (MediaPlayer_PlayIndex(player, first, 0, 0, 0) && current)
-                remove_one(player, first - 1);
-            changed(player);
-        }
+        drop_loaded_next(player);
+        MediaPlayer_PlayIndex(player, first_pending(player) + row, 0, 0, 0);
     }
     rv_player_unlock(player);
 }
@@ -445,7 +430,7 @@ void queue_clear(void)
     struct MediaEntry *current = current_entry(player);
     if (editable(player) && upcoming(player)) {
         stop_artwork(player);
-        remove_between(list_of(player), current, NULL);
+        remove_after(list_of(player), current);
         changed(player);
     }
     rv_player_unlock(player);
