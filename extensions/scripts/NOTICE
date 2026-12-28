@@ -5,8 +5,8 @@ GPL-3.0-only. Provided as is, without warranty of any kind.
 Source: github.com/RepriseOS/extensions
 
 Contributors:
-paviro (Maintainer)
 smspiegel
+paviro (Maintainer)
 
 SheenBidi by Muhammad Tayyab Akram. Source: github.com/Tehreer/SheenBidi, 2.9.0, commit 83f7710. Used for the bidirectional order of mixed lines. Apache-2.0.
 

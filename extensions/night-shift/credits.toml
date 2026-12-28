@@ -1,6 +1,6 @@
 [package]
 copyright = ["RepriseOS contributors"]
-contributors = ["lgreitis (Maintainer)", "paviro (Maintainer)", "kayboll"]
+contributors = ["kayboll", "lgreitis (Maintainer)", "paviro (Maintainer)"]
 notice = """
 The schedule check after every wake follows work by Matteo Sandrin (extensions#119) and an idea by Jonyboy08 (extensions#91).
 """

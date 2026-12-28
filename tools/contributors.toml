@@ -28,17 +28,31 @@ exclude_emails = [
     "qwen-coder@alibabacloud.com", "zed@zed.dev",
 ]
 
+# Each list starts with the package's creator: the author of the folder's first
+# commit. This table names the creator of a feature that began in the RepriseOS
+# core, where the first commit here is the move. Appearance, Classic and
+# Homebrew are new code and keep the first commit's author.
+[creators]
+album-artists = "lgreitis"
+clicker-modes = "alexballvideos-netizen"
+crossfeed = "paviro"
+equalizer = "lgreitis"
+eu-volume-limit = "lgreitis"
+file-info = "lgreitis"
+iap-auth-bypass = "RaduTek"
+night-shift = "kayboll"
+playback-log = "brilliant-alien"
+playback-queue = "lgreitis"
+
 # Commits before the move. Each table counts, per person, the commits to the
 # files the extension derives from in the RepriseOS core's history, once per
 # commit (the files are named in the comment). Files that moved into the SDK
-# count for the SDK. A translator counts one commit for the translation pull
-# request. The counts add to the commits in this repository.
+# count for the SDK. The counts add to the commits in this repository.
 [origin.album-artists]
 # payload/album_artist.c, payload/album_artists.c, payload/album_artists_index.h
 lgreitis = 8
 paviro = 6
 alexballvideos-netizen = 1
-MeowIce = 1
 
 [origin.classic]
 # payload/dark_mode.c, themes/dark/background-dark-image.png
@@ -53,7 +67,6 @@ lgreitis = 9
 paviro = 9
 alexballvideos-netizen = 1
 kayboll = 1
-MeowIce = 1
 
 [origin.clicker-modes]
 # payload/clicker.c
@@ -70,14 +83,12 @@ lgreitis = 6
 # payload/assets/settings-eq.png, payload/custom_eq.S, payload/custom_eq.c, payload/custom_eq.ui, payload/eq_coefficients.h
 paviro = 12
 lgreitis = 11
-MeowIce = 1
 zandercodes = 1
 
 [origin.file-info]
 # payload/file_info.c
 paviro = 13
 lgreitis = 1
-MeowIce = 1
 
 [origin.homebrew]
 # payload/homebrew.c
@@ -89,12 +100,6 @@ paviro = 3
 paviro = 3
 RaduTek = 1
 
-[origin.languages]
-MeowIce = 1
-
-[origin.library-sorting]
-MeowIce = 1
-
 [origin.night-shift]
 # payload/night_shift.c
 lgreitis = 2
@@ -104,7 +109,6 @@ kayboll = 1
 # payload/playback_log.c
 lgreitis = 3
 brilliant-alien = 1
-MeowIce = 1
 
 [origin.playback-queue]
 # payload/play_next.c, payload/queue_selection.c, payload/up_next.c
@@ -112,11 +116,4 @@ lgreitis = 8
 paviro = 5
 alexballvideos-netizen = 1
 brilliant-alien = 1
-MeowIce = 1
 zandercodes = 1
-
-[origin.sleep-timer]
-MeowIce = 1
-
-[origin.sound-menu]
-MeowIce = 1

@@ -7,9 +7,9 @@ Source: github.com/RepriseOS/extensions
 Contributors:
 paviro (Maintainer)
 lgreitis (Maintainer)
-MeowIce
 alexballvideos-netizen
 kayboll
+MeowIce
 
 The ideas of full-width menus, of fonts from a folder, of a selection bar with round corners, of covers with round corners in Now Playing and Cover Flow and of glass behind the controls of Now Playing and the title in Cover Flow are from RevisionOS Appearance by 0xAu (github.com/aurelian-th/ipod-things). The schedule check after every wake follows work by Matteo Sandrin (extensions#119) and an idea by Jonyboy08 (extensions#91).
 

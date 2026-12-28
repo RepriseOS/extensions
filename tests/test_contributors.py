@@ -77,6 +77,23 @@ class ContributorTests(unittest.TestCase):
         )
         self.assertEqual(unresolved, [("Unlinked", "u@example.test", "lost")])
 
+    def test_the_first_commits_author_leads(self):
+        alice = author("Alice", "a@example.test", "Alice")
+        bob = author("Bob", "b@example.test", "bob")
+        # The newest commit comes first.
+        commits = [commit("c3", bob), commit("c2", bob), commit("c1", alice, bob)]
+        local = {oid: ("feat: x", 1) for oid in ("c1", "c2", "c3")}
+
+        def names(**config):
+            return contributors.contributors(
+                Path("extensions/thing"), commits, local, CONFIG | config, []
+            )
+
+        self.assertEqual(names(), ["Alice", "bob"])
+        self.assertEqual(names(creators={"thing": "Bob"}), ["bob", "Alice"])
+        # A creator without commits here is listed too.
+        self.assertEqual(names(creators={"thing": "Carol"}), ["Carol", "bob", "Alice"])
+
     def test_contributors_line_replaced_added_or_removed(self):
         text = 'copyright = ["A"]\nlicense = "MIT"\n'
         added = contributors.updated(text, ["Alice", 'B "b"'])

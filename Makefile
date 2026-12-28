@@ -78,6 +78,8 @@ check: check-credits
 	"$(OUT)/test-music-fade"
 	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_title_clock.c -o "$(OUT)/test-title-clock"
 	"$(OUT)/test-title-clock"
+	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_accessory_wait.c -o "$(OUT)/test-accessory-wait"
+	"$(OUT)/test-accessory-wait"
 	$(CC) $(TEST_FLAGS) extensions/dynamic-frame-rate/test.c -o "$(OUT)/test-frame-rate"
 	"$(OUT)/test-frame-rate"
 	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_cover_arrival.c \
