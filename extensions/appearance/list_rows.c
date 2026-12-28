@@ -775,16 +775,15 @@ static void shape(int radius, int pictures)
 {
     if (radius == bar_radius && pictures == picture_radius)
         return;
-    /* Square while another extension holds the shape. */
+    /* Square while another theme holds the shape. */
     if (!bind(radius != 0) || look_bar_set((uint8_t)radius, SIDE_GAP) != RV_OK) {
         bind(0);
         radius = pictures = 0;
     }
     bar_radius = radius;
     picture_radius = pictures;
-    struct rv_selection_shape out;
-    rv_ui_selection_shape(&out);
-    text_inset = radius ? out.padding : 0;
+    /* Not rv_ui_selection_shape: an interface's bar may show on the pages. */
+    text_inset = rv_ui_selection_padding((uint8_t)radius);
     if (rounded)
         memset(rounded->drawn, 0, sizeof rounded->drawn);
     shape_lists(UI_GetRootView(), 2 * DEPTH);

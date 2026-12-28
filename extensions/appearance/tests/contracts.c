@@ -468,6 +468,11 @@ static const rv_color *canvas_colors;
 int rv_ui_look_set(rv_extension_handle s, const struct rv_look *look)
 {
     (void)s;
+    static const struct rv_look none = {.size = sizeof none};
+    /* A look without colours and corners keeps another theme out. */
+    assert(!look || look->colors || look->radius);
+    if (!look)
+        look = &none;
     assert(look->size == sizeof *look && !look->reserved);
     if (shape_held && look->radius)
         return RV_ALREADY_BOUND;
@@ -475,13 +480,6 @@ int rv_ui_look_set(rv_extension_handle s, const struct rv_look *look)
     shape_radius = look->radius;
     shape_margin = look->margin;
     return RV_OK;
-}
-
-void rv_ui_selection_shape(struct rv_selection_shape *out)
-{
-    memset(out, 0, sizeof *out);
-    out->radius = (uint8_t)shape_radius;
-    out->padding = (uint8_t)(shape_radius > 6 ? (3 * (shape_radius - 6) + 2) / 5 : 0);
 }
 
 static int open_firmware_file(rv_extension_handle s, struct rv_file **file)

@@ -93,12 +93,18 @@ static rv_color argb(const uint8_t *color)
     return OPAQUE | (uint32_t)color[0] << 16 | (uint32_t)color[1] << 8 | color[2];
 }
 
+/* Classic with a square bar is no look, so another theme can set one. */
+static int hand_over(void)
+{
+    return rv_ui_look_set(self, pages.colors || pages.radius ? &pages : NULL);
+}
+
 static void apply_roles(void)
 {
     uint8_t bar[3][4];
     if (!style_not_stock()) {
         pages.colors = NULL;
-        rv_ui_look_set(self, &pages);
+        hand_over();
         return;
     }
     canvas_roles[RV_COLOR_ROLE_BACKGROUND] = argb(style_color(RVT_ROLE_BACKGROUND));
@@ -129,14 +135,14 @@ static void apply_roles(void)
             OPAQUE | SelectionBarColor_BottomLine;
     }
     pages.colors = canvas_roles;
-    rv_ui_look_set(self, &pages);
+    hand_over();
 }
 
 int look_bar_set(uint8_t radius, uint8_t margin)
 {
     pages.radius = radius;
     pages.margin = margin;
-    int result = rv_ui_look_set(self, &pages);
+    int result = hand_over();
     if (result != RV_OK)
         pages.radius = 0;
     return result;
@@ -566,6 +572,6 @@ void look_unload(void)
     render_bind(0);
     selection_bar_restore();
     pages.colors = NULL;
-    rv_ui_look_set(self, &pages);
+    hand_over();
     rv_ui_redraw(self);
 }
