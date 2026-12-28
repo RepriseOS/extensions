@@ -35,7 +35,9 @@ The list shows the name and the logo stored in the `.pbg` file. Files in subfold
 | Menu | asks whether to quit, unless the game uses the button |
 | Hold switch | pauses the game |
 
-Music keeps playing during a game. A game can follow the beat, control playback, and pick songs from the library. Your own list comes back when the game ends.
+Music keeps playing during a game. A game can follow the beat, control playback, and pick songs from the library. Your own list comes back when the game ends. A game can also turn the music down for its own sounds and take its colours from the album cover.
+
+The pause menu and the questions are in the language of the iPod where `arcade/text/` has a file for it: English and German so far. Other languages show English. The game's own texts stay as its author wrote them.
 
 Saves, scores and settings are in `/Reprise/Data/Games/gamedata_RW/pbg-<number>/`, or under `Apps/appdata_RW/`. The number is the game's own, so renaming the file keeps them. Homebrew keeps the pictures for the lists in `/Reprise/Data/Extensions/homebrew/icons/`.
 
@@ -45,7 +47,8 @@ These parts of PodBox's player are missing:
 
 - Speech. A game that speaks plays without it.
 - Going on with a game after Quit. Scores and saves are kept.
-- Turning the music down for a game's sounds, adding songs to your list, and the Sound Index.
+- Adding songs to your list and the Sound Index.
+- Japanese, Chinese and Korean letters.
 
 ## Lists
 
@@ -62,3 +65,5 @@ New games show up after the iPod leaves disk mode. Apps reads its folder each ti
 The program that plays `.pbg` games is an eApp in `arcade/`. It is built with the eApp SDK and packed into the extension. `EAPP_SDK` names a checkout of [RepriseOS/eapp-sdk](https://github.com/RepriseOS/eapp-sdk) at the commit in `eapp-sdk.lock`. Without it, the build looks for `eapp-sdk` beside this repository.
 
 `arcade/engine/` holds copies of PodBox's files. `arcade/update.sh` takes newer ones.
+
+To translate the menus, copy `arcade/text/en.toml` to a file named after the language, such as `fr.toml`. The build checks the keys, the `%` fields and the letters.

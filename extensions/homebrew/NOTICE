@@ -14,7 +14,7 @@ PodBox Arcade by Anthony Fletcher. Source: github.com/anthonyfletcher/podbox, ap
 
 Rockbox fixed-point maths by Jens Arnold and Rockbox contributors. Source: github.com/anthonyfletcher/podbox, lib/fixedpoint. Used for the music levels games show. GPL-2.0-or-later, used here under GPL-3.0-only.
 
-Fusion Pixel Font by TakWolf. Source: github.com/TakWolf/fusion-pixel-font. Used for text in .pbg games, as converted by PodBox. OFL-1.1. It draws on the four fonts named next.
+Fusion Pixel Font by TakWolf. Source: github.com/TakWolf/fusion-pixel-font. Used for text in .pbg games and their menus, as converted by PodBox. OFL-1.1. It draws on the four fonts named next.
 
 Galmuri by Lee Minseo. Used for text in .pbg games. OFL-1.1.
 

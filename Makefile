@@ -100,6 +100,8 @@ check: check-credits
 	$(CC) $(TEST_FLAGS) extensions/homebrew/zip_test.c extensions/homebrew/zip.c \
 	    -o "$(OUT)/test-homebrew-zip"
 	"$(OUT)/test-homebrew-zip"
+	$(PYTHON) extensions/homebrew/arcade/tests/run.py \
+	    "$(or $(EAPP_SDK),$(abspath ../eapp-sdk))"
 
 # The NOTICE and LICENSE files beside each credits.toml are generated from it.
 # `make credits` writes them; `make check-credits` fails when one differs.
