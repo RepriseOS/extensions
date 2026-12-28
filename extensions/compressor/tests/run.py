@@ -18,7 +18,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parent
 dsp = root.parents[1] / "dsp"
 sys.path.insert(0, str(dsp / "tests"))
-from harness import build, labeller  # noqa: E402
+from harness import EFFECT, build, labeller  # noqa: E402
 from harness import noise as stereo_noise  # noqa: E402
 from model import Limiter  # noqa: E402
 
@@ -459,11 +459,11 @@ def process_tests(dll):
         switch(Set(on=0, threshold=-12))
         play(noise(FADE, 1), 44100)
 
-    # Off leaves the stream alone.
+    # Off leaves the stream alone and allocates nothing.
     switch(Set(on=0, threshold=-12))
     frames = noise(count, 1)
     assert play(frames, 44100) == frames
-    assert interrupts() == 2
+    assert not interrupts() and not ctypes.c_int.in_dll(dll, "test_states").value
 
     # On at three rates, bit for bit against the model across blocks. The
     # first look-ahead's worth of frames is the silence the delay line held;
@@ -572,6 +572,7 @@ with tempfile.TemporaryDirectory(prefix="compressor-tests-") as name:
             root / "host.c",
             sdk / "rv_libc.c",
             dsp / "limiter.c",
+            *(dsp / file for file in EFFECT),
             root.parent / "compressor.c",
             root.parent / "curve.c",
             root.parent / "design.c",

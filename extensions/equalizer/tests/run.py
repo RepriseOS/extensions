@@ -31,6 +31,8 @@ def run_engine_test(work):
             str(dsp / "filter.c"),
             str(dsp / "math.c"),
             str(dsp / "limiter.c"),
+            str(dsp / "effect.c"),
+            str(dsp / "tests/effect_host.c"),
             "-lm",
             "-o",
             str(program),

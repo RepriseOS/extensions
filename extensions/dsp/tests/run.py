@@ -13,7 +13,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parent
 shared = root.parents[1] / "shared"
 sys.path.insert(0, str(root))
-from harness import FLAGS, build, noise  # noqa: E402
+from harness import EFFECT, FLAGS, build, noise  # noqa: E402
 from model import (  # noqa: E402
     HALF_STEP,
     INT32_MAX,
@@ -500,11 +500,75 @@ def bank_tests(dll, stages):
         assert got == model, (stages, rate, splits)
         return got
 
-    # Off leaves the stream alone.
+    def value(name):
+        return ctypes.c_int.in_dll(dll, name).value
+
+    def memory(full):
+        ctypes.c_int.in_dll(dll, "test_no_memory").value = full
+
+    def unchanged(seed):
+        frames = noise(count, seed)
+        assert run(frames, 44100) == frames
+        assert not value("test_states")
+
+    # The settings of the boot are on and the heap is full: the audio stays as it
+    # is, one timer runs, and it ends once the state is there.
+    memory(1)
+    publish(make_set("light"))
+    for seed in range(3):
+        unchanged(seed)
+        dll.test_tick()
+        assert value("test_timers") == 1
+    memory(0)
+    dll.test_tick()
+    assert value("test_states") == 1 and not value("test_timers")
+    engine["pending"] = make_set("light")
+    play(noise(count, 80), 44100)
+    switch(make_set(None))
+    play(noise(count, 81), 44100)
+    assert not value("test_states")
+
+    # Switched on with a full heap and changed while it waits: the newest set plays.
+    memory(1)
+    publish(make_set("light"))
+    publish(make_set("deep"))
+    assert value("test_timers") == 1
+    unchanged(82)
+    memory(0)
+    dll.test_tick()
+    assert value("test_states") == 1 and not value("test_timers")
+    engine["pending"] = make_set("deep")
+    play(noise(count, 83), 44100)
+    switch(make_set(None))
+    play(noise(count, 84), 44100)
+    assert not value("test_states")
+
+    # Switched off while it waits: the timer ends, and free memory changes nothing.
+    memory(1)
+    publish(make_set("deep"))
+    assert value("test_timers") == 1
+    publish(make_set(None))
+    assert not value("test_timers")
+    memory(0)
+    dll.test_tick()
+    unchanged(85)
+
+    # A new choice finds memory before the timer does.
+    memory(1)
+    publish(make_set("deep"))
+    memory(0)
+    switch(make_set("light"))
+    assert value("test_states") == 1 and not value("test_timers")
+    play(noise(count, 86), 44100)
+    switch(make_set(None))
+    play(noise(count, 87), 44100)
+    irqs = dll.test_irq_calls()
+
+    # Off leaves the stream alone and allocates nothing.
     switch(make_set(None))
     frames = noise(count, 1)
     assert play(frames, 44100) == frames
-    assert dll.test_irq_calls() == 2
+    assert dll.test_irq_calls() == irqs and not value("test_states")
 
     # Each set, bit for bit against the model, histories carried across blocks
     # and buffer edges, restarted by a rate change; a set changed while on
@@ -572,7 +636,7 @@ with tempfile.TemporaryDirectory(prefix="dsp-tests-") as name:
     # The stage counts of Fatigue Reduction and Bass Enhancement.
     for stages in (4, 5):
         sources = [root / "bank_host.c", sdk / "rv_libc.c", shared / "bank.c"]
-        sources += [root.parent / file for file in ("limiter.c", "cascade.c")]
+        sources += [root.parent / file for file in ("limiter.c", "cascade.c", *EFFECT)]
         flags = f"-DBANK_STAGES={stages}"
         bank_tests(
             build(work, f"bank{stages}.so", sources, [*includes, shared], flags),

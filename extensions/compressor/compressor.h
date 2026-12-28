@@ -3,6 +3,7 @@
 #ifndef COMPRESSOR_H
 #define COMPRESSOR_H
 
+#include "dsp.h"
 #include <stdint.h>
 
 enum { RATIO_2, RATIO_4, RATIO_6, RATIO_10, RATIO_LIMIT, RATIO_COUNT };
@@ -44,10 +45,9 @@ void compressor_points(const struct compressor_set *set, struct compressor_point
 void compressor_design(struct compressor_design *out, const struct compressor_set *set,
                        unsigned int rate);
 
-/* compressor.c: `publish` leaves a set for the pump task from any task;
- * `process` runs the set that plays on `frames` interleaved stereo S16 frames in
- * place, on the pump task only. */
+/* compressor.c: the slot the pump task runs. `publish` leaves a set for it, on the
+ * UI task. */
+extern struct dsp_effect_slot compressor_slot;
 void compressor_publish(const struct compressor_set *set);
-void compressor_process(int16_t *samples, uint32_t frames, uint32_t rate);
 
 #endif

@@ -20,5 +20,5 @@ The Fatigue Reduction row sits after Sound Check and shows the strength.
 | | |
 |---|---|
 | Default | off |
-| Memory | image only |
+| Memory | about 1 KB while on |
 | Settings | strength |
