@@ -46,17 +46,17 @@ int font_place_whole(struct rv_file *file, uint8_t *buffer, struct section *plac
 int font_asset(const char *source, uint32_t font, uint8_t *buffer, struct rv_file **file,
                struct section *place)
 {
-    static const char prefix[] = "font-", bold[] = "-bold";
+    static const char prefix[] = "asset:font-", bold[] = "-bold";
     char name[sizeof prefix + RVT_ID_BYTES + sizeof bold];
     uint32_t n = sizeof prefix - 1;
     memcpy(name, prefix, n);
     for (source++; *source; source++)
         name[n++] = *source;
     memcpy(name + n, font == FONT_BOLD ? bold : "", font == FONT_BOLD ? sizeof bold : 1);
-    int opened = rv_asset_open(self, name, file) == RV_OK;
+    int opened = rv_file_open(self, name, RV_FILE_READ, file) == RV_OK;
     if (!opened && font == FONT_BOLD) {
         name[n] = 0;
-        opened = rv_asset_open(self, name, file) == RV_OK;
+        opened = rv_file_open(self, name, RV_FILE_READ, file) == RV_OK;
     }
     if (!opened)
         return 0;
@@ -68,13 +68,14 @@ int font_asset(const char *source, uint32_t font, uint8_t *buffer, struct rv_fil
 
 int font_folder_open(const char *name, uint32_t length, struct rv_file **file)
 {
-    char path[sizeof FONT_FOLDER + FONT_FILE_NAME_BYTES];
+    static const char folder[] = "content:" FONT_FOLDER "/";
+    char path[sizeof folder + FONT_FILE_NAME_BYTES];
     if (!length || length >= FONT_FILE_NAME_BYTES)
         return 0;
-    memcpy(path, FONT_FOLDER "/", sizeof FONT_FOLDER);
-    memcpy(path + sizeof FONT_FOLDER, name, length);
-    path[sizeof FONT_FOLDER + length] = 0;
-    return rv_content_open(self, path, file) == RV_OK;
+    memcpy(path, folder, sizeof folder - 1);
+    memcpy(path + sizeof folder - 1, name, length);
+    path[sizeof folder - 1 + length] = 0;
+    return rv_file_open(self, path, RV_FILE_READ, file) == RV_OK;
 }
 
 int font_folder_font(const char *source, uint32_t font, uint8_t *buffer,

@@ -361,7 +361,7 @@ static void switch_run(const char *id, int dark, unsigned accent, enum look_pane
     finish(result, asked, 0, at);
 }
 
-/* A switch waiting for the header of its look's file. The core's reader task
+/* A switch waiting for the header of its look's file. The core's file task
  * reads it, so a disk that spins up holds that task and the screen keeps
  * drawing; the reads after it find the disk running. */
 struct waiting {
@@ -376,13 +376,21 @@ struct waiting {
 };
 static struct waiting *waiting;
 
-static void header_in(void *arg, int result, uint32_t got)
+static int header_get(void *arg)
+{
+    struct waiting *w = arg;
+    uint32_t got;
+    int result = rv_file_read(self, w->file, w->header, RVT_HEADER_MAX_BYTES, &got);
+    return result != RV_OK || got == RVT_HEADER_MAX_BYTES ? result : RV_NOT_FOUND;
+}
+
+static void header_in(void *arg, int result)
 {
     struct waiting *w = arg;
     enum follow_cause cause = w->cause;
     waiting = NULL;
     before = &w->choices;
-    if (result == RV_OK && got == RVT_HEADER_MAX_BYTES) {
+    if (result == RV_OK) {
         switch_run(w->id, w->dark, w->accent, w->pane, w->file, w->header);
     } else {
         rv_file_close(self, w->file);
@@ -433,8 +441,7 @@ static int switch_wait(const char *id, int dark, unsigned accent, enum look_pane
         w->cause = FOLLOW_SCHEDULE;
         choices_read(&w->choices);
         waiting = w;
-        if (rv_file_read_async(self, w->file, w->header, RVT_HEADER_MAX_BYTES,
-                               header_in, w) == RV_OK)
+        if (rv_file_async(self, RV_FILE_WHEN_NOW, header_get, header_in, w) == RV_OK)
             return 1;
         waiting = NULL;
         rv_file_close(self, w->file);
@@ -529,7 +536,7 @@ void look_font(void)
 void look_unload(void)
 {
     if (waiting) {
-        /* The read goes with the file, its callback with it. */
+        rv_file_async_cancel(self, waiting);
         rv_file_close(self, waiting->file);
         rv_free(self, waiting);
         waiting = NULL;

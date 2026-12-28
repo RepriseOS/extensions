@@ -12,7 +12,7 @@ static struct rv_file *kept; /* the file while a switch holds it open */
 static struct rv_file *open_firmware(void)
 {
     struct rv_file *file;
-    return rv_firmware_open(self, &file) == RV_OK ? file : NULL;
+    return rv_file_open(self, "firmware:", RV_FILE_READ, &file) == RV_OK ? file : NULL;
 }
 
 static int read_at(struct rv_file *file, uint32_t offset, void *out, uint32_t bytes)

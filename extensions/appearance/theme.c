@@ -9,7 +9,7 @@
 #include "rv_libc.h"
 #include <stddef.h>
 
-#define FOLDER "Themes"
+#define FOLDER "content:Themes"
 #define SUFFIX ".rvt"
 /* The id of the built-in theme, which is the asset's name; a file of that
  * name in the folder is ignored. */
@@ -210,14 +210,14 @@ static int theme_file_open(const char *id, struct rv_file **file)
 {
     char path[sizeof FOLDER + RVT_ID_BYTES + sizeof SUFFIX];
     path_of(id, path);
-    return rv_content_open(self, path, file) == RV_OK;
+    return rv_file_open(self, path, RV_FILE_READ, file) == RV_OK;
 }
 
 int look_file_open(const struct look *look, struct rv_file **file)
 {
     if (look->id[0])
         return id_valid(look->id) && theme_file_open(look->id, file);
-    return rv_asset_open(self, RESERVED_ID, file) == RV_OK;
+    return rv_file_open(self, "asset:" RESERVED_ID, RV_FILE_READ, file) == RV_OK;
 }
 
 int look_header_place(const uint8_t *header, struct look *look, struct section *pack)
@@ -310,17 +310,18 @@ int theme_file_matches(const char *id, uint32_t crc)
     return same;
 }
 
-static void count_entry(const char *entry, int is_folder, void *arg)
+static int count_entry(const char *entry, int is_folder, void *arg)
 {
     char id[RVT_ID_BYTES];
     if (!is_folder && stem_id(entry, id))
         ++*(uint32_t *)arg;
+    return 1;
 }
 
 uint32_t theme_count(void)
 {
     uint32_t n = 0;
-    rv_content_list(self, FOLDER, count_entry, &n);
+    rv_file_list(self, FOLDER, count_entry, &n);
     return n;
 }
 
@@ -331,26 +332,27 @@ struct scan {
 };
 
 /* Collects ids in order while the folder is listed; files are opened after. */
-static void collect(const char *entry, int is_folder, void *arg)
+static int collect(const char *entry, int is_folder, void *arg)
 {
     struct scan *s = arg;
     char id[RVT_ID_BYTES];
     if (is_folder || !stem_id(entry, id))
-        return;
+        return 1;
     uint32_t at = s->count;
     while (at && memcmp(s->out[at - 1].id, id, RVT_ID_BYTES) > 0)
         at--;
     if (at && !memcmp(s->out[at - 1].id, id, RVT_ID_BYTES))
-        return;
+        return 1;
     if (s->count == s->capacity) {
         s->overflow = 1;
         if (at == s->capacity)
-            return;
+            return 1;
         s->count--;
     }
     memmove(s->out + at + 1, s->out + at, (s->count - at) * sizeof *s->out);
     memcpy(s->out[at].id, id, RVT_ID_BYTES);
     s->count++;
+    return 1;
 }
 
 uint32_t theme_scan(struct theme_entry *out, uint32_t capacity, int *overflow)
@@ -359,7 +361,7 @@ uint32_t theme_scan(struct theme_entry *out, uint32_t capacity, int *overflow)
     struct look look;
     struct rv_file *file;
     uint8_t header[RVT_HEADER_MAX_BYTES];
-    rv_content_list(self, FOLDER, collect, &s);
+    rv_file_list(self, FOLDER, collect, &s);
     uint32_t kept = 0;
     for (uint32_t i = 0; i < s.count; i++) {
         if (!theme_file_open(out[i].id, &file))

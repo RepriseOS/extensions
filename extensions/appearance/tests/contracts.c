@@ -484,7 +484,7 @@ void rv_ui_selection_shape(struct rv_selection_shape *out)
     out->padding = (uint8_t)(shape_radius > 6 ? (3 * (shape_radius - 6) + 2) / 5 : 0);
 }
 
-int rv_firmware_open(rv_extension_handle s, struct rv_file **file)
+static int open_firmware_file(rv_extension_handle s, struct rv_file **file)
 {
     (void)s;
     if (firmware_missing)
@@ -549,46 +549,46 @@ int rv_file_read(rv_extension_handle s, struct rv_file *f, void *out, uint32_t b
     return RV_OK;
 }
 
-/* A read calls back at once, or with reads_wait set, waits for read_deliver. */
-static int reads_wait;
+/* Work runs at once, or with work_waits set, waits for work_deliver. */
+static int work_waits;
 
 static struct {
-    struct rv_file *file;
-    void *out;
-    uint32_t bytes;
-    void (*done)(void *arg, int result, uint32_t got);
+    int (*work)(void *arg);
+    void (*done)(void *arg, int result);
     void *arg;
-} read_waiting;
+} work_waiting;
 
-int rv_file_read_async(rv_extension_handle s, struct rv_file *f, void *out,
-                       uint32_t bytes,
-                       void (*done)(void *arg, int result, uint32_t got), void *arg)
+int rv_file_async(rv_extension_handle s, enum rv_file_when when, int (*work)(void *arg),
+                  void (*done)(void *arg, int result), void *arg)
 {
-    uint32_t got;
-    assert(!read_waiting.file);
-    if (!reads_wait) {
-        int result = rv_file_read(s, f, out, bytes, &got);
-        done(arg, result, got);
+    (void)s;
+    assert(when == RV_FILE_WHEN_NOW && !work_waiting.work);
+    if (!work_waits) {
+        done(arg, work(arg));
         return RV_OK;
     }
-    read_waiting.file = f;
-    read_waiting.out = out;
-    read_waiting.bytes = bytes;
-    read_waiting.done = done;
-    read_waiting.arg = arg;
+    work_waiting.work = work;
+    work_waiting.done = done;
+    work_waiting.arg = arg;
     return RV_OK;
 }
 
-/* The waiting read's callback with `result`, the bytes read on RV_OK. */
-static void read_deliver(int result)
+void rv_file_async_cancel(rv_extension_handle s, const void *arg)
 {
-    uint32_t got = 0;
-    struct rv_file *f = read_waiting.file;
-    assert(f);
-    read_waiting.file = NULL;
+    (void)s;
+    if (work_waiting.arg == arg)
+        memset(&work_waiting, 0, sizeof work_waiting);
+}
+
+/* The waiting work and its callback, or the callback alone with an error. */
+static void work_deliver(int result)
+{
+    int (*work)(void *arg) = work_waiting.work;
+    assert(work);
+    work_waiting.work = NULL;
     if (result == RV_OK)
-        rv_file_read(NULL, f, read_waiting.out, read_waiting.bytes, &got);
-    read_waiting.done(read_waiting.arg, result, got);
+        result = work(work_waiting.arg);
+    work_waiting.done(work_waiting.arg, result);
 }
 
 int rv_file_seek(rv_extension_handle s, struct rv_file *f, uint32_t offset)
@@ -715,14 +715,14 @@ struct built {
     uint32_t size;
 };
 static struct built opened_theme, classic_asset;
-/* The font asset rv_asset_open returns; no size for a missing asset. */
+/* The font asset rv_file_open returns; no size for a missing asset. */
 static uint8_t font_bytes[64];
 static uint32_t font_size;
 static const char *font_name;
 static struct rv_file opened_file, classic_file;
 static int open_files;
 static const struct built
-    *provided; /* the file rv_content_open returns for PROVIDED_ID */
+    *provided; /* the file open_content returns for PROVIDED_ID */
 #define PROVIDED_ID "test"
 static void build_theme(struct built *b, const char *id, const char *name);
 static void build_classic(struct built *b);
@@ -731,7 +731,7 @@ static void build_file_at(struct built *b, const char *id, const char *name,
                           const struct rec *dark, uint32_t ndark, const uint8_t *tint,
                           const uint8_t *prefix);
 
-int rv_content_open(rv_extension_handle s, const char *name, struct rv_file **file)
+static int open_content(rv_extension_handle s, const char *name, struct rv_file **file)
 {
     (void)s;
     char id[RVT_ID_BYTES] = {0};
@@ -763,20 +763,18 @@ void rv_file_close(rv_extension_handle s, struct rv_file *file)
         return;
     }
     assert((file == &opened_file || file == &classic_file) && open_files == 1);
-    if (read_waiting.file == file)
-        read_waiting.file = NULL; /* the read goes without its callback */
+    assert(!work_waiting.work); /* the work goes before the file it reads */
     open_files--;
 }
 
-int rv_content_list(rv_extension_handle s, const char *name,
-                    void (*each)(const char *entry, int is_folder, void *arg),
-                    void *arg)
+int rv_file_list(rv_extension_handle s, const char *name,
+                 int (*each)(const char *entry, int is_folder, void *arg), void *arg)
 {
     (void)s;
-    assert(!strcmp(name, "Themes"));
-    each("Sub", 1, arg);
+    assert(!strcmp(name, "content:Themes"));
+    assert(each("Sub", 1, arg));
     for (unsigned i = 0; i < folder_count; i++)
-        each(folder[i], 0, arg);
+        assert(each(folder[i], 0, arg));
     return RV_OK;
 }
 
@@ -875,7 +873,7 @@ void rv_module_unload(rv_extension_handle s, uint32_t module)
     module_loaded = 0;
 }
 
-int rv_asset_open(rv_extension_handle s, const char *name, struct rv_file **file)
+static int open_asset(rv_extension_handle s, const char *name, struct rv_file **file)
 {
     (void)s;
     if (!strncmp(name, "font-", 5)) {
@@ -893,6 +891,18 @@ int rv_asset_open(rv_extension_handle s, const char *name, struct rv_file **file
     *file = &classic_file;
     open_files++;
     return RV_OK;
+}
+
+int rv_file_open(rv_extension_handle s, const char *name, enum rv_file_mode mode,
+                 struct rv_file **file)
+{
+    assert(mode == RV_FILE_READ);
+    if (!strcmp(name, "firmware:"))
+        return open_firmware_file(s, file);
+    if (!strncmp(name, "content:", 8))
+        return open_content(s, name + 8, file);
+    assert(!strncmp(name, "asset:", 6));
+    return open_asset(s, name + 6, file);
 }
 
 static int redraws;
@@ -4808,15 +4818,15 @@ static void waiting_contracts(void)
     unreadable = NULL;
     provided = NULL;
     redraws = 0;
-    reads_wait = 1;
+    work_waits = 1;
     look_switch(id, 0, ACCENT_DEFAULT, PANE_THEME);
-    assert(read_waiting.file && open_files == 1 && latch_held() && allocations == 1);
+    assert(work_waiting.work && open_files == 1 && latch_held() && allocations == 1);
     assert(!look_state.active.id[0] && !redraws && !module_loaded);
     /* A press meanwhile changes nothing. */
     look_switch("", 1, ACCENT_DEFAULT, PANE_DARK);
-    assert(read_waiting.file && !look_state.active.dark &&
+    assert(work_waiting.work && !look_state.active.dark &&
            setting_ints[KEY_DARK] == DARK_OFF);
-    read_deliver(RV_OK);
+    work_deliver(RV_OK);
     assert(!strcmp(look_state.active.id, "example") &&
            !strcmp(theme_id_setting, "example"));
     assert(redraws == 1 && !open_files && !allocations && !look_problem(PANE_THEME));
@@ -4827,25 +4837,25 @@ static void waiting_contracts(void)
     look_follow(FOLLOW_LOOK);
     look_follow(FOLLOW_SCHEDULE);
     assert(!hooked && waiting->cause == FOLLOW_LOOK);
-    read_deliver(RV_OK);
+    work_deliver(RV_OK);
     assert(hooked);
     menu_layout_set(LAYOUT_THEME);
     look_follow(FOLLOW_LOOK);
     assert(!hooked);
     latch_unload();
     look_switch(id, 0, ACCENT_DEFAULT, PANE_THEME);
-    read_deliver(RV_OK);
+    work_deliver(RV_OK);
     latch_unload();
     /* Classic dark reads its asset's header the same way. */
     look_switch("", 1, ACCENT_DEFAULT, PANE_DARK);
-    assert(read_waiting.file == &classic_file && look_state.active.id[0]);
-    read_deliver(RV_OK);
+    assert(work_waiting.work && look_state.active.id[0]);
+    work_deliver(RV_OK);
     assert(!look_state.active.id[0] && look_state.active.dark && !open_files &&
            !look_problem(PANE_DARK));
     latch_unload();
     /* A failed read: the switch reads the file again here. */
     look_switch(id, 1, ACCENT_DEFAULT, PANE_THEME);
-    read_deliver(RV_NOT_FOUND);
+    work_deliver(RV_NOT_FOUND);
     assert(!strcmp(look_state.active.id, "example") && look_state.active.dark &&
            !open_files && !allocations);
     latch_unload();
@@ -4853,7 +4863,7 @@ static void waiting_contracts(void)
      * settings follow the dark look once it is on the screen. */
     rv_setting_int_set(NULL, KEY_DARK, DARK_OFF);
     look_switch(id, 0, ACCENT_DEFAULT, PANE_DARK);
-    read_deliver(RV_OK);
+    work_deliver(RV_OK);
     latch_unload();
     rv_setting_int_set(NULL, KEY_DARK, DARK_ON);
     look_switch(id, 1, ACCENT_DEFAULT, PANE_DARK);
@@ -4863,23 +4873,23 @@ static void waiting_contracts(void)
     look_accent(ACCENT_FIRST);
     assert(setting_ints[KEY_DARK] == DARK_OFF &&
            setting_ints[KEY_ACCENT] == ACCENT_FIRST);
-    read_deliver(RV_OK);
+    work_deliver(RV_OK);
     assert(look_state.active.dark && setting_ints[KEY_DARK] == DARK_ON &&
            setting_ints[KEY_ACCENT] == ACCENT_DEFAULT && !open_files && !allocations);
     latch_unload();
     /* Unload while the read waits. */
     look_switch("", 0, ACCENT_DEFAULT, PANE_THEME);
-    assert(read_waiting.file && open_files == 1);
+    assert(work_waiting.work && open_files == 1);
     look_unload();
-    assert(!read_waiting.file && !open_files && !allocations && bank_is_stock() &&
+    assert(!work_waiting.work && !open_files && !allocations && bank_is_stock() &&
            !binds);
     /* At load the switch reads here. */
     look_switch_at_load(id, 0, ACCENT_DEFAULT);
-    assert(!read_waiting.file && !strcmp(look_state.active.id, "example") &&
+    assert(!work_waiting.work && !strcmp(look_state.active.id, "example") &&
            !open_files);
     latch_unload();
     look_unload();
-    reads_wait = 0;
+    work_waits = 0;
 }
 
 static int logged;
@@ -5004,14 +5014,14 @@ static void choices_contracts(void)
     setting_ints[KEY_ACCENT] = ACCENT_FIRST + 4;
     look_accent(ACCENT_FIRST + 4);
     latch_unload();
-    reads_wait = 1;
+    work_waits = 1;
     look_select("");
-    assert(read_waiting.file);
+    assert(work_waiting.work);
     setting_ints[KEY_ACCENT] = ACCENT_FIRST + 1;
     setting_ints[KEY_SELECTION_BAR] = BAR_ROUNDED;
-    read_deliver(RV_OK);
+    work_deliver(RV_OK);
     latch_unload();
-    reads_wait = 0;
+    work_waits = 0;
     assert(!before && style_accent() == ACCENT_FIRST + 2 &&
            setting_ints[KEY_SELECTION_BAR] == BAR_SQUARE);
     choose_theme(id);
@@ -5079,16 +5089,16 @@ static void choices_contracts(void)
     assert(style_accent() == ACCENT_FIRST + 4);
 
     /* Reset All Settings while a switch waits: nothing from before comes back. */
-    reads_wait = 1;
+    work_waits = 1;
     look_select("");
     memset(theme_id_setting, 0, sizeof theme_id_setting);
     memset(setting_ints, 0, sizeof setting_ints);
     rv_setting_int_set(NULL, KEY_DARK, DARK_OFF);
     blob_count = 0;
     look_follow(FOLLOW_LOAD);
-    read_deliver(RV_OK);
+    work_deliver(RV_OK);
     latch_unload();
-    reads_wait = 0;
+    work_waits = 0;
     assert(!setting_ints[KEY_ACCENT] && !style_accent());
     for (unsigned i = 0; i < blob_count; i++)
         assert(blobs[i].key == KEY_FONT_FILES && !blobs[i].bytes);

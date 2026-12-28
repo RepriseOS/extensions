@@ -282,12 +282,6 @@ uint32_t rv_log_write(rv_extension_handle s, uint32_t level, const char *format,
     return 0;
 }
 
-int rv_asset_open(rv_extension_handle s, const char *name, struct rv_file **file)
-{
-    (void)s, (void)name, (void)file;
-    return RV_NOT_FOUND;
-}
-
 uint32_t rv_format(char *out, uint32_t capacity, const char *format, ...)
 {
     va_list args;
@@ -297,9 +291,10 @@ uint32_t rv_format(char *out, uint32_t capacity, const char *format, ...)
     return (uint32_t)n;
 }
 
-int rv_content_open(rv_extension_handle s, const char *path, struct rv_file **file)
+int rv_file_open(rv_extension_handle s, const char *path, enum rv_file_mode mode,
+                 struct rv_file **file)
 {
-    (void)s, (void)path, (void)file;
+    (void)s, (void)path, (void)mode, (void)file;
     return RV_NOT_FOUND;
 }
 

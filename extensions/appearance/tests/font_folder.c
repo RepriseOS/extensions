@@ -36,35 +36,33 @@ static uint32_t stored_bytes;
 static void (*timed)(void *), (*ticking)(void *);
 static int refreshed, fonts_drawn_again;
 
-int rv_content_list(rv_extension_handle s, const char *path,
-                    void (*each)(const char *name, int is_folder, void *arg), void *arg)
+int rv_file_list(rv_extension_handle s, const char *path,
+                 int (*each)(const char *name, int is_folder, void *arg), void *arg)
 {
     (void)s;
-    assert(!strcmp(path, "Fonts"));
+    assert(!strcmp(path, "content:Fonts"));
     lists++;
-    each("Folder.ttf", 1, arg);
+    assert(each("Folder.ttf", 1, arg));
     for (uint32_t i = 0; i < in_folder; i++)
-        each(folder[i].name, 0, arg);
+        assert(each(folder[i].name, 0, arg));
     return RV_OK;
 }
 
-int rv_content_open(rv_extension_handle s, const char *path, struct rv_file **file)
+int rv_file_open(rv_extension_handle s, const char *path, enum rv_file_mode mode,
+                 struct rv_file **file)
 {
     (void)s;
-    assert(!strncmp(path, "Fonts/", 6));
+    assert(mode == RV_FILE_READ);
+    if (!strncmp(path, "asset:", 6))
+        return RV_NOT_FOUND;
+    assert(!strncmp(path, "content:Fonts/", 14));
     for (uint32_t i = 0; i < in_folder; i++)
-        if (!strcmp(folder[i].name, path + 6)) {
+        if (!strcmp(folder[i].name, path + 14)) {
             *file = calloc(1, sizeof **file);
             (*file)->of = &folder[i];
             files_open++;
             return RV_OK;
         }
-    return RV_NOT_FOUND;
-}
-
-int rv_asset_open(rv_extension_handle s, const char *name, struct rv_file **file)
-{
-    (void)s, (void)name, (void)file;
     return RV_NOT_FOUND;
 }
 
