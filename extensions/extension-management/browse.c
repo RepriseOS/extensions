@@ -58,6 +58,7 @@ static int same(const char *a, const char *b)
 static struct reprise_extension *listed;
 static uint16_t *core_index; /* each one's index for reprise_extension */
 static uint32_t listed_count, listed_capacity;
+static uint32_t installed_count; /* the core's count when `listed` was read */
 
 /* The switches of a page, from top left to bottom right. */
 enum page_switch {
@@ -198,8 +199,7 @@ static uint32_t row_of(const struct reprise_extension *e)
     return ROW_other;
 }
 
-static char line[48];  /* a row's second line, formatted when asked */
-static char meter[24]; /* the list's pane: "4 Installed" */
+static char line[48]; /* a row's second line, formatted when asked */
 
 /* Reads the list from the core and sorts it in place, by insertion: a few
  * dozen at most. Then marks each category's run. The list is empty when the
@@ -207,6 +207,7 @@ static char meter[24]; /* the list's pane: "4 Installed" */
 static void read_list(void)
 {
     uint32_t count = reprise_extension_count();
+    installed_count = count;
     if (count > UINT16_MAX)
         count = UINT16_MAX;
     if (count > listed_capacity) {
@@ -236,7 +237,6 @@ static void read_list(void)
             c->first = i;
         c->count++;
     }
-    put_counted(meter, meter + sizeof meter, RV_TEXT(installed), listed_count);
 }
 
 /* A row's state into `out`: "On", or what keeps it from running. */
@@ -353,7 +353,9 @@ static uint32_t list_row_count;
 static uint32_t list_count(const struct rv_context *ctx)
 {
     (void)ctx;
-    read_list();
+    /* The core asks for the count with every text of every row. */
+    if (!listed || installed_count != reprise_extension_count())
+        read_list();
     list_row_count = FIXED_ROWS;
     for (uint32_t c = 0; c < CATEGORIES; c++)
         if (categories[c].count || c == ROW_libraries)
@@ -903,7 +905,9 @@ static const rv_text_id dismiss[] = {RV_TEXT(dismiss)};
 
 static const char *meter_text(const struct rv_context *ctx)
 {
+    static char meter[24]; /* "4 Installed" */
     (void)ctx;
+    put_counted(meter, meter + sizeof meter, RV_TEXT(installed), listed_count);
     return meter;
 }
 

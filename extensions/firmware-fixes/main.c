@@ -7,14 +7,17 @@
 #include "fixes/cover_tiles.h"
 
 static const struct fix *const fixes[] = {
-    &long_audio,         &fast_seek,    &now_playing_events, &idle_clock_backlight,
-    &artwork_reflection, &menu_slide,   &list_slide,         &dirty_parts,
-    &frame_copy,         &frame_clean,  &bitmap_blits,       &text_width,
-    &heap_index,         &gl_tiles,     &cover_tiles,        &gl_texture_loops,
-    &gl_generated_loops, &cover_redraw, &cover_edges,        &cover_arrival,
-    &array_get,          &font_lookup,  &fill_rows,          &extent_map,
-    &sort_compare,       &voice_mix,    &music_fade,         &scrub_knob,
-    &copy_rows,          &event_tables, &cover_paths,        NULL,
+    &long_audio,           &fast_seek,          &now_playing_events,
+    &idle_clock_backlight, &artwork_reflection, &menu_slide,
+    &list_slide,           &dirty_parts,        &frame_copy,
+    &frame_clean,          &bitmap_blits,       &text_width,
+    &heap_index,           &gl_tiles,           &cover_tiles,
+    &gl_texture_loops,     &gl_generated_loops, &cover_redraw,
+    &cover_edges,          &cover_arrival,      &array_get,
+    &font_lookup,          &fill_rows,          &extent_map,
+    &sort_compare,         &voice_mix,          &music_fade,
+    &scrub_knob,           &copy_rows,          &event_tables,
+    &cover_paths,          &menu_cover,         NULL,
 };
 
 static int bind_all(rv_extension_handle self, const struct fix *fix)

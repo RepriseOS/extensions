@@ -75,8 +75,6 @@ check: check-credits
 	"$(OUT)/test-firmware-fixes"
 	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_music_fade.c -o "$(OUT)/test-music-fade"
 	"$(OUT)/test-music-fade"
-	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_dirty_parts.c -o "$(OUT)/test-dirty-parts"
-	"$(OUT)/test-dirty-parts"
 	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_cover_edges.c \
 	    extensions/firmware-fixes/fixes/cover_edges_smooth.c -lm \
 	    -o "$(OUT)/test-cover-edges"
@@ -84,6 +82,10 @@ check: check-credits
 	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_cover_tiles.c \
 	    -o "$(OUT)/test-cover-tiles"
 	"$(OUT)/test-cover-tiles"
+	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_dirty_parts.c -o "$(OUT)/test-dirty-parts"
+	"$(OUT)/test-dirty-parts"
+	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_menu_cover.c -o "$(OUT)/test-menu-cover"
+	"$(OUT)/test-menu-cover"
 	$(CC) $(TEST_FLAGS) extensions/usb-audio-in/test.c extensions/usb-audio-in/uac.c \
 	    -o "$(OUT)/test-usb-audio-in"
 	"$(OUT)/test-usb-audio-in"
