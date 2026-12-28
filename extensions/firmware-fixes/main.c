@@ -13,6 +13,8 @@ static const struct fix *const fixes[] = {
     &idle_clock_backlight,
     &artwork_reflection,
     &menu_slide,
+    &list_slide,
+    &dirty_parts,
     &frame_copy,
     &frame_clean,
     &bitmap_blits,

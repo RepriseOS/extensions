@@ -24,6 +24,9 @@ Fixes bugs and slowdowns that Apple's firmware has on its own. Each fix is a fil
 | Menu lists | Scrolling and opening menus takes fewer CPU instructions. |
 | Opening menus | Menus open and close with fewer CPU instructions. The lists of what their buttons and rows do take less memory. |
 | Menu slides | Sliding menus copy their pictures with fewer CPU instructions. They look the same. |
+| Menu rows | A menu that slides in or out draws its rows once per slide. The slide looks the same. |
+| Screen updates | When several places on the screen change at once, only those places are drawn. |
+| Music playback | Music plays with fewer CPU instructions. It sounds the same. |
 | Cover files | Lists with covers open faster in large libraries. The stock firmware looks up the picture file on the disk again for every cover. |
 | Font search | Text finds its font with fewer CPU instructions. The stock firmware compares the names of all loaded fonts each time. |
 | Filled areas | Wide areas in one colour fill with fewer CPU instructions. |
@@ -42,6 +45,7 @@ Cover edges and Cover pictures need API 2.52.
 Scrubbing knob needs API 2.53.
 Cover drawing and 3D drawing do more with API 2.54.
 Opening menus, Menu slides and Cover files need API 2.54.
+Menu rows and Screen updates need API 2.59.
 
 | | |
 |---|---|

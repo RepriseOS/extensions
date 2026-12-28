@@ -1,12 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "fixes/music_fade.c"
 
 _Alignas(4) uint8_t AudioOutputQueue[AudioOutputQueue_ring_bytes + sizeof(uint32_t)];
 static uint32_t now, active;
-static struct stereo block[1024];
+static _Alignas(4) struct stereo block[1025];
 
 uint32_t Clock_GetMicroseconds(void)
 {
@@ -45,8 +46,31 @@ static void check(unsigned start, unsigned length, int value, int step)
     }
 }
 
+/* The word path and the frame loop give the same samples and the same ring. An
+ * offset of one int16_t takes the loop. */
+static void compare_paths(void)
+{
+    static struct music fast, slow;
+    static _Alignas(4) int16_t words[2 * 1024], loose[2 * 1024 + 1];
+    uint32_t seed = 1;
+    fast.gain = slow.gain = RV_FADE_FRAMES;
+    for (unsigned round = 0; round < 2000; round++) {
+        seed = seed * 1103515245 + 12345;
+        uint32_t frames = (seed >> 16) % (round % 2 ? 1025 : 12);
+        for (unsigned i = 0; i < 2 * frames; i++) {
+            seed = seed * 1103515245 + 12345;
+            words[i] = loose[i + 1] = (int16_t)(seed >> 16);
+        }
+        delay(&fast, (struct stereo *)words, frames);
+        delay(&slow, (struct stereo *)(loose + 1), frames);
+        assert(!memcmp(words, loose + 1, frames * 4));
+        assert(!memcmp(&fast, &slow, sizeof fast));
+    }
+}
+
 int main(void)
 {
+    compare_paths();
     submit(240, 0, 0, 0);
     submit(240, 1, 240, 0);
     submit(1024, 1, 1024, 16384);
