@@ -109,3 +109,10 @@ artwork_held = "Artwork held by another extension"
 theme_unavailable = "Theme unavailable"
 load_dark_artwork = "Could not load dark artwork"
 load_classic = "Could not load Classic"
+
+# On the progress page while a change takes a while
+[applying]
+theme = "Applying Theme Change…"
+dark_mode = "Applying Dark Mode Change…"
+accent = "Applying Accent Change…"
+font = "Applying Font Change…"

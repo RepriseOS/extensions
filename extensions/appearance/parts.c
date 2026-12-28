@@ -109,10 +109,19 @@ void parts_load(void)
  * the menu has slid in. A setting changed in the menu finds its module there. */
 enum { SLID_IN_MS = 400, NEXT_PART_MS = 40, PARTS_KEPT_MS = 2000 };
 
+/* Less than a sector can come from the firmware's sector cache, with the disk still
+ * asleep. */
+enum { WAKE_BYTES = 4096 };
+
+/* The firmware keeps the last blocks of this size it read. Each wake reads another one,
+ * so that it reaches the disk. */
+enum { WAKE_STEP = 32 * 1024 };
+
 static struct wake {
     struct rv_file *file;
-    int left; /* the menu closed meanwhile */
-    uint8_t read[RVT_HEADER_MAX_BYTES];
+    int menu;           /* for the open menu */
+    void (*then)(void); /* for a change that waits, or NULL */
+    uint8_t read[WAKE_BYTES];
 } *wake;
 static struct rv_timer *next_part, *letting_go;
 
@@ -146,29 +155,65 @@ static void wake_end(void)
 
 static void woken(void *arg, int result, uint32_t got)
 {
-    int left = wake->left;
+    int menu = wake->menu;
+    void (*then)(void) = wake->then;
     (void)arg, (void)result, (void)got;
     wake_end();
     tried = 0;
-    if (!left)
+    if (then)
+        then();
+    if (menu)
         load_next(NULL);
+}
+
+int disk_ours(void)
+{
+    return !App || RV_FIELD(App, App_disk_mode_state, uint8_t) == DiskModeState_Idle;
+}
+
+/* 0 when no read could start. */
+static int wake_start(void)
+{
+    static const struct look classic;
+    static uint32_t at;
+    uint32_t bytes = 0;
+    if (wake)
+        return 1;
+    if (!disk_ours())
+        return 0;
+    if (!(wake = rv_alloc(self, sizeof *wake)))
+        return 0;
+    wake->menu = 0;
+    wake->then = NULL;
+    if (!look_file_open(&classic, &wake->file)) {
+        rv_free(self, wake);
+        wake = NULL;
+        return 0;
+    }
+    at += WAKE_STEP;
+    if (rv_file_size(self, wake->file, &bytes) != RV_OK || at + WAKE_BYTES > bytes)
+        at = 0;
+    if (rv_file_seek(self, wake->file, at) != RV_OK ||
+        rv_file_read_async(self, wake->file, wake->read, sizeof wake->read, woken,
+                           NULL) != RV_OK)
+        wake_end();
+    return wake != NULL;
 }
 
 static void wake_begin(void *arg)
 {
-    static const struct look classic;
     (void)arg;
     next_part = NULL;
-    if (!(wake = rv_alloc(self, sizeof *wake)))
-        return;
-    wake->left = 0;
-    if (!look_file_open(&classic, &wake->file)) {
-        rv_free(self, wake);
-        wake = NULL;
-    } else if (rv_file_read_async(self, wake->file, wake->read, sizeof wake->read,
-                                  woken, NULL) != RV_OK) {
-        wake_end();
-    }
+    if (wake_start())
+        wake->menu = 1;
+}
+
+int disk_wake(void (*then)(void))
+{
+    if (!wake_start())
+        return 0;
+    wake->then = then;
+    return 1;
 }
 
 void parts_opened(const struct rv_context *ctx)
@@ -179,7 +224,7 @@ void parts_opened(const struct rv_context *ctx)
     for (unsigned i = 0; i < RV_COUNT(by_setting); i++)
         missing |= !rv_module_service(self, by_setting[i]);
     if (wake)
-        wake->left = 0;
+        wake->menu = 1;
     else if (missing && !next_part)
         next_part = rv_timer_start(self, SLID_IN_MS, 0, wake_begin, NULL);
 }
@@ -197,7 +242,7 @@ void parts_closed(const struct rv_context *ctx)
     (void)ctx;
     /* The file stays open until its read is through: closing it waits for that. */
     if (wake)
-        wake->left = 1;
+        wake->menu = 0;
     rv_timer_cancel(self, &next_part);
     if (!letting_go)
         letting_go = rv_timer_start(self, PARTS_KEPT_MS, 0, leave, NULL);

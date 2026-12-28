@@ -35,7 +35,7 @@ struct host_face {
 
 static int faces, files_open, allocations, sizes_made;
 static int fail_stock, fail_theme, stream_kept, alloc_fails;
-static uint32_t theme_crc = 0x1234;
+static uint32_t theme_crc = 0x1234, font_bytes = 1000;
 static int theme_has_font = 1, passed_on, glyphs_ready = 1;
 static int32_t font_setting = FONT_THEME;
 static uint8_t slot[256];
@@ -246,12 +246,41 @@ int rv_file_seek(rv_extension_handle s, struct rv_file *f, uint32_t at)
     return RV_OK;
 }
 
+static int disk_reads;
+
 int rv_file_read(rv_extension_handle s, struct rv_file *f, void *out, uint32_t n,
                  uint32_t *got)
 {
     (void)s, (void)f, (void)out;
+    disk_reads++;
     *got = n;
     return RV_OK;
+}
+
+/* The read a hold waits for. */
+static struct {
+    void (*done)(void *arg, int result, uint32_t got);
+    void *arg, *out;
+    uint32_t bytes;
+} read_waiting;
+
+int(rv_file_read_async)(rv_extension_handle s, struct rv_file *f, void *out, uint32_t n,
+                        void (*done)(void *arg, int result, uint32_t got), void *arg)
+{
+    (void)s, (void)f;
+    assert(!read_waiting.done);
+    read_waiting.done = done;
+    read_waiting.arg = arg;
+    read_waiting.out = out;
+    read_waiting.bytes = n;
+    return RV_OK;
+}
+
+static uint32_t heap_free = 8 * 1024 * 1024;
+
+uint32_t(rv_heap_free_bytes)(void)
+{
+    return heap_free;
 }
 
 int rv_file_size(rv_extension_handle s, struct rv_file *f, uint32_t *size)
@@ -346,9 +375,9 @@ static int fonts_loaded, folder_loaded, fonts_fails, folder_fails;
 
 const void *part(unsigned module, int wanted)
 {
-    static const struct fonts_service fonts = {fonts_module_use, fonts_module_drawn,
-                                               fonts_module_streamed,
-                                               fonts_module_missing};
+    static const struct fonts_service fonts = {
+        fonts_module_use,     fonts_module_drawn, fonts_module_streamed,
+        fonts_module_missing, fonts_module_hold,  fonts_module_release};
     static const struct folder_service folder = {.name = folder_name,
                                                  .choose = folder_choose,
                                                  .find = folder_find,
@@ -455,7 +484,7 @@ int theme_font(const char *id, uint32_t font, struct rv_file **file,
         return 0;
     files_open++;
     *file = (struct rv_file *)&files_open;
-    *place = (struct section){.offset = 4096, .bytes = 1000, .crc = theme_crc};
+    *place = (struct section){.offset = 4096, .bytes = font_bytes, .crc = theme_crc};
     return 1;
 }
 
@@ -724,6 +753,82 @@ static void module_contracts(void)
     fonts_use("");
 }
 
+static int holds_done;
+
+static void hold_ready(void)
+{
+    holds_done++;
+}
+
+static void read_delivers(int result, uint32_t got)
+{
+    void (*done)(void *arg, int result, uint32_t got) = read_waiting.done;
+    read_waiting.done = NULL;
+    memset(read_waiting.out, 0x5a, got);
+    done(read_waiting.arg, result, got);
+}
+
+/* A held file answers FreeType's reads until it is let go. A failed read, a large file
+ * and little free memory leave it on the disk. */
+static void hold_contracts(void)
+{
+    void *face;
+    uint8_t out[16];
+    fonts_use("test");
+    assert(fonts_module_hold("test", FONT_REGULAR, hold_ready) && files_open == 1 &&
+           allocations == 1);
+    read_delivers(RV_OK, 1000);
+    assert(holds_done == 1 && !files_open && allocations == 1);
+    assert(open_file(FONT_REGULAR, &face));
+    void *stream = ((struct host_face *)face)->stream;
+    disk_reads = 0;
+    assert(stream_read(stream, 984, out, 16) == 16 && out[15] == 0x5a && !disk_reads);
+    /* Past its end the file answers, as for the other font of the source. */
+    stream_read(stream, 990, out, 16);
+    assert(disk_reads == 1);
+    theme_crc++;
+    assert(fonts_module_hold("test", FONT_REGULAR, hold_ready));
+    read_delivers(RV_OK, 1000);
+    stream_read(stream, 0, out, 16);
+    assert(disk_reads == 2);
+    theme_crc--;
+    fonts_module_release();
+    stream_read(stream, 16, out, 16);
+    assert(disk_reads == 3);
+    FT_Done_Face(face);
+    nothing_open();
+
+    assert(fonts_module_hold("test", FONT_BOLD, hold_ready));
+    read_delivers(RV_NOT_FOUND, 0);
+    assert(holds_done == 3 && !held[FONT_BOLD].whole);
+    nothing_open();
+    assert(fonts_module_hold("test", FONT_BOLD, hold_ready));
+    read_delivers(RV_OK, 999);
+    nothing_open();
+    /* Let go while the read runs. */
+    assert(fonts_module_hold("test", FONT_BOLD, hold_ready));
+    read_waiting.done = NULL;
+    fonts_module_release();
+    nothing_open();
+    heap_free = HOLD_SPARE + 999;
+    assert(!fonts_module_hold("test", FONT_BOLD, hold_ready));
+    heap_free++;
+    assert(fonts_module_hold("test", FONT_BOLD, hold_ready));
+    read_waiting.done = NULL;
+    fonts_module_release();
+    font_bytes = HOLD_MAX + 1;
+    heap_free = 8 * 1024 * 1024;
+    assert(!fonts_module_hold("test", FONT_BOLD, hold_ready));
+    font_bytes = 1000;
+    alloc_fails = 1;
+    assert(!fonts_module_hold("test", FONT_BOLD, hold_ready));
+    alloc_fails = 0;
+    theme_has_font = 0;
+    assert(!fonts_module_hold("", FONT_BOLD, hold_ready));
+    theme_has_font = 1;
+    nothing_open();
+}
+
 int main(void)
 {
     static const struct main_service host = {.fonts_settled = fonts_settled,
@@ -737,6 +842,7 @@ int main(void)
     failure_contracts();
     folder_contracts();
     reopen_contracts();
+    hold_contracts();
     assert(names_read == 1);
     puts("PASS: characters from Helvetica, idle close, failed opens, disk mode");
     return 0;

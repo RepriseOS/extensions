@@ -73,7 +73,14 @@ struct switch_service {
      * NULL draws Helvetica whatever the memory, for unload. Runs on the UI
      * task. */
     int (*fonts)(const char *id);
+    /* The same in steps, for a screen that stays alive meanwhile: fonts_begin, then
+     * fonts_step until it returns FONTS_DONE or FONTS_FAILED. The module stays loaded
+     * until then. A step needs fonts_settled. */
+    void (*fonts_begin)(const char *id);
+    int (*fonts_step)(void);
 };
+
+enum { FONTS_DONE, FONTS_FAILED, FONTS_MORE };
 
 /* What themed_service.follow could not do. */
 enum { THEMED_ASSETS_HELD = 1, THEMED_NO_MEMORY = 2 };
@@ -158,6 +165,11 @@ struct fonts_service {
     int (*drawn)(const char *id);
     int (*streamed)(void);
     int (*missing)(const char *id); /* a font of source `id` did not open */
+    /* Reads the file of font `font` into memory, off the UI task, so that building
+     * its glyphs does not read the disk; `ready` follows on the UI task. 0 when it stays
+     * on the disk: for Helvetica, a large file and with little memory left. */
+    int (*hold)(const char *id, int font, void (*ready)(void));
+    void (*release)(void);
 };
 
 /* The families of the font folder. */

@@ -108,3 +108,9 @@ artwork_held = "Grafik von anderer Erweiterung belegt"
 theme_unavailable = "Design nicht verfügbar"
 load_dark_artwork = "Dunkle Grafik nicht geladen"
 load_classic = "Classic nicht geladen"
+
+[applying]
+theme = "Design wird geändert …"
+dark_mode = "Dunkelmodus wird geändert …"
+accent = "Akzentfarbe wird geändert …"
+font = "Schrift wird geändert …"
