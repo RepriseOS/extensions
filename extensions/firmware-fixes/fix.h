@@ -35,6 +35,7 @@ extern const struct fix gl_texture_loops;
 extern const struct fix gl_generated_loops;
 extern const struct fix cover_redraw;
 extern const struct fix cover_arrival;
+extern const struct fix cover_motion;
 extern const struct fix array_get;
 extern const struct fix font_lookup;
 extern const struct fix fill_rows;

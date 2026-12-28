@@ -36,6 +36,10 @@ enum {
     IDLE_MS = 1000,
     /* How long input counts as recent. */
     INPUT_US = 1000000,
+    /* How long the wait goes by the slowest picture of a turn. */
+    EVEN_US = 500000,
+    /* Costs this close to the slowest count as the same. */
+    EVEN_COST_US = 2000,
     /* How long passes go on after a picture. */
     SETTLE_US = 200000,
     /* The CPU slows down this long after the last input. */
@@ -79,9 +83,18 @@ static uint8_t made_picture, recent_picture;
 static uint8_t steady_pictures;
 /* The last pass a message of a Smooth Motion canvas brought forward. */
 static uint32_t early_at;
+
+enum { KEY = 1, WHEEL };
+
 static volatile uint8_t input;
 static uint32_t input_at;
 static uint8_t recent_input;
+/* The last input was the wheel. */
+static uint8_t turning;
+/* The slowest recent pass while the wheel moves an animation. */
+static uint32_t even_us, even_at;
+/* The last pass was part of a turn. */
+static uint8_t even;
 /* The last picture another task asked for. */
 static volatile uint32_t foreign_at;
 static volatile uint8_t foreign;
@@ -128,6 +141,20 @@ static void raise_cpu(void)
         return;
     CpuSpeed_SetRequest_thunk(1, CpuSpeedRequest_Backlight);
     CpuSpeed_Apply_thunk();
+}
+
+/* The cost of a picture varies. A wait that follows each one gives pictures at uneven
+ * times, which shows on covers that move at an even speed. */
+static uint32_t even_cost(uint32_t cost_us, uint32_t now, int moving)
+{
+    int held = even && now - even_at < EVEN_US;
+    even = turning && recent_input && moving;
+    held = held && even;
+    if (!held || cost_us + EVEN_COST_US >= even_us) {
+        even_us = held && cost_us < even_us ? even_us : cost_us;
+        even_at = now;
+    }
+    return even_us;
 }
 
 /* Milliseconds between two pictures. A pass longer than the wanted interval
@@ -177,7 +204,7 @@ static uint32_t choose_wait(uint32_t now)
         crowd_from = messages;
         crowd_at = now;
     }
-    uint32_t gap = interval(now - pass_at, moving, smooth);
+    uint32_t gap = interval(even_cost(now - pass_at, now, moving), moving, smooth);
     if (message && (recent_input || smooth || !crowded)) {
         /* The handled message may have changed the screen. */
         uint32_t passed = (now - picture_at) / 1000;
@@ -229,6 +256,7 @@ static void on_wait(void *queue, void *out, void **node, const void *next)
 static void start_pass(void)
 {
     if (input) {
+        turning = input == WHEEL;
         input = 0;
         recent_input = 1;
         input_at = pass_at;
@@ -258,7 +286,7 @@ static void on_start_timer(void *timer, const void *next)
         ui_task = Kernel_GetCurrentTask_thunk();
         loop_timer = timer;
         /* The start counts as input: the menus are still loading. */
-        input = 1;
+        input = KEY;
     }
     made_picture = 0;
     pass_at = Clock_GetMicroseconds();
@@ -299,7 +327,9 @@ static uint32_t on_message(void *manager, void *queue, const uint32_t *message,
     if (for_ui) {
         if (message[0] == EventMessage_Wheel || message[0] == EventMessage_KeyDown ||
             message[0] == EventMessage_KeyUp)
-            input = is_input = 1;
+            is_input = 1;
+        if (is_input)
+            input = message[0] == EventMessage_Wheel ? WHEEL : KEY;
         posted++;
         /* The send returns after the UI has handled the message. The pass that
          * ends the wait can come before the message is in the queue. */

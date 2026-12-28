@@ -1,0 +1,14 @@
+id = "cover-flow-quick-scroll"
+name = "Cover Flow Quick Scroll"
+description = "Scrolls Cover Flow faster the faster you turn the wheel. A very fast turn jumps by letter or year."
+version = "0.2.0"
+author = "RepriseOS contributors"
+license = "GPL-3.0-only"
+repository = "https://github.com/RepriseOS/extensions"
+api = "3.0"
+stability = "beta"
+category = "media"
+
+[[module]]
+name = "main"
+trigger = "always"

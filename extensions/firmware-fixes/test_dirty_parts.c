@@ -7,6 +7,7 @@
 #include "fixes/dirty_parts.c"
 
 void *const GLAlbumArtView_vtable[1];
+void *const CoverFlowView_vtable[1];
 
 enum { WIDTH = 320, HEIGHT = 240 };
 
@@ -134,6 +135,18 @@ int main(void)
     change((struct rect){200, 0, 240, 60}, 0);
     draw();
     assert(passes == 2 && drawn[0][300] && drawn[239][0] && !drawn[120][160]);
+
+    /* Cover Flow renders all of its picture for each part, so it is drawn once. */
+    static uint8_t covers[256];
+    static uint8_t *const children[] = {covers};
+    RV_FIELD(covers, 0, const void *) = CoverFlowView_vtable;
+    RV_FIELD(view, View_child_items, uint8_t *const *) = children;
+    RV_FIELD(view, View_child_count, uint32_t) = 1;
+    change((struct rect){0, 280, 20, 320}, 0);
+    change((struct rect){200, 0, 240, 60}, 0);
+    draw();
+    assert(passes == 1);
+    RV_FIELD(view, View_child_count, uint32_t) = 0;
 
     /* A part of another task makes the whole rect drawn. */
     change((struct rect){0, 280, 20, 320}, 0);

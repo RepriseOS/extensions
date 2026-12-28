@@ -17,6 +17,7 @@ Fixes bugs and slowdowns that Apple's firmware has on its own. Each fix is a fil
 | Text pages | Long texts such as Legal, licences and notices open and scroll faster. They look the same. The stock firmware measures the whole text again for every picture it draws. |
 | Cover drawing | Cover Flow and the Now Playing cover draw with fewer CPU instructions. They look the same. |
 | Cover arrival | Covers in Cover Flow come to rest without a late jump. In the stock player their picture and sides move by a pixel after they seem to stand still. |
+| Cover motion | Covers in Cover Flow move at an even speed while you turn the wheel, and stay closer to it. The stock player starts the movement again at full speed with every album. |
 | 3D drawing | Apps and games that draw 3D pictures with Apple's GL need fewer CPU instructions for some kinds of surfaces. They look the same. |
 | Now Playing cover | A scrolling title on Now Playing takes much less work. The stock player draws the cover and its reflection again for every step of the title. |
 | Menu lists | Scrolling and opening menus takes fewer CPU instructions. |
