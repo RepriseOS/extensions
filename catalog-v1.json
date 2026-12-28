@@ -857,9 +857,7 @@
           "alt": "Memory Usage: a bar of the memory used by the library and system, the playback cache, the core and the extensions, and the free memory."
         }
       ],
-      "min_repriseos": "0.5.4",
-      "deprecated": "Renamed to Extensions.",
-      "replacement": "extension-management"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "fast-seek",
@@ -897,9 +895,7 @@
         "height": 121
       },
       "screenshots": [],
-      "min_repriseos": "0.5.4",
-      "deprecated": "Part of Firmware Fixes.",
-      "replacement": "firmware-fixes"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "fatigue-reduction",
@@ -1428,9 +1424,7 @@
         "height": 121
       },
       "screenshots": [],
-      "min_repriseos": "0.5.4",
-      "deprecated": "Part of Firmware Fixes.",
-      "replacement": "firmware-fixes"
+      "min_repriseos": "0.5.4"
     },
     {
       "id": "music-recap",
