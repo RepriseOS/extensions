@@ -24,6 +24,7 @@
 #include "rv_pcm.h"
 #include "rv_ui.h"
 #include "rv_usb.h"
+#include "service.h"
 #include "uac.h"
 
 static rv_extension_handle self;
@@ -314,6 +315,22 @@ static void usb_event(void *arg, enum rv_usb_event event)
     rv_ui_close(self, "audio");
 }
 
+/* Without the watch a waiting computer gets the disk. */
+static void prefer_disk(int on)
+{
+    if (!on) {
+        rv_usb_watch(self, usb_event, NULL);
+        return;
+    }
+    rv_usb_watch(self, NULL, NULL);
+    if (audio_open)
+        stop_audio();
+    rv_ui_close(self, "ask");
+    rv_ui_close(self, "audio");
+}
+
+static const struct usb_audio_in_service service = {prefer_disk};
+
 static void open_audio(void *arg)
 {
     (void)arg;
@@ -506,6 +523,7 @@ static const struct rv_descriptor descriptor = {
     RV_SETTINGS(settings),
     RV_SCREENS(screens),
     RV_ENTRIES(entries),
+    .service = &service,
     .unload = unload,
 };
 
