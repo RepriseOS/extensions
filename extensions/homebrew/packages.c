@@ -8,6 +8,7 @@
 #define PACKAGES_MOST 256
 #define NAME_BYTES 128
 #define PATH_BYTES 258 /* the text of Apple's legacy path */
+#define NAME_OF "content:" /* in front of a content folder for rv_file_open */
 #define MANIFEST_MOST (128 * 1024)
 #define CONTENT_ROOT "/Reprise/"
 
@@ -67,6 +68,14 @@ void packages_init(rv_extension_handle handle)
     self = handle;
 }
 
+void content_list(rv_extension_handle handle, const char *content,
+                  int (*each)(const char *entry, int is_folder, void *arg), void *arg)
+{
+    char name[sizeof NAME_OF + sizeof started.content];
+    rv_format(name, sizeof name, NAME_OF "%s", content);
+    rv_file_list(handle, name, each, arg);
+}
+
 static int read_file(void *ctx, uint32_t at, void *out, uint32_t bytes)
 {
     struct opened *opened = ctx;
@@ -87,11 +96,12 @@ static int open_package(struct opened *opened, const char *content, const char *
     struct zip_directory directory;
     const char *problem = "it is no ZIP file, or one with a comment or a list of files over 256 KB";
     memset(opened, 0, sizeof *opened);
-    char *path = rv_alloc(self, PATH_BYTES); /* the player's task has a small stack */
+    const uint32_t capacity = sizeof NAME_OF + PATH_BYTES;
+    char *path = rv_alloc(self, capacity); /* the player's task has a small stack */
     if (!path)
         return 0;
-    rv_format(path, PATH_BYTES, "%s/%s", content, file);
-    const int found = rv_content_open(self, path, &opened->file) == RV_OK;
+    rv_format(path, capacity, NAME_OF "%s/%s", content, file);
+    const int found = rv_file_open(self, path, RV_FILE_READ, &opened->file) == RV_OK;
     rv_free(self, path);
     if (!found)
         return 0;
@@ -195,35 +205,37 @@ struct names {
     char *text;
 };
 
-static void count_name(const char *name, int is_folder, void *arg)
+static int count_name(const char *name, int is_folder, void *arg)
 {
     struct names *names = arg;
     const unsigned n = strlen(name);
     if (is_folder)
-        return;
+        return 1;
     if (n >= NAME_BYTES && zip_same_name(name + n - 5, ".eapp"))
         rv_log_warn(self, "%s left out: its name is too long", name);
     if (!is_package_name(name))
-        return;
+        return 1;
     if (names->count == PACKAGES_MOST) {
         rv_log_warn(self, "%s left out: more than %u packages", name, PACKAGES_MOST);
-        return;
+        return 1;
     }
     names->count++;
     names->bytes += strlen(name) + 1;
+    return 1;
 }
 
-static void copy_name(const char *name, int is_folder, void *arg)
+static int copy_name(const char *name, int is_folder, void *arg)
 {
     struct names *names = arg;
     const unsigned n = strlen(name) + 1;
     if (is_folder || !is_package_name(name) || names->packages->count == names->count ||
         n > names->bytes)
-        return;
+        return 1;
     memcpy(names->text, name, n);
     names->packages->package[names->packages->count++].file = names->text;
     names->text += n;
     names->bytes -= n;
+    return 1;
 }
 
 static int small(char c)
@@ -305,10 +317,10 @@ static int add_entry(void *list, struct opened *opened, struct package *package,
 
 static int has_folder(const char *content, const char *id)
 {
-    char path[PATH_BYTES];
+    char path[sizeof NAME_OF + PATH_BYTES];
     struct rv_file *file;
-    rv_format(path, sizeof path, "%s/%s/Manifest.plist", content, id);
-    if (rv_content_open(self, path, &file) != RV_OK)
+    rv_format(path, sizeof path, NAME_OF "%s/%s/Manifest.plist", content, id);
+    if (rv_file_open(self, path, RV_FILE_READ, &file) != RV_OK)
         return 0;
     rv_file_close(self, file);
     return 1;
@@ -360,7 +372,7 @@ static int read_package(const struct packages *packages, unsigned kept, struct p
 struct packages *packages_scan(void *list, const char *content)
 {
     struct names names = {0};
-    rv_content_list(self, content, count_name, &names);
+    content_list(self, content, count_name, &names);
     if (!names.count)
         return NULL;
     const uint32_t bytes =
@@ -372,7 +384,7 @@ struct packages *packages_scan(void *list, const char *content)
     packages->content = content;
     names.packages = packages;
     names.text = (char *)&packages->package[names.count];
-    rv_content_list(self, content, copy_name, &names);
+    content_list(self, content, copy_name, &names);
     sort(packages);
 
     unsigned kept = 0;
@@ -573,11 +585,12 @@ struct wanted {
     char file[NAME_BYTES];
 };
 
-static void find_file(const char *name, int is_folder, void *arg)
+static int find_file(const char *name, int is_folder, void *arg)
 {
     struct wanted *wanted = arg;
     if (!is_folder && is_package_name(name) && zip_hash(name) == wanted->hash)
         memcpy(wanted->file, name, strlen(name) + 1);
+    return !wanted->file[0];
 }
 
 /* Reads the disk alone, so any task may call it. */
@@ -586,7 +599,7 @@ static int find_on_disk(const struct alias *alias, struct place *place)
     const char *content = small(alias->content) == 'g' ? "Games" : "Apps";
     struct wanted wanted = {.hash = alias->package};
     struct opened opened;
-    rv_content_list(self, content, find_file, &wanted);
+    content_list(self, content, find_file, &wanted);
     if (!wanted.file[0] || !open_package(&opened, content, wanted.file))
         return 0;
     const struct zip_entry *entry = zip_find_hash(&opened.index, alias->name);
