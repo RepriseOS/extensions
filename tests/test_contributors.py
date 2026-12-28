@@ -66,13 +66,15 @@ class ContributorTests(unittest.TestCase):
             commits,
             local,
             CONFIG,
-            ["LGREITIS"],
             unresolved,
         )
 
         # lgreitis 3 from origin, Alice 1 + 1, paviro 2; the bump, the wide
         # commit, the merge and the bot do not count.
-        self.assertEqual(names, ["lgreitis (Maintainer)", "Alice", "paviro"])
+        self.assertEqual(
+            contributors.marked(names, {"lgreitis"}),
+            ["lgreitis (Maintainer)", "Alice", "paviro"],
+        )
         self.assertEqual(unresolved, [("Unlinked", "u@example.test", "lost")])
 
     def test_contributors_line_replaced_added_or_removed(self):
@@ -99,14 +101,35 @@ class ContributorTests(unittest.TestCase):
         ):
             contributors.commit_history("RepriseOS/extensions", "abc", "extensions/x")
 
+    def test_maintainer_access_does_not_change_rank(self):
+        self.assertEqual(
+            contributors.marked(["Writer", "Admin"], {"admin"}),
+            ["Writer", "Admin (Maintainer)"],
+        )
+
+    def test_effective_access_once_per_contributor(self):
+        records = [
+            {"permission": "admin"},
+            {"permission": "write", "role_name": "maintain"},
+            {"permission": "none"},
+            {"permission": "read"},
+            {"permission": "write"},
+        ]
+        names = ["Writer", "reader", "Maintainer", "Admin", "ADMIN", "other"]
+        with patch.object(contributors, "api", side_effect=records) as api:
+            roles = contributors.repository_maintainers("org/repo", names)
+        self.assertEqual(roles, {"admin", "maintainer", "writer"})
+        self.assertEqual(api.call_count, 5)
+        api.assert_any_call("repos/org/repo/collaborators/admin/permission")
+
     def test_incomplete_permission_data_is_an_error(self):
-        for response in ([[]], [[{"login": "Admin", "type": "User"}]]):
+        for response in ([], {}, {"permission": "unknown"}):
             with (
                 self.subTest(response=response),
                 patch.object(contributors, "api", return_value=response),
-                self.assertRaisesRegex(ValueError, "incomplete collaborator"),
+                self.assertRaisesRegex(ValueError, "incomplete permission"),
             ):
-                contributors.repository_maintainers("RepriseOS/extensions")
+                contributors.repository_maintainers("org/repo", ["Admin"])
 
 
 if __name__ == "__main__":
