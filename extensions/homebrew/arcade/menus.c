@@ -354,6 +354,7 @@ enum outcome pause_menu(void)
                 return FAILED;
             if (!kept)
                 return PLAYING;
+            music_hold(1); /* the item may have changed the music */
         }
         }
     }

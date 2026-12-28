@@ -13,11 +13,14 @@
 #include <string.h>
 
 #include "eapp_media.h"
+#include "osos-2.0.5.h"
 
 #define TEXT_BYTES 128
 #define YIELD_TRACKS 8 /* looked at between two fills of the sound */
 #define VOLUME_STEP 8
 #define TIERS 3
+#define FULL 256        /* the level of duck() that changes nothing */
+#define DUCK_SECONDS 60 /* the longest fade */
 
 static int owned;                /* the cart's own list plays */
 static int held;                 /* it is paused because the cart is */
@@ -145,12 +148,41 @@ static void on_seek(void *ctx, int32_t ms)
     seek_ms = ms < 0 ? 0 : ms;
 }
 
-/* The music keeps its volume: the host has no fade for an app to use. */
-static void on_duck(void *ctx, int32_t level, int32_t ticks_long)
+/* duck() sets the level at which the host adds the music to the game's sounds.
+ * The volume stays as it is. */
+static int32_t level = FULL, level_from, level_to = FULL;
+static uint32_t level_since, level_ms;
+
+static void set_level(int32_t next)
 {
+    static uint32_t full; /* the host's level without a duck */
+    if (next == level)
+        return;
+    if (level == FULL)
+        full = GameAudio_GetMixerLevel();
+    level = next;
+    GameAudio_SetMixerLevel(full * (uint32_t)level / FULL);
+}
+
+static void fade_level(void)
+{
+    const uint32_t passed = eapp_ticks_ms() - level_since;
+    set_level(passed >= level_ms
+                  ? level_to
+                  : level_from + (level_to - level_from) * (int32_t)passed / (int32_t)level_ms);
+}
+
+static void on_duck(void *ctx, int32_t to, int32_t ticks_long)
+{
+    const int32_t rate = arcade_rate(vm);
     (void)ctx;
-    (void)level;
-    (void)ticks_long;
+    if (ticks_long > DUCK_SECONDS * rate)
+        ticks_long = DUCK_SECONDS * rate;
+    level_from = level;
+    level_to = to;
+    level_since = eapp_ticks_ms();
+    level_ms = (uint32_t)(ticks_long * 1000 / rate);
+    fade_level();
 }
 
 static int32_t on_volume(void *ctx, int32_t steps)
@@ -459,6 +491,8 @@ const struct arcade_tracks cart_tracks = {
 
 void music_tick(void)
 {
+    if (level != level_to)
+        fade_level();
     if (!seek_waits || eapp_music_state() != EAPP_MUSIC_PLAYING)
         return;
     /* A track just started is there once its position moves. */
@@ -471,6 +505,8 @@ void music_tick(void)
 void music_hold(int hold)
 {
     const enum eapp_music_state state = eapp_music_state();
+    if (hold) /* the next tick takes it back down */
+        set_level(FULL);
     if (hold && owned && state == EAPP_MUSIC_PLAYING) {
         held = 1;
         eapp_music_play_pause();
@@ -483,6 +519,7 @@ void music_hold(int hold)
 
 void music_end(void)
 {
+    set_level(level_to = FULL);
     if (owned) {
         on_stop(NULL);
         eapp_music_clear_list();

@@ -35,7 +35,7 @@ The list shows the name and the logo stored in the `.pbg` file. Files in subfold
 | Menu | asks whether to quit, unless the game uses the button |
 | Hold switch | pauses the game |
 
-Music keeps playing during a game. A game can follow the beat, control playback, and pick songs from the library. Your own list comes back when the game ends.
+Music keeps playing during a game. A game can follow the beat, control playback, and pick songs from the library. Your own list comes back when the game ends. A game can also turn the music down for its own sounds.
 
 Saves, scores and settings are in `/Reprise/Data/Games/gamedata_RW/pbg-<number>/`, or under `Apps/appdata_RW/`. The number is the game's own, so renaming the file keeps them. Homebrew keeps the pictures for the lists in `/Reprise/Data/Extensions/homebrew/icons/`.
 
@@ -45,7 +45,7 @@ These parts of PodBox's player are missing:
 
 - Speech. A game that speaks plays without it.
 - Going on with a game after Quit. Scores and saves are kept.
-- Turning the music down for a game's sounds, adding songs to your list, and the Sound Index.
+- Adding songs to your list and the Sound Index.
 
 ## Lists
 
