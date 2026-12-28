@@ -93,6 +93,13 @@ static const struct codec_module *hold(void)
     return loaded;
 }
 
+#ifdef CODEC_MODULE_STAY
+void codec_module_stay(void)
+{
+    hold();
+}
+#endif
+
 int codec_module_ogg_begins(struct codec_stream *stream, const char *magic,
                             uint32_t bytes)
 {
