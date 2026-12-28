@@ -4,24 +4,30 @@
  * only once the covers stand still, at fixed places on the screen. This blends
  * them in each frame where the covers are. Apple's two passes stay out.
  *
- * It also marks the turned covers, whose pictures gl_soft_texture.S draws. */
+ * It also has Firmware Fixes draw soft pictures on the turned covers. Without
+ * Firmware Fixes the pictures stay as Apple draws them. */
 
 #include "cover_edges.h"
-#include "../../shared/cover_curve.h"
-#include "cover_tiles.h"
-#include "gl_texture_loops.h"
-#include "../fix.h"
+#include "../shared/cover_curve.h"
 #include "osos-2.0.5.h"
+#include "rv_api.h"
+#include "rv_sites.h"
+#include "rv_ui.h"
 
 enum {
-    NO_OPERATION = 0xe1a00000,
     DEPTH_FAR = 32767,
-    SOFT_SHIFT = 9,   /* SOFTEST with the sides 2 units apart */
+    SOFT_SHIFT = 9,   /* COVER_SOFTEST with the sides 2 units apart */
     DEPTH_16_BIT = 0, /* GameSurface_depth_mode */
+    /* Inside Appearance, which filters the same calls at 0, and around the tiles of
+     * Firmware Fixes at 20. */
+    INSIDE_CORNERS = 5,
 };
 
 static struct edge_cover covers[EDGE_COVERS];
 static int count, drawing;
+
+/* From Firmware Fixes, NULL without it. */
+static const struct cover_ground_service *ground;
 
 /* From Appearance, NULL without it. An Appearance too old to give its curve can have
  * drawn round corners all the same. */
@@ -30,8 +36,11 @@ static int corners_known;
 
 _Static_assert((int)EDGE_CURVE_SIDE == (int)COVER_CURVE_SIDE, "steps of the curve");
 
-static void find_curve(void)
+static void find_services(void)
 {
+    ground = (rv_extension_service)(COVER_GROUND_EXTENSION);
+    if (ground && ground->id != COVER_GROUND_ID)
+        ground = NULL;
     curve = (rv_extension_service)(COVER_CURVE_EXTENSION);
     corners_known = !curve || curve->id == COVER_CURVE_ID;
     if (!corners_known)
@@ -53,7 +62,7 @@ static void smooth(void)
         .depth = RV_FIELD(surface, GameSurface_depth, uint16_t *),
         .width = RV_FIELD(surface, GameSurface_width, int),
         .height = RV_FIELD(surface, GameSurface_height, int),
-        .in_tiles = cover_tiles_has_depths(),
+        .tiles = ground && ground->has_depths() ? ground : NULL,
     };
     const struct edge_view view = {
         .scale_x = (-projection[0] * (viewport[2] / 2) + 0x8000) >> 16,
@@ -70,7 +79,7 @@ static void smooth(void)
 static uint32_t draw_list(uint32_t list, const void *next)
 {
     count = 0;
-    find_curve();
+    find_services();
     drawing = 1;
     uint32_t result = rv_hook_next(next, list, 0, 0, 0, 0, 0);
     drawing = 0;
@@ -78,7 +87,6 @@ static uint32_t draw_list(uint32_t list, const void *next)
         curve->blend();
     if (count)
         smooth();
-    cover_tiles_end_frame();
     return result;
 }
 
@@ -102,31 +110,47 @@ static uint32_t draw_cover(uint32_t mesh, const void *next)
         }
         int32_t apart = cover->z[0] - cover->z[1];
         int soft = (apart < 0 ? -apart : apart) >> SOFT_SHIFT;
-        gl_soft_textures = soft < SOFTEST ? soft : SOFTEST;
+        if (ground)
+            ground->soften(soft < COVER_SOFTEST ? soft : COVER_SOFTEST);
     }
-    cover_tiles_begin_quad();
     uint32_t result = rv_hook_next(next, mesh, 0, 0, 0, 0, 0);
-    cover_tiles_end_quad();
-    gl_soft_textures = 0;
-    if (cover)
+    if (cover) {
+        if (ground)
+            ground->soften(0);
         cover->drops = curve ? curve->drops() : NULL;
+    }
     return result;
 }
 
-static uint32_t draw_reflection(uint32_t mesh, const void *next)
+/* GLAlbumArtAnimation_RenderCover calls the first one outside Cover Flow's list and
+ * keeps it. */
+static uint32_t apple_center(uint32_t buffer, const void *next)
 {
-    cover_tiles_begin_quad();
-    uint32_t result = rv_hook_next(next, mesh, 0, 0, 0, 0, 0);
-    cover_tiles_end_quad();
-    return result;
+    return drawing ? 0 : rv_hook_next(next, buffer, 0, 0, 0, 0, 0);
+}
+
+static uint32_t apple_side(uint32_t buffer, uint32_t place, const void *next)
+{
+    return drawing ? 0 : rv_hook_next(next, buffer, place, 0, 0, 0, 0);
 }
 
 static const struct rv_hook hooks[] = {
-    RV_HOOK_FILTER(RV_SITE_CoverFlowView_DrawList_call, draw_list),
-    RV_HOOK_FILTER(RV_SITE_ArtworkRenderer_Draw_Cover_call, draw_cover),
-    RV_HOOK_FILTER(RV_SITE_ArtworkRenderer_Draw_Reflection_call, draw_reflection),
-    RV_HOOK_WORD(RV_RAW_SITE(0), NO_OPERATION),
-    RV_HOOK_WORD(RV_RAW_SITE(1), NO_OPERATION),
+    RV_HOOK_FILTER_AT(RV_SITE_CoverFlowView_DrawList_call, draw_list, INSIDE_CORNERS),
+    RV_HOOK_FILTER_AT(RV_SITE_ArtworkRenderer_Draw_Cover_call, draw_cover,
+                      INSIDE_CORNERS),
+    RV_HOOK_FILTER_AT(RV_SITE_CoverFlowEdges_SmoothCenter_entry, apple_center,
+                      INSIDE_CORNERS),
+    RV_HOOK_FILTER_AT(RV_SITE_CoverFlowEdges_SmoothSide_entry, apple_side,
+                      INSIDE_CORNERS),
 };
 
-const struct fix cover_edges = FIX(hooks);
+static const struct rv_descriptor extension = {
+    .size = sizeof extension,
+    RV_HOOKS(hooks),
+};
+
+const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
+{
+    (void)handle;
+    return &extension;
+}

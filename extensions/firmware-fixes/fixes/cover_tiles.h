@@ -24,14 +24,9 @@ void cover_tiles_spread(uint8_t *state, uint16_t *depth);
 uint16_t cover_tiles_depth(int x, int y);
 void cover_tiles_set_depth(int x, int y, uint16_t to);
 
-/* The rows of the tile with pixel x, y whose depth at x is below `least` or above
- * `most`, the first in bit 0. */
-struct depth_rows {
-    unsigned nearer, further;
-};
+/* See shared/cover_ground.h. */
 struct depth_rows cover_tiles_compare(int x, int y, int32_t least, int32_t most);
 
-/* See shared/cover_ground.h. */
 int cover_tiles_paint_with(cover_ground_fn *paint);
 int cover_tiles_has_depths(void);
 
@@ -41,10 +36,3 @@ void cover_tiles_spread_row(const void *tile, int end, int x);
 /* Whether the GL calls cover_tiles_row. The frames are drawn without tiles until it
  * does. */
 void cover_tiles_rows_bound(int bound);
-
-/* Around the draw of a cover or a reflection. */
-void cover_tiles_begin_quad(void);
-void cover_tiles_end_quad(void);
-
-/* After all work on the finished picture. */
-void cover_tiles_end_frame(void);

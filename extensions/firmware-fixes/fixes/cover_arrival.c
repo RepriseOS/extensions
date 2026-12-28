@@ -21,7 +21,7 @@ static void ease_out(void *ease, const void *next)
 }
 
 static const struct rv_hook hooks[] = {
-    RV_HOOK_FILTER(RV_RAW_SITE(2), ease_out),
+    RV_HOOK_FILTER(RV_SITE_AnimationEaseOut_Update_slot, ease_out),
 };
 
 const struct fix cover_arrival = FIX(hooks);

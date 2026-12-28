@@ -14,10 +14,12 @@ enum { WIDTH = TILES_ACROSS * TILE, HEIGHT = TILES_DOWN * TILE, FAR = 0xffff };
 
 enum { GROUND = 0x1234, COVER = 0x4321, OLD = 0x5555 };
 
+enum { SMOOTHING = 0x5000 };
+
 static uint8_t surface[0x100], gl_tile[0x100], context[0x1000];
 static uint16_t depths[WIDTH * HEIGHT], pixels[WIDTH * HEIGHT];
 static uint16_t plain[HEIGHT][WIDTH];
-static int cleared, painted[TILES_DOWN][TILES_ACROSS];
+static int cleared, smoothed, painted[TILES_DOWN][TILES_ACROSS];
 
 int32_t gl_soft_textures;
 
@@ -34,6 +36,11 @@ uint32_t(rv_hook_next)(const void *next, uint32_t a, uint32_t b, uint32_t c, uin
         cleared++;
         for (int i = 0; i < WIDTH * HEIGHT; i++)
             pixels[i] = GROUND;
+    }
+    if (a == SMOOTHING) { /* Apple reads the pixels around the edges */
+        smoothed++;
+        for (int i = 0; i < WIDTH * HEIGHT; i++)
+            assert(pixels[i] != OLD);
     }
     return 0;
 }
@@ -223,15 +230,15 @@ static void paint_pattern(uint16_t *to, int column, int row, int count)
 /* A column has the values of the quad that wrote them only. */
 static void check_numbers(void)
 {
-    cover_tiles_begin_quad();
+    begin_quad();
     columns[3].near_of = columns[3].side_of = columns[3].texels_of = quad.number;
     for (int i = 0; i < 1000; i++) {
-        cover_tiles_begin_quad();
+        begin_quad();
         assert(quad.number && columns[3].near_of != quad.number);
         assert(columns[3].side_of != quad.number &&
                columns[3].texels_of != quad.number);
     }
-    cover_tiles_end_quad();
+    in_quad = 0;
 }
 
 int main(void)
@@ -247,6 +254,10 @@ int main(void)
         for (int i = any(8000); i; i--)
             cover_tile(any(TILES_ACROSS), any(TILES_DOWN));
         check_depths();
+        if (frame_number % 3 == 1)
+            smooth_center(SMOOTHING, NULL);
+        if (frame_number % 3 == 2)
+            smooth_side(SMOOTHING, 0, NULL);
         draw_list(0, NULL);
         assert(!cover_tiles_paint_with(paint_pattern));
         for (int y = 0; y < HEIGHT; y++)
@@ -265,16 +276,17 @@ int main(void)
                 cover_tiles_spread(&states[row * TILES_ACROSS + column],
                                    depths_at(column * TILE, row * TILE));
         check_depths();
-        cover_tiles_end_frame();
+        cover_tiles_drawing = 0;
         assert(!cover_tiles_has_depths());
     }
     assert(cleared == 1); /* the colour stayed the same */
+    assert(smoothed == 40);
     RV_FIELD(context, GLContext_clear_color, int32_t) = 1;
     start_frame();
     assert(cleared == 2);
     RV_FIELD(surface, GameSurface_width, int32_t) = 480; /* TV out */
     clear_color(GL_ColorBufferBit, NULL);
-    cover_tiles_end_frame();
+    cover_tiles_drawing = 0;
     clear_depth(GL_DepthBufferBit, NULL);
     assert(cleared == 3 && !cover_tiles_has_depths());
     RV_FIELD(surface, GameSurface_width, int32_t) = WIDTH;
