@@ -18,15 +18,13 @@
  * Q30 and the gains Q15, so every product needs 64 bits. */
 
 #include "surround.h"
-#include "../shared/output.h"
+#include "dsp.h"
 #include "rv_libc.h"
 
 enum {
     SAMPLE_SHIFT = 12,
     UNITY = 1 << 15,
 };
-
-static struct surround_set next;
 
 /* Pump task only. */
 struct surround_state {
@@ -40,14 +38,12 @@ struct surround_state {
     uint32_t delay_index, delay_length;
     int16_t delay[SURROUND_DELAY_FRAMES];
 };
-static struct surround_state playing, fading;
-static struct rv_effect effect;
-static struct dsp_limiter limiter;
 
-void surround_publish(const struct surround_set *set)
-{
-    rv_effect_publish(&effect, &next, set, sizeof next);
-}
+struct surround_engine {
+    struct dsp_effect_state base;
+    struct surround_set next;
+    struct surround_state playing, fading;
+};
 
 /* Back to the S16 scale, rounded, for the limiter. */
 static inline int32_t output(int32_t sample)
@@ -58,46 +54,49 @@ static inline int32_t output(int32_t sample)
 /* Takes over the set the UI task left, fading from what played when the rate is
  * the same. A set left meanwhile moves the generation again, and the next call
  * takes that one; a set left while an on/off fade or a lead lasts waits for
- * its end, which surround_process checks. The delay line starts over when the
+ * its end, which dsp_effect_process checks. The delay line starts over when the
  * delay, Side Only or the rate changes, and the fade waits for the new line to
  * fill; the filters start over with it except for a new delay alone, and new
  * cutoffs, emphasis or mix continue everything. A rate change comes with a
  * track, so it ends a fade instead of starting one. */
-static void take(uint32_t rate)
+static void take(void *state, uint32_t rate)
 {
-    struct surround_set was = playing.set;
-    unsigned int was_on = playing.on, same_rate = rate == effect.rate;
+    struct surround_engine *e = state;
+    struct surround_state *playing = &e->playing;
+    struct rv_effect *effect = &e->base.effect;
+    struct surround_set was = playing->set;
+    unsigned int was_on = playing->on, same_rate = rate == effect->rate;
     if (same_rate)
-        fading = playing;
-    rv_handoff_take(&effect.handoff, &playing.set, &next, sizeof playing.set);
-    const struct surround_set *set = &playing.set;
-    playing.on = set->on && set->mix != 0;
-    playing.k_low = (int32_t)surround_coefficient(set->low_hz, rate);
-    playing.k_high = (int32_t)surround_coefficient(set->high_hz, rate);
-    playing.lead = UNITY - (int32_t)(UNITY * (uint32_t)set->emphasis / 200);
-    playing.lag = UNITY + (int32_t)(UNITY * (uint32_t)set->emphasis / 200);
-    playing.wet = (int32_t)(UNITY * (uint32_t)set->mix / 100);
+        e->fading = *playing;
+    rv_handoff_take(&effect->handoff, &playing->set, &e->next, sizeof playing->set);
+    const struct surround_set *set = &playing->set;
+    playing->on = set->on && set->mix != 0;
+    playing->k_low = (int32_t)surround_coefficient(set->low_hz, rate);
+    playing->k_high = (int32_t)surround_coefficient(set->high_hz, rate);
+    playing->lead = UNITY - (int32_t)(UNITY * (uint32_t)set->emphasis / 200);
+    playing->lag = UNITY + (int32_t)(UNITY * (uint32_t)set->emphasis / 200);
+    playing->wet = (int32_t)(UNITY * (uint32_t)set->mix / 100);
     uint32_t length = set->delay_ms * rate / 1000;
     if (length > SURROUND_DELAY_FRAMES)
         length = SURROUND_DELAY_FRAMES;
     int new_input = !was_on || !same_rate || set->side_only != was.side_only;
     int restart = new_input || set->delay_ms != was.delay_ms;
     if (new_input)
-        playing.low = playing.high = playing.previous = 0;
+        playing->low = playing->high = playing->previous = 0;
     if (restart) {
-        memset(playing.delay, 0, sizeof playing.delay);
-        playing.delay_index = 0;
-        playing.delay_length = length;
+        memset(playing->delay, 0, sizeof playing->delay);
+        playing->delay_index = 0;
+        playing->delay_length = length;
     }
     /* Turning on, the limiter starts empty and the line fills while the old
      * state plays alone; a new line while on waits for the fill too. Turning
      * on with a new rate has no fade, so its first frames are silence. */
-    int turns_on = playing.on && !was_on;
+    int turns_on = playing->on && !was_on;
     if (turns_on)
-        dsp_limiter_rest(&limiter);
-    rv_effect_taken(&effect, rate,
+        dsp_limiter_rest(&e->base.limiter);
+    rv_effect_taken(effect, rate,
                     turns_on                ? length + DSP_LIMITER_FRAMES
-                    : restart && playing.on ? length
+                    : restart && playing->on ? length
                                             : 0);
 }
 
@@ -152,13 +151,19 @@ static int run(void *state, const int16_t *in, int32_t *out, uint32_t frames)
 
 /* A set waits while an on/off fade lasts and while a lead runs, so a fade
  * never carries over a line that is still filling. */
-void surround_process(int16_t *samples, uint32_t frames, uint32_t rate)
+static const struct dsp_effect type = {
+    .bytes = sizeof(struct surround_engine),
+    .next = offsetof(struct surround_engine, next),
+    .set_bytes = sizeof(struct surround_set),
+    .playing = offsetof(struct surround_engine, playing),
+    .fading = offsetof(struct surround_engine, fading),
+    .waits_lead = 1,
+    .take = take,
+    .run = run,
+};
+struct dsp_effect_slot surround_slot = {.type = &type};
+
+void surround_publish(const struct surround_set *set)
 {
-    static struct output_cursor cursor;
-    output_begin(&cursor, &effect, &limiter, frames);
-    int lead = effect.fade.remaining > RV_FADE_FRAMES;
-    if ((rv_effect_pending(&effect, rate) && !lead) || rate != effect.rate)
-        take(rate);
-    dsp_fade_run_limited(&effect.fade, &limiter, run, &playing, &fading, samples,
-                        frames);
+    dsp_effect_publish(&surround_slot, set, set->on);
 }

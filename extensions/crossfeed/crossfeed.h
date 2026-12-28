@@ -3,6 +3,7 @@
 #ifndef CROSSFEED_H
 #define CROSSFEED_H
 
+#include "dsp.h"
 #include <stdint.h>
 
 enum { CROSSFEED_OFF, CROSSFEED_SIMPLE, CROSSFEED_CUSTOM };
@@ -36,10 +37,9 @@ void crossfeed_design(struct crossfeed_custom *out, unsigned int rate,
                       int direct_tenths, int cross_tenths, int hf_tenths,
                       unsigned int cutoff_hz, int precut_tenths);
 
-/* crossfeed.c: `publish` leaves a set for the pump task from any task;
- * `process` runs the set that plays on `frames` interleaved stereo S16 frames in
- * place, on the pump task only. */
+/* crossfeed.c: the slot the pump task runs. `publish` leaves a set for it, on the
+ * UI task. */
+extern struct dsp_effect_slot crossfeed_slot;
 void crossfeed_publish(const struct crossfeed_set *set);
-void crossfeed_process(int16_t *samples, uint32_t frames, uint32_t rate);
 
 #endif

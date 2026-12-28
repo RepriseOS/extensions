@@ -17,6 +17,9 @@ FLAGS = [
     "-D_FORTIFY_SOURCE=0",  # macOS string.h would wrap what rv_libc.h declares
 ]
 
+# The slot of an effect, beside limiter.c.
+EFFECT = ("effect.c", "tests/effect_host.c")
+
 
 def text_flags(work, includes):
     """The text id header and rv_text of the extension among `includes` (the

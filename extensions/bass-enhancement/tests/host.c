@@ -17,7 +17,7 @@ void rv_irq_restore(uint32_t state)
     (void)state;
 }
 
-static struct bank bank = {0};
+static struct dsp_effect_slot slot = {.type = &bank_effect};
 
 struct test_set {
     uint8_t strength;
@@ -31,10 +31,10 @@ void bass_publish(const struct test_set *chosen)
            sizeof chosen->coefficients[0]);
     memcpy(set.coefficients[1], chosen->coefficients[1],
            sizeof chosen->coefficients[1]);
-    bank_publish(&bank, &set);
+    bank_publish(&slot, &set);
 }
 
 void bass_process(int16_t *samples, uint32_t frames, uint32_t rate)
 {
-    bank_process(&bank, samples, frames, rate);
+    dsp_effect_process(&slot, samples, frames, rate);
 }
