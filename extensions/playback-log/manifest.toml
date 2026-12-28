@@ -8,10 +8,13 @@ repository = "https://github.com/RepriseOS/extensions"
 api = "3.0"
 stability = "beta"
 category = "media"
+capabilities = ["files-write"]
+writes = ["/.scrobbler.log", "/playback-v3*"]
 
 [[module]]
 name = "main"
 trigger = "always"
+events = ["track-ended", "song"]
 
 [[asset]]
 name = "settings-playback-log"
