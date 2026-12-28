@@ -168,13 +168,53 @@ static inline int is_nearest(const struct edge_surface *to, int x, int32_t own,
            own - (int32_t)(mark >> NUMBER_BITS << DEPTH_STEP_SHIFT) > slack + CLOSE;
 }
 
-/* The pixel on the edge shows the cover or what is behind. The other of the two is
- * next to it. The reflection starts at the lower edge and has the depths of the
- * cover: there the pixel gets the colours of its neighbours. */
-static inline __attribute__((always_inline)) void
-smooth_edge(const struct edge_surface *to, struct edge at, int number, int is_upper,
-            int fills)
+static inline int part_of(int32_t rows)
 {
+    return rows <= 0 ? 0 : rows >= PIXEL ? WHOLE : (int)(rows >> 11);
+}
+
+/* How far apart two colours are. */
+static inline int32_t difference(uint32_t a, uint32_t b)
+{
+    return size((int32_t)(a >> 11) - (int32_t)(b >> 11)) +
+           size((int32_t)(a >> 6 & 31) - (int32_t)(b >> 6 & 31)) +
+           size((int32_t)(a & 31) - (int32_t)(b & 31));
+}
+
+/* The pixel on the lower edge, `above` of it on the cover. The reflection starts there
+ * and has the depths of the cover. The firmware draws the cover where more than half
+ * of the pixel is above the edge, `drawn` of WHOLE, and the reflection elsewhere. The
+ * pixel keeps its own colour for the one that drew it: the last row of a picture can be
+ * a line that no other row has. Close to half either can have drawn it: the reflection
+ * where the colour is like the one below, else the cover. On an edge that turns level
+ * such a pixel gets the colours of its neighbours. */
+static inline uint16_t lower_pixel(const uint16_t *pixel, int width, uint32_t above,
+                                   uint32_t drawn, int is_level)
+{
+    enum { MOST_REFLECTED = WHOLE / 2 - 4, LEAST_COVERED = WHOLE / 2 + 4, ALIKE = 12 };
+
+    if (drawn >= LEAST_COVERED)
+        return blend(pixel[width], *pixel, above);
+    if (drawn <= MOST_REFLECTED)
+        return blend(*pixel, pixel[-width], above);
+    uint32_t own = *pixel, cover = pixel[-width], reflection = pixel[width];
+    if (is_level)
+        return blend(reflection, cover, above);
+    int32_t unlike = difference(own, reflection);
+    if (unlike > ALIKE || unlike > difference(own, cover))
+        return blend(reflection, own, above);
+    return blend(own, cover, above);
+}
+
+/* The pixel on the edge shows the cover or what is behind. The other of the two is
+ * next to it. `drawn` is where the firmware has the edge, which `level` can move. */
+static inline __attribute__((always_inline)) void
+smooth_edge(const struct edge_surface *to, struct edge at, struct edge drawn,
+            int number, int is_upper, int fills)
+{
+    int32_t moved = drawn.y + (at.x - drawn.x) * drawn.y_step - at.y;
+    int32_t moved_step = drawn.y_step - at.y_step, first = at.x;
+    int is_level = moved || moved_step;
     int32_t slack = slack_of(&at);
     const int width = to->width;
     uint16_t *const color = to->color;
@@ -197,9 +237,13 @@ smooth_edge(const struct edge_surface *to, struct edge at, int number, int is_up
         uint32_t above = (uint32_t)at.y << 16 >> 27; /* of WHOLE */
         uint16_t *pixel = pixels + at.x;
         if (here <= slack) {
-            if (!is_upper)
-                *pixel = blend(pixel[width], pixel[-width], above);
-            else if (above && depth_at(to, at.x, row - 1) >= own - slack)
+            if (!is_upper) {
+                uint32_t part = above;
+                if (is_level) /* it can be in the next row */
+                    part = (uint32_t)part_of(at.y + moved +
+                                             (at.x - first) * moved_step - row * PIXEL);
+                *pixel = lower_pixel(pixel, width, above, part, is_level);
+            } else if (above && depth_at(to, at.x, row - 1) >= own - slack)
                 *pixel = blend(*pixel, pixel[-width], above);
         } else if (is_upper &&
                    (shows(to, at.x, row + 1, own, slack) ||
@@ -373,11 +417,6 @@ static struct flat flat_part(const struct shape *shape, const struct curve *curv
         last = drop;
     }
     return flat;
-}
-
-static inline int part_of(int32_t rows)
-{
-    return rows <= 0 ? 0 : rows >= PIXEL ? WHOLE : (int)(rows >> 11);
 }
 
 /* The upper edge of a column with the curve, at `y`. */
@@ -604,6 +643,7 @@ static void smooth_cover(const struct edge_surface *to, struct shape *shape,
                       (shape->lower[0] & (PIXEL - 1)) == PIXEL / 2;
     if (!upper_slants && !lower_moves)
         return;
+    struct edge drawn = edge_of(shape, shape->lower);
     level(shape->lower, 0);
     level(shape->upper, PIXEL / 2);
     struct edge upper = edge_of(shape, shape->upper),
@@ -627,9 +667,9 @@ static void smooth_cover(const struct edge_surface *to, struct shape *shape,
                      within(column_of(shape, SIDE - right.from), end, last), -1);
     }
     if (upper_slants)
-        smooth_edge(to, between(to, upper, from, end), number, 1, fills);
+        smooth_edge(to, between(to, upper, from, end), upper, number, 1, fills);
     if (lower_moves)
-        smooth_edge(to, between(to, lower, from, end), number, 0, 0);
+        smooth_edge(to, between(to, lower, from, end), drawn, number, 0, 0);
 }
 
 void cover_edges_smooth(const struct edge_surface *to, const struct edge_view *view,
