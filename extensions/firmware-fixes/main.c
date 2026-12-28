@@ -38,6 +38,7 @@ static const struct fix *const fixes[] = {
     &copy_rows,
     &event_tables,
     &cover_paths,
+    &menu_cover,
     NULL,
 };
 
