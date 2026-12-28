@@ -4,7 +4,7 @@
 
 int reader_open(struct reader *r, rv_extension_handle self, int buffered, char *detail)
 {
-    int rc = rv_file_open_path(self, "/iPod_Control/iTunes/iTunesDB", &r->file);
+    int rc = rv_file_open(self, "/iPod_Control/iTunes/iTunesDB", RV_FILE_READ, &r->file);
     if (rc != RV_OK) {
         r->file = NULL;
         rv_format(detail, DETAIL_BYTES, "Open failed (%d)", rc);
