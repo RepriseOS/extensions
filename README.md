@@ -24,6 +24,7 @@ Every effect except Balance and Channels uses the included [DSP library](extensi
 | [Album Artists](extensions/album-artists/) | Lists the library by Album Artist, with the Artist as the fallback. Every album list shows one row per album and Album Artist. |
 | [Chapter Marks](extensions/chapter-marks/) | Leaves the chapter marks off the Now Playing bar when there are too many to tell apart. |
 | [Chapter Menu](extensions/chapter-menu/) | Lists the chapters of a podcast or iTunes U episode, or of the playing track, in its context menu and jumps to one. |
+| [Cover Flow Quick Scroll](extensions/cover-flow-quick-scroll/) | Scrolls Cover Flow faster the faster you turn the wheel. A very fast turn jumps by letter. The year orders of [Library Sorting](extensions/library-sorting/) jump by year. |
 | [Cover Grid](extensions/cover-grid/) | Shows albums as a grid of covers, from a row in Music after Cover Flow and on the main menu. |
 | [EU Volume Limit](extensions/eu-volume-limit/) | Gives an EU iPod the full volume of other iPods when its limit switch is off. |
 | [File Info](extensions/file-info/) | Shows an item's tags and file properties from its context menu. |
