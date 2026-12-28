@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* Host test of text.c and colours.c, with a screen and a player of its own. */
+/* Host test of text.c, colours.c and resume.c, with a screen, a player and a
+ * disk of its own. */
 
 #include "text.c"
 #include "colours.c"
+#include "resume.c"
 
 #include <assert.h>
 #include <stdio.h>
@@ -256,11 +258,200 @@ static void test_colours(void)
     assert(!open_images && !open_pictures);
 }
 
+/* ---- resume ------------------------------------------------------------------ */
+
+const struct build_note __eapp_build_id = {{4, 16, 3}, "GNU", {1, 2, 3}};
+
+static uint8_t arena[64], disk[sizeof(struct head) + sizeof arena + 1];
+static uint32_t disk_bytes, disk_at, cart_hash = 7, library = 9;
+static int kept, fail_write, fail_read, fail_delete, spoilt;
+static int library_seen;
+static int suspends = 1, between = 1, owns, quit, open_window = 1;
+struct vm *vm = (struct vm *)(void *)arena;
+
+const void *arcade_snapshot(const struct vm *of, uint32_t *size)
+{
+    *size = sizeof arena;
+    return of;
+}
+uint32_t arcade_cart_hash(const struct vm *of)
+{
+    (void)of;
+    return cart_hash;
+}
+int arcade_suspends(const struct vm *of)
+{
+    (void)of;
+    return suspends;
+}
+int arcade_between_calls(const struct vm *of)
+{
+    (void)of;
+    return between;
+}
+int arcade_owns_music(const struct vm *of)
+{
+    (void)of;
+    return owns;
+}
+int arcade_quit_asked(const struct vm *of)
+{
+    (void)of;
+    return quit;
+}
+struct vm *arcade_resume(void *mem, uint32_t size, const struct arcade_host *host)
+{
+    (void)host;
+    assert(mem == arena && size == sizeof arena);
+    return spoilt ? NULL : mem;
+}
+uint32_t music_library(int used)
+{
+    library_seen |= used;
+    return library_seen ? library : 0;
+}
+int window_is_open(void)
+{
+    return open_window;
+}
+
+struct eapp_file *eapp_data_open(const char *name, enum eapp_file_mode mode)
+{
+    assert(!strcmp(name, "resume.bin"));
+    disk_at = 0;
+    if (mode == EAPP_FILE_WRITE) {
+        disk_bytes = 0;
+        kept = 1;
+    }
+    return kept ? (struct eapp_file *)disk : NULL;
+}
+int eapp_file_write(struct eapp_file *file, const void *data, size_t size)
+{
+    (void)file;
+    if (fail_write) {
+        kept = 0; /* as the SDK drops the file */
+        return -1;
+    }
+    memcpy(disk + disk_at, data, size);
+    disk_bytes = disk_at += (uint32_t)size;
+    return (int)size;
+}
+int eapp_file_read(struct eapp_file *file, void *buffer, size_t size)
+{
+    (void)file;
+    if (size > disk_bytes - disk_at)
+        size = disk_bytes - disk_at;
+    memcpy(buffer, disk + disk_at, size);
+    disk_at += (uint32_t)size;
+    return (int)size;
+}
+uint32_t eapp_file_size(const struct eapp_file *file)
+{
+    (void)file;
+    return disk_bytes;
+}
+void eapp_file_close(struct eapp_file *file)
+{
+    assert(file);
+}
+int eapp_data_delete(const char *name)
+{
+    assert(!strcmp(name, "resume.bin"));
+    if (fail_delete)
+        return -1;
+    kept = 0;
+    return 0;
+}
+int window_write(struct eapp_file *file, uint32_t bytes)
+{
+    return eapp_file_write(file, arena, bytes) == (int)bytes;
+}
+int window_read(struct eapp_file *file, uint32_t bytes)
+{
+    return !fail_read && eapp_file_read(file, arena, bytes) == (int)bytes;
+}
+
+static void keep_game(void)
+{
+    memset(arena, 5, sizeof arena);
+    resume_write();
+    memset(arena, 9, sizeof arena);
+    looked = 0;
+}
+
+static void test_resume(void)
+{
+    assert(resume_read(NULL) == RESUME_NONE); /* no file */
+    keep_game();
+    assert(kept && resume_read(NULL) == RESUME_READY);
+    assert(arena[0] == 5 && arena[sizeof arena - 1] == 5 && !kept);
+    assert(resume_read(NULL) == RESUME_NONE); /* once only */
+
+    /* any other byte in the head: the magic, the size, the cart, the address
+     * and the program; the loaded cart stays as it is */
+    for (uint32_t i = 0; i < sizeof(struct head); i++) {
+        keep_game();
+        disk[i] ^= 1;
+        assert(resume_read(NULL) == RESUME_NONE && arena[0] == 9 && !kept);
+    }
+    keep_game();
+    cart_hash++;
+    assert(resume_read(NULL) == RESUME_NONE && arena[0] == 9 && !kept);
+    library_seen = 0; /* a cart that never used the library */
+    keep_game();
+    library++;
+    assert(resume_read(NULL) == RESUME_READY && !library_seen);
+    library_seen = 1; /* one that did, in this start and the next */
+    keep_game();
+    library_seen = 0;
+    assert(resume_read(NULL) == RESUME_READY && library_seen);
+    keep_game();
+    library++;
+    assert(resume_read(NULL) == RESUME_NONE && arena[0] == 9 && !kept);
+    library_seen = 0;
+    keep_game();
+    open_window = 0;
+    assert(resume_read(NULL) == RESUME_NONE && kept); /* for the next start */
+    open_window = 1;
+    static const int off[] = {-1, 1, -(int)sizeof arena, -(int)sizeof arena - 1};
+    for (unsigned i = 0; i < sizeof off / sizeof off[0]; i++) {
+        keep_game();
+        disk_bytes += (uint32_t)off[i];
+        assert(resume_read(NULL) == RESUME_NONE && arena[0] == 9 && !kept);
+    }
+
+    int *const spoils[] = {&fail_read, &spoilt, &fail_delete};
+    for (unsigned i = 0; i < sizeof spoils / sizeof spoils[0]; i++) {
+        keep_game();
+        *spoils[i] = 1;
+        assert(resume_read(NULL) == RESUME_SPOILT);
+        assert(resume_read(NULL) == RESUME_NONE);
+        *spoils[i] = 0;
+        kept = 0;
+    }
+
+    int *const allowed[] = {&suspends, &between, &open_window};
+    for (unsigned i = 0; i < sizeof allowed / sizeof allowed[0]; i++) {
+        *allowed[i] = 0;
+        keep_game();
+        assert(!kept);
+        *allowed[i] = 1;
+    }
+    int *const refused[] = {&owns, &quit, &fail_write};
+    for (unsigned i = 0; i < sizeof refused / sizeof refused[0]; i++) {
+        *refused[i] = 1;
+        keep_game();
+        assert(!kept);
+        *refused[i] = 0;
+    }
+}
+
 int main(void)
 {
     test_words();
     test_letters();
     test_screens();
     test_colours();
+    test_resume();
     return 0;
 }
