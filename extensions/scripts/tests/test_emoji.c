@@ -17,6 +17,15 @@ static unsigned reads, redraws, live, peak, bytes_read;
 static int fail_timer;
 static int fail_read, fail_alloc;
 static const char *root;
+static int asleep, fail_async;
+
+/* The one read under way of rv_file_read_async. */
+static struct {
+    struct rv_file *file;
+    void *out;
+    uint32_t bytes;
+    void (*done)(void *, int, uint32_t);
+} async;
 
 void *bidi_allocate(size_t size)
 {
@@ -107,8 +116,38 @@ int(rv_file_read)(rv_extension_handle owner, struct rv_file *file, void *out,
     return fail_read ? RV_NOT_FOUND : RV_OK;
 }
 
+int Disk_GetPowerState(uint32_t *powered)
+{
+    *powered = !asleep;
+    return 0;
+}
+
+int(rv_file_read_async)(rv_extension_handle owner, struct rv_file *file, void *out,
+                        uint32_t bytes, void (*done)(void *, int, uint32_t), void *arg)
+{
+    assert(!async.done && !arg);
+    if (fail_async)
+        return RV_CONFLICT;
+    async.file = file;
+    async.out = out;
+    async.bytes = bytes;
+    async.done = done;
+    return RV_OK;
+}
+
+static void deliver(int result)
+{
+    void (*done)(void *, int, uint32_t) = async.done;
+    assert(done);
+    uint32_t got = fread(async.out, 1, async.bytes, (FILE *)async.file);
+    async.done = NULL;
+    done(NULL, result, got);
+}
+
 void(rv_file_close)(rv_extension_handle owner, struct rv_file *file)
 {
+    if (async.file == file)
+        async.done = NULL;
     fclose((FILE *)file);
 }
 
@@ -357,6 +396,67 @@ static void list_test(void)
     assert(!live);
 }
 
+static void asleep_test(void)
+{
+    emoji_mode(NULL, EMOJI_COLOUR);
+    asleep = 1;
+    assert(prepare("🍔😀🔥") && timer);
+    unsigned before = reads, drawn = redraws;
+    fill(NULL);
+    assert(async.done && !timer && reads == before);
+    /* A new emoji during the read waits for it. */
+    assert(prepare("🎵") && !timer);
+    deliver(RV_OK);
+    assert(async.done && redraws == drawn);
+    asleep = 0;
+    deliver(RV_OK);
+    assert(!async.done && !loading && redraws > drawn && reads > before);
+    assert(prepare("🍔😀🔥🎵") && !timer && line.count == 4);
+    for (unsigned i = 0; i < 4; i++)
+        assert(line.marks[i].tile->state == READY);
+
+    /* The disk stays asleep: every tile comes off the UI task. */
+    emoji_mode(NULL, EMOJI_COLOUR);
+    asleep = 1;
+    assert(prepare("🍔😀"));
+    before = reads;
+    fill(NULL);
+    for (int i = 0; i < 4; i++)
+        deliver(RV_OK);
+    assert(!async.done && reads == before && prepare("🍔😀") && line.count == 2);
+
+    /* A failed read leaves the tile missing and goes on. */
+    emoji_mode(NULL, EMOJI_COLOUR);
+    assert(prepare("🍔"));
+    fill(NULL);
+    deliver(RV_NOT_FOUND);
+    assert(!async.done && !loading && !prepare("🍔"));
+
+    /* No room for the second read: the tile loads on the UI task. */
+    emoji_mode(NULL, EMOJI_COLOUR);
+    assert(prepare("🍔"));
+    fill(NULL);
+    fail_async = 1;
+    asleep = 0;
+    deliver(RV_OK);
+    assert(!async.done && !loading && prepare("🍔"));
+    fail_async = 0;
+    asleep = 1;
+
+    /* Turned off during a read of either part. */
+    for (int part = 0; part < 2; part++) {
+        emoji_mode(NULL, EMOJI_COLOUR);
+        assert(prepare("🍔"));
+        fill(NULL);
+        if (part)
+            deliver(RV_OK);
+        assert(async.done);
+        emoji_mode(NULL, EMOJI_OFF);
+        assert(!async.done && !loading && !live);
+    }
+    asleep = 0;
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -468,6 +568,7 @@ int main(int argc, char **argv)
     emoji_mode(NULL, EMOJI_OFF);
     assert(!count && !head && !live);
     list_test();
+    asleep_test();
     assert(peak < 25 * 1024);
     printf("Emoji stress peak %u bytes, %u asset reads (%u bytes)\n", peak, reads,
            bytes_read);

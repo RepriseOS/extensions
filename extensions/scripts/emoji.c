@@ -32,6 +32,15 @@ static struct rv_timer *timer;
 static unsigned count, speculative;
 static int style;
 
+/* A tile read off the UI task: its bucket, then its pixels. No fill runs
+ * meanwhile, so the tile stays. */
+static struct loading {
+    struct rv_file *file;
+    struct tile *tile;
+    uint16_t *pixels;
+    uint8_t bucket[BUCKET];
+} *loading;
+
 static const char *const fonts[] = {
     [EMOJI_COLOUR] = "emoji-colour",
     [EMOJI_MONO] = "emoji-mono",
@@ -48,9 +57,22 @@ static void discard(struct tile **link)
     rv_free(self, t);
 }
 
+/* Closing the file cancels its read. */
+static void loading_end(void)
+{
+    if (!loading)
+        return;
+    rv_file_close(self, loading->file);
+    if (loading->pixels)
+        rv_free(self, loading->pixels);
+    rv_free(self, loading);
+    loading = NULL;
+}
+
 void emoji_mode(rv_extension_handle owner, int mode)
 {
     self = owner;
+    loading_end();
     rv_timer_stop(self, &timer);
     speculative = 0;
     while (head)
@@ -65,14 +87,16 @@ static int read_asset(struct rv_file *file, unsigned offset, void *data, unsigne
            rv_file_read(self, file, data, size, &got) == RV_OK && got == size;
 }
 
-static int lookup(struct rv_file *file, const struct tile *t, uint8_t *bucket)
+static unsigned bucket_offset(const struct tile *t)
 {
     uint32_t hash = 0;
     for (unsigned i = 0; i < t->length; i++)
         hash = hash * 131 + t->key[i];
-    hash = (hash ^ (hash >> 16) ^ (hash >> 8)) & 255;
-    if (!read_asset(file, hash * BUCKET, bucket, BUCKET))
-        return -1;
+    return ((hash ^ (hash >> 16) ^ (hash >> 8)) & 255) * BUCKET;
+}
+
+static int find_slot(const struct tile *t, const uint8_t *bucket)
+{
     for (unsigned i = 0; i + 3 <= BUCKET;) {
         unsigned n = bucket[i + 2];
         if (!n || i + 3 + n > BUCKET)
@@ -82,6 +106,89 @@ static int lookup(struct rv_file *file, const struct tile *t, uint8_t *bucket)
         i += 3 + n;
     }
     return -1;
+}
+
+static int lookup(struct rv_file *file, const struct tile *t, uint8_t *bucket)
+{
+    return read_asset(file, bucket_offset(t), bucket, BUCKET) ? find_slot(t, bucket)
+                                                              : -1;
+}
+
+static unsigned tile_bytes(void)
+{
+    return MASK + (style == EMOJI_MONO ? 0 : RGB);
+}
+
+static void fill(void *arg);
+
+/* The tile has its pixels or is missing; the next ones follow. */
+static void tile_loaded(int ok)
+{
+    struct tile *t = loading->tile;
+    int redraw = t->state == PENDING;
+    t->state = MISSING;
+    if (ok) {
+        t->pixels = loading->pixels;
+        loading->pixels = NULL;
+        t->state = READY;
+    }
+    loading_end();
+    fill(NULL);
+    if (redraw)
+        rv_ui_redraw(self);
+}
+
+static void pixels_read(void *arg, int result, uint32_t got)
+{
+    (void)arg;
+    tile_loaded(result == RV_OK && got == tile_bytes());
+}
+
+static void bucket_read(void *arg, int result, uint32_t got)
+{
+    (void)arg;
+    int slot = result == RV_OK && got == BUCKET
+                   ? find_slot(loading->tile, loading->bucket)
+                   : -1;
+    unsigned bytes = tile_bytes();
+    if (slot < 0 || !(loading->pixels = rv_alloc(self, bytes)) ||
+        rv_file_seek(self, loading->file, 256 * BUCKET + slot * bytes) != RV_OK) {
+        tile_loaded(0);
+    } else if (rv_file_read_async(self, loading->file, loading->pixels, bytes,
+                                  pixels_read, NULL) != RV_OK) {
+        /* The queue is full. The disk runs now, so the tile can load here. */
+        loading_end();
+        fill(NULL);
+    }
+}
+
+/* 1 when the first tile without pixels is on its way from a sleeping disk. A
+ * read on the UI task would hold the screen until the disk spins. A disk that
+ * is spinning up for another reader counts as awake, and the read waits for it. */
+static int load_asleep(void)
+{
+    uint32_t powered = 1;
+    struct tile *t = head;
+    while (t && t->state != PENDING && t->state != PREFETCH)
+        t = t->next;
+    if (!t)
+        return 0;
+    Disk_GetPowerState(&powered);
+    if (powered || !(loading = rv_alloc(self, sizeof *loading)))
+        return 0;
+    loading->tile = t;
+    loading->pixels = NULL;
+    if (rv_asset_open(self, fonts[style], &loading->file) != RV_OK) {
+        rv_free(self, loading);
+        loading = NULL;
+        return 0;
+    }
+    if (rv_file_seek(self, loading->file, bucket_offset(t)) == RV_OK &&
+        rv_file_read_async(self, loading->file, loading->bucket, BUCKET, bucket_read,
+                           NULL) == RV_OK)
+        return 1;
+    loading_end();
+    return 0;
 }
 
 /* Only the UI timer evicts entries borrowed by draws. An oversized
@@ -95,7 +202,7 @@ static void fill(void *arg)
     speculative = 0;
     struct rv_file *file = NULL;
     const char *name = fonts[style];
-    unsigned bytes = MASK + (style == EMOJI_MONO ? 0 : RGB);
+    unsigned bytes = tile_bytes();
     uint8_t bucket[BUCKET];
     unsigned rank = 0;
     struct tile **link = &head;
@@ -114,6 +221,8 @@ static void fill(void *arg)
         }
         link = &t->next;
     }
+    if (load_asleep())
+        return;
     int redraw = 0;
     int opened = rv_asset_open(self, name, &file) == RV_OK;
     for (struct tile *t = head; t; t = t->next) {
@@ -182,7 +291,7 @@ static struct tile *request(const uint8_t *key, unsigned n, int prefetch)
     if ((!prefetch && t->state == PREFETCH) ||
         (t->state == DEFERRED && distance < CACHE))
         t->state = PENDING;
-    if ((t->state == PENDING || t->state == PREFETCH) && !timer) {
+    if ((t->state == PENDING || t->state == PREFETCH) && !timer && !loading) {
         timer = rv_timer_start(self, 1, fill, NULL);
         if (!timer) {
             discard(insert);
@@ -404,9 +513,8 @@ static void area_taps(struct taps *taps, int side)
         for (int k = 0; k < 3; k++) {
             int from = (first + k) * side, to = from + side;
             int overlap = (end < to ? end : to) - (start > from ? start : from);
-            int share = side >= 8 && overlap > 0 && first + k < SIDE
-                            ? overlap * 256 / SIDE
-                            : 0;
+            int share =
+                side >= 8 && overlap > 0 && first + k < SIDE ? overlap * 256 / SIDE : 0;
             taps->weight[i][k] = (uint16_t)share;
             used += share;
         }
@@ -583,10 +691,11 @@ void emoji_paint(struct emoji_line *line, void *graphics, const int32_t *bounds,
             uint8_t *p = pixels + (unsigned)y * stride + (x + x0 + start) * 4;
             for (int col = start; col < stop; col++, p += 4) {
                 unsigned rgb = 0;
-                unsigned a = sample(tile, mask, colour, side < SIDE ? &taps : NULL,
-                                    row, col, &rgb);
+                unsigned a = sample(tile, mask, colour, side < SIDE ? &taps : NULL, row,
+                                    col, &rgb);
                 if (marquee && a) {
-                    int d = marquee->rtl ? x + col - bounds[1] : bounds[3] - 1 - x - col;
+                    int d =
+                        marquee->rtl ? x + col - bounds[1] : bounds[3] - 1 - x - col;
                     static const uint8_t fade[] = {73, 110, 147, 184, 220};
                     if ((unsigned)d < sizeof fade)
                         a = a * fade[d] >> 8;

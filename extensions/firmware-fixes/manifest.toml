@@ -1,7 +1,7 @@
 id = "firmware-fixes"
 name = "Firmware Fixes"
 description = "Fixes bugs and slowdowns in Apple's firmware. Long AAC and Apple Lossless files play to the end. Seeks in them are fast."
-version = "0.13.0"
+version = "0.15.0"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
@@ -35,4 +35,19 @@ name = "ease_out"
 address = "SITE_AnimationEaseOut_Update_slot"
 expected = "ADDR_AnimationEaseOut_Update"
 kind = "vtable"
+argc = 1
+
+# The calls of glClear for a frame of Cover Flow.
+[[site]]
+name = "clear_depth"
+address = "SITE_CoverFlowView_RenderFrame_ClearDepth_call"
+expected = 0xeb063dc1
+kind = "call"
+argc = 1
+
+[[site]]
+name = "clear_color"
+address = "SITE_CoverFlowView_RenderFrame_ClearColor_call"
+expected = 0xeb063dc3
+kind = "call"
 argc = 1

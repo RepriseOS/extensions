@@ -325,7 +325,8 @@ static const struct rv_hook hooks[] = {
 };
 
 static const struct main_service service = {
-    .cover_curve = {COVER_CURVE_ID, cover_corners_drops, cover_corners_blend},
+    .cover_curve = {COVER_CURVE_ID, cover_corners_drops, cover_corners_blend,
+                    cover_corners_quad},
     .state = &look_state,
     .catalog_count = catalog_count,
     .catalog_fingerprint = catalog_fingerprint,
