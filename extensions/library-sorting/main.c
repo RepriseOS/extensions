@@ -7,6 +7,7 @@
  * sorts them there. A track list takes one of Apple's order modes (songs.c).
  * The quick scroll overlay shows and steps by the years (overlay.c). */
 
+#include "service.h"
 #include "shared.h"
 #include "sort.h"
 #include "songs.h"
@@ -432,6 +433,8 @@ static const struct rv_menu_entry entries[] = {
                                   .bitmap = RV_BITMAP("settings-sorting"))),
 };
 
+static const struct library_sorting_service service = {sort_jump_label};
+
 static const struct rv_descriptor extension = {
     .size = sizeof extension,
     RV_HOOKS(hooks),
@@ -440,6 +443,7 @@ static const struct rv_descriptor extension = {
     .setting_changed = setting_changed,
     RV_SCREENS(screens),
     RV_ENTRIES(entries),
+    .service = &service,
 };
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
