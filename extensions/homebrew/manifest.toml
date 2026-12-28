@@ -1,11 +1,11 @@
 id = "homebrew"
 name = "Homebrew"
 description = "Apps and games from /Reprise/Apps and /Reprise/Games under Extras, started without an Apple signature. Also plays PodBox Arcade games."
-version = "0.4.1"
+version = "0.4.2"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.62"
+api = "2.70"
 stability = "beta"
 category = "system"
 content = ["Games", "Apps"]
