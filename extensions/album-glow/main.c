@@ -8,6 +8,7 @@
  *
  * Based on RevisionOS Ambient Art by 0xAu (github.com/aurelian-th/ipod-things). */
 
+#include "../shared/cover_ground.h"
 #include "ext.h"
 #include "glow.h"
 #include "osos-2.0.5.h"
@@ -71,12 +72,33 @@ static void move_light(struct glow_light *light, int moved)
         ((int16_t *)light)[i] = (int16_t)(from[i] + (to[i] - from[i]) * moved / MOVED);
 }
 
+static uint16_t background;
+static uint8_t tint[3]; /* of a light background */
+
+static void paint_tint(uint16_t *picture, int column, int row, int count)
+{
+    uint32_t pixel = (uint32_t)(tint[0] >> 3 << 11 | tint[1] >> 2 << 5 | tint[2] >> 3);
+    glow_fill_squares(picture, pixel * 0x10001, column, row, count);
+}
+
+static void paint_glow(uint16_t *picture, int column, int row, int count)
+{
+    glow_paint_squares(picture, &map, background, column, row, count);
+}
+
+/* Whether Firmware Fixes paints where the covers leave the background open. */
+static int paint_later(cover_ground_fn *with)
+{
+    const struct cover_ground_service *ground =
+        (rv_extension_service)(COVER_GROUND_EXTENSION);
+    return ground && ground->id == COVER_GROUND_ID && ground->paint_with(with);
+}
+
 /* `moved` of MOVED is how far the cover is on its way to Now Playing. */
 static void paint(uint16_t *picture, int in_cover_flow, int moved,
                   const struct glow_colors *colors)
 {
     static struct glow_shape shape;
-    static uint8_t tint[3];
     static struct glow_light light;
     static int shape_of = -1; /* the `moved` that `light` and `shape` are for */
 
@@ -86,7 +108,7 @@ static void paint(uint16_t *picture, int in_cover_flow, int moved,
         uint8_t place, moved, made;
     } last; /* what `map` was made from */
 
-    uint16_t background = picture[0];
+    background = picture[0];
     int dark = glow_is_dark(background);
     if (only_dark && !dark)
         return;
@@ -113,7 +135,9 @@ static void paint(uint16_t *picture, int in_cover_flow, int moved,
             glow_make_map(&map, &light, &shape, background, colors);
         }
     }
-    if (dark)
+    if (in_cover_flow && paint_later(dark ? paint_glow : paint_tint))
+        ;
+    else if (dark)
         glow_paint(picture, &map);
     else
         glow_fill(picture, tint);
@@ -320,6 +344,7 @@ static void unload(void)
 
 static const struct rv_descriptor extension = {
     .size = sizeof extension,
+    .service = &reflection_lift,
     RV_SETTINGS(settings),
     .unload = unload,
     .setting_changed = setting_changed,
