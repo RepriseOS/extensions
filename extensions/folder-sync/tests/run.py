@@ -12,6 +12,7 @@ import wave
 import zlib
 from pathlib import Path
 
+import gapless
 import regressions
 import rescans
 from regressions import SyncLog
@@ -994,6 +995,13 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     run("kept=5", "skipped=8", "wrote=0")
     assert "xHE-AAC (USAC)" in log.read_text()
     print("MP3 search boundaries, AAC descriptors, timing and 16/24-bit ALAC passed")
+
+    root = original_root / "gapless"
+    gapless.headers(root, run)
+    root = original_root / "gapless-moves"
+    gapless.moves(root, run, library)
+    root = original_root / "gapless-upgrade"
+    gapless.upgrade(root, run, library, jpeg, tagged_mp3(red_png(8)))
 
     root = original_root / "staging"
     db = root / "iPod_Control/iTunes/iTunesDB"
