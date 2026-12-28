@@ -1,20 +1,17 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* The colours of the glow, and the glow itself. The colour of a part of a cover is that
- * of the strongest group of neighbouring hues in it. The average of a whole cover is
- * often a brown that is nowhere on it.
+/* The colours of the glow, and the glow itself.
  *
  * Based on RevisionOS Ambient Art by 0xAu (github.com/aurelian-th/ipod-things). */
 
 #include "glow.h"
 
+#include "../shared/cover_color.h"
+
 #define FAST __attribute__((optimize("O2"))) /* runs in each frame */
 
 enum {
     GRID_BITS = 4,    /* 16 samples along each side of a cover */
-    HUES = 24,        /* groups of 15 degrees */
-    COLORFUL = 24,    /* the least difference of the channels that has a hue */
-    ENOUGH = 2500,    /* the least weight of a hue, of 256 samples */
     ZONE_BITS = 3,    /* 8 samples along each side of a zone */
     ZONE_FULL = 6000, /* the weight at which a zone has only its own colour */
     DARK_PEAK = 168,  /* the strongest channel on a dark background */
@@ -24,103 +21,12 @@ enum {
     TINT_MOST = 210,
 };
 
-static int luma(int red, int green, int blue)
-{
-    return (54 * red + 183 * green + 19 * blue) >> 8;
-}
-
-static void unpack(uint16_t pixel, int rgb[3])
-{
-    int red = pixel >> 11, green = pixel >> 5 & 63, blue = pixel & 31;
-    rgb[0] = red << 3 | red >> 2;
-    rgb[1] = green << 2 | green >> 4;
-    rgb[2] = blue << 3 | blue >> 2;
-}
-
-static int largest(const int rgb[3])
-{
-    int most = rgb[0] > rgb[1] ? rgb[0] : rgb[1];
-    return most > rgb[2] ? most : rgb[2];
-}
-
-static int smallest(const int rgb[3])
-{
-    int least = rgb[0] < rgb[1] ? rgb[0] : rgb[1];
-    return least < rgb[2] ? least : rgb[2];
-}
-
-/* 0 to HUES - 1; `range` is the difference of the largest and smallest channel. */
-static int hue_group(const int rgb[3], int range)
-{
-    int most = largest(rgb), sixth = HUES / 6, at;
-    if (most == rgb[0])
-        at = (rgb[1] - rgb[2]) * sixth / range;
-    else if (most == rgb[1])
-        at = 2 * sixth + (rgb[2] - rgb[0]) * sixth / range;
-    else
-        at = 4 * sixth + (rgb[0] - rgb[1]) * sixth / range;
-    return at < 0 ? at + HUES : at;
-}
-
-/* The main colour of a part of a cover. Returns the weight of its hues, or 0 for a
- * grey. `bright` is the average brightness. */
-static uint32_t pick(const uint16_t *cover, int width, int height, int stride, int bits,
-                     uint8_t rgb[3], int *bright)
-{
-    struct {
-        uint32_t weight, sum[3];
-    } hues[HUES] = {0};
-
-    int grey = 0;
-    for (int i = 0; i < 1 << 2 * bits; i++) {
-        int x = (2 * (i & ((1 << bits) - 1)) + 1) * width >> (bits + 1);
-        int y = (2 * (i >> bits) + 1) * height >> (bits + 1);
-        int color[3];
-        unpack(cover[y * stride + x], color);
-        grey += luma(color[0], color[1], color[2]);
-        int range = largest(color) - smallest(color);
-        if (range < COLORFUL)
-            continue;
-        uint32_t weight = (uint32_t)(range * range) >> 6;
-        int hue = hue_group(color, range);
-        hues[hue].weight += weight;
-        for (int c = 0; c < 3; c++)
-            hues[hue].sum[c] += weight * (uint32_t)color[c];
-    }
-    *bright = grey >> 2 * bits;
-    uint32_t best = 0;
-    int middle = 0;
-    for (int i = 0; i < HUES; i++) {
-        uint32_t weight = hues[(i + HUES - 1) % HUES].weight + 2 * hues[i].weight +
-                          hues[(i + 1) % HUES].weight;
-        if (weight > best) {
-            best = weight;
-            middle = i;
-        }
-    }
-    best <<= 8 - 2 * bits;
-    if (best < ENOUGH) {
-        rgb[0] = rgb[1] = rgb[2] = (uint8_t)*bright;
-        return 0;
-    }
-    uint32_t weight = 0, sum[3] = {0};
-    for (int i = HUES - 1; i <= HUES + 1; i++) {
-        int hue = (middle + i) % HUES;
-        weight += hues[hue].weight;
-        for (int c = 0; c < 3; c++)
-            sum[c] += hues[hue].sum[c];
-    }
-    for (int c = 0; c < 3; c++)
-        rgb[c] = (uint8_t)(sum[c] / weight);
-    return best;
-}
-
 /* A pale colour gets more of its hue. The strongest channel stays. */
 static void enrich(uint8_t rgb[3])
 {
     int color[3] = {rgb[0], rgb[1], rgb[2]};
-    int most = largest(color), range = most - smallest(color);
-    if (range < COLORFUL / 2 || 2 * range >= most)
+    int most = color_largest(color), range = most - color_smallest(color);
+    if (range < COVER_COLORFUL / 2 || 2 * range >= most)
         return;
     int wanted = 4 * range < most ? 2 * range : most / 2;
     for (int c = 0; c < 3; c++)
@@ -133,10 +39,10 @@ static void enrich(uint8_t rgb[3])
 static void set_apart(uint8_t rgb[3], int edge)
 {
     int color[3] = {rgb[0], rgb[1], rgb[2]};
-    int most = largest(color), bright = luma(color[0], color[1], color[2]);
+    int most = color_largest(color), bright = color_luma(color[0], color[1], color[2]);
     if (edge * 8 < bright * 5)
         return;
-    int part = most ? (most - smallest(color)) * 256 / most : 0;
+    int part = most ? (most - color_smallest(color)) * 256 / most : 0;
     part = part < 128 ? 128 : part > 192 ? 192 : part;
     part = bright ? part * edge / bright : 256;
     part = part < 108 ? 108 : part > 256 ? 256 : part;
@@ -150,7 +56,7 @@ void glow_pick(const uint16_t *cover, int width, int height, int stride,
 {
     uint8_t peak[3];
     int bright;
-    pick(cover, width, height, stride, GRID_BITS, colors->main, &bright);
+    cover_color_pick(cover, width, height, stride, GRID_BITS, colors->main, &bright);
     glow_peak(colors->main, peak);
     for (int edge = 0; edge < GLOW_EDGES; edge++)
         for (int i = 0; i < GLOW_ZONES; i++) {
@@ -166,8 +72,8 @@ void glow_pick(const uint16_t *cover, int width, int height, int stride,
                 w = width / GLOW_ZONES;
             }
             uint8_t rgb[3], *to = colors->edge[edge][i];
-            uint32_t own =
-                pick(cover + y * stride + x, w, h, stride, ZONE_BITS, rgb, &bright);
+            uint32_t own = cover_color_pick(cover + y * stride + x, w, h, stride,
+                                            ZONE_BITS, rgb, &bright);
             own = own > ZONE_FULL ? 256 : own * 256 / ZONE_FULL;
             enrich(rgb);
             glow_peak(rgb, to);
@@ -180,8 +86,8 @@ void glow_pick(const uint16_t *cover, int width, int height, int stride,
 int glow_is_dark(uint16_t background)
 {
     int rgb[3];
-    unpack(background, rgb);
-    return luma(rgb[0], rgb[1], rgb[2]) < 128;
+    color_unpack(background, rgb);
+    return color_luma(rgb[0], rgb[1], rgb[2]) < 128;
 }
 
 /* A colour keeps its hue at any brightness. A grey keeps its brightness too, so that
@@ -189,13 +95,13 @@ int glow_is_dark(uint16_t background)
 void glow_peak(const uint8_t rgb[3], uint8_t peak[3])
 {
     int color[3] = {rgb[0], rgb[1], rgb[2]};
-    int most = largest(color), range = most - smallest(color);
-    int wanted = range < COLORFUL / 2 ? 44 + most * 3 / 16 : DARK_PEAK;
+    int most = color_largest(color), range = most - color_smallest(color);
+    int wanted = range < COVER_COLORFUL / 2 ? 44 + most * 3 / 16 : DARK_PEAK;
     if (!most)
         color[0] = color[1] = color[2] = most = 1;
     for (int c = 0; c < 3; c++)
         color[c] = color[c] * wanted / most;
-    int bright = luma(color[0], color[1], color[2]);
+    int bright = color_luma(color[0], color[1], color[2]);
     for (int c = 0; c < 3; c++) {
         if (bright > DARK_LUMA)
             color[c] = color[c] * DARK_LUMA / bright;
@@ -208,15 +114,15 @@ void glow_peak(const uint8_t rgb[3], uint8_t peak[3])
 void glow_tint(const uint8_t rgb[3], uint16_t background, int part, uint8_t tint[3])
 {
     int color[3] = {rgb[0], rgb[1], rgb[2]}, behind[3];
-    unpack(background & ~(1 << 5), behind);
+    color_unpack(background & ~(1 << 5), behind);
     behind[1] = behind[1] >> 3 << 3 | behind[1] >> 5;
-    int most = largest(color);
+    int most = color_largest(color);
     int wanted = most < TINT_LEAST ? TINT_LEAST : most > TINT_MOST ? TINT_MOST : most;
     if (!most)
         color[0] = color[1] = color[2] = most = 1;
     for (int c = 0; c < 3; c++)
         color[c] = color[c] * wanted / most;
-    int grey = luma(color[0], color[1], color[2]);
+    int grey = color_luma(color[0], color[1], color[2]);
     for (int c = 0; c < 3; c++) {
         int soft = (color[c] * 3 + grey) / 4;
         int value = (behind[c] * (256 - part) + soft * part + 128) >> 8;

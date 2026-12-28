@@ -2,7 +2,9 @@
 #pragma once
 
 #include "eapp.h"
+#include "eapp_ui.h"
 #include "games/arcade/arcade.h"
+#include "words.h"
 
 /* shell.c. The cart runs on a stack of its own; these are for its side. */
 extern struct vm *vm;
@@ -48,9 +50,27 @@ void music_hold(int hold);
 void music_end(void);
 /* Another number for another track. */
 uint32_t music_track_key(void);
+/* The persistent id of the playing track, 0 for none. */
+uint64_t music_track_id(void);
 int music_playing(void *ctx);
 void music_control(void *ctx, int what);
 extern const struct arcade_tracks cart_tracks;
+
+/* colours.c: arcade_tracks.colours. */
+int music_colours(void *ctx, uint32_t out[3]);
+
+/* text.c: words in the language of the iPod, letters of the engine's font and
+ * what eapp_ui draws with them. A structure's scale must be set. */
+void words_start(void);
+const char *word(enum word which);
+const char *words_translate(void *ctx, const char *english);
+void letters_draw(const struct eapp_framebuffer *fb, int x, int y, int width, const char *text,
+                  uint16_t color, int scale, enum eapp_align align);
+int letters_draw_wrapped(const struct eapp_framebuffer *fb, int x, int y, int width,
+                         const char *text, uint16_t color, int scale);
+void menu_draw(struct eapp_menu *menu, const struct eapp_framebuffer *fb);
+void page_draw(struct eapp_page *page, const struct eapp_framebuffer *fb);
+void table_draw(const struct eapp_table *table, const struct eapp_framebuffer *fb);
 
 /* menus.c */
 enum outcome { PLAYING, RESTART, QUIT, FAILED };

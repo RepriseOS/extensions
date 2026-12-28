@@ -6,6 +6,7 @@ The screen's update rate and the processor's speed follow what you do.
 - While nothing moves, the screen checks for changes once a second.
 - The processor slows down a second after your last input, also with the backlight on.
 - A key press or a turn of the wheel ends both at once.
+- In a game a turn of the wheel does not wake the menus. A key press does.
 - Games keep their speed.
 - An extension's screen with Smooth Motion on moves at up to 60 pictures a second without input.
 

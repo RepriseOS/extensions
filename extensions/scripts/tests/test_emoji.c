@@ -18,6 +18,7 @@ static int fail_timer;
 static int fail_read, fail_alloc;
 static const char *root;
 static int asleep, fail_async;
+static uint32_t now;
 
 /* The one read under way of rv_file_read_async. */
 static struct {
@@ -120,6 +121,11 @@ int Disk_GetPowerState(uint32_t *powered)
 {
     *powered = !asleep;
     return 0;
+}
+
+uint32_t Clock_GetMicroseconds(void)
+{
+    return now;
 }
 
 int(rv_file_read_async)(rv_extension_handle owner, struct rv_file *file, void *out,
@@ -483,6 +489,52 @@ static void list_test(void)
     assert(!live);
 }
 
+/* The first tile after a pause comes off the UI task, even with the disk
+ * powered: it may be spinning up. The others follow on the UI task. */
+static void spin_up_test(void)
+{
+    emoji_mode(NULL, EMOJI_COLOUR);
+    asleep = 0;
+    now += AWAKE_US;
+    assert(prepare("🍔😀🔥"));
+    unsigned before = reads;
+    fill(NULL);
+    assert(async.done && reads == before);
+    deliver(RV_OK);
+    assert(async.done && reads == before);
+    deliver(RV_OK);
+    assert(!async.done && !loading && reads == before + 4);
+    assert(prepare("🍔😀🔥") && line.count == 3);
+
+    /* Soon after, a new tile loads at once. */
+    now += AWAKE_US - 1;
+    assert(prepare("🎵") && timer);
+    fill(NULL);
+    assert(!async.done && reads == before + 6 && prepare("🎵"));
+
+    /* Later, or once the disk sleeps, it does not. */
+    for (int slept = 0; slept < 2; slept++) {
+        now += slept ? 0 : 1;
+        asleep = slept;
+        assert(prepare(slept ? "🚗" : "🎸") && timer);
+        fill(NULL);
+        assert(async.done && reads == before + 6);
+        deliver(RV_OK);
+        deliver(RV_OK);
+    }
+
+    /* A tile from the firmware's sector cache came while the disk slept. The
+     * disk then spins up for another reader. */
+    asleep = 0;
+    assert(prepare("🌍") && timer);
+    fill(NULL);
+    assert(async.done && reads == before + 6);
+    deliver(RV_OK);
+    deliver(RV_OK);
+
+    emoji_mode(NULL, EMOJI_OFF);
+}
+
 static void asleep_test(void)
 {
     emoji_mode(NULL, EMOJI_COLOUR);
@@ -547,6 +599,7 @@ static void asleep_test(void)
 int main(int argc, char **argv)
 {
     assert(argc == 2);
+    ran = 1; /* the disk runs, except in the tests that say otherwise */
     root = argv[1];
     filter_test();
     emoji_mode(NULL, EMOJI_COLOUR);
@@ -679,6 +732,7 @@ int main(int argc, char **argv)
     assert(!count && !head && !live);
     list_test();
     asleep_test();
+    spin_up_test();
     assert(peak < 37 * 1024);
     printf("Emoji stress peak %u bytes, %u asset reads (%u bytes)\n", peak, reads,
            bytes_read);
