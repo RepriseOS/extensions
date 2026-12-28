@@ -684,6 +684,10 @@ static void poll(void *arg)
     static struct iap2_session_summary s;
     static char names[3][32];
     int cable = cable_in();
+    /* A log write in disk mode fails, and the log then stays off until the
+     * next start. The report waits for the disk. The route is logged once the
+     * disk is back, if the connection still stands. */
+    int ours = disk_is_ours();
     uint32_t irq = rv_irq_save();
     uint8_t route = state.route, stall = state.stall, failure = state.failure;
     /* The accessory may have disconnected or answered since the last tick. */
@@ -695,10 +699,11 @@ static void poll(void *arg)
     s = summary;
     memcpy(names, car_names, sizeof names);
     static struct report report;
-    uint8_t report_due = ended_pending;
-    if (report_due)
+    uint8_t report_due = ended_pending && ours;
+    if (report_due) {
         report = ended;
-    ended_pending = 0;
+        ended_pending = 0;
+    }
     reconnect_wanted = 0;
     if (show)
         plug_reported = 1;
@@ -742,13 +747,13 @@ static void poll(void *arg)
      * here can block it waiting for DMA. Keep servicing disconnects and
      * leave pending audio and library requests for the first idle poll. */
     int active = route == ROUTE_IAP2_UP;
-    int ready = active && disk_is_ours();
+    int ready = active && ours;
     if (!active || ready)
         media_poll(active, c, &s, usb.audio ? usb.sample_rate : 0, rate_set);
     follow_audio(s.audio_rate, ready);
 
     int settled = route == ROUTE_IAP2_UP || route == ROUTE_IAP1 || route == ROUTE_FAILED;
-    if (settled && (route != logged_route || c != logged_connection)) {
+    if (settled && ours && (route != logged_route || c != logged_connection)) {
         log_route(route, stall, failure, names);
         logged_route = route;
         logged_connection = c;
@@ -773,7 +778,7 @@ static void poll(void *arg)
     /* An event after this lock posts the drain again. Without a timer each
      * event posts it. route_idle follows the cable while inactive_us is set. */
     irq = rv_irq_save();
-    idle = idle && !woke && !state.inactive_us;
+    idle = idle && !woke && !state.inactive_us && !ended_pending;
     if (idle || !poll_timer)
         awake = 0;
     rv_irq_restore(irq);

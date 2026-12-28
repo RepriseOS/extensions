@@ -5,5 +5,8 @@ themes/tests
 # Vendored codec
 extensions/wavpack/libwavpack
 
+# Copies of PodBox's Arcade engine
+extensions/homebrew/arcade/engine
+
 # FNV-1a of "license", a section name in themes/rvt/data/rvt.h
 0x083e3344
