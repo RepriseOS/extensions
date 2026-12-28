@@ -283,10 +283,13 @@ int rv_setting_write(rv_extension_handle ext, uint16_t key, uint8_t type,
     return 0;
 }
 
-void rv_setting_flush(rv_extension_handle self)
+static int flush_result;
+
+int rv_setting_flush(rv_extension_handle self)
 {
     (void)self;
     event('F');
+    return flush_result;
 }
 
 void rv_ui_refresh(rv_extension_handle ext, const char *screen)
@@ -611,6 +614,15 @@ static void test_import(void)
     first_load();
     assert(!strcmp(events, "562FD") && stored[KEY_FORMAT] == FORMAT_BOTH);
     assert(file_index("/Reprise/playback-log.cfg") < 0);
+
+    /* A cfg stays when its settings did not reach the disk. */
+    store_clear();
+    cfg_file(3, "/Reprise/playback-log.cfg", "format=both");
+    flush_result = RV_DISK_ERROR;
+    first_load();
+    flush_result = RV_OK;
+    assert(!strcmp(events, "562F") && stored[KEY_FORMAT] == FORMAT_BOTH);
+    assert(file_index("/Reprise/playback-log.cfg") == 3);
 
     /* An empty cfg imports the defaults and goes. */
     store_clear();

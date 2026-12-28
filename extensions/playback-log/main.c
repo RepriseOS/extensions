@@ -774,8 +774,9 @@ static void import_config(int first_load)
                              sizeof listed);
     }
     store_int(KEY_FORMAT, RV_SETTING_TYPE_INT, config.format - 1);
-    /* Asks the store to save the marker and the imported settings first. */
-    rv_setting_flush(self);
+    /* The marker and the imported settings are on disk before the files go. */
+    if (rv_setting_flush(self) == RV_DISK_ERROR)
+        return;
     /* The /Reprise file wins over the old path's, which goes with it. */
     for (unsigned i = 0; imported && i < 2; i++) {
         osos_path_init(&path, config_paths[i]);
