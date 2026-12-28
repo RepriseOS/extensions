@@ -1,0 +1,18 @@
+name: Set up the eApp SDK
+description: Check out the revision Homebrew's player for .pbg games builds with
+runs:
+  using: composite
+  steps:
+    - id: pin
+      shell: bash
+      run: |
+        revision=$(cat eapp-sdk.lock)
+        [[ $revision =~ ^[0-9a-f]{40}$ ]]
+        echo "revision=$revision" >> "$GITHUB_OUTPUT"
+        echo "EAPP_SDK=$GITHUB_WORKSPACE/.eapp-sdk" >> "$GITHUB_ENV"
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: RepriseOS/eapp-sdk
+        ref: ${{ steps.pin.outputs.revision }}
+        path: .eapp-sdk
+        persist-credentials: false
