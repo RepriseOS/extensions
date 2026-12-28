@@ -1,13 +1,13 @@
 id = "battery-percentage"
 name = "Battery Percentage"
 description = "Show the battery percentage in the status bar with an optional icon and % symbol."
-version = "0.1.2"
+version = "0.1.3"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
 api = "2.20"
 stability = "beta"
-category = "system"
+category = "display"
 
 [[module]]
 name = "main"
