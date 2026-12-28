@@ -42,5 +42,5 @@ Apple's own MP3 tracks play gapless when postgap holds the encoder's full paddin
 | | |
 |---|---|
 | Default | with its users |
-| Memory | about 5 KB per open file of its formats, none without one; one decoder at a time, whose memory the format lists; 6.5 KB more while a source above 48 kHz plays |
+| Memory | about 5 KB per open file of its formats, none without one; one decoder at a time, whose memory the format lists; 24 KB more while a file without a coprocessor decoder of its own is open; 6.5 KB more while a source above 48 kHz plays |
 | Settings | none |
