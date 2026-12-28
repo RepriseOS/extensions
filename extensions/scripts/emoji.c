@@ -637,12 +637,13 @@ void emoji_paint(struct emoji_line *line, void *graphics, const int32_t *bounds,
         return;
     if (side > SIDE)
         side = SIDE;
-    /* Centre the tile on the font's ascent and descent around the baseline. */
+    /* Centre the tile on the capitals. Helvetica's are a pixel lower than its
+     * ascent at the sizes of titles and detail lines. Theme fonts have the
+     * same ascent and capitals of about that height. */
     int top = bounds[0] + (height - side + 1) / 2;
     if (baseline != EMOJI_CENTRE) {
-        int ascent = GraphicsContext_GetFontAscent(gc);
-        int descent = GraphicsContext_GetFontDescent(gc);
-        top = baseline - ascent + ((ascent + descent - side + 1) >> 1);
+        int capitals = GraphicsContext_GetFontAscent(gc) - 1;
+        top = baseline - capitals + ((capitals - side + 1) >> 1);
     }
     int left = bounds[1];
     if (marquee)

@@ -36,26 +36,30 @@ void scale_init(struct scale *scale, int size)
     }
 }
 
-void scale_row(uint16_t *out, const struct scale *scale, const uint8_t *pixels,
-               uint32_t row_bytes, int y, int x0, int x1)
+/* The source rows are summed column by column first, so each source pixel is
+ * read and spread once per output row. */
+FAST void scale_row(uint16_t *out, const struct scale *scale, const uint8_t *pixels,
+                    uint32_t row_bytes, int y, int x0, int x1)
 {
     const uint8_t *first = scale->first, *span = scale->span;
     const uint16_t *row0 = (const uint16_t *)(pixels + first[y] * row_bytes);
     const uint16_t *row1 = (const uint16_t *)((const uint8_t *)row0 + row_bytes);
     const uint16_t *row2 = (const uint16_t *)((const uint8_t *)row1 + row_bytes);
-    int tall = span[y] == 3;
+    uint32_t columns[SCALE_SOURCE], tall = span[y];
+    int from = first[x0], to = first[x1 - 1] + span[x1 - 1];
+    if (tall == 3)
+        for (int c = from; c < to; c++)
+            columns[c] = spread(row0[c]) + spread(row1[c]) + spread(row2[c]);
+    else
+        for (int c = from; c < to; c++)
+            columns[c] = spread(row0[c]) + spread(row1[c]);
     for (int x = x0; x < x1; x++) {
-        int c = first[x], wide = span[x] == 3;
-        uint32_t sum = spread(row0[c]) + spread(row0[c + 1]) + spread(row1[c]) +
-                       spread(row1[c + 1]);
-        if (wide)
-            sum += spread(row0[c + 2]) + spread(row1[c + 2]);
-        if (tall) {
-            sum += spread(row2[c]) + spread(row2[c + 1]);
-            if (wide)
-                sum += spread(row2[c + 2]);
+        const uint32_t *column = columns + first[x];
+        uint32_t sum = column[0] + column[1], n = tall * 2;
+        if (span[x] == 3) {
+            sum += column[2];
+            n += tall;
         }
-        uint32_t n = (uint32_t)span[y] * span[x];
         *out++ = (uint16_t)(divide_rounded(sum >> 11 & 0x3ff, n) << 11 |
                             divide_rounded(sum >> 21, n) << 5 |
                             divide_rounded(sum & 0x7ff, n));

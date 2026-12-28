@@ -24,5 +24,5 @@ Colours follow the theme.
 | | |
 |---|---|
 | Default | off |
-| Memory | image, plus about 160 KB while the grid is on screen, 32 KB more while an album is open and another 106 KB while its card moves |
+| Memory | image, plus about 175 KB while the grid is on screen, 32 KB more while an album is open and another 106 KB while its card moves |
 | Settings | the two menu visibility flags |

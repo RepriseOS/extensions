@@ -50,13 +50,14 @@ static void check_place(void)
         glass_make_shape(&shape, rand() % (GLASS_RADIUS_MAX + 1), look, i & 2,
                          rand() % (GLASS_SOFTEST + 1));
         glass_draw(picture, WIDE, HIGH, STRIDE, &at, &shape, look, &work);
+        struct glass_rect new = glass_changes(&at, look, WIDE, HIGH);
+        assert(new.left >= 0 && new.top >= 0 && new.left + new.width <= WIDE &&
+               new.top + new.height <= HIGH);
         for (int y = 0; y < HIGH; y++)
             for (int x = 0; x < (y < HIGH - 1 ? STRIDE : WIDE); x++)
                 assert(picture[y * STRIDE + x] == was[y * STRIDE + x] ||
-                       (x < WIDE && x >= at.left - GLASS_SOFT &&
-                        x < at.left + at.width + GLASS_SOFT &&
-                        y >= at.top - GLASS_SOFT &&
-                        y < at.top + at.height + GLASS_SOFT + GLASS_DOWN));
+                       (x >= new.left && x < new.left + new.width && y >= new.top &&
+                        y < new.top + new.height));
     }
     free(picture);
 }
@@ -213,24 +214,32 @@ static void check_soft(void)
 /* A part of a layer comes back as it was, but for the pixels that changed. */
 static void check_layer(void)
 {
-    enum { W = 40, H = 9, WIDTH = 33 };
+    enum { W = 40, H = 9, WIDTH = 33, ACROSS = 34 };
 
     static uint32_t layer[W * H], was[W * H];
-    static uint16_t picture[WIDTH * H];
+    static uint16_t picture[ACROSS * H] __attribute__((aligned(4)));
     for (int i = 0; i < W * H; i++)
         was[i] = layer[i] = (uint32_t)rand() * 2654435761u;
-    glass_take(picture, WIDTH, H, (uint8_t *)layer, W * 4);
-    glass_put(picture, WIDTH, H, (uint8_t *)layer, W * 4);
+    glass_take(picture, ACROSS, WIDTH, H, (uint8_t *)layer, W * 4);
+    glass_put(picture, ACROSS, WIDTH, H, (uint8_t *)layer, W * 4);
     assert(!memcmp(layer, was, sizeof layer));
-    picture[WIDTH + 2] = (uint16_t)~picture[WIDTH + 2];
-    glass_put(picture, WIDTH, H, (uint8_t *)layer, W * 4);
+    picture[ACROSS + 2] = (uint16_t)~picture[ACROSS + 2];
+    glass_put(picture, ACROSS, WIDTH, H, (uint8_t *)layer, W * 4);
     for (int i = 0; i < W * H; i++)
         assert(i == W + 2
-                   ? layer[i] >> 24 == 255 && to_rgb565(layer[i]) == picture[WIDTH + 2]
+                   ? layer[i] >> 24 == 255 && to_rgb565(layer[i]) == picture[ACROSS + 2]
                    : layer[i] == was[i]);
+    static uint32_t copy[WIDTH * H];
+    glass_copy((uint8_t *)copy, WIDTH * 4, (uint8_t *)layer, W * 4, WIDTH, H);
+    assert(glass_same((uint8_t *)layer, W * 4, copy, WIDTH, H));
+    for (int i = 0; i < W * H; i++) {
+        layer[i] ^= 1u << i % 32;
+        assert(glass_same((uint8_t *)layer, W * 4, copy, WIDTH, H) == (i % W >= WIDTH));
+        layer[i] ^= 1u << i % 32;
+    }
     layer[0] = 0;
     picture[0] = 0xffff;
-    glass_put(picture, 1, 1, (uint8_t *)layer, W * 4);
+    glass_put(picture, ACROSS, 1, 1, (uint8_t *)layer, W * 4);
     assert(layer[0] == 0xffffffffu);
 }
 

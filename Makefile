@@ -14,7 +14,8 @@ extensions := album-artists album-glow appearance balance bass-enhancement batte
 all: $(extensions) $(OUT)/assets.json
 
 $(extensions):
-	$(MAKE) -C extensions/$@ all SDK="$(abspath $(SDK))" OUT="$(abspath $(OUT))/.work/$@"
+	$(MAKE) -C extensions/$@ all SDK="$(abspath $(SDK))" OUT="$(abspath $(OUT))/.work/$@" \
+	    $(if $(EAPP_SDK),EAPP_SDK="$(abspath $(EAPP_SDK))")
 	@mkdir -p "$(OUT)/Extensions"
 	cp "$(OUT)/.work/$@/$@.rvx" "$(OUT)/Extensions/$@.rvx"
 
@@ -81,6 +82,9 @@ check: check-credits
 	$(CC) $(TEST_FLAGS) extensions/usb-audio-in/test.c extensions/usb-audio-in/uac.c \
 	    -o "$(OUT)/test-usb-audio-in"
 	"$(OUT)/test-usb-audio-in"
+	$(CC) $(TEST_FLAGS) extensions/homebrew/test.c extensions/homebrew/cart.c \
+	    -o "$(OUT)/test-homebrew"
+	"$(OUT)/test-homebrew"
 
 # The NOTICE and LICENSE files beside each credits.toml are generated from it.
 # `make credits` writes them; `make check-credits` fails when one differs.

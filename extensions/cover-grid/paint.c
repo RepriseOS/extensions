@@ -24,6 +24,12 @@ int bmap_height(const uint8_t *bmap)
     return bounds[2] - bounds[0];
 }
 
+int rect_inside(const struct rv_rect *clip, int x, int y, int width, int height)
+{
+    return x >= clip->x && y >= clip->y && x + width <= clip->x + clip->width &&
+           y + height <= clip->y + clip->height;
+}
+
 int meets(const struct rv_rect *clip, int x, int y, int width, int height)
 {
     return width > 0 && height > 0 && x < clip->x + clip->width &&

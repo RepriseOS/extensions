@@ -142,11 +142,6 @@ int GraphicsContext_GetFontAscent(void *gc)
     return 12;
 }
 
-int GraphicsContext_GetFontDescent(void *gc)
-{
-    return 3;
-}
-
 static struct emoji_line line;
 static char visual[768];
 
@@ -198,8 +193,8 @@ static void paint_test(void)
         }
     assert(coverage);
 
-    /* On a baseline at row 14 the tile spans the ascent and descent, rows 2
-     * to 16. */
+    /* Above a baseline at row 14, capitals under an ascent of 12 fill rows 3
+     * to 13. The tile has its middle on theirs, rows 1 to 15. */
     int32_t open[] = {0, 0, 20, 20};
     memcpy(gc + GraphicsContext_clip_top, open, sizeof open);
     memset(pixels, 0, sizeof pixels);
@@ -211,13 +206,18 @@ static void paint_test(void)
                 low = y < low ? y : low;
                 high = y > high ? y : high;
             }
-    assert(low >= 2 && high <= 16 && low < high);
+    const uint8_t *mask = (const uint8_t *)line.marks[0].tile->pixels +
+                          (style == EMOJI_MONO ? 0 : RGB);
+    int first = 0, last = MASK - 1;
+    while (!mask[first])
+        first++;
+    while (!mask[last])
+        last--;
+    assert(low == 1 + first / SIDE && high == 1 + last / SIDE);
 
     /* A 12 pixel line averages the tile: its coverage stays close to the
      * 15 pixel tile's, scaled by area. */
     unsigned native = 0, small = 0;
-    const uint8_t *mask = (const uint8_t *)line.marks[0].tile->pixels +
-                          (style == EMOJI_MONO ? 0 : RGB);
     for (int k = 0; k < MASK; k++)
         native += mask[k];
     memset(pixels, 0, sizeof pixels);

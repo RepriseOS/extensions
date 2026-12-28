@@ -10,3 +10,67 @@ used_for = "the catalog icon"
 license = "MIT"
 copyright = ["2016 Vladimir Kharlampidi"]
 license_file = "assets/LICENSE.cupertino-icons"
+
+[[part]]
+name = "PodBox Arcade"
+by = "Anthony Fletcher"
+source = "github.com/anthonyfletcher/podbox, apps-ipod/games/arcade and apps-ipod/audio"
+used_for = "running .pbg games and finding the beat of the music"
+license = "GPL-2.0-or-later"
+copyright = ["Anthony Fletcher"]
+notice = "PodBox is based on RockPod by Nux Li and on Rockbox. The code between the engine and the iPod is based on PodBox's and was written by RepriseOS contributors, 2026."
+
+[[part]]
+name = "Rockbox fixed-point maths"
+by = "Jens Arnold and Rockbox contributors"
+source = "github.com/anthonyfletcher/podbox, lib/fixedpoint"
+used_for = "the music levels games show"
+license = "GPL-2.0-or-later"
+copyright = ["2006 Jens Arnold"]
+
+[[part]]
+name = "Fusion Pixel Font"
+by = "TakWolf"
+source = "github.com/TakWolf/fusion-pixel-font"
+used_for = "text in .pbg games, as converted by PodBox"
+license = "OFL-1.1"
+copyright = ["2022, TakWolf (https://takwolf.com)"]
+notice = "It draws on the four fonts named next."
+
+[[part]]
+name = "Galmuri"
+by = "Lee Minseo"
+used_for = "text in .pbg games"
+license = "OFL-1.1"
+copyright = ["2019–2025 Lee Minseo (quiple@quiple.dev)"]
+
+[[part]]
+name = "Miseki Bitmap"
+by = "Mark Li"
+used_for = "text in .pbg games"
+license = "OFL-1.1"
+copyright = ["2023-2024 Mark Li (itmarkibfb@gmail.com)"]
+
+[[part]]
+name = "BoutiqueBitmap7x7"
+by = "Cen-cyun Liu (Luke Liu)"
+source = "fontspeech.blogspot.com"
+used_for = "text in .pbg games"
+license = "OFL-1.1"
+copyright = ["2020-2026 Cen-cyun, Liu. Luke Liu.", "2002-2019 Num Kadoma"]
+notice = "It contains MisakiGothic by Num Kadoma and characters added to it by Guan Zhi."
+
+[[part]]
+name = "Misaki"
+by = "Num Kadoma"
+used_for = "text in .pbg games"
+license = "LicenseRef-Misaki"
+license_file = "arcade/licences/misaki.txt"
+
+[[part]]
+name = "eApp SDK"
+by = "RepriseOS contributors"
+source = "github.com/RepriseOS/eapp-sdk"
+used_for = "the program that runs .pbg games"
+license = "MIT"
+copyright = ["2026 lgreitis and the RepriseOS and RevolaOS authors"]
