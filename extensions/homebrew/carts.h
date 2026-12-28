@@ -10,7 +10,7 @@
 
 #include "rv_api.h"
 
-#define DATA_FOLDER "/Reprise/Data/Extensions/homebrew/"
+#define CACHE_FOLDER "/Reprise/Cache/Extensions/homebrew/"
 
 struct carts; /* of one scan, made with rv_alloc; NULL without any */
 
@@ -19,7 +19,7 @@ int is_cart_name(const char *name);
 
 /* Reads the carts of `content`, a content folder, by file name, and adds them
  * to Apple's `list`; NULL only reads them. Of files with one id the first
- * counts. Icons are kept in the folder `icons` of the data folder. */
+ * counts. Icons are kept in the folder `icons` of the cache folder. */
 struct carts *carts_scan(rv_extension_handle self, void *list, const char *content,
                          const char *icons);
 unsigned carts_count(const struct carts *carts);

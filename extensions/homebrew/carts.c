@@ -97,7 +97,7 @@ static int icon_kept(rv_extension_handle self, const char *path)
 {
     struct rv_file *file;
     uint32_t bytes = 0;
-    if (rv_file_open(self, path, RV_FILE_READ, &file) != RV_OK)
+    if (rv_cache_open(self, path, RV_FILE_READ, &file) != RV_OK)
         return 0;
     if (rv_file_size(self, file, &bytes) != RV_OK)
         bytes = 0;
@@ -105,26 +105,25 @@ static int icon_kept(rv_extension_handle self, const char *path)
     return bytes == CART_ICON_BYTES;
 }
 
-/* Writes the icon of a cart that has none yet; 1 when it wrote one. */
-static int make_icon(rv_extension_handle self, const char *icons, const struct cart *cart,
-                     const struct cart_file *source, const struct cart_info *info)
+/* Writes the icon of a cart that has none yet. */
+static void make_icon(rv_extension_handle self, const char *icons, const struct cart *cart,
+                      const struct cart_file *source, const struct cart_info *info)
 {
     char name[CART_ICON_NAME_BYTES], path[PATH_BYTES];
     struct rv_file *file;
     icon_name(cart, name);
     if (!icon_path(path, icons, name) || icon_kept(self, path))
-        return 0;
+        return;
     uint8_t *icon = rv_alloc(self, CART_ICON_BYTES + CART_WORK_BYTES);
     if (!icon)
-        return 0;
+        return;
     cart_make_icon(source, info, icon + CART_ICON_BYTES, icon);
-    rv_file_delete(self, path);
-    if (rv_file_open(self, path, RV_FILE_WRITE, &file) == RV_OK) {
+    rv_cache_delete(self, path);
+    if (rv_cache_open(self, path, RV_FILE_WRITE, &file) == RV_OK) {
         rv_file_write(self, file, icon, CART_ICON_BYTES);
         rv_file_close(self, file);
     }
     rv_free(self, icon);
-    return 1;
 }
 
 /* The first file of the icons folder that belongs to no listed cart. */
@@ -137,14 +136,18 @@ static void find_unused(const char *name, int is_folder, void *arg)
 {
     struct unused *unused = arg;
     char used[CART_ICON_NAME_BYTES];
-    if (is_folder || unused->name[0] || strlen(name) >= sizeof unused->name)
+    unsigned n = strlen(name);
+    if (is_folder || unused->name[0] || n < CART_LISTED_ID_BYTES || n >= sizeof unused->name)
         return;
-    for (unsigned i = 0; i < unused->carts->count; i++) {
-        icon_name(&unused->carts->cart[i], used);
+    for (unsigned i = 0; i < carts_count(unused->carts); i++) {
+        const struct cart *cart = &unused->carts->cart[i];
+        if (memcmp(name, cart->id, sizeof cart->id - 1) != 0)
+            continue;
+        icon_name(cart, used);
         if (strcmp(used, name) == 0)
             return;
     }
-    memcpy(unused->name, name, strlen(name) + 1);
+    memcpy(unused->name, name, n + 1);
 }
 
 /* Deletes the icons of carts that are gone or have another logo now. */
@@ -154,9 +157,9 @@ static void drop_unused_icons(rv_extension_handle self, const char *icons,
     char path[PATH_BYTES];
     for (unsigned i = 0; i < CARTS_MOST; i++) {
         struct unused unused = {.carts = carts};
-        rv_folder_list(self, icons, find_unused, &unused);
+        rv_cache_list(self, icons, find_unused, &unused);
         if (!unused.name[0] || !icon_path(path, icons, unused.name) ||
-            rv_file_delete(self, path) != RV_OK)
+            rv_cache_delete(self, path) != RV_OK)
             return;
     }
 }
@@ -182,7 +185,7 @@ static void add_entry(void *list, const char *icons, const struct cart *cart,
     if (!entry)
         return;
     icon_name(cart, icon);
-    rv_format(path, sizeof path, DATA_FOLDER "%s/%s", icons, icon);
+    rv_format(path, sizeof path, CACHE_FOLDER "%s/%s", icons, icon);
     memcpy(title, info->name, sizeof title);
     if (!title[0]) { /* the file name without its extension */
         unsigned n = strlen(cart->file) - strlen(".pbg");
@@ -265,8 +268,11 @@ struct carts *carts_scan(rv_extension_handle self, void *list, const char *conte
 {
     struct names names = {0};
     rv_content_list(self, content, count_name, &names);
-    if (!names.count)
+    if (!names.count) {
+        if (list)
+            drop_unused_icons(self, icons, NULL);
         return NULL;
+    }
     struct carts *carts =
         rv_alloc(self, sizeof *carts + names.count * sizeof carts->cart[0] + names.bytes);
     if (!carts)
@@ -278,7 +284,6 @@ struct carts *carts_scan(rv_extension_handle self, void *list, const char *conte
     sort(carts);
 
     unsigned found = carts->count, listed = 0;
-    int wrote = 0;
     for (unsigned i = 0; i < found; i++) {
         struct cart cart = carts->cart[i];
         struct reader reader = {.self = self};
@@ -288,7 +293,7 @@ struct carts *carts_scan(rv_extension_handle self, void *list, const char *conte
             continue;
         if (!is_copy(carts, listed, cart.id)) {
             if (list) {
-                wrote |= make_icon(self, icons, &cart, &source, &info);
+                make_icon(self, icons, &cart, &source, &info);
                 add_entry(list, icons, &cart, &info);
             }
             carts->cart[listed++] = cart;
@@ -296,7 +301,7 @@ struct carts *carts_scan(rv_extension_handle self, void *list, const char *conte
         rv_file_close(self, reader.file);
     }
     carts->count = listed;
-    if (wrote)
+    if (list)
         drop_unused_icons(self, icons, carts);
     return carts;
 }
