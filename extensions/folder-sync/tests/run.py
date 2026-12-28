@@ -208,7 +208,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     sdk = (
         Path(sys.argv[1])
         if len(sys.argv) > 1
-        else extension.parents[2] / "osos-lab/rvx-sdk"
+        else extension.parents[2] / "repriseos/rvx-sdk"
     )
     flac_src = extension.parent / "flac"
     wav_src = extension.parent / "hires-wav"

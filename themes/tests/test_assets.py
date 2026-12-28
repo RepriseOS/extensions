@@ -102,7 +102,7 @@ def table(*entries):
 class EncodingTests(unittest.TestCase):
     def test_encoder_is_the_sdk_copy(self):
         sdk = (
-            Path(os.environ.get("SDK", ROOT.parents[1] / "osos-lab" / "rvx-sdk"))
+            Path(os.environ.get("SDK", ROOT.parents[1] / "repriseos" / "rvx-sdk"))
             / "bitmap.py"
         )
         if not sdk.is_file():
@@ -112,7 +112,7 @@ class EncodingTests(unittest.TestCase):
         )
 
     def test_credits_are_the_sdk_copy(self):
-        sdk = Path(os.environ.get("SDK", ROOT.parents[1] / "osos-lab" / "rvx-sdk"))
+        sdk = Path(os.environ.get("SDK", ROOT.parents[1] / "repriseos" / "rvx-sdk"))
         if not (sdk / "credits.py").is_file():
             self.skipTest("set SDK to the RVX SDK checkout")
         ours = ROOT / "rvt"

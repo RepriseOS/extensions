@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-SDK ?= ../osos-lab/rvx-sdk
+SDK ?= ../repriseos/rvx-sdk
 OUT ?= build
 extensions := album-artists album-glow appearance balance bass-enhancement battery-percentage \
               channels chapter-marks chapter-menu clicker-modes codec compressor \

@@ -82,7 +82,7 @@ It also has each appearance's size in bytes, and `fonts`: per font of `[fonts]` 
 From the repository root, after `make` (the build writes `build/assets.json` and compiles Classic with `--strict`):
 
 ```sh
-SDK=../osos-lab/rvx-sdk python3 -m unittest discover -s themes/tests
+SDK=../repriseos/rvx-sdk python3 -m unittest discover -s themes/tests
 ruff check . && ruff format --check themes tools tests
 ```
 
