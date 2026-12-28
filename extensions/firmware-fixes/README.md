@@ -34,6 +34,7 @@ Fixes bugs and slowdowns that Apple's firmware has on its own. Each fix is a fil
 | Opening files | Large files open with less work. The stock firmware looks up every part of a file one by one. The fix covers iPods with a FAT32 disk. |
 | Sorting | Large libraries sort with fewer CPU instructions. The order is the same. |
 | Game sounds | Sound effects in games mix with fewer CPU instructions. They sound the same. |
+| Frame rate | Lists, menus and Cover Flow show up to 60 pictures a second while you use them. The stock player shows 30 at most. While nothing moves, the screen checks for changes once a second. The processor slows down a second after the last input, also with the backlight on. Input ends both at once. Games keep their speed. |
 | Scrubbing knob | The knob in Now Playing stops at the ends of the bar and stays whole. The stock player cuts off up to half of it at the start and the end of a song. |
 
 | | |
