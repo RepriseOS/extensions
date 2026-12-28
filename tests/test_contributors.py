@@ -101,6 +101,12 @@ class ContributorTests(unittest.TestCase):
         ):
             contributors.commit_history("RepriseOS/extensions", "abc", "extensions/x")
 
+    def test_maintainer_access_does_not_change_rank(self):
+        self.assertEqual(
+            contributors.marked(["Writer", "Admin"], {"admin"}),
+            ["Writer", "Admin (Maintainer)"],
+        )
+
     def test_effective_access_once_per_contributor(self):
         records = [
             {"permission": "admin"},
