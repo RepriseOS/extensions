@@ -15,7 +15,7 @@
 #include "rv_sites.h"
 #include "rv_ui.h"
 #include "rvt.h"
-#include "style.h"
+#include "services.h"
 
 enum {
     MARGIN = GLASS_AROUND * GLASS_CELL, /* what the glass reads around the pane */
@@ -220,6 +220,8 @@ static int draw_new(const struct over *o, const uint8_t *pane, uint8_t *layer,
                     const struct surface *field)
 {
     int across = (width + 1) & ~1;
+    if (!glass_ready())
+        return 0;
     uint16_t *picture = rv_alloc(self, (uint32_t)(across * height) * sizeof *picture);
     if (!picture)
         return 0;
@@ -333,7 +335,7 @@ static uint32_t draw_color(uint32_t context, uint32_t rgba, uint32_t view,
                            const void *next)
 {
     if (glass_lists_hold((const void *)view))
-        rgba = (uint32_t)style_color(RVT_ROLE_TEXT);
+        rgba = (uint32_t)main_module->style_color(RVT_ROLE_TEXT);
     return rv_hook_next(next, context, rgba, view, 0, 0, 0);
 }
 
@@ -342,9 +344,9 @@ static uint32_t key_color(uint32_t context, uint32_t rgba, uint32_t view,
                           const void *next)
 {
     if (glass_lists_hold((const void *)view))
-        rgba = (uint32_t)style_color(rgba == view + KeyboardView_selected_letter_color
-                                         ? RVT_ROLE_ON_ACCENT
-                                         : RVT_ROLE_TEXT);
+        rgba = (uint32_t)main_module->style_color(
+            rgba == view + KeyboardView_selected_letter_color ? RVT_ROLE_ON_ACCENT
+                                                              : RVT_ROLE_TEXT);
     return rv_hook_next(next, context, rgba, view, 0, 0, 0);
 }
 

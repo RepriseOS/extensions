@@ -10,7 +10,6 @@
 #include "list_rows.h"
 #include "menu_covers.h"
 #include "menu_layout.h"
-#include "playback_bar.h"
 #include "rv_libc.h"
 #include "style.h"
 #include <stddef.h>
@@ -129,7 +128,6 @@ void choices_swap(const char *from, const struct choices *kept, const char *to)
 void choices_apply(void)
 {
     list_rows_set(rv_setting_get_int(self, KEY_SELECTION_BAR));
-    playback_bar_set(rv_setting_get_int(self, KEY_SELECTION_BAR));
     glass_choose(rv_setting_get_int(self, KEY_GLASS));
     menu_layout_set(rv_setting_get_int(self, KEY_MENU_LAYOUT));
     menu_covers_set(rv_setting_get_int(self, KEY_MENU_COVERS));

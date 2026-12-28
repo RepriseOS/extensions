@@ -10,7 +10,8 @@ import fixtures  # noqa: F401
 from rvt import rvtfile as format
 from rvt import style, theme
 
-STYLE_C = Path(__file__).resolve().parents[2] / "extensions" / "appearance" / "style.c"
+APPEARANCE = Path(__file__).resolve().parents[2] / "extensions" / "appearance"
+STYLE_C = APPEARANCE / "stock_color.c"
 
 
 def classic(appearance):

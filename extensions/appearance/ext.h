@@ -30,9 +30,6 @@ enum {
     KEY_CHOICES_FONT = 0x8000, /* blobs: KEY_FONT_FILES */
 };
 
-/* The manual module that streams a switch, by its index in the manifest. */
-#define SWITCH_MODULE 1
-
 /* Exactly `bytes` of `file` into `out`. */
 static inline int read_exact(struct rv_file *file, void *out, uint32_t bytes)
 {

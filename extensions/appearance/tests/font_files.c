@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* fonts.c against a FreeType of two faces: which characters a theme's font
+/* fonts.c and font_setting.c against a FreeType of two faces: which characters a theme's font
  * takes from Helvetica and under which glyph index, that a font that fails to
  * open leaves nothing open and lets Helvetica draw, and that the Helvetica
  * faces close once no glyph is built. */
@@ -13,10 +13,18 @@
 #include <string.h>
 
 #include "../crc.c"
+#include "../font_place.c"
+/* The host's theme_font is below. */
+#define theme_font real_theme_font
 #include "../font_source.c"
+#undef theme_font
+int theme_font(const char *id, uint32_t font, struct rv_file **file,
+               struct section *place);
 #include "../fonts.c"
+#include "../font_setting.c"
 
 rv_extension_handle self;
+const struct main_service *main_module;
 
 /* A face: its fields, and whether it has a character. */
 struct host_face {
@@ -238,7 +246,8 @@ int rv_file_seek(rv_extension_handle s, struct rv_file *f, uint32_t at)
     return RV_OK;
 }
 
-int rv_file_read(rv_extension_handle s, struct rv_file *f, void *out, uint32_t n, uint32_t *got)
+int rv_file_read(rv_extension_handle s, struct rv_file *f, void *out, uint32_t n,
+                 uint32_t *got)
 {
     (void)s, (void)f, (void)out;
     *got = n;
@@ -299,40 +308,130 @@ int rv_setting_set_int(rv_extension_handle s, uint16_t key, int32_t value)
     return RV_OK;
 }
 
-/* The rest of the extension: a folder of one usable font, the first listed. */
-static int own_chosen;
+/* The folder module: a font called Own and one that cannot be used. */
+static int names_read;
 
-const char *font_own_source(void)
+static const char *folder_name(uint32_t at, int *usable)
 {
-    return own_chosen ? "/own.ttf/" : "";
+    *usable = !at;
+    return at ? at == 1 ? "broken.ttf" : NULL : "Own";
 }
 
-void font_own_forget(void)
+static int folder_choose(uint32_t at, char *name, char *source)
 {
-    own_chosen = 0;
-}
-
-int font_folder_has(uint32_t value)
-{
-    return value == FONT_OWN ? own_chosen : value <= FONT_FOUND + 1;
-}
-
-const char *font_folder_name(uint32_t value)
-{
-    return value <= FONT_FOUND ? "Own" : "broken.ttf";
-}
-
-int font_folder_usable(uint32_t value)
-{
-    return value <= FONT_FOUND;
-}
-
-int font_folder_choose(uint32_t value)
-{
-    if (value != FONT_FOUND)
+    if (at)
         return 0;
-    own_chosen = 1;
+    strcpy(name, "Own");
+    strcpy(source, "/own.ttf/");
     return 1;
+}
+
+static int folder_find(const char *own, char *source)
+{
+    (void)own, (void)source;
+    return 0;
+}
+
+static int folder_theme_name(const char *id, char *out, const char **family)
+{
+    assert(!strcmp(id, "test"));
+    names_read++;
+    *family = NULL;
+    strcpy(out, "Lobster");
+    return 1;
+}
+
+/* Which of the two modules are there. */
+static int fonts_loaded, folder_loaded, fonts_fails, folder_fails;
+
+const void *part(unsigned module, int wanted)
+{
+    static const struct fonts_service fonts = {fonts_module_use, fonts_module_drawn,
+                                               fonts_module_streamed,
+                                               fonts_module_missing};
+    static const struct folder_service folder = {.name = folder_name,
+                                                 .choose = folder_choose,
+                                                 .find = folder_find,
+                                                 .theme_font_name = folder_theme_name};
+    if (module == FONTS_MODULE)
+        return (fonts_loaded |= wanted && !fonts_fails) ? &fonts : NULL;
+    assert(module == FOLDER_MODULE);
+    return (folder_loaded |= wanted && !folder_fails) ? &folder : NULL;
+}
+
+const void *part_borrow(unsigned module)
+{
+    (void)module;
+    return NULL;
+}
+
+void part_return(unsigned module)
+{
+    (void)module;
+}
+
+void rv_module_unload(rv_extension_handle s, uint32_t module)
+{
+    (void)s;
+    assert(module == FOLDER_MODULE && folder_loaded);
+    folder_loaded = 0;
+}
+
+static int themed_fails;
+
+const struct themed_service *themed_load(void)
+{
+    static const struct themed_service themed;
+    return themed_fails ? NULL : &themed;
+}
+
+int folder_has_files(const char *folder)
+{
+    (void)folder;
+    return 1;
+}
+
+void rv_ui_refresh(rv_extension_handle s, const char *screen)
+{
+    (void)s, (void)screen;
+}
+
+void rv_timer_stop(rv_extension_handle s, struct rv_timer *timer)
+{
+    (void)s, (void)timer;
+}
+
+void look_font(void)
+{
+}
+
+uint32_t rv_copy_utf8(char *out, uint32_t capacity, const char *text)
+{
+    return (uint32_t)snprintf(out, capacity, "%s", text);
+}
+
+/* KEY_FONT_FILES. */
+static uint8_t stored[256];
+static uint32_t stored_bytes;
+
+uint32_t(rv_setting_read)(rv_extension_handle s, uint16_t key, void *out,
+                          uint32_t capacity)
+{
+    (void)s;
+    assert(key == KEY_FONT_FILES);
+    uint32_t n = stored_bytes < capacity ? stored_bytes : capacity;
+    memcpy(out, stored, n);
+    return n;
+}
+
+int(rv_setting_write)(rv_extension_handle s, uint16_t key, uint8_t type,
+                      const void *data, uint32_t bytes)
+{
+    (void)s;
+    assert(key == KEY_FONT_FILES && type == RV_SETTING_TYPE_BLOB && bytes <= 255);
+    memcpy(stored, data, bytes);
+    stored_bytes = bytes;
+    return RV_OK;
 }
 
 static struct look active = {.id = "test", .fonts = 3, .header_crc = 1};
@@ -348,7 +447,8 @@ const char *look_problem(enum look_pane pane)
     return NULL;
 }
 
-int theme_font(const char *id, uint32_t font, struct rv_file **file, struct section *place)
+int theme_font(const char *id, uint32_t font, struct rv_file **file,
+               struct section *place)
 {
     assert((!strcmp(id, "test") || !theme_has_font) && font < FONT_COUNT);
     if (!theme_has_font)
@@ -359,21 +459,12 @@ int theme_font(const char *id, uint32_t font, struct rv_file **file, struct sect
     return 1;
 }
 
-static int names_read;
-
-int theme_font_name(const char *id, char *out)
-{
-    assert(!strcmp(id, "test"));
-    names_read++;
-    strcpy(out, "Lobster");
-    return 1;
-}
-
 /* A font file opened as Apple opens it; 0 when Helvetica is to open. */
 static int open_file(int font, void **face)
 {
     *face = NULL;
-    int theme = theme_face_open(FontScaler_Engine, files[font], face);
+    int theme = theme_face_open(FontScaler_Engine,
+                                font ? "HelveticaBold.ttf" : "Helvetica.ttf", face);
     assert(theme == !!*face); /* Apple frees a face that is not NULL */
     return theme;
 }
@@ -396,7 +487,8 @@ static void rank_contracts(void)
     assert(l->pages == 6);
     for (uint32_t c = 0; c < 0x20000; c++) {
         if (c < 0x10000 && in_helvetica(c) && !in_theme(c)) {
-            assert(lacking_rank(l, c) == rank && lacking_character(l, (uint32_t)rank) == c);
+            assert(lacking_rank(l, c) == rank &&
+                   lacking_character(l, (uint32_t)rank) == c);
             rank++;
         } else {
             assert(lacking_rank(l, c) == -1);
@@ -417,16 +509,18 @@ static void idle_contracts(void)
     FontFile_slots[0] = slot;
     FontCache_Instance[2] = 0;
     int euro = lacking_rank(lacking[0], 0x20ac);
-    assert(render(font, FONT_REGULAR, (uint32_t)euro) == slot && slot_glyph == 0x20ac + 1 &&
-           faces == 2);
+    assert(render(font, FONT_REGULAR, (uint32_t)euro) == slot &&
+           slot_glyph == 0x20ac + 1 && faces == 2);
     run(&posted);
     slot_glyph = 0;
-    assert(render(font, FONT_REGULAR, (uint32_t)euro) == slot && !slot_glyph && !posted);
+    assert(render(font, FONT_REGULAR, (uint32_t)euro) == slot && !slot_glyph &&
+           !posted);
     run(&timed);
     assert(faces == 2);
     run(&timed);
     assert(faces == 1 && !sizes && !timed && !posted);
-    assert(render(font, FONT_REGULAR, 0) == slot && slot_glyph == 0x7f + 1 && faces == 2);
+    assert(render(font, FONT_REGULAR, 0) == slot && slot_glyph == 0x7f + 1 &&
+           faces == 2);
     run(&posted);
     FT_Done_Face(face);
     nothing_open();
@@ -503,30 +597,32 @@ static void failed_open(void)
  * before for one that cannot be used. */
 static void folder_contracts(void)
 {
+    folder_loaded = 1; /* the Font screen is open */
     font_setting = FONT_HELVETICA;
     fonts_chosen();
     assert(!strcmp(source("test"), "") && !fonts_available(NULL, FONT_OWN));
     rv_setting_set_int(self, KEY_FONT, FONT_FOUND + 1);
-    assert(font_setting == FONT_HELVETICA && !own_chosen);
+    assert(font_setting == FONT_HELVETICA && !own_source[0]);
     rv_setting_set_int(self, KEY_FONT, FONT_FOUND);
     assert(font_setting == FONT_OWN && !strcmp(source("test"), "/own.ttf/"));
     rv_setting_set_int(self, KEY_FONT, FONT_FOUND + 1);
-    assert(font_setting == FONT_OWN && own_chosen);
+    assert(font_setting == FONT_OWN && own_source[0]);
     assert(!fonts_label(NULL, FONT_HELVETICA) &&
            !strcmp(fonts_label(NULL, FONT_OWN), "Own"));
     assert(captioned(FONT_OWN, "Fonts Folder") &&
            captioned(FONT_FOUND + 1, "Can't Use This Font"));
-    fonts_boot("test");
+    fonts_boot();
     assert(fonts_drawn("/own.ttf/"));
     missing_font = 1;
     assert(captioned(FONT_OWN, "Font unavailable"));
     /* The setting without its files is Theme. */
-    own_chosen = 0;
+    stored_bytes = 0;
+    font_own_load();
     fonts_chosen();
     assert(font_setting == FONT_THEME);
     rv_setting_set_int(self, KEY_FONT, FONT_FOUND);
     rv_setting_set_int(self, KEY_FONT, FONT_THEME);
-    assert(font_setting == FONT_THEME && !own_chosen &&
+    assert(font_setting == FONT_THEME && !own_source[0] &&
            !strcmp(source("test"), "test"));
     fonts_use("test");
 }
@@ -558,12 +654,15 @@ static void failure_contracts(void)
     theme_has_font = 0;
     assert(!open_file(FONT_BOLD, &face) && captioned(FONT_THEME, "Lobster"));
     /* The folder's fonts have their regular one there: neither opened. */
-    font_setting = FONT_OWN;
-    own_chosen = 1;
-    fonts_boot("test");
+    folder_loaded = 1;
+    rv_setting_set_int(self, KEY_FONT, FONT_FOUND);
+    folder_loaded = 0;
+    assert(font_setting == FONT_OWN &&
+           stored_bytes == sizeof "Own" + sizeof "/own.ttf/");
+    fonts_boot();
     assert(!open_file(FONT_BOLD, &face) && captioned(FONT_OWN, "Font unavailable"));
-    font_setting = FONT_THEME;
-    own_chosen = 0;
+    rv_setting_set_int(self, KEY_FONT, FONT_THEME);
+    assert(!stored_bytes);
     fonts_use("test");
     theme_has_font = 1;
 }
@@ -599,8 +698,39 @@ static void reopen_contracts(void)
     nothing_open();
 }
 
+/* The fonts module loads for the first font other than Helvetica, and the folder
+ * module for the name of a theme's font. Without memory Helvetica draws. */
+static void module_contracts(void)
+{
+    assert(fonts_drawn("") && !fonts_drawn("test") && !fonts_streamed());
+    /* A theme's font waits for the look. */
+    fonts_boot();
+    assert(!fonts_loaded && fonts_ready("") && !fonts_loaded);
+    fonts_fails = 1;
+    assert(!fonts_ready("test") && !fonts_loaded && !fonts_drawn("test"));
+    fonts_use("test");
+    assert(!source_id[0]);
+    fonts_fails = 0;
+    themed_fails = 1;
+    assert(!fonts_ready("test") && !fonts_loaded);
+    themed_fails = 0;
+    folder_fails = 1;
+    assert(captioned(FONT_THEME, "Theme's Font") && !names_read);
+    folder_fails = 0;
+    assert(captioned(FONT_THEME, "Lobster") && names_read == 1 && !folder_loaded);
+    assert(fonts_ready("test"));
+    fonts_use("test");
+    assert(fonts_loaded && fonts_drawn("test") && fonts_streamed() && !fonts_drawn(""));
+    fonts_use("");
+}
+
 int main(void)
 {
+    static const struct main_service host = {.fonts_settled = fonts_settled,
+                                             .fonts_file = fonts_file,
+                                             .font_bundled = font_bundled};
+    main_module = &host;
+    module_contracts();
     metric_contracts();
     rank_contracts();
     idle_contracts();

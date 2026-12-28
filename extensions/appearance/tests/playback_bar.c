@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "osos-2.0.5.h"
+#include "rvt.h"
 
 /* Room for the host's pointers. */
 #undef Bitmap_stride
@@ -31,7 +32,12 @@
 #define GraphicsContext_bytes 0x80
 #define ProgressBar_empty_left_cache 0x200
 
+/* The bitmap bank is the bar's bitmap. */
+static uint8_t host_bank[RVT_BMAP_HEADER_BYTES + 4 + 256 * 4 + 256];
+
+#include "../bmap.c"
 #include "../playback_bar.c"
+#define art host_bank
 
 enum {
     WIDTH = 100,
@@ -45,7 +51,6 @@ enum {
 
 static uint32_t pixels[HEIGHT][WIDTH], before[HEIGHT][WIDTH], below[HEIGHT][WIDTH];
 static uint8_t bitmap[64], context[128], view[1024], knob_cache[256], tile_cache[256];
-static uint8_t art[RVT_BMAP_HEADER_BYTES + 256 * 4 + VIEW_H];
 static struct layout art_layout;
 static int theme_radius, bound, binds_allowed = 3, continued, blocks;
 static int bar_rows, solid = 255;                    /* of the art */
@@ -57,11 +62,6 @@ static int mark = -1; /* the column of a mark Apple draws in the last step */
 static int corner_before_knob;
 
 rv_extension_handle self;
-
-int style_playback_radius(void)
-{
-    return theme_radius;
-}
 
 int(rv_hook_bind)(rv_extension_handle s, const struct rv_hook *hook)
 {
@@ -91,25 +91,6 @@ void(rv_free)(rv_extension_handle s, void *block)
     (void)s;
     blocks -= block != NULL;
     free(block);
-}
-
-int catalog_from_pixels(const uint8_t *at, uint32_t *index)
-{
-    *index = 9;
-    return at == art + RVT_BMAP_HEADER_BYTES;
-}
-
-int catalog_layout(uint32_t index, struct layout *out)
-{
-    assert(index == 9);
-    *out = art_layout;
-    return 1;
-}
-
-uint8_t *catalog_data(uint32_t index)
-{
-    assert(index == 9);
-    return art;
 }
 
 void *GraphicsContext_ConstructDefault(void *out)
@@ -156,18 +137,29 @@ static uint32_t over(uint32_t top, uint32_t under_it)
     return out;
 }
 
+/* The header of a bitmap one pixel wide, which sets art_layout too. */
+static void set_header(uint32_t format, uint32_t depth, uint32_t colors,
+                       uint32_t height)
+{
+    uint32_t palette = colors ? 4 + colors * 4 : 0;
+    uint32_t bytes = palette + height * depth / 8;
+    memset(art, 0, RVT_BMAP_HEADER_BYTES);
+    RV_FIELD(art, BMap_format, uint16_t) = (uint16_t)format;
+    RV_FIELD(art, BMap_stride, uint16_t) = (uint16_t)(depth / 8);
+    RV_FIELD(art, BMap_depth, uint16_t) = (uint16_t)depth;
+    RV_FIELD(art, BMap_bounds + 8, uint32_t) = height;
+    RV_FIELD(art, BMap_bounds + 12, uint32_t) = 1;
+    RV_FIELD(art, BMap_payload_bytes, uint32_t) = bytes;
+    if (colors)
+        RV_FIELD(art, BMap_colors, uint32_t) = colors;
+    assert(bmap_layout(art, BMap_payload + bytes, &art_layout));
+}
+
 /* A bar of `bar` rows, a gap of one row and a fading reflection. */
 static void set_art(int bar)
 {
     bar_rows = bar;
-    memset(&art_layout, 0, sizeof art_layout);
-    art_layout.start = RVT_BMAP_HEADER_BYTES;
-    art_layout.colors = 256;
-    art_layout.pixels = RVT_BMAP_HEADER_BYTES + 256 * 4;
-    art_layout.stride = 1;
-    art_layout.width = 1;
-    art_layout.height = VIEW_H;
-    art_layout.depth = 8;
+    set_header(BMapFormat_Indexed8, 8, 256, VIEW_H);
     for (int y = 0; y < VIEW_H; y++) {
         art[art_layout.pixels + (uint32_t)y] = (uint8_t)(200 - y);
         art[art_layout.start + (200 - (uint32_t)y) * 4 + 3] =
@@ -283,8 +275,10 @@ static void set_up(void)
 
 static void choose(int value)
 {
-    playback_bar_set(value);
-    playback_bar_follow();
+    playback_bar_shape(value == BAR_THEME     ? theme_radius
+                       : value == BAR_ROUNDED ? 5
+                       : value == BAR_PILL    ? RVT_PLAYBACK_RADIUS_MAX
+                                              : 0);
 }
 
 static int near(unsigned a, unsigned b)
@@ -374,10 +368,7 @@ static void test_argb_art(void)
 {
     choose(BAR_PILL);
     set_art(6);
-    art_layout.colors = 0;
-    art_layout.pixels = art_layout.start;
-    art_layout.stride = 4;
-    art_layout.depth = 32;
+    set_header(BMapFormat_BGRA8888, 32, 0, VIEW_H);
     for (int y = 0; y < VIEW_H; y++)
         art[art_layout.pixels + (uint32_t)y * 4 + 3] = (uint8_t)row_alpha(y, 6);
     set_below(grounds[1]);
@@ -420,13 +411,13 @@ static void test_left_alone(void)
     check_untouched();
     RV_FIELD(tile_cache + BitmapCache_bitmap, Bitmap_pixels, void *) = art;
     check_untouched();
-    art_layout.height = ROWS + 1;
+    set_header(BMapFormat_Indexed8, 8, 256, ROWS + 1);
     check_untouched();
     set_art(BAR);
-    art_layout.colors = 0; /* a mask */
+    set_header(BMapFormat_Mask8, 8, 0, VIEW_H);
     check_untouched();
     memset(art, 0, sizeof art); /* clear art */
-    art_layout.colors = 256;
+    set_header(BMapFormat_Indexed8, 8, 256, VIEW_H);
     check_untouched();
 }
 
