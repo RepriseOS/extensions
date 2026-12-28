@@ -9,6 +9,7 @@
 
 #include "cover_edges.h"
 #include "../shared/cover_curve.h"
+#include "../shared/cover_flow_memory.h"
 #include "osos-2.0.5.h"
 #include "rv_api.h"
 #include "rv_sites.h"
@@ -23,7 +24,12 @@ enum {
     INSIDE_CORNERS = 5,
 };
 
-static struct edge_cover covers[EDGE_COVERS];
+/* NULL outside Cover Flow and without free memory. Apple blends the edges then. */
+static struct {
+    struct edge_cover covers[EDGE_COVERS];
+    uint16_t nearest[EDGE_WIDTH];
+} *memory;
+
 static int count, drawing;
 
 /* From Firmware Fixes, NULL without it. */
@@ -63,6 +69,7 @@ static void smooth(void)
         .width = RV_FIELD(surface, GameSurface_width, int),
         .height = RV_FIELD(surface, GameSurface_height, int),
         .tiles = ground && ground->has_depths() ? ground : NULL,
+        .nearest = memory->nearest,
     };
     const struct edge_view view = {
         .scale_x = (-projection[0] * (viewport[2] / 2) + 0x8000) >> 16,
@@ -73,11 +80,13 @@ static void smooth(void)
     if (to.color && to.depth && view.depth_scale > 0 &&
         RV_FIELD(surface, GameSurface_depth_mode, uint8_t) == DEPTH_16_BIT &&
         viewport[2] == to.width && viewport[3] == to.height)
-        cover_edges_smooth(&to, &view, covers, count, corners_known);
+        cover_edges_smooth(&to, &view, memory->covers, count, corners_known);
 }
 
 static uint32_t draw_list(uint32_t list, const void *next)
 {
+    if (!memory)
+        return rv_hook_next(next, list, 0, 0, 0, 0, 0);
     count = 0;
     find_services();
     drawing = 1;
@@ -101,7 +110,7 @@ static uint32_t draw_cover(uint32_t mesh, const void *next)
         const uint8_t *renderer = (const uint8_t *)mesh - ArtworkRenderer_cover_mesh;
         const int32_t *points = RV_FIELD(renderer + ArtworkRenderer_cover_points,
                                          GLVertexArray_data, const int32_t *);
-        cover = &covers[count++];
+        cover = &memory->covers[count++];
         for (int i = 0; i < 2; i++, points += 3) {
             cover->x[i] = points[0];
             cover->upper[i] = points[1];
@@ -149,8 +158,13 @@ static const struct rv_descriptor extension = {
     RV_HOOKS(hooks),
 };
 
+static void set_memory(void *block)
+{
+    memory = block;
+}
+
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    (void)handle;
+    cover_flow_memory_start(handle, sizeof *memory, set_memory);
     return &extension;
 }

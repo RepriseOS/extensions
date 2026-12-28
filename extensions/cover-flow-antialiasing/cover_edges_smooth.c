@@ -16,8 +16,7 @@ enum {
     DEPTH_SLACK = 32, /* rounding in the depths of a cover */
     PIXEL = 1 << 16,
     CLOSE = 128, /* depths of a column between two covers that cross */
-    MOST_WIDTH = 320,
-    HIDDEN = 8, /* columns to pass over at once */
+    HIDDEN = 8,  /* columns to pass over at once */
 };
 
 static const uint32_t CHANNELS = 0x07e0f81f; /* green above red and blue */
@@ -105,13 +104,9 @@ static inline int32_t slack_of(const struct edge *at)
     return (size(at->depth_step) >> (DEPTH_SHIFT - 1)) + DEPTH_SLACK;
 }
 
-/* The nearest cover of each column: its depth in steps of 16 above its number. Where
- * two covers cross, the pixels fit the depths of both. Only the nearest blends them. */
-static uint16_t nearest[MOST_WIDTH];
-
 enum { NUMBER_BITS = 5, NUMBER = (1 << NUMBER_BITS) - 1, DEPTH_STEP_SHIFT = 4 };
 
-static void mark_nearest(const struct edge *at, int number)
+static void mark_nearest(const struct edge *at, int number, uint16_t *nearest)
 {
     int32_t depth = at->depth;
     for (int x = at->x; x < at->end; x++, depth += at->depth_step) {
@@ -165,9 +160,10 @@ static int fill_missing(const struct edge_surface *to, int x, int row, int32_t o
 }
 
 /* Where two covers cross, the nearest has the column. */
-static inline int is_nearest(int x, int32_t own, int32_t slack, int number)
+static inline int is_nearest(const struct edge_surface *to, int x, int32_t own,
+                             int32_t slack, int number)
 {
-    unsigned mark = nearest[x];
+    unsigned mark = to->nearest[x];
     return (mark & NUMBER) == (unsigned)number ||
            own - (int32_t)(mark >> NUMBER_BITS << DEPTH_STEP_SHIFT) > slack + CLOSE;
 }
@@ -196,7 +192,7 @@ smooth_edge(const struct edge_surface *to, struct edge at, int number, int is_up
                 next(&at, HIDDEN - 1);
             continue;
         }
-        if (!is_nearest(at.x, own, slack, number))
+        if (!is_nearest(to, at.x, own, slack, number))
             continue;
         uint32_t above = (uint32_t)at.y << 16 >> 27; /* of WHOLE */
         uint16_t *pixel = pixels + at.x;
@@ -529,7 +525,7 @@ static void smooth_side(const struct edge_surface *to, const struct shape *shape
     side.depth =
         (columns->depth + (inner - columns->x) * columns->depth_step) >> DEPTH_SHIFT;
     side.slack = slack_of(columns) + (size(columns->depth_step) >> DEPTH_SHIFT);
-    if (!is_nearest(inner, side.depth, side.slack, number))
+    if (!is_nearest(to, inner, side.depth, side.slack, number))
         return;
     int32_t upper = shape->upper[right], lower = shape->lower[right];
     int32_t height = lower - upper;
@@ -575,7 +571,7 @@ static void smooth_curve(const struct edge_surface *to, const struct shape *shap
     for (int left = end - from; left > 0;
          left--, next(&upper, step), next(&lower, step)) {
         int32_t own = upper.depth >> DEPTH_SHIFT;
-        if (!is_nearest(upper.x, own, slack, number))
+        if (!is_nearest(to, upper.x, own, slack, number))
             continue;
         int32_t drop = drawn_drop(
             curve, drop_at(curve, point_of(shape, upper.x), lower.y - upper.y));
@@ -640,13 +636,13 @@ void cover_edges_smooth(const struct edge_surface *to, const struct edge_view *v
                         const struct edge_cover *covers, int count, int fills)
 {
     struct shape shape;
-    if (to->width > MOST_WIDTH)
+    if (to->width > EDGE_WIDTH)
         return;
     for (int x = 0; x < to->width; x++)
-        nearest[x] = 0xffff;
+        to->nearest[x] = 0xffff;
     for (int i = 0; i < count; i++)
         if (place(to, view, &covers[i], &shape))
-            mark_nearest(&shape.columns, i);
+            mark_nearest(&shape.columns, i, to->nearest);
     for (int i = 0; i < count; i++)
         if (place(to, view, &covers[i], &shape))
             smooth_cover(to, &shape, covers[i].drops, i, fills);

@@ -131,13 +131,17 @@ void cover_loop_wide(struct cover_run *run);
 
 enum loop { LOOP_OTHER, LOOP_NEAREST, LOOP_NEAREST_LOW, LOOP_SOFT };
 
-static uint8_t states[TILES_ACROSS * TILES_DOWN];
 int cover_tiles_drawing; /* a frame, read in gl_tile_rows.S */
 static int in_quad;
 static int has_rows; /* the GL calls cover_tiles_row */
 
-static const uint8_t *frame;   /* its surface */
-static uint16_t *picture;      /* and the pixels of it */
+static struct {
+    uint8_t *states;        /* a byte for each tile, NULL without memory */
+    struct column *columns; /* COLUMNS of them */
+    const uint8_t *surface; /* of the frame */
+    uint16_t *picture;      /* and the pixels of it */
+} now;
+
 static uint32_t ground;        /* two pixels of the background */
 static cover_ground_fn *paint; /* NULL: it is plain */
 static int is_open;            /* the background is not painted yet */
@@ -156,16 +160,33 @@ static struct {
     const struct cover_lift_service *lift;
 } quad;
 
-/* A cache line for what each tile needs. */
-static struct column {
+struct column {
+    /* A cache line for what each tile needs. */
     uint32_t near[TILE / 2];  /* the depths of its pixels, two in a word */
     int32_t inverse, s;       /* 1/w and s at the left side */
     uint8_t near_of, side_of; /* the quad they are for, as `texels_of` */
     uint8_t texels_of;
     uint8_t wide; /* four texels to a pixel */
-} __attribute__((aligned(32))) columns[COLUMNS];
+    uint32_t unused;
+    const uint8_t *texels[TILE * 4]; /* at the upper end, for each pixel */
+};
 
-static const uint8_t *texels[COLUMNS][TILE * 4]; /* at the upper end, for each pixel */
+enum { CACHE_LINE = 32, STATES_BYTES = TILES_ACROSS * TILES_DOWN };
+
+#ifdef __arm__
+_Static_assert(sizeof(struct column) % CACHE_LINE == 0, "cache lines");
+_Static_assert(COVER_TILES_MEMORY >=
+                   CACHE_LINE - 1 + COLUMNS * sizeof(struct column) + STATES_BYTES,
+               "cover_tiles.h");
+#endif
+
+void cover_tiles_set_memory(void *block)
+{
+    uintptr_t at = ((uintptr_t)block + CACHE_LINE - 1) & ~(uintptr_t)(CACHE_LINE - 1);
+    now.columns = block ? (struct column *)at : NULL;
+    now.states = block ? (uint8_t *)(now.columns + COLUMNS) : NULL;
+    now.surface = NULL;
+}
 
 static const void *picked; /* the draw function, where it is in gl_texture_loops.c */
 
@@ -185,10 +206,10 @@ int cover_tiles_paint_with(cover_ground_fn *with)
 static void paint_ground(int column, int row, int count)
 {
     if (paint) {
-        paint(picture, column, row, count);
+        paint(now.picture, column, row, count);
         return;
     }
-    word *to = (word *)(picture + (row * TILES_ACROSS * TILE + column) * TILE);
+    word *to = (word *)(now.picture + (row * TILES_ACROSS * TILE + column) * TILE);
     for (int y = 0; y < TILE; y++, to += (TILES_ACROSS - count) * TILE / 2)
         for (int i = 0; i < count; i++, to += 4)
             to[0] = ground, to[1] = ground, to[2] = ground, to[3] = ground;
@@ -196,13 +217,13 @@ static void paint_ground(int column, int row, int count)
 
 static void paint_tile(const uint8_t *state)
 {
-    int at = state - states, row = (at * 1639) >> 16; /* at / TILES_ACROSS */
+    int at = state - now.states, row = (at * 1639) >> 16; /* at / TILES_ACROSS */
     paint_ground(at - row * TILES_ACROSS, row, 1);
 }
 
 static void paint_rest(void)
 {
-    const uint8_t *state = states;
+    const uint8_t *state = now.states;
     for (int row = 0; row < TILES_DOWN; row++, state += TILES_ACROSS)
         for (int column = 0; column < TILES_ACROSS;) {
             int from = column;
@@ -292,13 +313,13 @@ static inline struct layer *layer_at(uint8_t state, uint16_t *depth, int x, int 
 
 static inline uint16_t *depths_at(int x, int y)
 {
-    return RV_FIELD(frame, GameSurface_depth, uint16_t *) +
+    return RV_FIELD(now.surface, GameSurface_depth, uint16_t *) +
            ((y >> 3) * TILES_ACROSS + (x >> 3)) * TILE * TILE;
 }
 
 uint16_t cover_tiles_depth(int x, int y)
 {
-    uint8_t state = states[(y >> 3) * TILES_ACROSS + (x >> 3)];
+    uint8_t state = now.states[(y >> 3) * TILES_ACROSS + (x >> 3)];
     uint16_t *depth = depths_at(x, y);
     if (state == TILE_EMPTY)
         return 0xffff;
@@ -312,7 +333,7 @@ uint16_t cover_tiles_depth(int x, int y)
 
 void cover_tiles_set_depth(int x, int y, uint16_t to)
 {
-    uint8_t *state = &states[(y >> 3) * TILES_ACROSS + (x >> 3)];
+    uint8_t *state = &now.states[(y >> 3) * TILES_ACROSS + (x >> 3)];
     uint16_t *depth = depths_at(x, y);
     if (is_layered(*state)) {
         struct layer *before = layer_at(*state, depth, x, y);
@@ -343,7 +364,7 @@ static inline unsigned rows_in(const struct layer *layer, int column)
 struct depth_rows cover_tiles_compare(int x, int y, int32_t least, int32_t most)
 {
     struct depth_rows out = {0, 0xff};
-    int state = states[(y >> 3) * TILES_ACROSS + (x >> 3)], column = x & 7;
+    int state = now.states[(y >> 3) * TILES_ACROSS + (x >> 3)], column = x & 7;
     if (state == TILE_EMPTY)
         return out;
     const uint16_t *depth = depths_at(x, y);
@@ -409,8 +430,10 @@ static void begin_quad(void)
     quad.checked = 0;
     picked = NULL;
     if (++quad.number == 0) {
-        for (int i = 0; i < COLUMNS; i++)
-            columns[i].near_of = columns[i].side_of = columns[i].texels_of = 0;
+        /* Now Playing draws its cover without the memory. */
+        for (int i = 0; now.columns && i < COLUMNS; i++)
+            now.columns[i].near_of = now.columns[i].side_of = now.columns[i].texels_of =
+                0;
         quad.number = 1;
     }
 }
@@ -472,7 +495,7 @@ static void check_quad(void *tile, const struct planes *planes)
     quad.corners = known && curve ? curve->quad() : NULL;
     quad.draw = quad.corners ? (draw_fn *)quad.corners->draw
                              : RV_FIELD(tile, GLTile_draw_function, draw_fn *);
-    quad.upright = surface == frame && picked && known && !planes->w.down &&
+    quad.upright = surface == now.surface && picked && known && !planes->w.down &&
                    !planes->depth.down && !planes->times_w[S].down &&
                    RV_FIELD(tile, GLTile_varying_count, int32_t) == VARYINGS &&
                    !RV_FIELD(tile, GLTile_mipmaps, uint16_t);
@@ -484,12 +507,12 @@ void cover_tiles_spread_row(const void *tile, int end, int x)
 {
     const uint8_t *surface = RV_FIELD(tile, GLTile_surface, const uint8_t *);
     uint16_t *depth = RV_FIELD(tile, GLTile_depth, uint16_t *);
-    if (surface != frame)
+    if (surface != now.surface)
         return;
     int at = (depth - RV_FIELD(surface, GameSurface_depth, const uint16_t *)) /
              (TILE * TILE);
     for (; x < end; x += TILE, depth += TILE * TILE)
-        cover_tiles_spread(&states[at++], depth);
+        cover_tiles_spread(&now.states[at++], depth);
 }
 
 /* The depths of a tile's pixels. Returns 0 where one is out of range. */
@@ -525,7 +548,7 @@ static __attribute__((noinline)) void find_texels(struct column *column, int32_t
 {
     enum { HALF_TEXEL = 0x100, WIDEST = 0x2000, TWO_PAIRS = 0x200, ALL_FOUR = 0x300 };
 
-    const uint8_t **to = texels[column - columns], *first = quad.texels;
+    const uint8_t **to = column->texels, *first = quad.texels;
     int32_t step = (right - left) >> 3, s = left;
     column->texels_of = quad.number;
     column->wide = 0;
@@ -637,7 +660,7 @@ static void draw(const struct place *at, const uint32_t shown[2])
     }
     if (column->texels_of != quad.number)
         find_texels(column, column[0].s, column[1].s);
-    run.columns = texels[column - columns];
+    run.columns = column->texels;
     run.to = at->color;
     run.t = at->t;
     run.t.left += quad.to_upper;
@@ -808,7 +831,7 @@ int cover_tiles_row(void *tile, const uint16_t *spans, struct row *row,
                   t_down = planes->times_w[T].down;
     const int first = (depth - quad.depth) / (TILE * TILE);
     const int y = first / TILES_ACROSS * TILE, number = quad.number;
-    uint8_t *state = &states[first];
+    uint8_t *state = &now.states[first];
     struct span_rows rows;
     struct place at;
     int32_t t = planes->times_w[T].value;
@@ -817,7 +840,7 @@ int cover_tiles_row(void *tile, const uint16_t *spans, struct row *row,
     int rows_known = 0;
     at.tile = tile;
     at.varyings = (struct varying *)((uint8_t *)row - 9 * sizeof(struct varying));
-    at.column = &columns[x0 / TILE];
+    at.column = &now.columns[x0 / TILE];
 
     for (int32_t x = x0; x < end;
          x += TILE, t += t_across, depth += TILE * TILE, state++, at.column++) {
@@ -909,7 +932,8 @@ static const uint8_t *surface_of(const uint8_t *context)
         context ? RV_FIELD(context, GLContext_tile, const uint8_t *) : NULL;
     const uint8_t *surface =
         tile ? RV_FIELD(tile, GLTile_surface, const uint8_t *) : NULL;
-    if (!has_rows || !surface || !RV_FIELD(surface, GameSurface_pixels, void *) ||
+    if (!has_rows || !now.states || !surface ||
+        !RV_FIELD(surface, GameSurface_pixels, void *) ||
         !RV_FIELD(surface, GameSurface_depth, void *) ||
         RV_FIELD(surface, GameSurface_width, int32_t) != TILES_ACROSS * TILE ||
         RV_FIELD(surface, GameSurface_height, int32_t) != TILES_DOWN * TILE ||
@@ -930,17 +954,17 @@ static uint32_t clear_color(uint32_t bits, const void *next)
     if (bits != GL_ColorBufferBit || !surface)
         return rv_hook_next(next, bits, 0, 0, 0, 0, 0);
     const int32_t *color = (const int32_t *)(context + GLContext_clear_color);
-    picture = RV_FIELD(surface, GameSurface_pixels, uint16_t *);
+    now.picture = RV_FIELD(surface, GameSurface_pixels, uint16_t *);
     for (int i = 0; i < 4; i++) {
         known &= last[i] == color[i];
         last[i] = color[i];
     }
     if (!known) {
         rv_hook_next(next, bits, 0, 0, 0, 0, 0);
-        ground = picture[0] * 0x10001u;
+        ground = now.picture[0] * 0x10001u;
         known = 1;
     }
-    picture[0] = (uint16_t)ground;
+    now.picture[0] = (uint16_t)ground;
     is_open = 1;
     return 0;
 }
@@ -948,11 +972,11 @@ static uint32_t clear_color(uint32_t bits, const void *next)
 /* The frame starts here: nothing is drawn yet. */
 static uint32_t clear_depth(uint32_t bits, const void *next)
 {
-    frame = surface_of(GLContext_GetCurrent());
-    uint32_t *to = (uint32_t *)(void *)states;
-    for (unsigned i = 0; i < sizeof states / 4; i++)
+    now.surface = surface_of(GLContext_GetCurrent());
+    uint32_t *to = (uint32_t *)(void *)now.states;
+    for (unsigned i = 0; to && i < STATES_BYTES / 4; i++)
         to[i] = 0;
-    if (bits != GL_DepthBufferBit || !frame) {
+    if (bits != GL_DepthBufferBit || !now.surface) {
         cover_tiles_drawing = 0;
         if (is_open)
             paint_rest();

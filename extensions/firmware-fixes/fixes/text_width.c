@@ -18,24 +18,31 @@
  * capitals, Font_GetCharAdvance's last argument. */
 enum { FLAG_UPPER_CASE = 8 };
 
-enum { HEIGHTS = 16, ADVANCES = 256 };
+enum { HEIGHTS = 16, ADVANCES = 256, FONTS = 16 };
 
 struct height {
     uint32_t hash, bytes, font[2], flags;
     int width, line_gap, height;
 };
 
-struct advance {
-    uint32_t font[2], character; /* the low bit of a font word is a style flag */
-    int advance;
-};
-
 static struct height heights[HEIGHTS];
-static struct advance advances[ADVANCES];
+/* A character, the number of its font from bit 16 and its advance from bit 24. The
+ * numbers start at 1. An advance that takes more than 8 bits is not kept. */
+static uint32_t advances[ADVANCES];
+/* The fonts by number. The low bit of a font word is a style flag. */
+static uint32_t fonts[FONTS][2];
+static uint32_t font_count, last_font;
 static uint32_t next_height, ui_task;
 /* Font changes, counted by any task, and the count the tables are from. */
 static volatile uint32_t changes = 1;
 static uint32_t tables_from;
+
+static void forget_advances(void)
+{
+    font_count = last_font = 0;
+    for (uint32_t i = 0; i < ADVANCES; i++)
+        advances[i] = 0;
+}
 
 /* Whether the UI task runs, with outdated entries gone. */
 static int ready(void)
@@ -46,8 +53,7 @@ static int ready(void)
         tables_from = changes;
         for (uint32_t i = 0; i < HEIGHTS; i++)
             heights[i].bytes = 0;
-        for (uint32_t i = 0; i < ADVANCES; i++)
-            advances[i].font[0] = 0;
+        forget_advances();
     }
     return 1;
 }
@@ -98,18 +104,46 @@ static uint32_t decode(const uint8_t **at)
                               : 0;
 }
 
-/* What Font_GetCharAdvance answers, from the table when `cached`. */
-static int advance_of(uint32_t c, const uint32_t *font, uint32_t upper_case, int cached)
+/* The font's place in `advances`: its number from bit 16. Returns 0 where the table
+ * must not be used. */
+static uint32_t find_font(const uint32_t *font, uint32_t upper_case)
 {
-    struct advance *a = &advances[(c ^ font[0] >> 4) % ADVANCES];
-    if (!cached || upper_case)
+    if (!ready() || upper_case)
+        return 0;
+    uint32_t i = last_font;
+    if (i < font_count && fonts[i][0] == font[0] && fonts[i][1] == font[1])
+        return (i + 1) << 16;
+    for (i = 0; i < font_count; i++)
+        if (fonts[i][0] == font[0] && fonts[i][1] == font[1])
+            break;
+    if (i == FONTS) {
+        forget_advances();
+        i = 0;
+    }
+    if (i == font_count) {
+        fonts[i][0] = font[0];
+        fonts[i][1] = font[1];
+        font_count++;
+    }
+    last_font = i;
+    return (i + 1) << 16;
+}
+
+/* What Font_GetCharAdvance answers, from the table when `number` is set. */
+static int advance_of(uint32_t c, const uint32_t *font, uint32_t upper_case,
+                      uint32_t number)
+{
+    if (!number)
         return Font_GetCharAdvance(c, font, NULL, upper_case);
-    if (a->font[0] == font[0] && a->font[1] == font[1] && a->character == c)
-        return a->advance;
+    uint32_t key = c | number;
+    uint32_t *at = &advances[(c ^ number >> 10) % ADVANCES];
+    uint32_t apart = *at ^ key;
+    if (!(apart << 8))
+        return (int)(apart >> 24);
     uint32_t before = changes;
     int advance = Font_GetCharAdvance(c, font, NULL, upper_case);
-    if (before == changes)
-        *a = (struct advance){{font[0], font[1]}, c, advance};
+    if (before == changes && (uint32_t)advance < 0x100)
+        *at = key | (uint32_t)advance << 24;
     return advance;
 }
 
@@ -120,9 +154,10 @@ static int fit_width(const char *text, int count, const uint32_t *font, uint32_t
     const uint8_t *at = (const uint8_t *)text;
     if (!(font[0] & ~1u))
         return 0; /* no font: Apple leaves *out_width alone */
-    int cached = ready(), fit = 0, sum = 0;
+    uint32_t number = find_font(font, flags & FLAG_UPPER_CASE);
+    int fit = 0, sum = 0;
     for (; count > 0; count--, fit++) {
-        int advance = advance_of(decode(&at), font, flags & FLAG_UPPER_CASE, cached);
+        int advance = advance_of(decode(&at), font, flags & FLAG_UPPER_CASE, number);
         if (sum + advance > width)
             break;
         sum += advance;
@@ -167,9 +202,10 @@ static int on_width(void *surface, const char *text, int count, const uint32_t *
 {
     (void)surface, (void)next;
     const uint8_t *at = (const uint8_t *)text;
-    int cached = ready(), sum = 0;
+    uint32_t number = find_font(font, flags & FLAG_UPPER_CASE);
+    int sum = 0;
     for (; count > 0; count--)
-        sum += advance_of(decode(&at), font, flags & FLAG_UPPER_CASE, cached);
+        sum += advance_of(decode(&at), font, flags & FLAG_UPPER_CASE, number);
     return sum;
 }
 

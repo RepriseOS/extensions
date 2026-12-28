@@ -57,12 +57,14 @@ static struct drawn project(const struct edge_cover *cover)
     return out;
 }
 
+static uint16_t nearest[EDGE_WIDTH];
+
 static void smooth(const struct edge_cover *cover)
 {
     struct edge_cover with[2] = {*cover, *cover};
     with[0].drops = with[1].drops = drops;
     memcpy(before, color, sizeof before);
-    const struct edge_surface to = {color, depth, WIDTH, HEIGHT, NULL};
+    const struct edge_surface to = {color, depth, WIDTH, HEIGHT, NULL, nearest};
     cover_edges_smooth(&to, &view, with, same, fills);
     for (int i = 0; i < GUARD; i++) {
         assert(colors[i] == 0xffff && color[WIDTH * HEIGHT + i] == 0xffff);
