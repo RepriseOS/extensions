@@ -9,6 +9,7 @@
 #include "rv_libc.h"
 #include "rv_menus.h"
 #include "rv_ui.h"
+#include "../shared/fill_text.h"
 
 static rv_extension_handle self;
 
@@ -20,7 +21,7 @@ static const char *installed(const struct rv_context *ctx)
     if (!reprise_extension_count)
         return "";
     rv_format_number(number, sizeof number, (reprise_extension_count)());
-    rv_format(caption, sizeof caption, rv_text(self, RV_TEXT(installed)), number);
+    fill_text(caption, sizeof caption, rv_text(self, RV_TEXT(installed)), number);
     return caption;
 }
 
