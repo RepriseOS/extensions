@@ -14,7 +14,7 @@ uint8_t Backlight_state = Backlight_On;
 uint32_t Lcd_powered_off;
 uint32_t CpuSpeed_state[6] = {CpuSpeedRequest_Backlight};
 #define requests CpuSpeed_state[CpuSpeedState_requests / 4]
-static uint8_t power[PowerController_showcase_enabled + 1];
+static uint8_t power[PowerController_game_running + 1];
 static uint8_t showcase[BitmapShowcaseView_stopped + 1];
 static char ui[ProcessRecord_queue + sizeof(void *)], queue, other, timer;
 
@@ -43,6 +43,8 @@ uint32_t(rv_irq_save)(void)
 void(rv_irq_restore)(uint32_t state)
 {
 }
+
+void *PowerController_Instance = power;
 
 void *PowerController_Get(void)
 {
@@ -239,6 +241,19 @@ int main(void)
     assert(pass(0, 100) == 300);
     assert(requests & CpuSpeedRequest_Backlight);
     assert(pass(1, 5000) <= 1);
+
+    /* In a game the wheel leaves the wait alone and a key ends it. */
+    rest();
+    power[PowerController_game_running] = 1;
+    message_ms = 300;
+    message_kind = EventMessage_Wheel;
+    assert(pass(0, 100) == IDLE_MS);
+    assert(!recent_input);
+    message_kind = EventMessage_KeyDown;
+    assert(pass(0, 100) == 300);
+    assert(recent_input);
+    power[PowerController_game_running] = 0;
+    pass(1, 5000);
 
     /* Pictures are FAST_MS apart while input is recent. */
     for (int i = 0; i < 10; i++)

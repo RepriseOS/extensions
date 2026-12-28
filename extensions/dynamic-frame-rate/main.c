@@ -266,10 +266,21 @@ static void count_blocked(int change)
     rv_irq_restore(state);
 }
 
+/* PowerController_Get would create the controller. */
+static int game_running(void)
+{
+    const uint8_t *controller = PowerController_Instance;
+    return controller && controller[PowerController_game_running];
+}
+
 static uint32_t on_message(void *manager, void *queue, const uint32_t *message,
                            int synchronous, const void *next, uint32_t last)
 {
     int for_ui = ui_queue && queue == ui_queue, is_input = 0;
+    /* The UI's pass for a wheel message takes the motion a game has yet to
+     * read. Keys wake the UI in games too. */
+    if (for_ui && !synchronous && message[0] == EventMessage_Wheel && game_running())
+        for_ui = 0;
     if (for_ui) {
         if (message[0] == EventMessage_Wheel || message[0] == EventMessage_KeyDown ||
             message[0] == EventMessage_KeyUp)
