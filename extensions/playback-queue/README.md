@@ -6,7 +6,7 @@ Adds Play Next and Play Last to the context menu of a song, album, artist or aud
 
 | Action | Result |
 |---|---|
-| Select an item | plays it in Now Playing. The song that was playing and the items above the chosen one leave the queue. Previous goes to the songs before them |
+| Select an item | plays it in Now Playing. The items before it leave Up Next. Previous goes back through them |
 | Hold Select on an item | move it up or down, send it to the top or bottom, remove it, browse its album and artist, or open File Info |
 | Clear Up Next, from the Up Next or Now Playing context menu | removes every upcoming item after a confirmation; the current item and repeat are kept |
 

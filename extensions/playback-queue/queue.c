@@ -92,13 +92,7 @@ void queue_play(uint32_t row)
     uint32_t place;
     if (!place_of(row, &state, &place))
         return;
-    /* The songs up to the chosen one leave. Without the playing song in the queue,
-     * the next one that stays starts. */
-    uint32_t first = state.index < 0 ? 0 : (uint32_t)state.index;
-    if (place > first &&
-        rv_queue_remove(self, first, place - first, state.generation) != RV_OK)
-        return;
-    (void)!rv_player_playing_set(self, 1);
+    (void)!rv_queue_play(self, place, 0, state.generation);
 }
 
 int queue_capture(int32_t row)

@@ -176,6 +176,26 @@ class CatalogHistoryTests(unittest.TestCase):
         self.assertEqual(restored["releases"][0]["status"], "available")
         self.assertEqual(self.fetches.call_count, 1)
 
+    def test_policy_cannot_promote_a_github_prerelease(self):
+        self.releases[0]["prerelease"] = True
+        rules = {"player": {"releases": {"1.0.0": {"channel": "stable"}}}}
+        release = self.sync(rules)["extensions"][0]["releases"][0]
+        self.assertEqual(release["channel"], "beta")
+
+    def test_marking_a_published_release_beta_restores_the_previous_stable(self):
+        self.releases.append({"tag_name": "v2.0.0", "prerelease": False})
+        with patch.object(catalog, "core_releases", return_value=[("0.6.0", 0x20014)]):
+            for flag, expected in [(False, "2.0.0"), (True, "1.0.0")]:
+                self.releases[1]["prerelease"] = flag
+                errors = catalog.generate(
+                    self.sources, self.out, catalog.remote, check_prereleases=True
+                )
+                self.assertEqual(errors, [])
+                legacy = json.loads((self.out / "catalog-v1.json").read_bytes())
+                self.assertEqual(legacy["extensions"][0]["version"], expected)
+                latest = self.sync()["extensions"][0]["releases"][0]
+                self.assertEqual(latest["channel"], "beta" if flag else "stable")
+
     def test_withdrawal_removes_already_published_v1_version(self):
         self.releases.append({"tag_name": "v2.0.0", "prerelease": False})
         rules = {"player": {"releases": {"2.0.0": {"withdrawn": "Broken"}}}}

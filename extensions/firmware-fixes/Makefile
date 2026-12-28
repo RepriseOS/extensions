@@ -6,7 +6,7 @@ main_SOURCES := main.c fixes/long_audio.c fixes/fast_seek.c fixes/now_playing_ev
                 fixes/cover_redraw.c fixes/cover_arrival.c fixes/cover_motion.c \
                 fixes/array_get.c fixes/font_lookup.c \
                 fixes/extent_map.c fixes/voice_mix.c fixes/event_tables.c fixes/cover_paths.c \
-                fixes/scrub_knob.c fixes/menu_cover.c \
+                fixes/scrub_knob.c fixes/title_clock.c fixes/menu_cover.c fixes/about_pages.c \
                 ../shared/cover_flow_memory.c
 main_ARM_SOURCES := fixes/music_fade.c fixes/bitmap_blits.c fixes/frame_copy.c fixes/heap_index.c \
                     fixes/gl_tile_rows.S fixes/gl_depth_test.S fixes/gl_texture_loops.S \

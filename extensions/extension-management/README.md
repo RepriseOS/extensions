@@ -28,6 +28,8 @@ Files RepriseOS refused at boot are listed under Other by file name:
 | Unreadable | damaged, or a manifest RepriseOS refuses |
 | Duplicate | an earlier file has the same id |
 
+Settings > About shows the number of installed extensions on its second page, under Contacts. It is the number under Extensions in Settings. It includes libraries and files RepriseOS refused at boot. It needs RVX API 2.45.
+
 Usage shows the iPod's memory as library and system, playback cache, core, extensions and free, on the About screen's capacity bar.
 
 | | |

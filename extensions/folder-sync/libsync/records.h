@@ -24,7 +24,7 @@ extern "C" {
 
 /* Only this marker paired with an import root authorizes changes to a track. */
 #define LS_MARK 0x258
-#define LS_VER 4
+#define LS_VER 5
 #define LS_F_FNTITLE 1 /* title taken from the file name */
 #define LS_F_NOALBUM 2
 #define LS_F_NOARTIST 4

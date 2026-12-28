@@ -6,6 +6,7 @@ Source: github.com/RepriseOS/extensions
 
 Contributors:
 paviro (Maintainer)
+lgreitis (Maintainer)
 
 Rockbox Haas surround by Chiwen Chang. Source: github.com/Rockbox/rockbox, lib/rbcodec/dsp/surround.c. Used for the surround effect. GPL-2.0-or-later, used here under GPL-3.0-only.
 

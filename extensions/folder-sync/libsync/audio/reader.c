@@ -202,13 +202,8 @@ static int read_extension_audio(const char *path, struct audio_info *ai, struct 
     return ai->kind != NULL ? 0 : -1;
 }
 
-int read_audio(const char *path, struct audio_info *ai, struct tags *t, int artwork)
+static int read_media(const char *path, struct audio_info *ai, struct tags *t)
 {
-    ls_state.picture_needed = artwork;
-    ls_state.picture_size = 0;
-    memset(ai, 0, sizeof(*ai));
-    memset(t, 0, sizeof(*t));
-    at_pool_reset();
     if (has_ext(path, ".flac")) {
         if (!probe_audio(path, &ai->sr, &ai->ns)) {
             return -1;
@@ -242,4 +237,38 @@ int read_audio(const char *path, struct audio_info *ai, struct tags *t, int artw
     }
 
     return -1;
+}
+
+int read_audio(const char *path, struct audio_info *ai, struct tags *t, int artwork)
+{
+    ls_state.picture_needed = artwork;
+    ls_state.picture_size = 0;
+    memset(ai, 0, sizeof(*ai));
+    memset(t, 0, sizeof(*t));
+    at_pool_reset();
+    if (read_media(path, ai, t) < 0) {
+        return -1;
+    }
+    if (!ai->v4_ns) {
+        ai->v4_ns = ai->ns;
+    }
+    return 0;
+}
+
+/* Whether a stored count is this file's, also when marker version 4 wrote it. */
+int same_samples(const struct audio_info *ai, uint64_t stored)
+{
+    return stored == ai->ns || stored == ai->v4_ns;
+}
+
+/* The same for a track header. Files without a count compare their duration
+ * and sample rate, because the duration only follows from size and bit rate. */
+int same_length(const struct audio_info *ai, const uint8_t *header)
+{
+    uint64_t stored = read_le64(header + 0xbc);
+
+    if (!stored) {
+        return !ai->ns && read_le32(header + 40) == ai->ms && read_le32(header + 60) == ai->sr << 16;
+    }
+    return same_samples(ai, stored);
 }

@@ -24,8 +24,8 @@ int queue_changed(void);
 /* Title of the item at `row`, or its artist, into `out`. Empty for a missing row. */
 void queue_text(uint32_t row, int artist, char *out, uint32_t capacity);
 
-/* Plays the item at `row`. The current item and those before the row leave the
- * queue. Earlier items stay, so Previous still reaches them. */
+/* Plays the item at `row`. The items before it stay in the list, so Previous goes
+ * back through them. */
 void queue_play(uint32_t row);
 
 /* Notes the item a context menu opens on; 0 for a missing row. Playback can go on

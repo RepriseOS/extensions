@@ -44,10 +44,12 @@ extern const struct fix sort_compare;
 extern const struct fix voice_mix;
 extern const struct fix music_fade;
 extern const struct fix scrub_knob;
+extern const struct fix title_clock;
 extern const struct fix copy_rows;
 extern const struct fix event_tables;
 extern const struct fix cover_paths;
 extern const struct fix menu_cover;
+extern const struct fix about_pages;
 
 /* Notes the UI task. Call it there before text_width binds. */
 void text_width_start(void);
