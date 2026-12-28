@@ -20,7 +20,7 @@ import uharfbuzz as hb
 from fontTools.ttLib import TTFont
 from PIL import Image, ImageDraw, ImageFont
 
-SIZE = 15
+SIZE = 19
 BUCKET = 384
 ROOT = Path(__file__).resolve().parents[1]
 

@@ -23,7 +23,7 @@ copyright = ["2022 The Noto Project Authors (https://github.com/notofonts/hebrew
 name = "Noto 3D"
 by = "Google Inc."
 source = "github.com/googlefonts/noto-emoji, commit 3f09871, 3D/fonts/Noto-3D-watch.ttf"
-used_for = "the 3D emoji in glyphs/emoji-colour.bin, converted to 15-pixel tiles"
+used_for = "the 3D emoji in glyphs/emoji-colour.bin, converted to 19-pixel tiles"
 license = "OFL-1.1"
 copyright = ["2022 Google Inc."]
 
@@ -31,7 +31,7 @@ copyright = ["2022 Google Inc."]
 name = "Noto Color Emoji"
 by = "Google Inc."
 source = "github.com/googlefonts/noto-emoji, commit 3f09871, 2D/fonts/NotoColorEmoji.ttf"
-used_for = "the 2D emoji in glyphs/emoji-flat.bin, converted to 15-pixel tiles"
+used_for = "the 2D emoji in glyphs/emoji-flat.bin, converted to 19-pixel tiles"
 license = "OFL-1.1"
 copyright = ["2022 Google Inc."]
 
@@ -39,7 +39,7 @@ copyright = ["2022 Google Inc."]
 name = "Noto Emoji"
 by = "Google LLC"
 source = "github.com/google/fonts, commit 99c71a0, ofl/notoemoji/NotoEmoji[wght].ttf"
-used_for = "the monochrome emoji in glyphs/emoji-mono.bin, converted to 15-pixel masks"
+used_for = "the monochrome emoji in glyphs/emoji-mono.bin, converted to 19-pixel masks"
 license = "OFL-1.1"
 copyright = ["2013 Google LLC"]
 
