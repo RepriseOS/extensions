@@ -190,17 +190,18 @@ static int input(const struct rv_context *ctx, const struct rv_input *input)
     return 1;
 }
 
-static void opened(const struct rv_context *ctx)
+static int prepare(const struct rv_context *ctx)
 {
     (void)ctx;
     memset(&editor, 0, sizeof editor);
     editor.input.depths = DEPTHS;
     compute_curves();
+    return RV_OK;
 }
 
 static const struct rv_screen screens[] = {
     RV_SCREEN_CANVAS("editor", RV_TEXT(surround), draw, input,
-                     .transition = RV_TRANSITION_FROM_PANE, .opened = opened),
+                     .transition = RV_TRANSITION_FROM_PANE, .prepare = prepare),
 };
 
 RV_DESCRIPTOR(module, RV_SCREENS(screens));

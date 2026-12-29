@@ -966,7 +966,7 @@ static int input(const struct rv_context *ctx, const struct rv_input *in)
     return in->kind == RV_INPUT_KIND_HOLD;
 }
 
-static void opened(const struct rv_context *ctx)
+static int prepare(const struct rv_context *ctx)
 {
     memset(&grid, 0, sizeof grid);
     grid.link = ctx->arg;
@@ -974,6 +974,7 @@ static void opened(const struct rv_context *ctx)
     grid.caption_width = -1;
     grid.rise = RISE_STEPS; /* below the screen until the grid settles */
     update_caption();
+    return RV_OK;
 }
 
 static void rise_tick(void *arg)
@@ -1067,7 +1068,7 @@ static void tick(const struct rv_context *ctx, uint32_t elapsed_ms)
 
 static const struct rv_screen screens[] = {
     RV_SCREEN_CANVAS("grid", RV_TEXT(cover_grid), draw, input,
-                     .transition = RV_TRANSITION_REVEAL, .opened = opened,
+                     .transition = RV_TRANSITION_REVEAL, .prepare = prepare,
                      .settled = settled, .closed = closed, .released = released,
                      .canvas.covered = covered, .canvas.uncovered = uncovered,
                      .canvas.tick = tick, .canvas.tick_ms = 1000),
