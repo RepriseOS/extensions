@@ -44,6 +44,7 @@ static const struct fix *const fixes[] = {
     &cover_paths,
     &menu_cover,
     &about_pages,
+    &memo_delete,
     NULL,
 };
 
@@ -86,6 +87,7 @@ RV_DESCRIPTOR(extension, .service = &cover_ground);
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     text_width_start();
+    memo_delete_start(handle);
     for (const struct fix *const *fix = fixes; *fix; fix++)
         bind(handle, *fix);
     cover_flow_memory_start(handle, COVER_TILES_MEMORY, cover_tiles_set_memory);

@@ -37,6 +37,7 @@ Fixes bugs and slowdowns that Apple's firmware has on its own. Each fix is a fil
 | 24 Hour Clock | With Date & Time > 24 Hour Clock on, the clocks show 24-hour time after a restart. The stock firmware can go back to 12-hour time while the setting still says On. |
 | About pages | In Settings > About, Previous slides back to the page before. The stock slide goes forward for every button. |
 | Docks and cars | A dock or a car can connect right after a computer is unplugged. It gets its answers once the library is loaded. Buttons pressed on a dock before that do nothing. The stock firmware crashes with a dock and stays on OK to Disconnect with a car that uses iAP1. |
+| Deleted memos | A deleted recording stays deleted. In the stock firmware a recording of more than a few seconds can come back after the next sync or restart. |
 
 | | |
 |---|---|
