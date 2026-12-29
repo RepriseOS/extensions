@@ -970,7 +970,7 @@ static const struct rv_screen screens[] = {
     RV_SCREEN_DYNAMIC_LIST(
         "extensions", RV_TEXT(extensions), list_count, list_row,
         .dynamic.select = list_select, .dynamic.detail = RV_DETAIL_BELOW_SUBMENU,
-        .dynamic.empty = RV_TEXT(update_repriseos), .caption_text = meter_text,
+        .caption_text = meter_text,
         .bitmap = RV_BITMAP("extensions")),
     RV_SCREEN_CANVAS("extension", 0, page_draw, page_input, .title_text = title_text,
                      .closed = page_closed),
