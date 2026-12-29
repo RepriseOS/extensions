@@ -4,6 +4,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #include "native.h"
 #include "rv_api.h"
 #include "columns.c"
@@ -14,6 +15,22 @@
 #define osos_native_string_assign_utf16(s, t, n) ((s)->data = (n) ? (char *)(t) : NULL)
 #define osos_native_string_data(s) ((s)->data)
 #define osos_native_string_destroy(s) ((void)(s))
+
+static void mock_date(uint32_t seconds, struct DateTime *out)
+{
+    time_t when = seconds;
+    struct tm *fields = gmtime(&when);
+    uint8_t *date = (uint8_t *)out;
+    date[DateTime_second] = (uint8_t)fields->tm_sec;
+    date[DateTime_minute] = (uint8_t)fields->tm_min;
+    date[DateTime_hour] = (uint8_t)fields->tm_hour;
+    date[DateTime_day] = (uint8_t)fields->tm_mday;
+    date[DateTime_month] = (uint8_t)(fields->tm_mon + 1);
+    date[DateTime_year] = (uint8_t)(fields->tm_year + 1900);
+    date[DateTime_year + 1] = (uint8_t)((fields->tm_year + 1900) >> 8);
+}
+
+#define DateTime_FromUnixSeconds mock_date
 
 enum { FILE_COUNT = 8 };
 

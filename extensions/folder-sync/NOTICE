@@ -8,12 +8,12 @@ Contributors:
 lgreitis (Maintainer)
 paviro (Maintainer)
 
-Reading the encoder padding of MP3 and AAC files is based on RenewOS by Gabe Chantayan (github.com/gabrielchantayan/RenewOS, payload/rvx/shared_gapless.h at 7612d69).
+Reading the encoder padding of MP3 and AAC files is based on RenewOS by Gabe Chantayan (github.com/gabrielchantayan/RenewOS, payload/rvx/shared_gapless.h at 7612d69). The importer of ipod-things Folder Sync is based on IpodOS-Research by BlackAndBlue95 (github.com/BlackAndBlue95/IpodOS-Research, libsync at 54f3fa9).
 
 TJpgDec R0.03 by ChaN. Source: elm-chan.org/fsw/tjpgd/. Used for decoding JPEG artwork. TJpgDec.
 
 ipod-things Folder Sync by aurelian-th. Source: github.com/aurelian-th/ipod-things, source/firmware/extensions/foldersync at d6ef4e4. Used for the folder import, the tag readers, the iTunesDB writer and the file system bridge. GPL-3.0-only.
 
-Unicode Character Database by Unicode, Inc. Source: unicode.org/ucd, through Python's unicodedata. Used for the composition table in tables.h. Unicode-3.0.
+libgpod by Christophe Fergeau, based on code by wtbw. Source: github.com/fadingred/libgpod, src/itdb_hash58.c at d9cfac8. Used for signing the iTunesDB. BSD-3-Clause.
 
 The licence texts are in the LICENSE file.

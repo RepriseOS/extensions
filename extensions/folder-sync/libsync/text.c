@@ -3,7 +3,6 @@
 
 #include "internal.h"
 
-#include "../tables.h"
 /* FAT short entries have no code page field. Use the DOS default only
  * for 8.3 names that are not already valid native UTF-8. */
 static const uint16_t dos437[] = {
@@ -211,29 +210,6 @@ int is_alnum(uint32_t c)
            (c >= 0x3400 && c <= 0x4dbf) || (c >= 0x4e00 && c <= 0x9fff) || (c >= 0xac00 && c <= 0xd7a3) ||
            (c >= 0xf900 && c <= 0xfaff) || (c >= 0xff10 && c <= 0xff19) || (c >= 0xff21 && c <= 0xff3a) ||
            (c >= 0xff41 && c <= 0xff5a) || (c >= 0xff66 && c <= 0xff9d);
-}
-
-/* Composes base + combining mark (NFC), so a name stored decomposed matches its precomposed form. */
-uint32_t nfc_pair(uint32_t b, uint32_t m)
-{
-    int lo = 0, hi = (int)(sizeof(nfc_tab) / sizeof(nfc_tab[0])) - 1;
-    uint32_t key = b << 16 | m;
-
-    while (lo <= hi) {
-        int mid = (lo + hi) / 2;
-        uint32_t k = (uint32_t)nfc_tab[mid][0] << 16 | nfc_tab[mid][1];
-
-        if (k == key) {
-            return nfc_tab[mid][2];
-        }
-        if (k < key) {
-            lo = mid + 1;
-        } else {
-            hi = mid - 1;
-        }
-    }
-
-    return 0;
 }
 
 int key_is(const uint8_t *k, int kn, const char *name)

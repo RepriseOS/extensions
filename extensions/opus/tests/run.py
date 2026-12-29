@@ -74,6 +74,7 @@ with tempfile.TemporaryDirectory() as name:
         "tests/q12.c",
         "oggopus.c",
         "../shared/ogg/ogg.c",
+        "tests/crc.c",
         *dict.fromkeys(sources),
         "-lm",
         "-o",

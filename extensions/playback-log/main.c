@@ -180,29 +180,26 @@ static void field_track_text(const struct rv_track_ended *track,
     field_text(clean);
 }
 
-/* "YYYY-MM-DD HH:MM:SS" from seconds since 1970 (Howard Hinnant's civil date). */
+/* "YYYY-MM-DD HH:MM:SS" from seconds since 1970. */
 static void datetime(uint32_t seconds, char date_separator, char middle)
 {
-    uint32_t days = seconds / 86400, rest = seconds % 86400;
-    uint32_t z = days + 719468, era = z / 146097, doe = z - era * 146097;
-    uint32_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    uint32_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
-    uint32_t day = doy - (153 * mp + 2) / 5 + 1, month = mp < 10 ? mp + 3 : mp - 9;
-    decimal(yoe + era * 400 + (month <= 2), 4);
+    _Alignas(4) uint8_t date[DateTime_bytes];
+    DateTime_FromUnixSeconds(seconds, (struct DateTime *)date);
+    decimal(date[DateTime_year] | (uint32_t)date[DateTime_year + 1] << 8, 4);
     if (date_separator)
         raw(date_separator);
-    decimal(month, 2);
+    decimal(date[DateTime_month], 2);
     if (date_separator)
         raw(date_separator);
-    decimal(day, 2);
+    decimal(date[DateTime_day], 2);
     raw(middle);
-    decimal(rest / 3600, 2);
+    decimal(date[DateTime_hour], 2);
     if (date_separator)
         raw(':');
-    decimal(rest / 60 % 60, 2);
+    decimal(date[DateTime_minute], 2);
     if (date_separator)
         raw(':');
-    decimal(rest % 60, 2);
+    decimal(date[DateTime_second], 2);
 }
 
 static void utc_offset(uint32_t local, uint32_t utc)
