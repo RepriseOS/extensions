@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "revision": 25,
-  "generated_at": "2026-12-29T08:12:56+00:00",
+  "revision": 26,
+  "generated_at": "2026-12-29T08:13:29+00:00",
   "extensions": [
     {
       "id": "album-artists",
@@ -2100,14 +2100,77 @@
       "tag_prefix": "codec/v",
       "details": "The library the FLAC, Hi-Res WAV/AIFF, Opus, Vorbis and WavPack extensions need. It plays their files through Apple's player, so seeking, the volume, the EQ and the audio extensions work as for any other track. It loads while one of those extensions is on.",
       "icon": {
-        "url": "assets/codec/bbbf1385df0598fac3c6fac785481e69e7a6fec0c9287a5714cf6fce642ef6b3/codec.png",
-        "sha256": "bbbf1385df0598fac3c6fac785481e69e7a6fec0c9287a5714cf6fce642ef6b3",
-        "size": 1963,
+        "url": "assets/codec/c582abfe437ad4eb8b4b4cf0c2d08de89ab331cb9a1e934b6e1401a60dbb931b/codec.png",
+        "sha256": "c582abfe437ad4eb8b4b4cf0c2d08de89ab331cb9a1e934b6e1401a60dbb931b",
+        "size": 1473,
         "width": 78,
         "height": 121
       },
       "screenshots": [],
       "releases": [
+        {
+          "version": "0.2.8",
+          "api": "2.38",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.70",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 22600
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "060ef388",
+                "11a89d4c",
+                "1ee6e913",
+                "4c4f8a81",
+                "72a4e2ab",
+                "72f339f8",
+                "c4a58768",
+                "c7748e4b",
+                "d381b9c8",
+                "f6572723",
+                "fde7ac98"
+              ]
+            },
+            "exports": [
+              "0da98d9d",
+              "3c4c6a55",
+              "4e6cbea5",
+              "6b3beaa0",
+              "7ccad8b4",
+              "967dbc36",
+              "b15e1cf6",
+              "f664bc9c"
+            ]
+          },
+          "package": {
+            "url": "assets/codec/3883430cef825e8100a2a1b415a6a6f6b80c5836a18082994d1d67e1ef056d3d/codec.rvx",
+            "sha256": "3883430cef825e8100a2a1b415a6a6f6b80c5836a18082994d1d67e1ef056d3d",
+            "size": 43796
+          },
+          "release": {
+            "tag": "codec/v0.2.8",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/codec%2Fv0.2.8",
+            "commit": "89cc1928c4e02efc614f782ae7ecb00b0493ffc6",
+            "published_at": "2026-12-29T08:13:10Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "library",
+          "prerelease": true,
+          "changelog": "",
+          "channel": "beta",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
         {
           "version": "0.2.0",
           "api": "2.18",
