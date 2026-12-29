@@ -1,0 +1,15 @@
+details = "Songs, playlists, On-The-Go and Genius lists show the album cover beside every song, in the style of Apple's Albums list. Four songs fit on the screen. A song without a cover shows Apple's picture for an album without one. The songs of a single album keep Apple's list. The covers follow Dark Mode and themes from Appearance. Nothing is added to the menus."
+
+icon = "assets/settings-song-covers.png"
+
+[[screenshots]]
+file = "screenshots/songs.png"
+alt = "The Songs list with four songs. Each has its album cover on the left and its artist below the title."
+
+[[screenshots]]
+file = "screenshots/playlist-dark.png"
+alt = "A playlist in Dark Mode with a cover beside each song. One song has no cover and shows two gray squares with a note."
+
+[[screenshots]]
+file = "screenshots/genius.png"
+alt = "A Genius list. The rows Refresh and Save Playlist have their icons on the left, and the songs below have covers."
