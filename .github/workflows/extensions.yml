@@ -15,9 +15,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     runs-on: ubuntu-24.04
+    env:
+      CROSS_COMPILE: ${{ github.workspace }}/toolchains/rockbox-arm/bin/arm-elf-eabi-
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,17 +75,43 @@ jobs:
             --prefix="$GITHUB_WORKSPACE/toolchains/rockbox-arm" \
             --builddir="$RUNNER_TEMP/rockbox-build" \
             --dlwhere="$RUNNER_TEMP/rockbox-download" --makeflags=-j8
-      - name: Build and check packages and catalog
-        env:
-          CROSS_COMPILE: ${{ github.workspace }}/toolchains/rockbox-arm/bin/arm-elf-eabi-
+      - name: Install ccache
+        run: command -v ccache || (sudo apt-get update && sudo apt-get install -y ccache)
+      - name: Restore compiler cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/ccache
+          key: ccache-v1-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: ccache-v1-${{ runner.arch }}-
+      - name: Enable compiler cache
+        run: |
+          ccache --max-size=200M
+          ccache --set-config=compiler_check=content
+          ccache --zero-stats
+          # Keep the cached toolchain intact and preserve the prefix for binutils.
+          bin="$RUNNER_TEMP/cached-arm"
+          mkdir -p "$bin"
+          ln -s "${CROSS_COMPILE}"* "$bin/"
+          printf '#!/bin/bash\nexec ccache "%s" "$@"\n' "${CROSS_COMPILE}gcc" > "$bin/wrapper"
+          chmod +x "$bin/wrapper"
+          mv -f "$bin/wrapper" "$bin/arm-elf-eabi-gcc"
+          echo "CROSS_COMPILE=$bin/arm-elf-eabi-" >> "$GITHUB_ENV"
+          echo /usr/lib/ccache >> "$GITHUB_PATH"
+      - name: Lint and build extension packages
         run: |
           pipx run ruff==0.12.12 check .
           pipx run ruff==0.12.12 format --check themes tools tests
           make -j8
-          make check
-          python3 tools/catalog.py preview
+      - name: Test extension packages
+        run: make -j4 --output-sync=target check
+      - name: Preview catalog
+        run: python3 tools/catalog.py preview
+      - name: Run catalog and theme tests
+        run: |
           python3 -m unittest discover -s tests
           python3 -m unittest discover -s themes/tests
+      - name: Compiler cache statistics
+        run: ccache --show-stats
       - name: Select tagged package
         if: github.ref_type == 'tag' || inputs.beta_tag != ''
         env:
