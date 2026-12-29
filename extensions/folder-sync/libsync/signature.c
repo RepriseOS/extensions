@@ -4,8 +4,6 @@
 #include "internal.h"
 #include "osos-2.0.5.h"
 
-#include "../tables.h"
-
 void sha1_init(struct sha1 *s)
 {
     Sha1_Init(s);
@@ -52,14 +50,14 @@ void h58_init(struct h58_ctx *c, const uint8_t fwid[8])
     for (i = 0; i < 4; ++i) {
         uint32_t a = fwid[2 * i], b = fwid[2 * i + 1];
         uint32_t l = (a && b) ? a * b / gcd(a, b) : 1, hi = (l >> 8) & 0xff, lo = l & 0xff;
-        y[4 * i] = h58_t1[hi];
-        y[4 * i + 1] = h58_t2[hi];
-        y[4 * i + 2] = h58_t1[lo];
-        y[4 * i + 3] = h58_t2[lo];
+        y[4 * i] = ITunesDB_HashKeyTables[hi];
+        y[4 * i + 1] = ITunesDB_HashKeyTables[256 + hi];
+        y[4 * i + 2] = ITunesDB_HashKeyTables[lo];
+        y[4 * i + 3] = ITunesDB_HashKeyTables[256 + lo];
     }
 
     sha1_init(&s);
-    sha1_upd(&s, h58_fixed, sizeof(h58_fixed));
+    sha1_upd(&s, ITunesDB_HashKeyPrefix, sizeof(ITunesDB_HashKeyPrefix));
     sha1_upd(&s, y, 16);
     memset(c->k, 0, sizeof(c->k));
     sha1_fin(&s, c->k);

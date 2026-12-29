@@ -10,11 +10,10 @@ decoder_ARM_SOURCES := \
     libtremor/registry.c libtremor/res012.c libtremor/sharedbook.c libtremor/synthesis.c \
     libtremor/window.c \
     lib/mdct.c lib/fft-ffmpeg.c lib/mdct_lookup.c
-# RV_LIBC_ARM: Tremor clears and copies its PCM buffers through memset and memcpy on every packet.
 # CODEC_SIZE=0x80000: each codebook's first lookup table has 2^(ilog(used entries)+1) entries,
 # clamped to 32..256 (sharedbook.c). At q10 decoding takes about 2.6 M fewer instructions per audio
 # second. The tables take about 27 KB more heap.
-EXTRA_CFLAGS := -I../shared -DRV_LIBC_ARM -DCODEC_SIZE=0x80000 -I../shared/ogg -Iinclude -Ilibtremor -Ilib -DROCKBOX -ffunction-sections -fdata-sections
+EXTRA_CFLAGS := -I../shared -DCODEC_SIZE=0x80000 -I../shared/ogg -Iinclude -Ilibtremor -Ilib -DROCKBOX -ffunction-sections -fdata-sections
 include $(or $(SDK),$(error set SDK to an unpacked RVX SDK))/rv.mk
 # Tremor and the MDCT as Rockbox ships them, warnings included.
 $(OUT)/decoder-arm/%.o: ARM_CFLAGS += -w -std=gnu11

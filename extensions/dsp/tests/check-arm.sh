@@ -21,7 +21,34 @@ compile -Ddsp_limiter_run=reference_limiter_run \
 compile -DDSP_ARM_CASCADE "$dsp/cascade.c" -o "$work/cascade.o"
 compile -DDSP_ARM_CASCADE "$dsp/limiter.c" -o "$work/limiter.o"
 compile "$dsp/cascade_arm.S" -o "$work/channel.o"
-compile "$sdk/rv_libc.c" -o "$work/libc.o"
+# The SDK's memory functions call Apple's firmware. This test boots alone.
+cat > "$work/memory.c" <<'C'
+#include <stddef.h>
+
+void *memcpy(void *out, const void *in, size_t bytes)
+{
+    for (size_t i = 0; i < bytes; i++)
+        ((unsigned char *)out)[i] = ((const unsigned char *)in)[i];
+    return out;
+}
+
+void *memset(void *out, int value, size_t bytes)
+{
+    for (size_t i = 0; i < bytes; i++)
+        ((unsigned char *)out)[i] = (unsigned char)value;
+    return out;
+}
+
+int memcmp(const void *left, const void *right, size_t bytes)
+{
+    const unsigned char *a = left, *b = right;
+    for (size_t i = 0; i < bytes; i++)
+        if (a[i] != b[i])
+            return a[i] - b[i];
+    return 0;
+}
+C
+compile -fno-tree-loop-distribute-patterns "$work/memory.c" -o "$work/memory.o"
 compile "$dsp/tests/arm_cascade.c" -o "$work/test.o"
 
 # RepriseVM SDRAM. Return main's status via semihosting SYS_EXIT_EXTENDED.

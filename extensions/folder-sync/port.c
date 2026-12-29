@@ -187,23 +187,19 @@ int sync_mount(void)
     return supported != 0;
 }
 
+/* A month outside the calendar counts as the nearest one, day 0 as the first. */
 uint32_t fs_dos_mktime(uint16_t date, uint16_t time)
 {
-    static const uint16_t cum[12] = {
-        0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334
-    };
-    uint32_t y = 1980u + (date >> 9);
-    uint32_t m = (date >> 5) & 15u;
-    uint32_t d = date & 31u;
-    uint32_t days;
-    if (m < 1u) m = 1u;
-    if (m > 12u) m = 12u;
-    days = (y - 1970u) * 365u + (y - 1969u) / 4u - (y - 1901u) / 100u +
-           (y - 1601u) / 400u + cum[m - 1u] + (d ? d - 1u : 0u);
-    if (m > 2u && ((y % 4u == 0u && y % 100u != 0u) || y % 400u == 0u))
-        days++;
-    return days * 86400u + (time >> 11) * 3600u + ((time >> 5) & 63u) * 60u +
-           (time & 31u) * 2u;
+    _Alignas(4) uint8_t fields[DateTime_bytes];
+    uint32_t month = (date >> 5) & 15u;
+    if (month < 1u)
+        date |= 1u << 5;
+    else if (month > 12u)
+        date = (uint16_t)((date & ~(15u << 5)) | 12u << 5);
+    if (!(date & 31u))
+        date |= 1u;
+    DateTime_FromFat(date, time, fields);
+    return (uint32_t)DateTime_ToUnixSeconds(fields, 0);
 }
 
 struct fat_search {

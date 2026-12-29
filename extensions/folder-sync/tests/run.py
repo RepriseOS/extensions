@@ -45,6 +45,18 @@ def library(podcast_group=False):
     return record(b"mhbd", 244, len(data) + 244, 0, 0x19, 4) + data
 
 
+def composed_pairs():
+    """The canonical pairs with a mark from U+0300 to U+036F, as C initialisers."""
+    lines = []
+    for code in range(0x80, 0xD800):
+        parts = unicodedata.normalize("NFD", chr(code))
+        base = unicodedata.normalize("NFC", parts[:-1])
+        if len(base) == 1 and 0x300 <= ord(parts[-1]) <= 0x36F:
+            if unicodedata.normalize("NFC", parts) == chr(code):
+                lines.append(f"{{{ord(base)}, {ord(parts[-1])}, {code}}},\n")
+    return "".join(lines)
+
+
 def wav(path, bits=16, channels=2, rate=44100):
     with wave.open(str(path), "wb") as file:
         file.setnchannels(channels)
@@ -226,7 +238,9 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
         "-ffunction-sections",
         "-Wl,-dead_strip" if sys.platform == "darwin" else "-Wl,--gc-sections",
         f"-I{sdk}",
+        f"-I{root}",
     ]
+    (root / "composed.inc").write_text(composed_pairs())
     volume = root / "volume"
     subprocess.run([*compiler, extension / "tests/volume.c", "-o", volume], check=True)
     subprocess.run([volume], check=True)

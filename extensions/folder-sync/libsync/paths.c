@@ -2,6 +2,7 @@
 /* Adapted from aurelian-th/ipod-things Folder Sync for RepriseOS, 2026-12-14. */
 
 #include "internal.h"
+#include "osos-2.0.5.h"
 
 /* Compose combining marks so decomposed filenames match the database. */
 int loc_key(const uint8_t *u16, uint32_t bytes, uint16_t *out)
@@ -13,7 +14,7 @@ int loc_key(const uint8_t *u16, uint32_t bytes, uint16_t *out)
         uint32_t composed = 0;
 
         if (units && ch >= 0x300 && ch <= 0x36f) {
-            composed = nfc_pair(out[units - 1], ch);
+            composed = Unicode_ComposePair(out[units - 1], ch);
         }
 
         if (composed) {
