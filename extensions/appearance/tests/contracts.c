@@ -5823,7 +5823,7 @@ static void covers_contracts(void)
     idle_check(NULL);
     assert(!reloads && idle_timer);
     on_main = 1;
-    reload_result = RV_CONFLICT;
+    reload_result = RV_NOT_READY;
     idle_check(NULL);
     assert(reloads == 1 && idle_timer);
     reload_result = RV_OK;
@@ -5835,7 +5835,7 @@ static void covers_contracts(void)
     menu_covers_set(COVERS_OFF);
     menu_covers_follow(FOLLOW_ROW);
     dropped = 1;
-    offer_result = RV_CONFLICT;
+    offer_result = RV_NOT_READY;
     menu_covers_set(COVERS_ON);
     menu_covers_follow(FOLLOW_ROW);
     assert(reload_offers == 3 && idle_timer);

@@ -243,7 +243,7 @@ static void pump(struct live *l)
         if (iap2_link_peek_tx(&l->link, &frame, &bytes) != IAP2_STATUS_OK || !frame || !bytes)
             return;
         int result = rv_accessory_send(self, accessory, frame, (uint32_t)bytes, ++token);
-        if (result == RV_CONFLICT)
+        if (result == RV_NOT_READY)
             return;
         if (result != RV_OK) {
             iap2_link_finish_tx(&l->link, false);
@@ -990,6 +990,12 @@ static void log_open(void)
     open_logged = open_result;
 }
 
+static int open_may_work(void)
+{
+    return open_result == RV_NO_MEMORY || open_result == RV_CONFLICT ||
+           open_result == RV_NOT_READY;
+}
+
 /* Runs while the session is closed, for a minute. Memory and a held site may come
  * free. Those opens run again. */
 static void retry_open(void *arg)
@@ -997,12 +1003,11 @@ static void retry_open(void *arg)
     (void)arg;
     static unsigned tries;
     log_open();
-    if (open_result == RV_NO_MEMORY || open_result == RV_CONFLICT) {
+    if (open_may_work()) {
         open_session();
         log_open();
     }
-    if ((open_result != RV_NO_MEMORY && open_result != RV_CONFLICT) ||
-        ++tries == OPEN_RETRIES)
+    if (!open_may_work() || ++tries == OPEN_RETRIES)
         rv_timer_stop(self, &open_timer);
 }
 
