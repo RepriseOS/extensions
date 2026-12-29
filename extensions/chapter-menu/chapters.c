@@ -77,32 +77,30 @@ static int start_of(const void *item, uint32_t index, uint32_t *ms)
 
 uint32_t chapters_current(const void *item)
 {
-    uint32_t current[MediaItem_bytes / 4];
+    struct rv_media_item current;
     int index = 0;
     void *player = rv_player_lock();
     if (!player)
         return 0;
-    rv_player_current(player, media(current));
-    if (chapters_count(current) && rv_media_item_same(current, item))
-        index = MediaItem_GetChapterIndexAt(media(current),
+    rv_player_current(player, &current);
+    if (chapters_count(&current) && rv_media_item_same(&current, item))
+        index = MediaItem_GetChapterIndexAt(media(&current),
                                             MediaPlayer_GetPosition(player));
     rv_player_unlock(player);
-    MediaItem_Destroy(media(current));
     return index > 0 ? (uint32_t)index : 0;
 }
 
 void chapters_seek(const void *item, uint32_t index)
 {
-    uint32_t current[MediaItem_bytes / 4];
+    struct rv_media_item current;
     uint32_t ms;
     void *player = rv_player_lock();
     if (!player)
         return;
-    rv_player_current(player, media(current));
-    if (rv_media_item_same(current, item) && start_of(current, index, &ms))
+    rv_player_current(player, &current);
+    if (rv_media_item_same(&current, item) && start_of(&current, index, &ms))
         MediaPlayer_Seek(player, ms);
     rv_player_unlock(player);
-    MediaItem_Destroy(media(current));
 }
 
 void chapters_play(void *list, int32_t row, const void *item, uint32_t index)
@@ -110,11 +108,10 @@ void chapters_play(void *list, int32_t row, const void *item, uint32_t index)
     void *model = LibraryModelRef_Get((uint8_t *)list + MediaListController_model);
     if (row < 0 || !model)
         return;
-    uint32_t selected[MediaItem_bytes / 4];
-    rv_media_model_item(model, row, media(selected));
+    struct rv_media_item selected;
+    rv_media_model_item(model, row, &selected);
     uint32_t ms;
-    int ok = rv_media_item_same(selected, item) && start_of(selected, index, &ms);
-    MediaItem_Destroy(media(selected));
+    int ok = rv_media_item_same(&selected, item) && start_of(&selected, index, &ms);
     if (!ok)
         return;
     /* As AudiobookChapters_SelectRow: Now Playing reads and removes the start

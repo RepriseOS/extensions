@@ -834,7 +834,7 @@ static int item_text(const struct MediaItem *item, uint32_t slot, char *to, size
     struct NativeString *ns = (struct NativeString *)string;
     if (capacity)
         to[0] = 0;
-    const char *text = rv_media_item_text(item, slot, ns);
+    const char *text = rv_media_item_native_text(item, slot, ns);
     if (text)
         rv_copy_utf8(to, capacity, text);
     NativeString_Destroy(ns);
@@ -853,8 +853,8 @@ static int collection_matches(void *record, uint8_t type, uint32_t hash)
                                     sizeof ui->lib_batch->composer};
     if (type < 1 || type > 5)
         return 0;
-    uint32_t raw[MediaItem_bytes / 4];
-    struct MediaItem *item = (struct MediaItem *)raw;
+    struct rv_media_item storage;
+    struct MediaItem *item = rv_media_item(&storage);
     char text[sizeof ui->lib_batch->artist];
     int match = 0;
     MediaItem_InitFromRecord(item, record, 0);
@@ -864,20 +864,18 @@ static int collection_matches(void *record, uint8_t type, uint32_t hash)
             has = item_text(item, MediaItem_display_artist_method, text, sizes[type]);
         match = has && fnv1a(text) == hash;
     }
-    MediaItem_Destroy(item);
     return match;
 }
 
 /* The record that plays has database id `id`. */
 static int playing_id(void *track_data, uint64_t id)
 {
-    uint32_t raw[MediaItem_bytes / 4];
-    struct MediaItem *item = (struct MediaItem *)raw;
-    void *record = rv_player_item(-1, item) == RV_OK
+    struct rv_media_item storage;
+    struct MediaItem *item = rv_media_item(&storage);
+    void *record = rv_player_item(-1, &storage) == RV_OK
                        ? RV_FIELD(item, MediaItem_record, void *)
                        : NULL;
     int same = valid_record(record, track_data) && record_id(record) == id;
-    MediaItem_Destroy(item);
     return same;
 }
 
@@ -1295,9 +1293,9 @@ static void poll_media(struct iap2_media_state *out, char *path, size_t path_cap
                        : state.repeat == RV_PLAYER_REPEAT_ALL ? IAP2_REPEAT_ALL
                                                               : IAP2_REPEAT_OFF;
 
-    uint32_t raw[MediaItem_bytes / 4];
-    struct MediaItem *item = (struct MediaItem *)raw;
-    if (rv_player_item(-1, item) == RV_OK) {
+    struct rv_media_item storage;
+    struct MediaItem *item = rv_media_item(&storage);
+    if (rv_player_item(-1, &storage) == RV_OK) {
         void *record = RV_FIELD(item, MediaItem_record, void *);
         uint32_t gen = RV_FIELD(item, MediaItem_generation, uint32_t);
         *record_out = record;
@@ -1333,7 +1331,6 @@ static void poll_media(struct iap2_media_state *out, char *path, size_t path_cap
             NativeString_Destroy(ns);
         }
     }
-    MediaItem_Destroy(item);
 
     /* A play command shows as playing until the player starts. */
     if (out->play_state != IAP2_PLAY_STOPPED) {
@@ -1446,8 +1443,8 @@ static int database_cover(uint64_t persistent_id, size_t *len)
 
 static void populate_item(struct iap2_library_item *to, void *record)
 {
-    uint32_t raw[MediaItem_bytes / 4];
-    struct MediaItem *item = (struct MediaItem *)raw;
+    struct rv_media_item storage;
+    struct MediaItem *item = rv_media_item(&storage);
     memset(to, 0, sizeof *to);
     MediaItem_InitFromRecord(item, record, 0);
     if (rv_media_item_valid(item)) {
@@ -1466,7 +1463,6 @@ static void populate_item(struct iap2_library_item *to, void *record)
         item_text(item, MediaItem_genre_method, to->genre, sizeof to->genre);
         item_text(item, MediaItem_composer_method, to->composer, sizeof to->composer);
     }
-    MediaItem_Destroy(item);
 }
 
 /* The playlists the car lists: Apple's games metadata, without On-The-Go. */

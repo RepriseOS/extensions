@@ -157,7 +157,7 @@ static const char *text(const void *item, enum field field)
     };
     release_text();
     const char *data =
-        rv_media_item_text(item, slots[field], (struct NativeString *)info.text);
+        rv_media_item_native_text(item, slots[field], (struct NativeString *)info.text);
     info.text_live = 1;
     if (data)
         return data;

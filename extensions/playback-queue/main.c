@@ -202,9 +202,9 @@ static enum browse browse_kind(const struct rv_context *ctx)
     void *record = queue_capture(ctx->row) ? queue_record() : NULL;
     if (!record)
         return BROWSE_NONE;
-    _Alignas(uint32_t) uint8_t storage[MediaItem_bytes];
+    struct rv_media_item storage;
     struct MediaItem *item =
-        MediaItem_InitFromRecord((struct MediaItem *)storage, record, 0);
+        MediaItem_InitFromRecord(rv_media_item(&storage), record, 0);
     enum browse kind = BROWSE_NONE;
     if (!MediaItem_HasRecordFlag8F01(item) && !MediaItem_HasKind200000(item) &&
         !MediaItem_HasKind8(item) && !MediaItem_HasKind8062(item)) {
@@ -214,7 +214,6 @@ static enum browse browse_kind(const struct rv_context *ctx)
                    ? BROWSE_COMPILATION
                    : BROWSE_ALBUM_ARTIST;
     }
-    MediaItem_Destroy(item);
     return kind;
 }
 
@@ -247,10 +246,10 @@ static void browse(const char *key, int artist)
     void *record = queue_record();
     if (!record)
         return;
-    _Alignas(uint32_t) uint8_t storage[MediaItem_bytes];
+    struct rv_media_item storage;
     _Alignas(uint32_t) uint8_t text[NativeString_bytes];
     struct MediaItem *item =
-        MediaItem_InitFromRecord((struct MediaItem *)storage, record, 0);
+        MediaItem_InitFromRecord(rv_media_item(&storage), record, 0);
     struct NativeString *name = (struct NativeString *)text;
     NativeString_InitEmpty(name);
     if (artist)
@@ -260,7 +259,6 @@ static void browse(const char *key, int artist)
     request(key, name);
     Navigator_PopToMainScreenOnly();
     NativeString_Destroy(name);
-    MediaItem_Destroy(item);
 }
 
 static void browse_album(const struct rv_context *ctx)

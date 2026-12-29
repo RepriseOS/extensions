@@ -172,7 +172,7 @@ static uint32_t text_bytes(const char *text)
 }
 
 static void field_track_text(const struct rv_track_ended *track,
-                             enum rv_track_text which)
+                             enum rv_media_text which)
 {
     const char *text = work->texts + track->text[which];
     char clean[RV_TRACK_TEXT_MAX];
@@ -374,9 +374,9 @@ static void scrobble(const struct rv_track_ended *track)
 {
     work->line.size = 0;
     separator = '\t';
-    field_track_text(track, RV_TRACK_TEXT_ARTIST);
-    field_track_text(track, RV_TRACK_TEXT_ALBUM);
-    field_track_text(track, RV_TRACK_TEXT_TITLE);
+    field_track_text(track, RV_MEDIA_TEXT_ARTIST);
+    field_track_text(track, RV_MEDIA_TEXT_ALBUM);
+    field_track_text(track, RV_MEDIA_TEXT_TITLE);
     field_number(track->track);
     field_number(track->length_ms / 1000);
     field_text(qualified(track->length_ms, track->listened_ms) ? "L" : "S");
@@ -428,7 +428,7 @@ static void detailed_column(unsigned column, const struct rv_track_ended *track)
                                                         : "none");
         break;
     case PLAYBACK_LOG_COLUMN_ARTIST:
-        field_track_text(track, RV_TRACK_TEXT_ARTIST);
+        field_track_text(track, RV_MEDIA_TEXT_ARTIST);
         break;
     case PLAYBACK_LOG_COLUMN_ALBUM_ARTIST:
         field_text(track->persistent_id[0] == album_artist.persistent_id[0] &&
@@ -437,10 +437,10 @@ static void detailed_column(unsigned column, const struct rv_track_ended *track)
                        : "");
         break;
     case PLAYBACK_LOG_COLUMN_ALBUM:
-        field_track_text(track, RV_TRACK_TEXT_ALBUM);
+        field_track_text(track, RV_MEDIA_TEXT_ALBUM);
         break;
     case PLAYBACK_LOG_COLUMN_TITLE:
-        field_track_text(track, RV_TRACK_TEXT_TITLE);
+        field_track_text(track, RV_MEDIA_TEXT_TITLE);
         break;
     case PLAYBACK_LOG_COLUMN_TRACK:
         field_number(track->track);
@@ -452,10 +452,10 @@ static void detailed_column(unsigned column, const struct rv_track_ended *track)
         field_number(track->year);
         break;
     case PLAYBACK_LOG_COLUMN_GENRE:
-        field_track_text(track, RV_TRACK_TEXT_GENRE);
+        field_track_text(track, RV_MEDIA_TEXT_GENRE);
         break;
     case PLAYBACK_LOG_COLUMN_COMPOSER:
-        field_track_text(track, RV_TRACK_TEXT_COMPOSER);
+        field_track_text(track, RV_MEDIA_TEXT_COMPOSER);
         break;
     case PLAYBACK_LOG_COLUMN_BITRATE:
         field_number(track->bitrate);

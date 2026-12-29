@@ -32,7 +32,7 @@ static void *icon_of(void *model, unsigned selected)
 }
 
 /* Player locked. */
-static int in_progress(struct MediaItem *item, void *player)
+static int in_progress(const struct rv_media_item *item, void *player)
 {
     if (!rv_media_item_valid(item) ||
         !rv_media_item_value(item, MediaItem_remembers_position_method))
@@ -96,13 +96,11 @@ static uint32_t property(uintptr_t model_address, uint32_t type, uint32_t proper
     void *source = LibraryModelRef_Get((uint8_t *)model + MediaListSelection_model);
     if (!player || !source)
         return handled;
-    uint32_t storage[MediaItem_bytes / 4];
-    struct MediaItem *item = (void *)storage;
+    struct rv_media_item item;
     Mutex_Lock((uint8_t *)player + MediaPlayer_mutex);
-    rv_media_model_item(source, (int32_t)row, item);
-    int partial = in_progress(item, player);
-    int video = partial && MediaItem_HasKind8062(item);
-    MediaItem_Destroy(item);
+    rv_media_model_item(source, (int32_t)row, &item);
+    int partial = in_progress(&item, player);
+    int video = partial && MediaItem_HasKind8062(rv_media_item(&item));
     Mutex_Unlock((uint8_t *)player + MediaPlayer_mutex);
     if (!partial)
         return handled;

@@ -72,18 +72,10 @@ void queue_text(uint32_t row, int artist, char *out, uint32_t capacity)
     out[0] = 0;
     if (!place_of(row, &state, &place))
         return;
-    _Alignas(uint32_t) uint8_t storage[MediaItem_bytes], text[NativeString_bytes];
-    struct MediaItem *item = (struct MediaItem *)storage;
-    if (rv_player_item((int32_t)place, item) == RV_OK) {
-        struct NativeString *string = (struct NativeString *)text;
-        rv_copy_utf8(out, capacity,
-                     rv_media_item_text(item,
-                                        artist ? MediaItem_artist_method
-                                               : MediaItem_title_method,
-                                        string));
-        NativeString_Destroy(string);
-    }
-    MediaItem_Destroy(item);
+    struct rv_media_item item;
+    if (rv_player_item((int32_t)place, &item) == RV_OK)
+        rv_media_item_text(&item, artist ? RV_MEDIA_TEXT_ARTIST : RV_MEDIA_TEXT_TITLE,
+                           out, capacity);
 }
 
 void queue_play(uint32_t row)
@@ -120,13 +112,10 @@ void *queue_record(void)
     uint32_t place, generation;
     if (!find(&state, &place, &generation))
         return NULL;
-    _Alignas(uint32_t) uint8_t storage[MediaItem_bytes];
-    struct MediaItem *item = (struct MediaItem *)storage;
-    void *record = NULL;
-    if (rv_player_item((int32_t)place, item) == RV_OK)
-        record = RV_FIELD(item, MediaItem_record, void *);
-    MediaItem_Destroy(item);
-    return record;
+    struct rv_media_item item;
+    return rv_player_item((int32_t)place, &item) == RV_OK
+               ? RV_FIELD(&item, MediaItem_record, void *)
+               : NULL;
 }
 
 void queue_move(enum queue_step step)

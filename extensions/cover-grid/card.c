@@ -200,20 +200,17 @@ static int title_width(const struct track *row)
  * that is NULL. */
 static void read_track(int index, char *time, uint32_t time_bytes)
 {
-    uint32_t item[MediaItem_bytes / 4], text[NativeString_bytes / 4];
-    struct NativeString *string = (struct NativeString *)text;
+    struct rv_media_item item;
     card.long_index = index;
     card.long_title[0] = 0;
-    rv_media_model_item(card.model, index, rv_media_item(item));
-    if (rv_media_item_valid(item)) {
-        const char *title = rv_media_item_text(item, MediaItem_title_method, string);
-        rv_copy_utf8(card.long_title, sizeof card.long_title, title);
-        NativeString_Destroy(string);
+    rv_media_model_item(card.model, index, &item);
+    if (rv_media_item_valid(&item)) {
+        rv_media_item_text(&item, RV_MEDIA_TEXT_TITLE, card.long_title,
+                           sizeof card.long_title);
         if (time)
             rv_format_duration(time, time_bytes,
-                               MediaItem_GetDurationMs(rv_media_item(item)) / 1000);
+                               MediaItem_GetDurationMs(rv_media_item(&item)) / 1000);
     }
-    MediaItem_Destroy(rv_media_item(item));
 }
 
 static struct track *track(int index)

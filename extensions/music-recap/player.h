@@ -5,27 +5,22 @@
 
 static int matches(const void *record, uint64_t id)
 {
-    return record && !memcmp((const uint8_t *)record + MediaRecord_dbid, &id, sizeof id);
+    return record &&
+           !memcmp((const uint8_t *)record + MediaRecord_dbid, &id, sizeof id);
 }
 
 static int current_song(uint64_t id, char *out, unsigned size)
 {
-    uint32_t storage[MediaItem_bytes / 4];
-    struct MediaItem *item = rv_media_item(storage);
-    int ok = rv_player_item(-1, item) == RV_OK &&
-             matches(RV_FIELD(item, MediaItem_record, void *), id);
+    struct rv_media_item item;
+    int ok = rv_player_item(-1, &item) == RV_OK &&
+             matches(RV_FIELD(&item, MediaItem_record, void *), id);
     if (ok && out) {
-        uint32_t artist[NativeString_bytes / 4], title[NativeString_bytes / 4];
-        const char *who =
-            rv_media_item_text(item, MediaItem_artist_method, (struct NativeString *)artist);
-        const char *what =
-            rv_media_item_text(item, MediaItem_title_method, (struct NativeString *)title);
-        rv_format(out, size, "Now playing: %s%s%s", who && *who ? who : "",
-                  who && *who ? " - " : "", what && *what ? what : "Untitled song");
-        NativeString_Destroy((struct NativeString *)title);
-        NativeString_Destroy((struct NativeString *)artist);
+        char artist[256], title[256];
+        rv_media_item_text(&item, RV_MEDIA_TEXT_ARTIST, artist, sizeof artist);
+        rv_media_item_text(&item, RV_MEDIA_TEXT_TITLE, title, sizeof title);
+        rv_format(out, size, "Now playing: %s%s%s", artist, *artist ? " - " : "",
+                  *title ? title : "Untitled song");
     }
-    MediaItem_Destroy(item);
     return ok;
 }
 

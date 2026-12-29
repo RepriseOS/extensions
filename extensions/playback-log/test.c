@@ -1201,7 +1201,7 @@ static const char *title_row(const char *title)
     int which = file_index(report_name());
     uint32_t before = which < 0 ? 0 : sizes[which];
     struct ended track = played();
-    track.text[RV_TRACK_TEXT_TITLE] = title;
+    track.text[RV_MEDIA_TEXT_TITLE] = title;
     end(track);
     job_run();
     which = file_index(report_name());
@@ -1249,8 +1249,8 @@ static void test_texts(void)
     apply("format=both\ncolumns=title,artist");
     put(KEY_FILE_TYPE, FILE_CSV);
     changed(KEY_FILE_TYPE);
-    track.text[RV_TRACK_TEXT_TITLE] = track.text[RV_TRACK_TEXT_ARTIST] =
-        track.text[RV_TRACK_TEXT_ALBUM] = "A, \"B\"\tC";
+    track.text[RV_MEDIA_TEXT_TITLE] = track.text[RV_MEDIA_TEXT_ARTIST] =
+        track.text[RV_MEDIA_TEXT_ALBUM] = "A, \"B\"\tC";
     end(track);
     job_run();
     assert(strstr(report_name(), ".csv"));
