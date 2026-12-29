@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "revision": 30,
-  "generated_at": "2026-12-29T08:19:41+00:00",
+  "revision": 31,
+  "generated_at": "2026-12-29T08:20:11+00:00",
   "extensions": [
     {
       "id": "album-artists",
@@ -6592,6 +6592,74 @@
       "screenshots": [],
       "releases": [
         {
+          "version": "0.1.6",
+          "api": "2.54",
+          "firmware_id": "660eb6ff",
+          "requires": [
+            "codec"
+          ],
+          "rvx": {
+            "sdk": "2.70",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 1836
+              },
+              {
+                "name": "decoder",
+                "preload": "optional",
+                "image_bytes": 9048
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "060ef388",
+                "11a89d4c",
+                "1ee6e913",
+                "426a7783",
+                "4c4f8a81",
+                "c4a58768",
+                "c7748e4b",
+                "e47db768",
+                "e98e2626",
+                "f6572723",
+                "fde7ac98"
+              ],
+              "dfcdf1b5": [
+                "4e6cbea5",
+                "7ccad8b4",
+                "967dbc36",
+                "b15e1cf6",
+                "f664bc9c"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/hires-wav/6e502ca8440e0718ced8f5c733e04a5410a1b1fadf8e5a0eb589a58b6eff0d0d/hires-wav.rvx",
+            "sha256": "6e502ca8440e0718ced8f5c733e04a5410a1b1fadf8e5a0eb589a58b6eff0d0d",
+            "size": 27168
+          },
+          "release": {
+            "tag": "hires-wav/v0.1.6",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/hires-wav%2Fv0.1.6",
+            "commit": "89cc1928c4e02efc614f782ae7ecb00b0493ffc6",
+            "published_at": "2026-12-29T08:19:50Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "codecs",
+          "prerelease": true,
+          "changelog": "",
+          "channel": "beta",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
+        {
           "version": "0.1.0",
           "api": "2.12",
           "firmware_id": "660eb6ff",
@@ -9452,6 +9520,52 @@
       ],
       "releases": [
         {
+          "version": "0.2.2",
+          "api": "2.12",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.70",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 1720
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "060ef388",
+                "c7748e4b",
+                "f6572723"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/progress-indicator/590df8061bde0645ab78ebf3abb10df31921f7102996f14b74f39d720b1c33d9/progress-indicator.rvx",
+            "sha256": "590df8061bde0645ab78ebf3abb10df31921f7102996f14b74f39d720b1c33d9",
+            "size": 17732
+          },
+          "release": {
+            "tag": "progress-indicator/v0.2.2",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/progress-indicator%2Fv0.2.2",
+            "commit": "89cc1928c4e02efc614f782ae7ecb00b0493ffc6",
+            "published_at": "2026-12-29T08:19:35Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "media",
+          "prerelease": true,
+          "changelog": "",
+          "channel": "beta",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
+        {
           "version": "0.2.0",
           "api": "2.12",
           "firmware_id": "660eb6ff",
@@ -9963,6 +10077,57 @@
       ],
       "releases": [
         {
+          "version": "0.2.3",
+          "api": "2.30",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.70",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 1580
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "11a89d4c",
+                "5d110650",
+                "77fc55fc",
+                "937fe7f0",
+                "c4a58768",
+                "cf7efdaf",
+                "d103e5f9",
+                "e7a0f391"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/sleep-timer/4987e131f9bc1f1abe2b5f8beae69caac7e63aafd9cc97192a063fd2ab960076/sleep-timer.rvx",
+            "sha256": "4987e131f9bc1f1abe2b5f8beae69caac7e63aafd9cc97192a063fd2ab960076",
+            "size": 18260
+          },
+          "release": {
+            "tag": "sleep-timer/v0.2.3",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/sleep-timer%2Fv0.2.3",
+            "commit": "89cc1928c4e02efc614f782ae7ecb00b0493ffc6",
+            "published_at": "2026-12-29T08:19:57Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "media",
+          "prerelease": true,
+          "changelog": "",
+          "channel": "beta",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
+        {
           "version": "0.2.0",
           "api": "2.12",
           "firmware_id": "660eb6ff",
@@ -10322,6 +10487,77 @@
       ],
       "releases": [
         {
+          "version": "0.2.6",
+          "api": "2.38",
+          "firmware_id": "660eb6ff",
+          "requires": [
+            "dsp"
+          ],
+          "rvx": {
+            "sdk": "2.70",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 2588
+              },
+              {
+                "name": "editor",
+                "preload": "optional",
+                "image_bytes": 9692
+              }
+            ],
+            "imports": {
+              "cf237450": [
+                "670d2291",
+                "75590839",
+                "78a626c0",
+                "a5734bf6",
+                "fd496374"
+              ],
+              "dd5e607e": [
+                "0032da13",
+                "012eabb5",
+                "0a7528df",
+                "2156d82c",
+                "3a61cfc7",
+                "5af36f4f",
+                "9246f0fc",
+                "b3eac393",
+                "bcd59e7e",
+                "c7748e4b",
+                "d103e5f9",
+                "ef0f43ed",
+                "fcaf67b4"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/surround/82fe02c4b8940374478c5a58783bb7a75b98d3ccf94c6a483873971ea9f9d6f1/surround.rvx",
+            "sha256": "82fe02c4b8940374478c5a58783bb7a75b98d3ccf94c6a483873971ea9f9d6f1",
+            "size": 30380
+          },
+          "release": {
+            "tag": "surround/v0.2.6",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/surround%2Fv0.2.6",
+            "commit": "89cc1928c4e02efc614f782ae7ecb00b0493ffc6",
+            "published_at": "2026-12-29T08:19:41Z"
+          },
+          "stability": "beta",
+          "note": "Based on Rockbox's Haas surround",
+          "license": "GPL-3.0-only",
+          "category": "effects",
+          "prerelease": true,
+          "changelog": "",
+          "channel": "beta",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
+        {
           "version": "0.2.0",
           "api": "2.12",
           "firmware_id": "660eb6ff",
@@ -10526,6 +10762,115 @@
           "prerelease": false,
           "changelog": "Built for RepriseOS 0.5.0 with RVX SDK 2.4.0. Replaces older incompatible builds.\n",
           "channel": "stable",
+          "unavailable_libraries": [],
+          "status": "available"
+        }
+      ]
+    },
+    {
+      "id": "usb-audio-in",
+      "name": "USB Audio In",
+      "description": "Use the iPod as a USB audio output for a computer. Choose Ask, Disk or USB Audio in Settings. The computer's audio plays without the iPod's EQ and sound effects.",
+      "author": "RepriseOS contributors",
+      "repository": "https://github.com/RepriseOS/extensions",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/usb-audio-in",
+      "tag_prefix": "usb-audio-in/v",
+      "details": "Choose how to connect to a computer in Settings > Computer. In USB Audio mode, select iPod as the computer's audio output and turn the click wheel to adjust the volume. Unplug to leave USB Audio.",
+      "icon": {
+        "url": "assets/usb-audio-in/2e1059f275024ff988b4273ca7c0cc8328ce06596dc0495e767d2f84e0b7f541/settings-computer.png",
+        "sha256": "2e1059f275024ff988b4273ca7c0cc8328ce06596dc0495e767d2f84e0b7f541",
+        "size": 1177,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [
+        {
+          "url": "assets/usb-audio-in/ad5012ea980dd3f74b95cd9d2fc03aa10574a5479dca78e16cae463d0ba707dc/settings.png",
+          "sha256": "ad5012ea980dd3f74b95cd9d2fc03aa10574a5479dca78e16cae463d0ba707dc",
+          "size": 30872,
+          "width": 320,
+          "height": 240,
+          "alt": "The Settings menu with the Computer row highlighted and set to Ask."
+        },
+        {
+          "url": "assets/usb-audio-in/604e1f0ff615e3aa76bb7b6fb713721bb991aac58efe925b31fb4aa4d5feb15c/ask.png",
+          "sha256": "604e1f0ff615e3aa76bb7b6fb713721bb991aac58efe925b31fb4aa4d5feb15c",
+          "size": 11771,
+          "width": 320,
+          "height": 240,
+          "alt": "The Computer Connected dialog with the buttons Disk and USB Audio."
+        },
+        {
+          "url": "assets/usb-audio-in/e717788f4ffe52ae22a0e24560531f2c4983014427e3d317501283d169e0c6ad/usb-audio.png",
+          "sha256": "e717788f4ffe52ae22a0e24560531f2c4983014427e3d317501283d169e0c6ad",
+          "size": 31229,
+          "width": 320,
+          "height": 240,
+          "alt": "The USB Audio screen: headphones on an orange disc, Computer Connected and 48 kHz."
+        }
+      ],
+      "releases": [
+        {
+          "version": "0.2.4",
+          "api": "2.40",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.70",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 3724
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "023ff6d1",
+                "04f16e0f",
+                "060ef388",
+                "06ac1165",
+                "11a89d4c",
+                "1ee6e913",
+                "310c7511",
+                "3a61cfc7",
+                "430ef0ad",
+                "56a35cb1",
+                "5d110650",
+                "9bc21470",
+                "ba0a3375",
+                "c4a58768",
+                "d103e5f9",
+                "e1e7007d",
+                "f0a76977",
+                "f31580fb",
+                "f6572723",
+                "f810e531"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/usb-audio-in/b455fe347fff1300c619d8e272ec9f1fa5ae550e055ad57e78b18b3c1c57e620/usb-audio-in.rvx",
+            "sha256": "b455fe347fff1300c619d8e272ec9f1fa5ae550e055ad57e78b18b3c1c57e620",
+            "size": 28012
+          },
+          "release": {
+            "tag": "usb-audio-in/v0.2.4",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/usb-audio-in%2Fv0.2.4",
+            "commit": "89cc1928c4e02efc614f782ae7ecb00b0493ffc6",
+            "published_at": "2026-12-29T08:19:52Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "system",
+          "prerelease": true,
+          "changelog": "",
+          "channel": "beta",
           "unavailable_libraries": [],
           "status": "available"
         }
@@ -10835,6 +11180,73 @@
       },
       "screenshots": [],
       "releases": [
+        {
+          "version": "0.1.8",
+          "api": "2.54",
+          "firmware_id": "660eb6ff",
+          "requires": [
+            "codec"
+          ],
+          "rvx": {
+            "sdk": "2.70",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 1064
+              },
+              {
+                "name": "decoder",
+                "preload": "optional",
+                "image_bytes": 20136
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "060ef388",
+                "11a89d4c",
+                "1ee6e913",
+                "426a7783",
+                "4c4f8a81",
+                "c4a58768",
+                "e47db768",
+                "e98e2626",
+                "f6572723",
+                "fde7ac98"
+              ],
+              "dfcdf1b5": [
+                "4e6cbea5",
+                "967dbc36",
+                "b15e1cf6",
+                "f664bc9c"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/wavpack/816b5e9e1770fc3d35a58c0b62172c4bc6feb2e6806cbdfe9b9d76dee88c076d/wavpack.rvx",
+            "sha256": "816b5e9e1770fc3d35a58c0b62172c4bc6feb2e6806cbdfe9b9d76dee88c076d",
+            "size": 38984
+          },
+          "release": {
+            "tag": "wavpack/v0.1.8",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/wavpack%2Fv0.1.8",
+            "commit": "89cc1928c4e02efc614f782ae7ecb00b0493ffc6",
+            "published_at": "2026-12-29T08:19:35Z"
+          },
+          "stability": "beta",
+          "note": "Ported from Rockbox",
+          "license": "GPL-3.0-only",
+          "category": "codecs",
+          "prerelease": true,
+          "changelog": "",
+          "channel": "beta",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
         {
           "version": "0.1.0",
           "api": "2.12",
