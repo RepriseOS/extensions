@@ -128,13 +128,13 @@ int assets_bind(void)
         assets_release();
         return 1;
     }
-    providing = rv_asset_set_provider(self, &provider) == RV_OK;
+    providing = rv_asset_provider_set(self, &provider) == RV_OK;
     return providing;
 }
 
 void assets_release(void)
 {
     if (providing)
-        rv_asset_set_provider(self, NULL);
+        rv_asset_provider_set(self, NULL);
     providing = 0;
 }

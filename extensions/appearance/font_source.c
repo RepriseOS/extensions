@@ -14,7 +14,7 @@
 static int font_asset(const char *source, uint32_t font, uint8_t *buffer,
                       struct rv_file **file, struct section *place)
 {
-    static const char prefix[] = "font-", bold[] = "-bold";
+    static const char prefix[] = "asset:font-", bold[] = "-bold";
     char name[sizeof prefix + RVT_ID_BYTES + sizeof bold];
     uint32_t n = sizeof prefix - 1;
     memcpy(name, prefix, n);
@@ -22,10 +22,10 @@ static int font_asset(const char *source, uint32_t font, uint8_t *buffer,
         name[n++] = *source;
     memcpy(name + n, font == FONT_BOLD ? bold : "",
            font == FONT_BOLD ? sizeof bold : 1);
-    int opened = rv_asset_open(self, name, file) == RV_OK;
+    int opened = rv_file_open(self, name, RV_FILE_READ, file) == RV_OK;
     if (!opened && font == FONT_BOLD) {
         name[n] = 0;
-        opened = rv_asset_open(self, name, file) == RV_OK;
+        opened = rv_file_open(self, name, RV_FILE_READ, file) == RV_OK;
     }
     if (!opened)
         return 0;

@@ -32,10 +32,7 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_ProgressBarStyle8_DrawMarkers_slot, draw_marks),
     RV_HOOK_FILTER(RV_SITE_ProgressBar_MarkerBlit_call, blit_mark),
 };
-static const struct rv_descriptor descriptor = {
-    .size = sizeof descriptor,
-    RV_HOOKS(hooks),
-};
+RV_DESCRIPTOR(descriptor, RV_HOOKS(hooks));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

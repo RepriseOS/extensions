@@ -4,12 +4,13 @@
 
 #include "cart.h"
 #include "osos-2.0.5.h"
+#include "packages.h"
 #include "rv_libc.h"
 
 #define ID_PREFIX "pbg-"
 _Static_assert(CART_LISTED_ID_BYTES == sizeof ID_PREFIX - 1 + CART_ID_BYTES, "the id fits");
 #define CARTS_MOST 512
-#define PATH_BYTES 300 /* a content folder and a long file name */
+#define PATH_BYTES 308 /* a content folder and a long file name */
 
 struct cart {
     char id[CART_LISTED_ID_BYTES];
@@ -46,26 +47,28 @@ struct names {
     char *text;
 };
 
-static void count_name(const char *name, int is_folder, void *arg)
+static int count_name(const char *name, int is_folder, void *arg)
 {
     struct names *names = arg;
     if (is_folder || !is_cart_name(name) || names->count == CARTS_MOST)
-        return;
+        return 1;
     names->count++;
     names->bytes += strlen(name) + 1;
+    return 1;
 }
 
-static void copy_name(const char *name, int is_folder, void *arg)
+static int copy_name(const char *name, int is_folder, void *arg)
 {
     struct names *names = arg;
     unsigned n = strlen(name) + 1;
     if (is_folder || !is_cart_name(name) || names->carts->count == names->count ||
         n > names->bytes)
-        return;
+        return 1;
     memcpy(names->text, name, n);
     names->carts->cart[names->carts->count++].file = names->text;
     names->text += n;
     names->bytes -= n;
+    return 1;
 }
 
 struct reader {
@@ -89,7 +92,7 @@ static void icon_name(const struct cart *cart, char name[CART_ICON_NAME_BYTES])
 
 static int icon_path(char path[PATH_BYTES], const char *icons, const char *name)
 {
-    return rv_format(path, PATH_BYTES, "%s/%s", icons, name) < PATH_BYTES - 1;
+    return rv_format(path, PATH_BYTES, "cache:%s/%s", icons, name) < PATH_BYTES - 1;
 }
 
 /* 1 when the icon is there and whole. */
@@ -97,7 +100,7 @@ static int icon_kept(rv_extension_handle self, const char *path)
 {
     struct rv_file *file;
     uint32_t bytes = 0;
-    if (rv_cache_open(self, path, RV_FILE_READ, &file) != RV_OK)
+    if (rv_file_open(self, path, RV_FILE_READ, &file) != RV_OK)
         return 0;
     if (rv_file_size(self, file, &bytes) != RV_OK)
         bytes = 0;
@@ -118,8 +121,8 @@ static void make_icon(rv_extension_handle self, const char *icons, const struct 
     if (!icon)
         return;
     cart_make_icon(source, info, icon + CART_ICON_BYTES, icon);
-    rv_cache_delete(self, path);
-    if (rv_cache_open(self, path, RV_FILE_WRITE, &file) == RV_OK) {
+    rv_file_delete(self, path);
+    if (rv_file_open(self, path, RV_FILE_WRITE, &file) == RV_OK) {
         rv_file_write(self, file, icon, CART_ICON_BYTES);
         rv_file_close(self, file);
     }
@@ -132,34 +135,36 @@ struct unused {
     char name[CART_ICON_NAME_BYTES];
 };
 
-static void find_unused(const char *name, int is_folder, void *arg)
+static int find_unused(const char *name, int is_folder, void *arg)
 {
     struct unused *unused = arg;
     char used[CART_ICON_NAME_BYTES];
     unsigned n = strlen(name);
-    if (is_folder || unused->name[0] || n < CART_LISTED_ID_BYTES || n >= sizeof unused->name)
-        return;
+    if (is_folder || n < CART_LISTED_ID_BYTES || n >= sizeof unused->name)
+        return 1;
     for (unsigned i = 0; i < carts_count(unused->carts); i++) {
         const struct cart *cart = &unused->carts->cart[i];
         if (memcmp(name, cart->id, sizeof cart->id - 1) != 0)
             continue;
         icon_name(cart, used);
         if (strcmp(used, name) == 0)
-            return;
+            return 1;
     }
     memcpy(unused->name, name, n + 1);
+    return 0;
 }
 
 /* Deletes the icons of carts that are gone or have another logo now. */
 static void drop_unused_icons(rv_extension_handle self, const char *icons,
                               const struct carts *carts)
 {
-    char path[PATH_BYTES];
+    char folder[PATH_BYTES], path[PATH_BYTES];
+    rv_format(folder, sizeof folder, "cache:%s", icons);
     for (unsigned i = 0; i < CARTS_MOST; i++) {
         struct unused unused = {.carts = carts};
-        rv_cache_list(self, icons, find_unused, &unused);
+        rv_file_list(self, folder, find_unused, &unused);
         if (!unused.name[0] || !icon_path(path, icons, unused.name) ||
-            rv_cache_delete(self, path) != RV_OK)
+            rv_file_delete(self, path) != RV_OK)
             return;
     }
 }
@@ -219,8 +224,8 @@ static int read_cart(rv_extension_handle self, const char *content, struct cart 
                      struct reader *reader, struct cart_file *source, struct cart_info *info)
 {
     char path[PATH_BYTES];
-    if (rv_format(path, sizeof path, "%s/%s", content, cart->file) >= sizeof path - 1 ||
-        rv_content_open(self, path, &reader->file) != RV_OK)
+    if (rv_format(path, sizeof path, "content:%s/%s", content, cart->file) >= sizeof path - 1 ||
+        rv_file_open(self, path, RV_FILE_READ, &reader->file) != RV_OK)
         return 0;
     *source = (struct cart_file){.read = read_file, .ctx = reader};
     if (rv_file_size(self, reader->file, &source->bytes) == RV_OK &&
@@ -267,7 +272,7 @@ struct carts *carts_scan(rv_extension_handle self, void *list, const char *conte
                          const char *icons)
 {
     struct names names = {0};
-    rv_content_list(self, content, count_name, &names);
+    content_list(self, content, count_name, &names);
     if (!names.count) {
         if (list)
             drop_unused_icons(self, icons, NULL);
@@ -280,7 +285,7 @@ struct carts *carts_scan(rv_extension_handle self, void *list, const char *conte
     carts->count = 0;
     names.carts = carts;
     names.text = (char *)&carts->cart[names.count];
-    rv_content_list(self, content, copy_name, &names);
+    content_list(self, content, copy_name, &names);
     sort(carts);
 
     unsigned found = carts->count, listed = 0;

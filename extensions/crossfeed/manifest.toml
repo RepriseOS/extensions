@@ -1,18 +1,17 @@
 id = "crossfeed"
 name = "Crossfeed"
 description = "Blends a little of each channel into the other so hard-panned stereo is easier on headphones. A simple mode or a custom filter."
-version = "0.2.6"
+version = "0.3.0"
 author = "RepriseOS contributors"
 note = "Ported from Rockbox"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.38"
+api = "3.0"
 stability = "beta"
 category = "effects"
 
 [libraries]
 required = ["dsp"]
-optional = ["reprise"]
 
 [[module]]
 name = "main"

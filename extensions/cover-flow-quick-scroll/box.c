@@ -61,7 +61,7 @@ static int find_box(void)
 static int widen(int wide)
 {
     const struct library_sorting_service *sorting =
-        (rv_extension_service)(LIBRARY_SORTING_ID);
+        rv_extension_service(LIBRARY_SORTING_ID);
     return sorting && sorting->widen_box(wide);
 }
 

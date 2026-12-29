@@ -12,7 +12,7 @@ struct style_state *style_state;
 
 static const struct glass_service service = {glass_views_follow, glass_views_hold};
 
-static const struct rv_descriptor module = {.size = sizeof module, .service = &service};
+RV_DESCRIPTOR(module, .service = &service);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

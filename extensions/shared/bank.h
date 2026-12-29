@@ -51,7 +51,8 @@ struct bank {
 /* The slot of a bank. */
 extern const struct dsp_effect bank_effect;
 
-static inline void bank_publish(struct dsp_effect_slot *slot, const struct bank_set *set)
+static inline void bank_publish(struct dsp_effect_slot *slot,
+                                const struct bank_set *set)
 {
     dsp_effect_publish(slot, set, set->on);
 }

@@ -13,7 +13,7 @@ static const struct folder_service service = {font_folder_read,   font_folder_fo
                                               font_folder_family, font_folder_take,
                                               font_folder_find,   font_theme_name};
 
-static const struct rv_descriptor module = {.size = sizeof module, .service = &service};
+RV_DESCRIPTOR(module, .service = &service);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

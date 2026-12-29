@@ -19,8 +19,8 @@ rv_extension_handle self;
 enum { DEPTH_PARAMETER, DEPTH_EDIT, DEPTHS };
 
 static const rv_text_id title_ids[PARAM_COUNT] = {
-    RV_TEXT_STOCK(mode), RV_TEXT_STOCK(precut), RV_TEXT(direct),
-    RV_TEXT(cross),      RV_TEXT(highs),        RV_TEXT(cutoff)};
+    RV_TEXT_CORE(mode), RV_TEXT_CORE(precut), RV_TEXT(direct),
+    RV_TEXT(cross),     RV_TEXT(highs),       RV_TEXT(cutoff)};
 static const uint8_t keys[PARAM_COUNT] = {KEY_MODE,  KEY_PRECUT, KEY_DIRECT,
                                           KEY_CROSS, KEY_HF,     KEY_CUTOFF};
 static const uint8_t counts[PARAM_COUNT] = {MODE_LABELS,  PRECUT_LABELS, DIRECT_LABELS,
@@ -58,7 +58,7 @@ static struct {
 
 static int value(int parameter)
 {
-    return rv_clamp(rv_setting_get_int(self, keys[parameter]), 0,
+    return rv_clamp(rv_setting_int_get(self, keys[parameter]), 0,
                     counts[parameter] - 1);
 }
 
@@ -86,8 +86,8 @@ static void draw_plot(const struct rv_canvas *c)
     static const char *const scale[] = {"0", "-12", "-24"};
     int off = value(PARAM_MODE) == CROSSFEED_OFF;
     int same_side = off || editor.parameter == PARAM_DIRECT;
-    uint8_t same_color = same_side ? RV_CANVAS_ACCENT : RV_CANVAS_DIM;
-    uint8_t other_color = same_side ? RV_CANVAS_DIM : RV_CANVAS_ACCENT;
+    uint8_t same_color = same_side ? RV_COLOR_ROLE_ACCENT_TEXT : RV_COLOR_ROLE_DIM;
+    uint8_t other_color = same_side ? RV_COLOR_ROLE_DIM : RV_COLOR_ROLE_ACCENT_TEXT;
     const struct rv_canvas_legend legend[] = {
         {rv_text(self, RV_TEXT(same_side)), same_color},
         {rv_text(self, RV_TEXT(other_side)), other_color}};
@@ -126,13 +126,13 @@ static void draw_parameters(const struct rv_canvas *c)
     for (int parameter = 0; parameter < PARAM_COUNT; parameter++) {
         values[parameter] =
             crossfeed_label(parameter, value(parameter), text[parameter]);
-        states[parameter] = parameter != editor.parameter      ? RV_CELL_IDLE
-                            : editor.input.depth == DEPTH_EDIT ? RV_CELL_EDITING
-                                                               : RV_CELL_SELECTED;
+        states[parameter] = parameter != editor.parameter      ? RV_CELL_STATE_IDLE
+                            : editor.input.depth == DEPTH_EDIT ? RV_CELL_STATE_EDITING
+                                                               : RV_CELL_STATE_SELECTED;
         if (mode != CROSSFEED_CUSTOM && parameter != PARAM_MODE) {
             values[parameter] = mode == CROSSFEED_SIMPLE ? simple_values[parameter]
                                                          : off_values[parameter];
-            states[parameter] |= RV_CELL_MUTED;
+            states[parameter] |= RV_CELL_STATE_MUTED;
         }
     }
     const char *titles[PARAM_COUNT];
@@ -167,7 +167,7 @@ static void wheel(int delta)
     if (next == previous)
         return;
     /* Main republishes from setting_changed, so the change plays at once. */
-    rv_setting_set_int(self, keys[editor.parameter], next);
+    rv_setting_int_set(self, keys[editor.parameter], next);
     compute_curve();
 }
 
@@ -177,7 +177,7 @@ static void reset(void)
     if (value(editor.parameter) == defaults[editor.parameter])
         return;
     /* Main republishes from setting_changed, so the change plays at once. */
-    rv_setting_set_int(self, keys[editor.parameter], defaults[editor.parameter]);
+    rv_setting_int_set(self, keys[editor.parameter], defaults[editor.parameter]);
     compute_curve();
 }
 
@@ -185,14 +185,14 @@ static int input(const struct rv_context *ctx, const struct rv_input *input)
 {
     (void)ctx;
     switch (rv_editor_input(&editor.input, input)) {
-    case RV_EDITOR_IGNORED:
+    case RV_EDITOR_EVENT_IGNORED:
         return 0;
-    case RV_EDITOR_CONSUMED:
+    case RV_EDITOR_EVENT_CONSUMED:
         return 1;
-    case RV_EDITOR_WHEEL:
+    case RV_EDITOR_EVENT_WHEEL:
         wheel(input->delta);
         break;
-    case RV_EDITOR_RESET:
+    case RV_EDITOR_EVENT_RESET:
         reset();
         break;
     default:
@@ -202,23 +202,21 @@ static int input(const struct rv_context *ctx, const struct rv_input *input)
     return 1;
 }
 
-static void opened(const struct rv_context *ctx)
+static int prepare(const struct rv_context *ctx)
 {
     (void)ctx;
     memset(&editor, 0, sizeof editor);
     editor.input.depths = DEPTHS;
     compute_curve();
+    return RV_OK;
 }
 
 static const struct rv_screen screens[] = {
     RV_SCREEN_CANVAS("editor", RV_TEXT(crossfeed), draw, input,
-                     .transition = RV_TRANSITION_FROM_PANE, .opened = opened),
+                     .transition = RV_TRANSITION_FROM_PANE, .prepare = prepare),
 };
 
-static const struct rv_descriptor module = {
-    .size = sizeof module,
-    RV_SCREENS(screens),
-};
+RV_DESCRIPTOR(module, RV_SCREENS(screens));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

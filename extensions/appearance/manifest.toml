@@ -1,21 +1,20 @@
 id = "appearance"
 name = "Appearance"
 description = "Dark Mode, Accent, fonts and themes that recolour the screens and replace the artwork."
-version = "0.15.3"
+version = "0.16.0"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.63"
+api = "3.0"
 stability = "beta"
 category = "display"
+capabilities = ["background", "look"]
 content = ["Themes", "Fonts"]
-
-[libraries]
-optional = ["reprise"]
 
 [[module]]
 name = "main"
 trigger = "always"
+events = ["minute"]
 
 [[module]]
 name = "switch"

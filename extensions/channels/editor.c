@@ -15,7 +15,7 @@ rv_extension_handle self;
 
 enum { DEPTH_PARAMETER, DEPTH_EDIT, DEPTHS };
 
-static const rv_text_id title_ids[PARAM_COUNT] = {RV_TEXT_STOCK(mode), RV_TEXT(width)};
+static const rv_text_id title_ids[PARAM_COUNT] = {RV_TEXT_CORE(mode), RV_TEXT(width)};
 static const uint8_t keys[PARAM_COUNT] = {KEY_MODE, KEY_WIDTH};
 static const uint8_t counts[PARAM_COUNT] = {CHANNELS_MODES, WIDTH_LABELS};
 static const uint8_t defaults[PARAM_COUNT] = {MODE_DEFAULT, WIDTH_DEFAULT};
@@ -35,7 +35,7 @@ static struct {
 
 static int value(int parameter)
 {
-    return rv_clamp(rv_setting_get_int(self, keys[parameter]), 0,
+    return rv_clamp(rv_setting_int_get(self, keys[parameter]), 0,
                     counts[parameter] - 1);
 }
 
@@ -94,7 +94,7 @@ static struct image image_of(int mode, int width_index)
 static void tag(const struct rv_canvas *c, int x, int y, const char *text)
 {
     rv_canvas_text(c, x - TAG_SIZE / 2, y - TAG_SIZE / 2, TAG_SIZE, TAG_SIZE, text, 0,
-                   RV_ALIGN_CENTER, RV_CANVAS_ACCENT);
+                   RV_ALIGN_CENTER, RV_COLOR_ROLE_ACCENT_TEXT);
 }
 
 /* One edge of the lobe, from the listener at (cx, cy) out to the arc. It leans
@@ -105,7 +105,7 @@ static void edge(const struct rv_canvas *c, int cx, int cy, int w)
 {
     int length = isqrt(w * w + 10000);
     rv_canvas_line(c, cx, cy - 16, cx + RADIUS * 16 * w / length,
-                   cy - RADIUS * 16 * 100 / length, 2, RV_CANVAS_ACCENT);
+                   cy - RADIUS * 16 * 100 / length, 2, RV_COLOR_ROLE_ACCENT_TEXT);
 }
 
 /* The half disc: the lobe washed row by row, the arc and the 45-degree arms of
@@ -123,15 +123,15 @@ static void draw_image(const struct rv_canvas *c, const struct image *image)
             if (e > d)
                 e = d;
             rv_canvas_rect(c, centre - e, CENTRE_Y - h, 2 * e + 1, 1,
-                           RV_CANVAS_ACCENT_WASH);
+                           RV_COLOR_ROLE_ACCENT_WASH);
         }
     }
     /* The listener sits at the centre of its pixel, in 1/16 px. An arm ends on
      * the arc at 181/256 of the radius across and up. */
     int cx = centre * 16 + 8, cy = CENTRE_Y * 16 + 8, arm = RADIUS * 16 * 181 / 256;
-    rv_canvas_arc(c, cx, cy, RADIUS * 16, 1, 0, -1, 0, 1, RV_CANVAS_FILL);
-    rv_canvas_line(c, cx, cy, cx - arm, cy - arm, 1, RV_CANVAS_FILL);
-    rv_canvas_line(c, cx, cy, cx + arm, cy - arm, 1, RV_CANVAS_FILL);
+    rv_canvas_arc(c, cx, cy, RADIUS * 16, 1, 0, -1, 0, 1, RV_COLOR_ROLE_FILL);
+    rv_canvas_line(c, cx, cy, cx - arm, cy - arm, 1, RV_COLOR_ROLE_FILL);
+    rv_canvas_line(c, cx, cy, cx + arm, cy - arm, 1, RV_COLOR_ROLE_FILL);
     if (image->lobe) {
         int w = image->width;
         edge(c, cx, cy, w);
@@ -139,13 +139,13 @@ static void draw_image(const struct rv_canvas *c, const struct image *image)
         if (w) {
             edge(c, cx, cy, -w);
             rv_canvas_arc(c, cx, cy, RADIUS * 16, w, -100, -w, -100, 2,
-                          RV_CANVAS_ACCENT);
+                          RV_COLOR_ROLE_ACCENT_TEXT);
         }
     }
-    rv_canvas_rect(c, centre - RADIUS, CENTRE_Y, 2 * RADIUS + 1, 1, RV_CANVAS_FILL);
+    rv_canvas_rect(c, centre - RADIUS, CENTRE_Y, 2 * RADIUS + 1, 1, RV_COLOR_ROLE_FILL);
     if (image->baseline)
         rv_canvas_rect(c, centre - RADIUS, CENTRE_Y - 1, 2 * RADIUS + 1, 2,
-                       RV_CANVAS_ACCENT);
+                       RV_COLOR_ROLE_ACCENT_TEXT);
 
     /* The arm tags follow the lobe's edge out past the arc; at 0 % they would
      * meet, so they keep a little apart. */
@@ -174,9 +174,9 @@ static void draw_parameters(const struct rv_canvas *c, int mode,
     for (int parameter = 0; parameter < PARAM_COUNT; parameter++) {
         values[parameter] =
             channels_label(parameter, value(parameter), text[parameter]);
-        states[parameter] = parameter != editor.parameter      ? RV_CELL_IDLE
-                            : editor.input.depth == DEPTH_EDIT ? RV_CELL_EDITING
-                                                               : RV_CELL_SELECTED;
+        states[parameter] = parameter != editor.parameter      ? RV_CELL_STATE_IDLE
+                            : editor.input.depth == DEPTH_EDIT ? RV_CELL_STATE_EDITING
+                                                               : RV_CELL_STATE_SELECTED;
     }
     if (mode != CHANNELS_CUSTOM) {
         values[PARAM_WIDTH] = "-";
@@ -186,7 +186,7 @@ static void draw_parameters(const struct rv_canvas *c, int mode,
             rv_format_int(text[PARAM_WIDTH], LABEL_BYTES, image->width, " %");
             values[PARAM_WIDTH] = text[PARAM_WIDTH];
         }
-        states[PARAM_WIDTH] |= RV_CELL_MUTED;
+        states[PARAM_WIDTH] |= RV_CELL_STATE_MUTED;
     }
     const char *titles[PARAM_COUNT];
     for (int i = 0; i < PARAM_COUNT; i++)
@@ -219,7 +219,7 @@ static void wheel(int delta)
     if (next == previous)
         return;
     /* Main republishes from setting_changed, so the change plays at once. */
-    rv_setting_set_int(self, keys[editor.parameter], next);
+    rv_setting_int_set(self, keys[editor.parameter], next);
 }
 
 /* A held Select puts the highlighted value back to its default. */
@@ -228,21 +228,21 @@ static void reset(void)
     if (value(editor.parameter) == defaults[editor.parameter])
         return;
     /* Main republishes from setting_changed, so the change plays at once. */
-    rv_setting_set_int(self, keys[editor.parameter], defaults[editor.parameter]);
+    rv_setting_int_set(self, keys[editor.parameter], defaults[editor.parameter]);
 }
 
 static int input(const struct rv_context *ctx, const struct rv_input *input)
 {
     (void)ctx;
     switch (rv_editor_input(&editor.input, input)) {
-    case RV_EDITOR_IGNORED:
+    case RV_EDITOR_EVENT_IGNORED:
         return 0;
-    case RV_EDITOR_CONSUMED:
+    case RV_EDITOR_EVENT_CONSUMED:
         return 1;
-    case RV_EDITOR_WHEEL:
+    case RV_EDITOR_EVENT_WHEEL:
         wheel(input->delta);
         break;
-    case RV_EDITOR_RESET:
+    case RV_EDITOR_EVENT_RESET:
         reset();
         break;
     default:
@@ -252,22 +252,20 @@ static int input(const struct rv_context *ctx, const struct rv_input *input)
     return 1;
 }
 
-static void opened(const struct rv_context *ctx)
+static int prepare(const struct rv_context *ctx)
 {
     (void)ctx;
     memset(&editor, 0, sizeof editor);
     editor.input.depths = DEPTHS;
+    return RV_OK;
 }
 
 static const struct rv_screen screens[] = {
     RV_SCREEN_CANVAS("editor", RV_TEXT(channels), draw, input,
-                     .transition = RV_TRANSITION_FROM_PANE, .opened = opened),
+                     .transition = RV_TRANSITION_FROM_PANE, .prepare = prepare),
 };
 
-static const struct rv_descriptor module = {
-    .size = sizeof module,
-    RV_SCREENS(screens),
-};
+RV_DESCRIPTOR(module, RV_SCREENS(screens));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

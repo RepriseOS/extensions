@@ -37,23 +37,23 @@ enum { COVER_FLOW_ARTIST = 0 }; /* the Artist label's index in cover_flow_labels
 enum { ALBUMS_ARTIST = 1 }; /* the Artist label's index in albums_labels */
 
 static const rv_text_id cover_flow_labels[] = {
-    RV_TEXT_STOCK(artist), RV_TEXT(label, name), RV_TEXT(label, oldest),
+    RV_TEXT_CORE(artist), RV_TEXT(label, name), RV_TEXT(label, oldest),
     RV_TEXT(label, newest), RV_TEXT(label, last_added)};
 static const rv_text_id albums_labels[] = {
-    RV_TEXT(label, name), RV_TEXT_STOCK(artist), RV_TEXT(label, oldest),
+    RV_TEXT(label, name), RV_TEXT_CORE(artist), RV_TEXT(label, oldest),
     RV_TEXT(label, newest), RV_TEXT(label, last_added)};
 static const rv_text_id artist_albums_labels[] = {
     RV_TEXT(label, name), RV_TEXT(label, oldest), RV_TEXT(label, newest),
     RV_TEXT(label, last_added)};
-static const rv_text_id songs_labels[] = {RV_TEXT(label, name), RV_TEXT_STOCK(artist),
-                                          RV_TEXT_STOCK(album), RV_TEXT_STOCK(year),
+static const rv_text_id songs_labels[] = {RV_TEXT(label, name), RV_TEXT_CORE(artist),
+                                          RV_TEXT_CORE(album), RV_TEXT_CORE(year),
                                           RV_TEXT(label, last_added)};
 static const rv_text_id audiobooks_labels[] = {
     RV_TEXT(label, name), RV_TEXT(label, author), RV_TEXT(label, last_added)};
-static const rv_text_id movies_labels[] = {RV_TEXT(label, name), RV_TEXT_STOCK(year),
+static const rv_text_id movies_labels[] = {RV_TEXT(label, name), RV_TEXT_CORE(year),
                                            RV_TEXT(label, last_added)};
 static const rv_text_id music_videos_labels[] = {
-    RV_TEXT_STOCK(album), RV_TEXT(label, name), RV_TEXT_STOCK(year),
+    RV_TEXT_CORE(album), RV_TEXT(label, name), RV_TEXT_CORE(year),
     RV_TEXT(label, last_added)};
 
 /* The panes' description of each order, one per label. */
@@ -141,14 +141,14 @@ const struct track_order *track_order_of(void *browser)
     uint32_t kinds = RV_FIELD(browser, MediaBrowser_include_kinds, uint32_t);
     for (unsigned i = 0; i < RV_COUNT(track_lists); i++)
         if (track_lists[i].kinds == kinds && track_lists[i].selector == selector)
-            return &track_lists[i].orders[rv_setting_get_int(self, track_lists[i].key)];
+            return &track_lists[i].orders[rv_setting_int_get(self, track_lists[i].key)];
     return NULL;
 }
 
 int track_mode_chosen(uint32_t mode)
 {
     for (unsigned i = 0; i < RV_COUNT(track_lists); i++)
-        if (track_lists[i].orders[rv_setting_get_int(self, track_lists[i].key)].mode ==
+        if (track_lists[i].orders[rv_setting_int_get(self, track_lists[i].key)].mode ==
             mode)
             return 1;
     return 0;
@@ -166,28 +166,28 @@ static const char *artist_text(uint32_t value, uint32_t artist_value, int captio
     if (value != artist_value || !album_artists_running())
         return NULL;
     return rv_text(self, caption ? RV_TEXT(caption, albums_a_to_z_by_album_artist)
-                                 : RV_TEXT_STOCK(album_artist));
+                                 : RV_TEXT_CORE(album_artist));
 }
 
-static const char *cover_flow_label(const struct rv_context *ctx, uint32_t value)
+static const char *cover_flow_label(const struct rv_context *ctx, int32_t value)
 {
     (void)ctx;
     return artist_text(value, COVER_FLOW_ARTIST, 0);
 }
 
-static const char *cover_flow_caption(const struct rv_context *ctx, uint32_t value)
+static const char *cover_flow_caption(const struct rv_context *ctx, int32_t value)
 {
     (void)ctx;
     return artist_text(value, COVER_FLOW_ARTIST, 1);
 }
 
-static const char *albums_label(const struct rv_context *ctx, uint32_t value)
+static const char *albums_label(const struct rv_context *ctx, int32_t value)
 {
     (void)ctx;
     return artist_text(value, ALBUMS_ARTIST, 0);
 }
 
-static const char *albums_caption(const struct rv_context *ctx, uint32_t value)
+static const char *albums_caption(const struct rv_context *ctx, int32_t value)
 {
     (void)ctx;
     return artist_text(value, ALBUMS_ARTIST, 1);
@@ -204,7 +204,7 @@ static const struct rv_setting settings[] = {
                       artist_albums_labels, .captions = artist_albums_captions),
     RV_SETTING_CHOICE(KEY_SONGS, RV_TEXT(songs), 0, songs_labels,
                       .captions = songs_captions),
-    RV_SETTING_CHOICE(KEY_AUDIOBOOKS, RV_TEXT_STOCK(audiobooks), 0, audiobooks_labels,
+    RV_SETTING_CHOICE(KEY_AUDIOBOOKS, RV_TEXT_CORE(audiobooks), 0, audiobooks_labels,
                       .captions = audiobooks_captions),
     RV_SETTING_CHOICE(KEY_MOVIES, RV_TEXT(movies), 0, movies_labels,
                       .captions = movies_captions),
@@ -265,7 +265,7 @@ static enum order cover_flow_order(void)
     static const enum order orders[] = {ORDER_STOCK, ORDER_ALBUM, ORDER_YEAR,
                                         ORDER_YEAR_NEWEST, ORDER_ADDED};
 
-    uint32_t value = (uint32_t)rv_setting_get_int(self, KEY_COVER_FLOW);
+    uint32_t value = (uint32_t)rv_setting_int_get(self, KEY_COVER_FLOW);
     if (value == COVER_FLOW_ARTIST && album_artists_running())
         return ORDER_ARTIST;
     return orders[value];
@@ -282,7 +282,7 @@ static enum order order_of(void *browser)
         static const enum order artist[] = {ORDER_STOCK, ORDER_YEAR, ORDER_YEAR_NEWEST,
                                             ORDER_ADDED};
 
-        return artist[rv_setting_get_int(self, KEY_ARTIST_ALBUMS)];
+        return artist[rv_setting_int_get(self, KEY_ARTIST_ALBUMS)];
     }
     if (RV_FIELD(browser, MediaBrowser_order_selector, uint8_t) ==
         MediaOrderSelector_Artist)
@@ -291,7 +291,7 @@ static enum order order_of(void *browser)
     static const enum order albums[] = {ORDER_STOCK, ORDER_ARTIST, ORDER_YEAR,
                                         ORDER_YEAR_NEWEST, ORDER_ADDED};
 
-    return albums[rv_setting_get_int(self, KEY_ALBUMS)];
+    return albums[rv_setting_int_get(self, KEY_ALBUMS)];
 }
 
 /* MediaBrowser_BuildGroupedValues as MediaBrowser_BuildAlbums and
@@ -407,7 +407,7 @@ static const struct rv_row rows[] = {
     RV_ROW_SETTING(RV_TEXT(albums), KEY_ALBUMS, .id = "albums"),
     RV_ROW_SETTING(RV_TEXT(artists_albums), KEY_ARTIST_ALBUMS, .id = "artist-albums"),
     RV_ROW_SETTING(RV_TEXT(songs), KEY_SONGS, .id = "songs"),
-    RV_ROW_SETTING(RV_TEXT_STOCK(audiobooks), KEY_AUDIOBOOKS, .id = "audiobooks"),
+    RV_ROW_SETTING(RV_TEXT_CORE(audiobooks), KEY_AUDIOBOOKS, .id = "audiobooks"),
     RV_ROW_SETTING(RV_TEXT(movies), KEY_MOVIES, .id = "movies"),
     RV_ROW_SETTING(RV_TEXT(music_videos), KEY_MUSIC_VIDEOS, .id = "music-videos"),
 };
@@ -435,16 +435,9 @@ static const struct rv_menu_entry entries[] = {
 
 static const struct library_sorting_service service = {sort_jump_label, overlay_widen};
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_HOOKS(hooks),
-    .unload = unload,
-    RV_SETTINGS(settings),
-    .setting_changed = setting_changed,
-    RV_SCREENS(screens),
-    RV_ENTRIES(entries),
-    .service = &service,
-};
+RV_DESCRIPTOR(extension, RV_HOOKS(hooks), .unload = unload, RV_SETTINGS(settings),
+              .setting_changed = setting_changed, RV_SCREENS(screens),
+              RV_ENTRIES(entries), .service = &service);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

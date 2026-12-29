@@ -11,7 +11,7 @@ Logs the tracks you play to files at the disk root, for scrobbling and listening
 | Column Order | The order of the chosen columns, shown for Detailed and Both with two or more columns |
 | Podcasts, Audiobooks | Log podcast episodes and audiobooks too. Music is always logged. Videos and iTunes U are left out. |
 
-Changes apply to the next logged track. An existing `playback-log.cfg` of up to 1 KiB is imported once and then deleted. A file in `/Reprise` comes before one in `iPod_Control/Device`. Both are deleted. Settings > Playback Log holds its options.
+Changes apply to the next track that ends. An existing `playback-log.cfg` of up to 1 KiB is imported once and then deleted. A file in `/Reprise` comes before one in `iPod_Control/Device`. Both are deleted. Settings > Playback Log holds its options.
 
 ## Scrobbler log
 
@@ -23,7 +23,9 @@ The report with every column in table order is `playback-v3.tsv`. Another column
 
 In Column Order, Select picks a column up and a second Select puts it on the highlighted row. Holding Select opens Move to Top, Move Up, Move Down, Move to Bottom and Reset Order. A column you untick keeps its place for when you tick it again.
 
-Pauses, scans and seeks are left out of the time listened. Turning the log on mid-track starts counting from there. The report keeps plays of every length. Tags are cut at 255 bytes. Newlines in tags become spaces. In a TSV report, tabs in tags become spaces too. In a CSV report, a tag with a comma or a quote goes in quotes. Quotes inside it are doubled. Rows are saved when a track ends or is left. A play in progress is lost on a reset or power loss.
+Pauses, scans and seeks are left out of the time listened. Turning the log on mid-track starts counting from there. The report keeps plays of every length. Tags are cut at 255 bytes. Newlines in tags become spaces. In a TSV report, tabs in tags become spaces too. In a CSV report, a tag with a comma or a quote goes in quotes. Quotes inside it are doubled.
+
+A finished track is saved when the disk runs next. RepriseOS saves waiting tracks before the iPod sleeps, connects as a disk or restarts. A crash or a reset loses tracks that still wait and the play in progress.
 
 | Column | Columns screen | Meaning |
 |---|---|---|
@@ -56,5 +58,5 @@ Pauses, scans and seeks are left out of the time listened. Turning the log on mi
 | | |
 |---|---|
 | Default | off |
-| Memory | image only while off; 2.6 KB more from the first time it is on |
+| Memory | image only while off; 1.2 KB more while it is on, plus the rows that wait for the disk |
 | Settings | on or off, format, file type, columns and their order, podcasts, audiobooks |

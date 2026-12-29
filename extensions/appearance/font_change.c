@@ -45,7 +45,7 @@ static void end(int loaded, int drawn)
     const struct fonts_service *fonts = fonts_part();
     if (fonts)
         fonts->release();
-    rv_timer_cancel(self, &disk);
+    rv_timer_stop(self, &disk);
     running = 0;
     switcher = NULL;
     finished(loaded, drawn);
@@ -73,7 +73,7 @@ static void files(void)
  * message loop. */
 static int later(uint32_t ms)
 {
-    next = rv_timer_start(self, ms, 0, steps, NULL);
+    next = rv_timer_start(self, ms, steps, NULL);
     return next || rv_ui_post(self, steps, NULL) == RV_OK;
 }
 
@@ -119,7 +119,7 @@ static void disk_runs(void)
 {
     if (!running)
         return;
-    disk = rv_timer_start(self, DISK_MS, 1, disk_keep, NULL);
+    disk = rv_timer_repeat(self, DISK_MS, disk_keep, NULL);
     file = 0;
     /* Loads the fonts module. Without the memory `begin` says so. */
     if (!fonts_ready(fonts_wanted()))
@@ -141,8 +141,8 @@ int font_change_stop(void)
 {
     int ran = running;
     const struct fonts_service *fonts = fonts_part();
-    rv_timer_cancel(self, &next);
-    rv_timer_cancel(self, &disk);
+    rv_timer_stop(self, &next);
+    rv_timer_stop(self, &disk);
     if (fonts)
         fonts->release();
     running = 0;

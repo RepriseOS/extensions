@@ -47,10 +47,7 @@ static void unload(void)
     codec_unbind(&codec);
 }
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    .unload = unload,
-};
+RV_DESCRIPTOR(extension, .unload = unload);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

@@ -5,17 +5,16 @@
  * Playing Cover, whose rows other extensions anchor theirs on. A look is a pack,
  * a theme file's or Classic's from the `classic` asset: its art streamed into
  * the resident bitmaps, plus the colour roles the draw hooks map the stock
- * screens to; the core's canvases follow through ui_set_colors. The settings
+ * screens to; the pages extensions draw follow through rv_ui_look_set. The settings
  * hold the theme id, Dark Mode and the choices of that theme (choices.h);
  * whatever cannot be put on the screen is written back as what is. While Dark
- * Mode is on Auto, a minute timer reads the schedule and it follows.
+ * Mode is on Auto, it reads the schedule every minute and follows it.
  *
  * This module is always loaded: the settings and their screens, the Theme list, the
  * schedule, and the hooks bound in every look, Menu Covers and Now Playing Cover.
  * parts.h loads the modules that draw a look. The switch module reads a theme's
  * packs, derives art and restores stock bitmaps. */
 
-#include "../shared/legacy.h"
 #include "choices.h"
 #include "cover_corners.h"
 #include "dark_mode.h"
@@ -31,6 +30,7 @@
 #include "page.h"
 #include "parts.h"
 #include "rv_api.h"
+#include "rv_events.h"
 #include "rv_libc.h"
 #include "rv_menus.h"
 #include "rv_sites.h"
@@ -44,7 +44,7 @@ rv_extension_handle self;
 
 /* Dark Mode's Auto caption says when no time zone is set; the choice
  * screen's pane asks for it. */
-static const char *auto_caption(const struct rv_context *ctx, uint32_t value)
+static const char *auto_caption(const struct rv_context *ctx, int32_t value)
 {
     (void)ctx;
     return value == DARK_AUTO ? schedule_caption() : NULL;
@@ -76,27 +76,33 @@ static const struct rv_setting settings[] = {
     RV_SETTING_BOOL(KEY_AVAILABLE, 0, 1),
 };
 
-static struct rv_timer *timer; /* the minute tick while Dark Mode is on Auto */
 static int zone_known;
+static struct rv_timer *retry;
 
-/* In Auto, the appearance the schedule asks for; a switch in progress, or
- * one whose latch is still closed, keeps the setting and waits a minute. */
+static void check_again(void *arg);
+
+/* In Auto, the appearance the schedule asks for. A switch in progress, or one
+ * whose latch is still closed, comes first: the schedule is read again a second
+ * later. The switch at load still holds the latch at the first minute event. */
 static void dark_follow(const struct schedule *s)
 {
     char id[RVT_ID_BYTES];
     int night = schedule_night(s);
-    if (!dark_mode_auto() || look_theming_off() || look_busy() || latch_held() ||
-        night == look_active()->dark)
+    if (!dark_mode_auto() || look_theming_off() || night == look_active()->dark)
         return;
+    if (look_busy() || latch_held()) {
+        if (!retry)
+            retry = rv_timer_start(self, 1000, check_again, NULL);
+        return;
+    }
     memset(id, 0, sizeof id);
     rv_setting_read(self, KEY_THEME, id, sizeof id - 1);
-    look_switch_quietly(id, night, (unsigned)rv_setting_get_int(self, KEY_ACCENT));
+    look_switch_quietly(id, night, (unsigned)rv_setting_int_get(self, KEY_ACCENT));
     look_follow(FOLLOW_SCHEDULE);
 }
 
-static void tick(void *arg)
+static void check(void)
 {
-    (void)arg;
     struct schedule s;
     schedule_read(&s);
     dark_follow(&s);
@@ -106,22 +112,31 @@ static void tick(void *arg)
     }
 }
 
-/* The minute timer while Dark Mode is on Auto. At load the extension runs inside
- * Apple's preferences load, before the browser holds the preferences object
- * that names the time zone: a read that finds no zone is tried again from the
- * event loop a second later, so the first screen already follows Auto. */
+static void check_again(void *arg)
+{
+    (void)arg;
+    retry = NULL;
+    check();
+}
+
+static void event(uint32_t event, uint32_t value)
+{
+    (void)event;
+    (void)value;
+    check();
+}
+
+/* The minute event while Dark Mode is on Auto. The core loads this module inside
+ * Apple's preferences load, before the browser holds the preferences object that
+ * names the time zone. The first event comes from the event loop after it. */
 static void watch(int on)
 {
     struct schedule s;
-    if (on && !timer) {
-        timer = rv_timer_start(self, 60 * 1000, 1, tick, NULL);
+    if (on) {
         schedule_read(&s);
         zone_known = s.state != SCHEDULE_NO_ZONE;
-        if (!zone_known)
-            rv_timer_start(self, 1000, 0, tick, NULL);
     }
-    if (!on)
-        rv_timer_cancel(self, &timer);
+    rv_event_listen(self, RV_EVENT_BIT(RV_EVENT_MINUTE), on);
 }
 
 /* The stored theme in appearance `dark` with `accent` is what the screen shows. */
@@ -132,24 +147,20 @@ static int on_screen(const char *id, int dark, unsigned accent)
            accent == active->accent;
 }
 
-/* The core's former Dark Mode switch, store record DARK = DRK1, comes in once on
- * the first load as Dark Mode On; the write it makes is not a change of its own. */
-static int first_load = 1, importing;
+static int first_load = 1, loading;
 
 static void setting_changed(uint16_t key)
 {
     char id[RVT_ID_BYTES];
-    if (importing || key == KEY_FONT_FILES)
+    if (loading || key == KEY_FONT_FILES)
         return;
     if (key == RV_SETTING_KEY_ALL) {
         if (first_load)
             parts_load();
-        importing = 1;
-        migrate_switch(self, first_load, KEY_DARK, 0x4b524144, 0x314b5244, DARK_ON,
-                       DARK_OFF, RV_SETTING_TYPE_INT);
+        loading = 1;
         font_own_load();
         fonts_chosen();
-        importing = 0;
+        loading = 0;
         if (first_load)
             fonts_boot();
         first_load = 0;
@@ -157,7 +168,7 @@ static void setting_changed(uint16_t key)
     if (key == KEY_FONT && !look_busy())
         fonts_chosen();
     if (key == RV_SETTING_KEY_ALL || key == KEY_DARK)
-        dark_mode_set(rv_setting_get_int(self, KEY_DARK));
+        dark_mode_set(rv_setting_int_get(self, KEY_DARK));
     /* The switch at sunset finds it there. */
     if (dark_mode_auto())
         part(THEMED_MODULE, 1);
@@ -165,12 +176,12 @@ static void setting_changed(uint16_t key)
     if (look_busy())
         return;
     int dark = dark_mode_wanted();
-    unsigned accent = (unsigned)rv_setting_get_int(self, KEY_ACCENT);
+    unsigned accent = (unsigned)rv_setting_int_get(self, KEY_ACCENT);
     switch (key) {
     case RV_SETTING_KEY_ALL:
         /* At load, and after Reset All Settings emptied the store. */
-        if (!rv_setting_get_int(self, KEY_AVAILABLE) && !look_theming_off())
-            rv_setting_set_int(self, KEY_AVAILABLE, 1);
+        if (!rv_setting_int_get(self, KEY_AVAILABLE) && !look_theming_off())
+            rv_setting_int_set(self, KEY_AVAILABLE, 1);
         choices_apply();
         memset(id, 0, sizeof id);
         rv_setting_read(self, KEY_THEME, id, sizeof id - 1);
@@ -282,7 +293,7 @@ static const struct rv_screen screens[] = {
     THEME_PICKER_SCREEN,
     RV_SCREEN_CHOICE("font", RV_TEXT(font, label), KEY_FONT, font_labels,
                      .bitmap = RV_BITMAP("settings-font"), .opened = font_folder_opened,
-                     .closed = font_folder_closed),
+                     .released = font_folder_released),
     RV_SCREEN_PROGRESS("applying", RV_TEXT(appearance), 0, RV_TEXT(applying, waiting),
                        page_bar, .progress.message_text = page_message),
     RV_SCREEN_PROGRESS("applying-steps", RV_TEXT(appearance), 0, 0, page_bar,
@@ -319,13 +330,6 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_DiskModeExit_PopToMainScreen_call, disk_mode_exit),
 };
 
-/* The core stops the timer itself as the module unloads. */
-static void unload(void)
-{
-    timer = NULL;
-    look_unload();
-}
-
 /* What the table has until parts.c loads the modules. */
 static const uint16_t *no_drops(void)
 {
@@ -353,6 +357,8 @@ struct main_service main_table = {
     .background = white,
     .cover_view = flat_cover_view,
     .glass_set = glass_set,
+    .pages_colors = look_colors_set,
+    .pages_bar = look_bar_set,
     .themed = themed_load,
     .font_bundled = font_bundled,
     .fonts_use = fonts_use,
@@ -360,16 +366,9 @@ struct main_service main_table = {
     .fonts_settled = fonts_settled,
 };
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_HOOKS(hooks),
-    RV_SETTINGS(settings),
-    .unload = unload,
-    .setting_changed = setting_changed,
-    RV_SCREENS(screens),
-    RV_ENTRIES(entries),
-    .service = &main_table,
-};
+RV_DESCRIPTOR(extension, RV_HOOKS(hooks), RV_SETTINGS(settings), .unload = look_unload,
+              .setting_changed = setting_changed, .event = event, RV_SCREENS(screens),
+              RV_ENTRIES(entries), .service = &main_table);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

@@ -4,7 +4,6 @@
  * mode, Off, Simple or Custom, and the five values of the Custom cross path.
  * The output-stage hook runs what is chosen on every buffer. */
 
-#include "../shared/legacy.h"
 #include "modes.h"
 #include "rv_api.h"
 #include "rv_audio.h"
@@ -29,26 +28,19 @@ static const struct rv_setting settings[] = {
 static void publish(void)
 {
     struct crossfeed_set set = {
-        .mode = (uint8_t)rv_setting_get_int(self, KEY_MODE),
-        .direct_tenths = (int16_t)direct_tenths(rv_setting_get_int(self, KEY_DIRECT)),
-        .cross_tenths = (int16_t)cross_tenths(rv_setting_get_int(self, KEY_CROSS)),
-        .hf_tenths = (int16_t)hf_tenths(rv_setting_get_int(self, KEY_HF)),
-        .cutoff_hz = (uint16_t)cutoff_hz(rv_setting_get_int(self, KEY_CUTOFF)),
-        .precut_tenths = (int16_t)precut_tenths(rv_setting_get_int(self, KEY_PRECUT)),
+        .mode = (uint8_t)rv_setting_int_get(self, KEY_MODE),
+        .direct_tenths = (int16_t)direct_tenths(rv_setting_int_get(self, KEY_DIRECT)),
+        .cross_tenths = (int16_t)cross_tenths(rv_setting_int_get(self, KEY_CROSS)),
+        .hf_tenths = (int16_t)hf_tenths(rv_setting_int_get(self, KEY_HF)),
+        .cutoff_hz = (uint16_t)cutoff_hz(rv_setting_int_get(self, KEY_CUTOFF)),
+        .precut_tenths = (int16_t)precut_tenths(rv_setting_int_get(self, KEY_PRECUT)),
     };
     crossfeed_publish(&set);
 }
 
-static int first_load = 1;
-
 static void setting_changed(uint16_t key)
 {
-    if (key == RV_SETTING_KEY_ALL) {
-        int import = first_load;
-        first_load = 0;
-        migrate_switch(self, import, KEY_MODE, 0x44454658, 0x31465843,
-                       CROSSFEED_SIMPLE, CROSSFEED_OFF, RV_SETTING_TYPE_INT);
-    }
+    (void)key;
     publish();
 }
 
@@ -77,13 +69,8 @@ static const struct rv_menu_entry entries[] = {
                   .host_after = "sound-check"),
 };
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_HOOKS(hooks),
-    RV_SETTINGS(settings),
-    .setting_changed = setting_changed,
-    RV_ENTRIES(entries),
-};
+RV_DESCRIPTOR(extension, RV_HOOKS(hooks), RV_SETTINGS(settings),
+              .setting_changed = setting_changed, RV_ENTRIES(entries));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

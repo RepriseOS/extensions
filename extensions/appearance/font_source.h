@@ -15,7 +15,7 @@ struct section;
 
 /* The folder of the listener's fonts under /Reprise/, a file name in it and a
  * source of two, each with its NUL. */
-#define FONT_FOLDER "Fonts"
+#define FONT_FOLDER "content:Fonts"
 #define FONT_FILE_NAME_BYTES 96
 #define FONT_SOURCE_BYTES (2 * FONT_FILE_NAME_BYTES + 1)
 _Static_assert(FONT_SOURCE_BYTES > RVT_ID_BYTES, "holds a theme's id");

@@ -93,18 +93,19 @@ static int files_grow(void)
     return 1;
 }
 
-static void collect_file(const char *name, int is_folder, void *left_out)
+static int collect_file(const char *name, int is_folder, void *left_out)
 {
     if (is_folder || !font_named(name))
-        return;
+        return 1;
     if (file_count == file_capacity && !files_grow()) {
         ++*(uint32_t *)left_out;
-        return;
+        return 1;
     }
     struct font_file *f = &files[file_count++];
     memset(f, 0, sizeof *f);
     /* A name cut short opens nothing, and its row shows the start of it. */
     rv_copy_utf8(f->name, sizeof f->name, name);
+    return 1;
 }
 
 /* `bytes` of `file` from `offset`. */
@@ -413,7 +414,7 @@ static void read_next(void *arg)
     if (read_count < file_count)
         file_read(&files[read_count++], buffer);
     if (read_count < file_count)
-        reading = rv_timer_start(self, NEXT_FILE_MS, 0, read_next, NULL);
+        reading = rv_timer_start(self, NEXT_FILE_MS, read_next, NULL);
     if (!reading)
         families_list();
 }
@@ -422,7 +423,7 @@ void font_folder_read(void (*done)(void))
 {
     listed = done;
     uint32_t left_out = 0;
-    rv_content_list(self, FONT_FOLDER, collect_file, &left_out);
+    rv_file_list(self, FONT_FOLDER, collect_file, &left_out);
     if (left_out)
         rv_log_warn(self, "%u font files are left out after the first %u",
                     (unsigned)left_out, (unsigned)file_count);
@@ -459,7 +460,7 @@ int font_folder_take(uint32_t at, char *name, char *source)
 
 void font_folder_forget(void)
 {
-    rv_timer_cancel(self, &reading);
+    rv_timer_stop(self, &reading);
     if (files)
         rv_free(self, files);
     files = NULL;

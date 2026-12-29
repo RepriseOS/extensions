@@ -58,12 +58,7 @@ static const struct rv_setting settings[] = {
     RV_SETTING_BOOL(KEY_IN_MAIN, 0, 0),
 };
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    .unload = release,
-    RV_SETTINGS(settings),
-    RV_ENTRIES(entries),
-};
+RV_DESCRIPTOR(extension, .unload = release, RV_SETTINGS(settings), RV_ENTRIES(entries));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

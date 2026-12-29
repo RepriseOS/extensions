@@ -1,13 +1,14 @@
 id = "sleep-timer"
 name = "Sleep Timer"
 description = "Set Apple's sleep timer from the Now Playing context menu and see the minutes left in Now Playing."
-version = "0.2.4"
+version = "0.3.0"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.72"
+api = "3.0"
 stability = "beta"
 category = "media"
+capabilities = ["alarms"]
 
 [[module]]
 name = "main"

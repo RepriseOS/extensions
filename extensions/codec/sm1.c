@@ -37,8 +37,8 @@ static void drop(void *arg)
 static void wait_drop(void *arg)
 {
     (void)arg;
-    rv_timer_cancel(codec_self, &timer);
-    timer = rv_timer_start(codec_self, SM1_KEEP_MS, 0, drop, 0);
+    rv_timer_stop(codec_self, &timer);
+    timer = rv_timer_start(codec_self, SM1_KEEP_MS, drop, 0);
 }
 
 /* The asset holds the words per lane of the init and of the decode program,

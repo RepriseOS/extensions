@@ -67,7 +67,7 @@ void look_select(const char *id);
  * A theme other than the stored one takes the accent kept for it instead.
  * A theme whose file is missing shows Classic and says so under Theme; the
  * stored id stays, so the theme returns when its file does. The file's
- * header is read on the core's reader task while the latch holds presses
+ * header is read on the core's file task while the latch holds presses
  * off. The switch finishes after the read, once the progress page is still. */
 void look_switch(const char *id, int dark, unsigned accent, enum look_pane pane);
 /* look_switch at sunset and sunrise, without the progress page: the listener may be
@@ -90,6 +90,12 @@ void look_font(void);
 void look_font_chosen(void);
 /* A switch is writing settings; their change callbacks are its own. */
 int look_busy(void);
+/* The canvas roles of the pages extensions draw, NULL for the stock ones. They stay
+ * the caller's and are read for as long as they are set. */
+void look_colors_set(const rv_color *roles);
+/* The bar shape of those pages, set with their colours. Square and not RV_OK while
+ * another extension holds the look. */
+int look_bar_set(uint8_t radius, uint8_t margin);
 /* A restore failed this session: theming stays off until the next boot. */
 int look_theming_off(void);
 /* Disk mode may have replaced the firmware file and the theme file: the first

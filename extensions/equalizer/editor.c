@@ -25,9 +25,9 @@ enum { PARAM_TYPE, PARAM_PRECUT, PARAM_GAIN, PARAM_FREQUENCY, PARAM_Q, PARAM_COU
 static const uint8_t parameters[PARAM_COUNT] = {EQ_TYPE, EQ_PRECUT, EQ_GAIN,
                                                 EQ_FREQUENCY, EQ_Q};
 static const rv_text_id title_ids[PARAM_COUNT] = {RV_TEXT(type, label),
-                                                  RV_TEXT_STOCK(precut), RV_TEXT(gain),
+                                                  RV_TEXT_CORE(precut), RV_TEXT(gain),
                                                   RV_TEXT(frequency), RV_TEXT(q)};
-static const rv_text_id types[] = {RV_TEXT_STOCK(off), RV_TEXT(type, peaking),
+static const rv_text_id types[] = {RV_TEXT_CORE(off), RV_TEXT(type, peaking),
                                    RV_TEXT(type, low_shelf), RV_TEXT(type, high_shelf)};
 
 enum {
@@ -98,7 +98,7 @@ static const char *label(int parameter, unsigned int choice, char out[LABEL_BYTE
         return rv_text(self, types[choice]);
     case PARAM_PRECUT:
         if (choice == EQ_PRECUT_AUTO)
-            return rv_text(self, RV_TEXT_STOCK(auto));
+            return rv_text(self, RV_TEXT_CORE(auto));
         rv_format_tenths(out, LABEL_BYTES, eq_precut_tenths(choice), 0, " dB");
         return out;
     case PARAM_GAIN:
@@ -134,7 +134,7 @@ static void draw_response(const struct rv_context *ctx, const struct rv_canvas *
     char value[LABEL_BYTES], high[8], low[8];
     const char *scale[] = {high, "0", low};
     unsigned int precut = choice(ctx, 0, PARAM_PRECUT);
-    const char *title = rv_text(self, RV_TEXT_STOCK(precut));
+    const char *title = rv_text(self, RV_TEXT_CORE(precut));
     rv_canvas_header(c, rv_text(self, RV_TEXT(eq_response)), NULL, 0);
     /* With Auto, the attenuation the engine found. */
     if (precut == EQ_PRECUT_AUTO) {
@@ -146,31 +146,34 @@ static void draw_response(const struct rv_context *ctx, const struct rv_canvas *
     int value_width = rv_gfx_measure(RV_FONT_TEXT, value);
     int title_width = rv_gfx_measure(RV_FONT_TEXT, title);
     rv_canvas_text(c, right - value_width - 6 - title_width, 3, title_width, 24, title,
-                   0, RV_ALIGN_LEFT, RV_CANVAS_PARAGRAPH);
+                   0, RV_ALIGN_LEFT, RV_COLOR_ROLE_PARAGRAPH);
     rv_canvas_text(c, right - value_width, 3, value_width, 24, value, 0, RV_ALIGN_RIGHT,
-                   RV_CANVAS_TEXT);
+                   RV_COLOR_ROLE_TEXT);
     rv_format(high, sizeof high, "+%u", (unsigned int)editor.plot.top_value / 100);
     rv_format(low, sizeof low, "-%u", (unsigned int)editor.plot.top_value / 100);
     rv_plot_ticks(c, &editor.plot, tick_labels, 4, TICK_TOP, TICK_HEIGHT);
     rv_plot_grid(c, &editor.plot, scale, 3);
     rv_canvas_rect(c, editor.plot.left, RESPONSE_ZERO, RESPONSE_POINTS, 1,
-                   RV_CANVAS_ZERO);
-    rv_plot_curve(c, &editor.plot, editor.curve, 1, RV_CANVAS_ACCENT);
+                   RV_CANVAS_COLOR_ZERO);
+    rv_plot_curve(c, &editor.plot, editor.curve, 1, RV_COLOR_ROLE_ACCENT_TEXT);
 }
 
 static void draw_bands(const struct rv_context *ctx, const struct rv_canvas *c)
 {
-    rv_canvas_rect(c, BAND_LEFT, BAND_TOP, BAND_WIDTH * EQ_BANDS, 1, RV_CANVAS_FILL);
-    rv_canvas_rect(c, BAND_LEFT, BAND_BOTTOM, BAND_WIDTH * EQ_BANDS, 1, RV_CANVAS_FILL);
+    rv_canvas_rect(c, BAND_LEFT, BAND_TOP, BAND_WIDTH * EQ_BANDS, 1,
+                   RV_COLOR_ROLE_FILL);
+    rv_canvas_rect(c, BAND_LEFT, BAND_BOTTOM, BAND_WIDTH * EQ_BANDS, 1,
+                   RV_COLOR_ROLE_FILL);
     rv_canvas_tile(c, BAND_LEFT + 2 + editor.band * BAND_WIDTH, 4, BAND_WIDTH - 4,
-                   INLINE_TOP - 7, RV_CELL_SELECTED);
-    rv_canvas_rect(c, BAND_LEFT, BAND_ZERO, BAND_WIDTH * EQ_BANDS, 1, RV_CANVAS_ZERO);
+                   INLINE_TOP - 7, RV_CELL_STATE_SELECTED);
+    rv_canvas_rect(c, BAND_LEFT, BAND_ZERO, BAND_WIDTH * EQ_BANDS, 1,
+                   RV_CANVAS_COLOR_ZERO);
     rv_canvas_text(c, 2, BAND_TOP - 9, 34, 18, "+12", 0, RV_ALIGN_CENTER,
-                   RV_CANVAS_PARAGRAPH);
+                   RV_COLOR_ROLE_PARAGRAPH);
     rv_canvas_text(c, 2, BAND_ZERO - 9, 34, 18, "0", 0, RV_ALIGN_CENTER,
-                   RV_CANVAS_PARAGRAPH);
+                   RV_COLOR_ROLE_PARAGRAPH);
     rv_canvas_text(c, 2, BAND_BOTTOM - 9, 34, 18, "-12", 0, RV_ALIGN_CENTER,
-                   RV_CANVAS_PARAGRAPH);
+                   RV_COLOR_ROLE_PARAGRAPH);
     for (int band = 0; band < EQ_BANDS; band++) {
         char frequency[LABEL_BYTES];
         int x = BAND_LEFT + BAND_WIDTH / 2 + band * BAND_WIDTH;
@@ -178,11 +181,12 @@ static void draw_bands(const struct rv_context *ctx, const struct rv_canvas *c)
                                 (BAND_BOTTOM - BAND_ZERO) / 120;
         int selected = band == editor.band;
         int off = choice(ctx, band, PARAM_TYPE) == EQ_OFF;
-        uint8_t color = off        ? RV_CANVAS_SEPARATOR
-                        : selected ? RV_CANVAS_ACCENT
-                                   : RV_CANVAS_DIM;
-        rv_canvas_rect(c, x - 8, BAND_TOP, 16, BAND_BOTTOM - BAND_TOP, RV_CANVAS_FILL);
-        rv_canvas_rect(c, x - 16, BAND_ZERO, 32, 1, RV_CANVAS_ZERO);
+        uint8_t color = off        ? RV_COLOR_ROLE_SEPARATOR
+                        : selected ? RV_COLOR_ROLE_ACCENT_TEXT
+                                   : RV_COLOR_ROLE_DIM;
+        rv_canvas_rect(c, x - 8, BAND_TOP, 16, BAND_BOTTOM - BAND_TOP,
+                       RV_COLOR_ROLE_FILL);
+        rv_canvas_rect(c, x - 16, BAND_ZERO, 32, 1, RV_CANVAS_COLOR_ZERO);
         int top = y < BAND_ZERO ? y : BAND_ZERO;
         int height = y < BAND_ZERO ? BAND_ZERO - y : y - BAND_ZERO;
         if (height)
@@ -190,9 +194,10 @@ static void draw_bands(const struct rv_context *ctx, const struct rv_canvas *c)
         rv_canvas_rect(c, x - 12, y - 3, 24, 6, color);
         rv_canvas_text(
             c, x - 25, INLINE_TOP - 25, 50, 22,
-            off ? rv_text(self, RV_TEXT_STOCK(off))
+            off ? rv_text(self, RV_TEXT_CORE(off))
                 : label(PARAM_FREQUENCY, choice(ctx, band, PARAM_FREQUENCY), frequency),
-            0, RV_ALIGN_CENTER, selected ? RV_CANVAS_ACCENT : RV_CANVAS_PARAGRAPH);
+            0, RV_ALIGN_CENTER,
+            selected ? RV_COLOR_ROLE_ACCENT_TEXT : RV_COLOR_ROLE_PARAGRAPH);
     }
 }
 
@@ -206,11 +211,11 @@ static void draw_parameters(const struct rv_context *ctx, const struct rv_canvas
         int active = editor.input.depth != DEPTH_BAND && parameter == editor.parameter;
         values[parameter] =
             label(parameter, choice(ctx, editor.band, parameter), text[parameter]);
-        states[parameter] = !active                            ? RV_CELL_IDLE
-                            : editor.input.depth == DEPTH_EDIT ? RV_CELL_EDITING
-                                                               : RV_CELL_SELECTED;
+        states[parameter] = !active                            ? RV_CELL_STATE_IDLE
+                            : editor.input.depth == DEPTH_EDIT ? RV_CELL_STATE_EDITING
+                                                               : RV_CELL_STATE_SELECTED;
         if (parameter > last)
-            states[parameter] |= RV_CELL_MUTED;
+            states[parameter] |= RV_CELL_STATE_MUTED;
     }
     const char *titles[PARAM_COUNT];
     for (int i = 0; i < PARAM_COUNT; i++)
@@ -276,7 +281,7 @@ static void reset(const struct rv_context *ctx)
 
 static int input(const struct rv_context *ctx, const struct rv_input *input)
 {
-    if (input->kind == RV_INPUT_HOLD) {
+    if (input->kind == RV_INPUT_KIND_HOLD_SWITCH) {
         editor.response = input->delta;
         if (editor.response) {
             save(ctx);
@@ -286,14 +291,14 @@ static int input(const struct rv_context *ctx, const struct rv_input *input)
         return 1;
     } else {
         switch (rv_editor_input(&editor.input, input)) {
-        case RV_EDITOR_IGNORED:
+        case RV_EDITOR_EVENT_IGNORED:
             return 0;
-        case RV_EDITOR_CONSUMED:
+        case RV_EDITOR_EVENT_CONSUMED:
             return 1;
-        case RV_EDITOR_WHEEL:
+        case RV_EDITOR_EVENT_WHEEL:
             wheel(ctx, input->delta);
             break;
-        case RV_EDITOR_RESET:
+        case RV_EDITOR_EVENT_RESET:
             reset(ctx);
             break;
         default:
@@ -310,11 +315,12 @@ static int input(const struct rv_context *ctx, const struct rv_input *input)
     return 1;
 }
 
-static void opened(const struct rv_context *ctx)
+static int prepare(const struct rv_context *ctx)
 {
     (void)ctx;
     memset(&editor, 0, sizeof editor);
     editor.input.depths = DEPTHS;
+    return RV_OK;
 }
 
 static void closed(const struct rv_context *ctx)
@@ -324,14 +330,11 @@ static void closed(const struct rv_context *ctx)
 
 static const struct rv_screen screens[] = {
     RV_SCREEN_CANVAS("editor", RV_TEXT(custom_eq), draw, input,
-                     .transition = RV_TRANSITION_FROM_PANE, .opened = opened,
+                     .transition = RV_TRANSITION_FROM_PANE, .prepare = prepare,
                      .closed = closed),
 };
 
-static const struct rv_descriptor module = {
-    .size = sizeof module,
-    RV_SCREENS(screens),
-};
+RV_DESCRIPTOR(module, RV_SCREENS(screens));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

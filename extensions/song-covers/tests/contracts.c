@@ -161,9 +161,9 @@ void *LibraryModelRef_Get(void *ref)
     return &own_list;
 }
 
-void rv_model_item(void *model, int32_t row, struct MediaItem *item)
+void rv_media_model_item(void *model, int32_t row, struct rv_media_item *item)
 {
-    *(uint32_t *)item = *(uint32_t *)model + (uint32_t)row;
+    *(uint32_t *)rv_media_item(item) = *(uint32_t *)model + (uint32_t)row;
 }
 
 void *Genius_GetInstance(void)

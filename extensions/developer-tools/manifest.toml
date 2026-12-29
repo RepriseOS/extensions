@@ -1,13 +1,14 @@
 id = "developer-tools"
 name = "Developer Tools"
 description = "Tools for developers. Shows the frame rate and memory on the screen and lets a computer inspect the iPod over USB."
-version = "0.1.1"
+version = "0.2.0"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.61"
+api = "3.0"
 stability = "beta"
 category = "system"
+capabilities = ["usb", "background"]
 
 [[module]]
 name = "main"

@@ -645,5 +645,6 @@ void stream_release_all(void)
 {
     stop_streams(0);
     if (holds(0))
-        rv_log("codec: a parser outlives the library");
+        rv_log_write(codec_self, RV_LOG_LEVEL_ERROR,
+                     "codec: a parser outlives the library");
 }

@@ -11,7 +11,7 @@
 
 struct song_covers_list {
     uint32_t (*count)(void);
-    /* Song `row` into `item`, an empty struct MediaItem. */
+    /* Song `row` into `item`, an empty struct rv_media_item. */
     void (*song)(uint32_t row, void *item);
 };
 

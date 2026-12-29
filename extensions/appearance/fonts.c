@@ -154,7 +154,7 @@ static void idle_wait(void *arg)
 {
     (void)arg;
     fallback_used = 0;
-    if (!rv_timer_start(self, FALLBACK_IDLE_MS, 0, idle_check, NULL))
+    if (!rv_timer_start(self, FALLBACK_IDLE_MS, idle_check, NULL))
         closing = 0;
 }
 
@@ -263,8 +263,9 @@ static void stream_close(void *stream)
 
 static void let_go(struct held *h)
 {
+    rv_file_async_cancel(self, h); /* a read that runs ends first */
     if (h->file)
-        rv_file_close(self, h->file); /* a read that runs ends first */
+        rv_file_close(self, h->file);
     if (h->data)
         rv_free(self, h->data);
     memset(h, 0, sizeof *h);
@@ -276,10 +277,18 @@ void fonts_module_release(void)
         let_go(&held[font]);
 }
 
-static void hold_done(void *arg, int result, uint32_t got)
+static int hold_read(void *arg)
 {
     struct held *h = arg;
-    h->whole = result == RV_OK && got == h->bytes;
+    uint32_t got;
+    int result = rv_file_read(self, h->file, h->data, h->bytes, &got);
+    return result != RV_OK || got == h->bytes ? result : RV_NOT_FOUND;
+}
+
+static void hold_done(void *arg, int result)
+{
+    struct held *h = arg;
+    h->whole = result == RV_OK;
     rv_file_close(self, h->file);
     h->file = NULL;
     if (!h->whole)
@@ -302,7 +311,7 @@ int fonts_module_hold(const char *id, int font, void (*ready)(void))
     if (place.bytes <= HOLD_MAX && rv_heap_free_bytes() >= place.bytes + HOLD_SPARE &&
         (h->data = rv_alloc(self, place.bytes)) &&
         rv_file_seek(self, h->file, place.offset) == RV_OK &&
-        rv_file_read_async(self, h->file, h->data, place.bytes, hold_done, h) == RV_OK)
+        rv_file_async(self, RV_FILE_WHEN_NOW, hold_read, hold_done, h) == RV_OK)
         return 1;
     let_go(h);
     return 0;

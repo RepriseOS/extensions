@@ -15,6 +15,8 @@
 #include "rv_system.h"
 #include "rv_ui.h"
 
+static rv_extension_handle self;
+
 /* The values of RV_STOCK_SETTING_CLICKER. */
 enum { OFF, SPEAKER, HEADPHONES, BOTH };
 
@@ -28,7 +30,8 @@ static uint32_t on_action(uint32_t controller, uint32_t name, uint32_t argument,
     if (argument == ActionSupportQuery)
         return 1;
     /* The set notifies the row, the description and the picture. */
-    rv_stock_setting_set(RV_STOCK_SETTING_CLICKER, value == BOTH ? OFF : value + 1);
+    rv_stock_setting_set(self, RV_STOCK_SETTING_CLICKER,
+                         value == BOTH ? OFF : value + 1);
     return 1;
 }
 
@@ -76,13 +79,10 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_Settings_Property_slot, on_property),
 };
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_HOOKS(hooks),
-};
+RV_DESCRIPTOR(extension, RV_HOOKS(hooks));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
-    (void)handle;
+    self = handle;
     return &extension;
 }

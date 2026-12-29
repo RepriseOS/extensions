@@ -149,23 +149,13 @@ int MediaItem_GetChapterIndexAt(struct MediaItem *i, uint32_t position_ms)
     return index;
 }
 
-static int items_live;
-
 struct MediaItem *MediaItem_InitFromRecord(struct MediaItem *i, void *record,
                                            uint8_t flags)
 {
     (void)flags;
     assert(!record);
     memset(i, 0, MediaItem_bytes);
-    items_live++;
     return i;
-}
-
-void MediaItem_Destroy(struct MediaItem *i)
-{
-    (void)i;
-    assert(items_live > 0);
-    items_live--;
 }
 
 /* The player plays the record (or nothing) at `position`; the mutex is
@@ -173,6 +163,8 @@ void MediaItem_Destroy(struct MediaItem *i)
 static _Alignas(8) uint8_t player[MediaPlayer_mutex + 4];
 static int locked, playing;
 static uint32_t position, seeks, seek_to;
+
+void *MediaPlayer_Instance = player;
 
 void *MediaPlayer_GetInstance(void)
 {
@@ -365,8 +357,13 @@ int main(void)
     fake.starts[0] = 5000;
     assert(chapters_current(item) == 0); /* before the first chapter */
     reset();
+    MediaPlayer_Instance = NULL; /* while the iPod starts */
+    assert(chapters_current(item) == 0);
+    chapters_seek(item, 1);
+    assert(!seeks);
+    MediaPlayer_Instance = player;
     chapters_seek(item, 2);
-    assert(seeks == 1 && seek_to == 3600000 && !locked && items_live == 0);
+    assert(seeks == 1 && seek_to == 3600000 && !locked);
     chapters_seek(item, 0);
     assert(seeks == 2 && seek_to == 0);
 
@@ -384,13 +381,13 @@ int main(void)
     reset();
     fake.duration = 3600000;
     chapters_seek(item, 2);
-    assert(seeks == 0 && !locked && items_live == 0);
+    assert(seeks == 0 && !locked);
 
     /* Episode list: stop, store the start, play the row. */
     reset();
     chapters_play(list, 4, item, 1);
     assert(stops == 1 && plays == 1 && played_row == 4 && got_row == 4);
-    assert(start_time == 60000 && keys_live == 0 && items_live == 0);
+    assert(start_time == 60000 && keys_live == 0);
 
     /* Nothing for a row that changed, a negative row or a missing chapter. */
     reset();
@@ -399,6 +396,6 @@ int main(void)
     chapters_play(list, -1, item, 1);
     reset();
     chapters_play(list, 0, item, 3);
-    assert(stops == 0 && plays == 0 && items_live == 0);
+    assert(stops == 0 && plays == 0);
     return 0;
 }

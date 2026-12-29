@@ -54,7 +54,7 @@ int arcade_read_program(rv_extension_handle self, void *buffer, uint32_t capacit
 {
     struct rv_file *file;
     uint32_t bytes = 0, got = 0;
-    if (rv_asset_open(self, "arcade", &file) != RV_OK)
+    if (rv_file_open(self, "asset:arcade", RV_FILE_READ, &file) != RV_OK)
         return 0;
     int read = rv_file_size(self, file, &bytes) == RV_OK && bytes && bytes <= capacity &&
                rv_file_read(self, file, buffer, bytes, &got) == RV_OK && got == bytes;

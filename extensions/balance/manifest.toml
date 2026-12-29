@@ -1,11 +1,11 @@
 id = "balance"
 name = "Balance"
 description = "Shift the sound towards the left or right ear in decibel steps, or play one ear only."
-version = "0.2.4"
+version = "0.3.0"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.72"
+api = "3.0"
 stability = "beta"
 category = "effects"
 

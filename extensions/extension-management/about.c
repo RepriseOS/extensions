@@ -98,7 +98,7 @@ static uint32_t apply_resources(void *manager, uint32_t screen, void *view,
         if (!added)
             add_row(view);
         added = 1;
-        rv_format_number(number, sizeof number, (reprise_extension_count)());
+        rv_format_number(number, sizeof number, reprise_extension_count());
         set_text(label, rv_text(self, RV_TEXT(extensions)));
         set_text(value, number);
     }
@@ -112,6 +112,5 @@ static const struct rv_hook hook =
 void about_start(rv_extension_handle handle)
 {
     self = handle;
-    if (reprise_extension_count)
-        rv_hook_bind(self, &hook); /* the site needs API 2.45 */
+    rv_hook_bind(self, &hook);
 }

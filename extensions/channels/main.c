@@ -25,8 +25,8 @@ static const struct rv_setting settings[] = {
 static void publish(void)
 {
     struct channels_set set = {
-        .mode = (uint8_t)rv_setting_get_int(self, KEY_MODE),
-        .width = (uint8_t)rv_setting_get_int(self, KEY_WIDTH),
+        .mode = (uint8_t)rv_setting_int_get(self, KEY_MODE),
+        .width = (uint8_t)rv_setting_int_get(self, KEY_WIDTH),
     };
     channels_publish(&set);
 }
@@ -59,11 +59,11 @@ static const char *caption(const struct rv_context *ctx)
 {
     static char text[8];
     (void)ctx;
-    int mode = rv_setting_get_int(self, KEY_MODE);
+    int mode = rv_setting_int_get(self, KEY_MODE);
     if (mode != CHANNELS_CUSTOM)
         return rv_text(self, mode_labels[mode]);
     rv_format(text, sizeof text, "%u %%",
-              width_percent(rv_setting_get_int(self, KEY_WIDTH)));
+              width_percent(rv_setting_int_get(self, KEY_WIDTH)));
     return text;
 }
 
@@ -76,13 +76,8 @@ static const struct rv_menu_entry entries[] = {
                   .host_after = "sound-check"),
 };
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_HOOKS(hooks),
-    RV_SETTINGS(settings),
-    .setting_changed = setting_changed,
-    RV_ENTRIES(entries),
-};
+RV_DESCRIPTOR(extension, RV_HOOKS(hooks), RV_SETTINGS(settings),
+              .setting_changed = setting_changed, RV_ENTRIES(entries));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

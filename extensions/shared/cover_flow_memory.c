@@ -48,10 +48,10 @@ static void on_layout(void *layout, const void *next)
 {
     if (is_cover_flow(RV_FIELD(layout, Layout_kind, uint8_t),
                       RV_FIELD(layout, Layout_id, uint32_t))) {
-        rv_timer_cancel(self, &timer);
+        rv_timer_stop(self, &timer);
         allocate();
     } else if (block && !timer) {
-        timer = rv_timer_start(self, LEFT_MS, 0, on_left, NULL);
+        timer = rv_timer_start(self, LEFT_MS, on_left, NULL);
     }
     rv_hook_next(next, (uint32_t)layout, 0, 0, 0, 0, 0);
 }

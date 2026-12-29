@@ -13,7 +13,7 @@ enum { BAR_THEME, BAR_SQUARE, BAR_ROUNDED, BAR_PILL, BARS };
 extern const rv_text_id selection_bar_labels[BARS];
 extern const rv_text_id selection_bar_captions[BARS];
 /* The caption of the setting while its module did not load, or NULL. */
-const char *selection_bar_trouble(const struct rv_context *ctx, uint32_t value);
+const char *selection_bar_trouble(const struct rv_context *ctx, int32_t value);
 void list_rows_set(int choice);
 
 /* The largest curve of the bar in tall rows, and where the pictures in them start. */

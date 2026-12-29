@@ -45,7 +45,7 @@ static uint32_t word(const void *pointer)
 
 static void leave_groups(void)
 {
-    rv_timer_cancel(self, &hide);
+    rv_timer_stop(self, &hide);
     box_hide();
     shown = 0;
 }
@@ -75,8 +75,8 @@ static int step_group(uint32_t row, int direction)
     if (label == LABEL_NONE) {
         leave_groups();
     } else {
-        rv_timer_cancel(self, &hide);
-        hide = rv_timer_start(self, SHOWN_MS, 0, on_time, NULL);
+        rv_timer_stop(self, &hide);
+        hide = rv_timer_start(self, SHOWN_MS, on_time, NULL);
         if (!hide)
             leave_groups();
         else if (label != shown)
@@ -235,11 +235,7 @@ static const struct rv_hook hooks[] = {
                    slide_screen),
 };
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_HOOKS(hooks),
-    .unload = unload,
-};
+RV_DESCRIPTOR(extension, RV_HOOKS(hooks), .unload = unload);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

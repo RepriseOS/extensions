@@ -58,6 +58,7 @@ static struct {
     struct rv_file *file;
     uint8_t *data;
     uint32_t bytes; /* read, 0 until then */
+    uint32_t got;   /* what the file task read */
     int script;
 } ahead;
 
@@ -100,8 +101,8 @@ static int load_bidi(void)
         return 0;
     bidi_link(rv_module_service(self, BIDI_MODULE));
     unordered = bidi_wanted();
-    if (!rv_setting_get_int(self, KEY_RTL))
-        rv_setting_set_int(self, KEY_RTL, 1);
+    if (!rv_setting_int_get(self, KEY_RTL))
+        rv_setting_int_set(self, KEY_RTL, 1);
     return bidi_loaded();
 }
 
@@ -152,7 +153,7 @@ static void load_wanted(void *arg);
 static int arm(uint32_t ms)
 {
     if (!timer_armed)
-        timer_armed = rv_timer_start(self, ms, 0, load_wanted, NULL) != NULL;
+        timer_armed = rv_timer_start(self, ms, load_wanted, NULL) != NULL;
     return timer_armed;
 }
 
@@ -222,7 +223,7 @@ static void show_text(void)
 
 static int needs_bidi(void)
 {
-    return !bidi_loaded() && (bidi_wanted() || rv_setting_get_int(self, KEY_RTL));
+    return !bidi_loaded() && (bidi_wanted() || rv_setting_int_get(self, KEY_RTL));
 }
 
 /* What the shown text and the settings ask for, 0 when a read failed. */
@@ -257,11 +258,18 @@ static void end_ahead(void)
     ahead.bytes = 0;
 }
 
-/* UI task. What the read did not bring loads on the UI task. */
-static void ahead_read(void *arg, int result, uint32_t got)
+/* On the core's file task. */
+static int ahead_work(void *arg)
 {
     (void)arg;
-    ahead.bytes = result == RV_OK ? got : 0;
+    return rv_file_read(self, ahead.file, ahead.data, OUTLINES_ROOM, &ahead.got);
+}
+
+/* UI task. What the read did not bring loads on the UI task. */
+static void ahead_read(void *arg, int result)
+{
+    (void)arg;
+    ahead.bytes = result == RV_OK ? ahead.got : 0;
     load_and_build(1);
     end_ahead();
 }
@@ -278,12 +286,11 @@ static int read_ahead(void)
     for (int s = SCRIPT_COUNT - 1; s >= 0; s--)
         if (wanted[s] && !outlines_loaded(s))
             ahead.script = s;
+    char name[32];
+    rv_format(name, sizeof name, "asset:%s", scripts[ahead.script].asset);
     ahead.data = rv_alloc(self, OUTLINES_ROOM);
-    if (ahead.data &&
-        rv_asset_open(self, scripts[ahead.script].asset, &ahead.file) != RV_OK)
-        ahead.file = NULL;
-    if (ahead.file && rv_file_read_async(self, ahead.file, ahead.data, OUTLINES_ROOM,
-                                         ahead_read, NULL) == RV_OK)
+    if (ahead.data && rv_file_open(self, name, RV_FILE_READ, &ahead.file) == RV_OK &&
+        rv_file_async(self, RV_FILE_WHEN_NOW, ahead_work, ahead_read, &ahead) == RV_OK)
         return 1;
     end_ahead();
     return 0;
@@ -303,7 +310,7 @@ static void load_and_build(int disk_runs)
     static int initialised;
     if (!initialised) {
         initialised = 1;
-        emoji_mode(self, rv_setting_get_int(self, KEY_EMOJI));
+        emoji_mode(self, rv_setting_int_get(self, KEY_EMOJI));
     }
     want_ui_script();
     int rebuild = 0;
@@ -758,7 +765,7 @@ static const rv_text_id styles[] = {
     [EMOJI_COLOUR] = RV_TEXT(colour),
     [EMOJI_FLAT] = RV_TEXT(flat),
     [EMOJI_MONO] = RV_TEXT(monochrome),
-    [EMOJI_OFF] = RV_TEXT_STOCK(off),
+    [EMOJI_OFF] = RV_TEXT_CORE(off),
 };
 static const rv_text_id captions[] = {
     [EMOJI_COLOUR] = RV_TEXT(full_colour),
@@ -785,18 +792,12 @@ static void change_style(uint16_t key)
     if (key == KEY_RTL)
         return;
     list_forget(self, NULL);
-    emoji_mode(self, rv_setting_get_int(self, KEY_EMOJI));
+    emoji_mode(self, rv_setting_int_get(self, KEY_EMOJI));
     rv_ui_redraw(self);
 }
 
-static const struct rv_descriptor descriptor = {
-    .size = sizeof descriptor,
-    RV_HOOKS(hooks),
-    RV_SETTINGS(settings),
-    RV_ENTRIES(entries),
-    .setting_changed = change_style,
-    .service = &service,
-};
+RV_DESCRIPTOR(descriptor, RV_HOOKS(hooks), RV_SETTINGS(settings), RV_ENTRIES(entries),
+              .setting_changed = change_style, .service = &service);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

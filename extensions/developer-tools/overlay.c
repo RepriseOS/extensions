@@ -238,10 +238,10 @@ static int open_strip(void)
 
 static int wanted_groups(void)
 {
-    if (!rv_setting_get_int(self, KEY_OVERLAY))
+    if (!rv_setting_int_get(self, KEY_OVERLAY))
         return 0;
-    return (rv_setting_get_int(self, KEY_PERFORMANCE) ? PERFORMANCE : 0) |
-           (rv_setting_get_int(self, KEY_MEMORY) ? MEMORY : 0);
+    return (rv_setting_int_get(self, KEY_PERFORMANCE) ? PERFORMANCE : 0) |
+           (rv_setting_int_get(self, KEY_MEMORY) ? MEMORY : 0);
 }
 
 /* The display holds the surface until the next pass hands over the change. */
@@ -265,20 +265,13 @@ static void record(uint32_t now)
     longest_us = 0;
 }
 
-static void stop(void)
-{
-    struct rv_timer *old = timer;
-    timer = NULL;
-    rv_timer_stop(self, old);
-}
-
 static void update(void *arg)
 {
     (void)arg;
     uint32_t start = Clock_GetMicroseconds();
     int groups = wanted_groups();
     if (!groups) {
-        stop();
+        rv_timer_stop(self, &timer);
         return;
     }
     record(start);
@@ -287,8 +280,8 @@ static void update(void *arg)
         return;
     if (!shown) {
         if (!open_strip()) {
-            rv_log("developer-tools: no memory for the strip");
-            stop();
+            rv_log_error(self, "no memory for the strip");
+            rv_timer_stop(self, &timer);
             return;
         }
         shown = 1;
@@ -321,7 +314,7 @@ static void changed(int booting)
         longest_us = 0;
         for (unsigned i = 0; i < HISTORY; i++)
             history[i].pictures = history[i].us = history[i].longest_us = 0;
-        timer = rv_timer_start(self, UPDATE_MS, 1, update, NULL);
+        timer = rv_timer_repeat(self, UPDATE_MS, update, NULL);
     }
 }
 
@@ -373,11 +366,7 @@ static const struct rv_hook hooks[] = {
 
 static const struct tool_service service = {changed};
 
-static const struct rv_descriptor module = {
-    .size = sizeof module,
-    RV_HOOKS(hooks),
-    .service = &service,
-};
+RV_DESCRIPTOR(module, RV_HOOKS(hooks), .service = &service);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

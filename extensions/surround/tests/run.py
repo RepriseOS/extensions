@@ -311,7 +311,9 @@ def process_tests(dll):
     switch(make(on=0))
     frames = noise(count, 1)
     assert play(frames, 44100) == frames
-    assert not dll.test_irq_calls() and not ctypes.c_int.in_dll(dll, "test_states").value
+    assert (
+        not dll.test_irq_calls() and not ctypes.c_int.in_dll(dll, "test_states").value
+    )
     switch(make(mix=0))
     frames = noise(count, 2)
     assert play(frames, 44100) == frames

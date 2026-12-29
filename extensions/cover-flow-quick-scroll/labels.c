@@ -43,7 +43,7 @@ static struct run {
 static int sorted_label(uint32_t row, uint16_t *counted)
 {
     const struct library_sorting_service *sorting =
-        (rv_extension_service)(LIBRARY_SORTING_ID);
+        rv_extension_service(LIBRARY_SORTING_ID);
     return sorting && sorting->jump_label(now.browser, (int)row, counted);
 }
 
@@ -109,7 +109,7 @@ static int add_runs(uint32_t row, uint32_t end, unsigned mode)
         !jump[0] || jump[2])
         return 0;
     const struct album_artists_service *artists =
-        (rv_extension_service)(ALBUM_ARTISTS_ID);
+        rv_extension_service(ALBUM_ARTISTS_ID);
     int compilations = mode == MediaOrderMode_Album;
     uint32_t part = 0, letter = 0, label = 0;
     for (uint32_t track = 0; track < tracks && row < end; track++) {

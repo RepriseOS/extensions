@@ -34,7 +34,7 @@ def flags(sdk, extension, work):
     stock = {
         int(number): text
         for number, text in re.findall(
-            r'#define RV_TEXT_STOCK_\w+ \(RV_TEXT_STOCK_BIT \| (\d+)\) /\* "(.*)" \*/',
+            r'#define RV_TEXT_CORE_\w+ \(RV_TEXT_CORE_BIT \| (\d+)\) /\* "(.*)" \*/',
             header,
         )
     }
@@ -56,9 +56,9 @@ def flags(sdk, extension, work):
         + "__attribute__((weak)) const char *rv_text(rv_extension_handle self, rv_text_id id)\n"
         "{\n"
         "    (void)self;\n"
-        "    if (id & RV_TEXT_STOCK_BIT)\n"
-        "        return (id & ~RV_TEXT_STOCK_BIT) < sizeof rv_test_stock / sizeof *rv_test_stock\n"
-        '                   ? rv_test_stock[id & ~RV_TEXT_STOCK_BIT] : "";\n'
+        "    if (id & RV_TEXT_CORE_BIT)\n"
+        "        return (id & ~RV_TEXT_CORE_BIT) < sizeof rv_test_stock / sizeof *rv_test_stock\n"
+        '                   ? rv_test_stock[id & ~RV_TEXT_CORE_BIT] : "";\n'
         '    return id < sizeof rv_test_texts / sizeof *rv_test_texts ? rv_test_texts[id] : "";\n'
         "}\n"
     )

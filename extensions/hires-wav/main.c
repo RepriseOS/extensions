@@ -120,12 +120,7 @@ static void started(uint16_t key)
     asked = 1;
 }
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_HOOKS(hooks),
-    .setting_changed = started,
-    .unload = unload,
-};
+RV_DESCRIPTOR(extension, RV_HOOKS(hooks), .setting_changed = started, .unload = unload);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

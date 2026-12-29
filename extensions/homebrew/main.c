@@ -181,22 +181,24 @@ struct folders {
     char *out;
 };
 
-static void count_folder(const char *name, int is_folder, void *arg)
+static int count_folder(const char *name, int is_folder, void *arg)
 {
     struct folders *f = arg;
     if (is_folder && is_package_id(name, strlen(name))) {
         f->bytes += strlen(name) + 1;
     }
+    return 1;
 }
 
-static void copy_folder(const char *name, int is_folder, void *arg)
+static int copy_folder(const char *name, int is_folder, void *arg)
 {
     struct folders *f = arg;
     if (!is_folder || !is_package_id(name, strlen(name)))
-        return;
+        return 1;
     unsigned n = strlen(name) + 1;
     memcpy(f->out, name, n);
     f->out += n;
+    return 1;
 }
 
 struct app_folders {
@@ -205,12 +207,13 @@ struct app_folders {
 };
 
 /* The folder beside a package holds the user's files for it. */
-static void count_app(const char *name, int is_folder, void *arg)
+static int count_app(const char *name, int is_folder, void *arg)
 {
     struct app_folders *f = arg;
     if (is_folder && is_package_id(name, strlen(name)) &&
         !packages_own_folder(f->packages, name))
         f->count++;
+    return 1;
 }
 
 /* A pane that showed another count of /Reprise/Apps/ reads it again. */
@@ -225,7 +228,7 @@ static void set_apps_count(int count)
 static void count_listed_apps(const struct carts *carts, const struct packages *packages)
 {
     struct app_folders f = {packages, 0};
-    rv_content_list(self, apps_root.content, count_app, &f);
+    content_list(self, apps_root.content, count_app, &f);
     set_apps_count(f.count + (int)carts_count(carts) + (int)packages_count(packages));
 }
 
@@ -260,13 +263,13 @@ static void forget_listed(void)
 static void scan_root(void *games, void *list, const struct root *root)
 {
     struct folders f = {1, NULL};
-    rv_content_list(self, root->content, count_folder, &f);
+    content_list(self, root->content, count_folder, &f);
     forget_listed();
     listed_ids = rv_alloc(self, f.bytes);
     listed_root = root;
     if (listed_ids) {
         f.out = listed_ids;
-        rv_content_list(self, root->content, copy_folder, &f);
+        content_list(self, root->content, copy_folder, &f);
         *f.out = 0;
         GamesService_ScanRoot(games, list, FileVolume_Disk, root->path);
     }
@@ -615,14 +618,8 @@ static const struct rv_setting settings[] = {
     RV_SETTING_LOGGING(0),
 };
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_SETTINGS(settings),
-    RV_HOOKS(hooks),
-    RV_SCREENS(screens),
-    RV_ENTRIES(entries),
-    .unload = unload,
-};
+RV_DESCRIPTOR(extension, RV_SETTINGS(settings), RV_HOOKS(hooks), RV_SCREENS(screens),
+              RV_ENTRIES(entries), .unload = unload);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

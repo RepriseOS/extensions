@@ -4,74 +4,44 @@
  * and Up Next: pending items in Music, the Main menu and the
  * Now Playing context menu.
  *
- * The Play Last flag around Add to On-The-Go is adapted from
- * the core's payload/queue_selection.c (11e5ba7, c997a51) by
- * brilliant-alien and lgreitis.
  * Up Next is based on the core's payload/up_next.c (e501359) by Alex Ball. */
 
 #include "queue.h"
 #include "../file-info/service.h"
-#include "../shared/menu_visibility.h"
 #include "../song-covers/service.h"
 #include "osos-2.0.5.h"
 #include "rv_api.h"
+#include "rv_events.h"
 #include "rv_media.h"
 #include "rv_menus.h"
-#include "rv_sites.h"
+#include "rv_player.h"
 #include "rv_ui.h"
 #include <stddef.h>
 
 #define KEY_IN_MUSIC 1 /* Settings > Music Menu and Main Menu flip these two */
 #define KEY_IN_MAIN 2
 
-static rv_extension_handle self;
+rv_extension_handle self;
 
-/* Play Last flag of the Add to On-The-Go in progress, -1 when none is. */
-static int32_t adding = -1;
-
-/* Album and artist rows reuse Add to On-The-Go: it filters the library to the
- * selection and hands it to the On-The-Go playlist here. */
-static uint32_t on_the_go_add(uint32_t otg, uint32_t row, uint32_t browser,
-                              uint32_t save, const void *next)
+static void add(const struct rv_context *ctx, uint32_t at)
 {
-    if (adding < 0)
-        return rv_hook_next(next, otg, row, browser, save, 0, 0);
-    if ((int32_t)row == -1)
-        queue_add_browser((void *)browser, adding);
-    return 1;
+    (void)!rv_queue_insert(self, ctx->selection, at, 0, 0, NULL);
 }
 
-static void add_selection(const struct rv_context *ctx, int last)
+static void play_next(const struct rv_context *ctx)
 {
-    adding = last;
-    MediaListController_AddSelectionToOnTheGo(ctx->controller);
-    adding = -1;
+    add(ctx, RV_QUEUE_NEXT);
 }
 
-static void song_next(const struct rv_context *ctx)
+static void play_last(const struct rv_context *ctx)
 {
-    queue_add_item(ctx->item, 0);
-}
-
-static void song_last(const struct rv_context *ctx)
-{
-    queue_add_item(ctx->item, 1);
-}
-
-static void selection_next(const struct rv_context *ctx)
-{
-    add_selection(ctx, 0);
-}
-
-static void selection_last(const struct rv_context *ctx)
-{
-    add_selection(ctx, 1);
+    add(ctx, RV_QUEUE_END);
 }
 
 static int available(const struct rv_context *ctx)
 {
     (void)ctx;
-    return queue_available();
+    return queue_editable();
 }
 
 static int can_add(const struct rv_context *ctx)
@@ -80,16 +50,13 @@ static int can_add(const struct rv_context *ctx)
     return queue_can_add();
 }
 
+/* Videos, audiobooks and iTunes U stay out of the queue. */
 static int can_add_item(const struct rv_context *ctx)
 {
-    return queue_can_add_item(ctx->item);
-}
-
-static uint32_t toggle_stopped(uint32_t player, const void *next)
-{
-    if (queue_start_idle())
-        return 1;
-    return rv_hook_next(next, player, 0, 0, 0, 0, 0);
+    struct MediaItem *item =
+        ctx->selection ? rv_media_item(ctx->selection->item) : NULL;
+    return item && !MediaItem_HasKind200000(item) && !MediaItem_HasKind8(item) &&
+           !MediaItem_HasKind8062(item) && queue_can_add();
 }
 
 static int upcoming(const struct rv_context *ctx)
@@ -101,14 +68,27 @@ static int upcoming(const struct rv_context *ctx)
 /* Up Next */
 
 static char title[128], artist[128];
-static struct rv_timer *refresh_timer;
 static uint32_t queue_views;
 
-static void refresh_queue(void *arg)
+/* The queue is watched while Up Next is open. */
+static void watch(int on)
 {
-    (void)arg;
+    rv_event_listen(self, RV_EVENT_BIT(RV_EVENT_QUEUE) | RV_EVENT_BIT(RV_EVENT_LIBRARY),
+                    on);
+}
+
+static void event(uint32_t event, uint32_t value)
+{
+    (void)event;
+    (void)value;
     if (queue_changed())
         rv_ui_refresh(self, "queue");
+}
+
+static void setting_changed(uint16_t key)
+{
+    if (key == RV_SETTING_KEY_ALL)
+        watch(queue_views != 0);
 }
 
 static void queue_opened(const struct rv_context *ctx)
@@ -116,8 +96,8 @@ static void queue_opened(const struct rv_context *ctx)
     (void)ctx;
     if (queue_views++)
         return;
+    watch(1);
     queue_changed();
-    refresh_timer = rv_timer_start(self, 500, 1, refresh_queue, NULL);
 }
 
 static void queue_closed(const struct rv_context *ctx)
@@ -125,7 +105,7 @@ static void queue_closed(const struct rv_context *ctx)
     (void)ctx;
     if (--queue_views)
         return;
-    rv_timer_cancel(self, &refresh_timer);
+    watch(0);
 }
 
 static const struct song_covers_list covers = {queue_rows, queue_item};
@@ -162,13 +142,13 @@ static int song_select(const struct rv_context *ctx, uint32_t index)
         UI_GetControllerRegistry(), "TMediaNowPlayingCntlr", "TMediaNowPlayingCntlr");
     if (created)
         rv_controller_push(ctx->controller, created);
-    rv_ui_select(self, "queue", 0);
+    rv_ui_highlight(self, "queue", 0);
     return 0;
 }
 
 static int can_remove(const struct rv_context *ctx)
 {
-    return ctx->row >= 0 && queue_capture(ctx->row);
+    return queue_capture(ctx->row);
 }
 
 static int can_move_up(const struct rv_context *ctx)
@@ -181,39 +161,38 @@ static int can_move_down(const struct rv_context *ctx)
     return can_remove(ctx) && (uint32_t)ctx->row + 1 < queue_rows();
 }
 
+static void move(const struct rv_context *ctx, enum queue_step step)
+{
+    (void)ctx;
+    queue_move(step);
+    rv_ui_refresh(self, "queue");
+}
+
 static void move_top(const struct rv_context *ctx)
 {
-    queue_move(ctx->row, 0);
-    rv_ui_refresh(self, "queue");
+    move(ctx, QUEUE_TOP);
 }
 
 static void move_up(const struct rv_context *ctx)
 {
-    if (ctx->row > 0)
-        queue_move(ctx->row, ctx->row - 1);
-    rv_ui_refresh(self, "queue");
+    move(ctx, QUEUE_UP);
 }
 
 static void move_down(const struct rv_context *ctx)
 {
-    if (ctx->row >= 0)
-        queue_move(ctx->row, ctx->row + 1);
-    rv_ui_refresh(self, "queue");
+    move(ctx, QUEUE_DOWN);
 }
 
 static void move_bottom(const struct rv_context *ctx)
 {
-    uint32_t count = queue_rows();
-    if (count)
-        queue_move(ctx->row, count - 1);
-    rv_ui_refresh(self, "queue");
+    move(ctx, QUEUE_BOTTOM);
 }
 
 static void remove_song(const struct rv_context *ctx)
 {
-    queue_remove(ctx->row);
+    queue_remove();
     rv_ui_refresh(self, "queue");
-    rv_ui_select(self, "queue", ctx->row > 0 ? (uint32_t)ctx->row - 1 : 0);
+    rv_ui_highlight(self, "queue", ctx->row > 0 ? (uint32_t)ctx->row - 1 : 0);
 }
 
 /* Browse Album, Artist and Compilation as the stock song list offers them:
@@ -226,13 +205,12 @@ enum browse { BROWSE_NONE, BROWSE_ALBUM_ARTIST, BROWSE_COMPILATION };
 
 static enum browse browse_kind(const struct rv_context *ctx)
 {
-    void *record =
-        ctx->row >= 0 && queue_capture(ctx->row) ? queue_record(ctx->row) : NULL;
+    void *record = queue_capture(ctx->row) ? queue_record() : NULL;
     if (!record)
         return BROWSE_NONE;
-    _Alignas(uint32_t) uint8_t storage[MediaItem_bytes];
+    struct rv_media_item storage;
     struct MediaItem *item =
-        MediaItem_InitFromRecord((struct MediaItem *)storage, record, 0);
+        MediaItem_InitFromRecord(rv_media_item(&storage), record, 0);
     enum browse kind = BROWSE_NONE;
     if (!MediaItem_HasRecordFlag8F01(item) && !MediaItem_HasKind200000(item) &&
         !MediaItem_HasKind8(item) && !MediaItem_HasKind8062(item)) {
@@ -242,7 +220,6 @@ static enum browse browse_kind(const struct rv_context *ctx)
                    ? BROWSE_COMPILATION
                    : BROWSE_ALBUM_ARTIST;
     }
-    MediaItem_Destroy(item);
     return kind;
 }
 
@@ -270,15 +247,15 @@ RV_ARM static void request(const char *key, const struct NativeString *name)
     CppString_Destroy(storage);
 }
 
-static void browse(const struct rv_context *ctx, const char *key, int artist)
+static void browse(const char *key, int artist)
 {
-    void *record = ctx->row >= 0 ? queue_record(ctx->row) : NULL;
+    void *record = queue_record();
     if (!record)
         return;
-    _Alignas(uint32_t) uint8_t storage[MediaItem_bytes];
+    struct rv_media_item storage;
     _Alignas(uint32_t) uint8_t text[NativeString_bytes];
     struct MediaItem *item =
-        MediaItem_InitFromRecord((struct MediaItem *)storage, record, 0);
+        MediaItem_InitFromRecord(rv_media_item(&storage), record, 0);
     struct NativeString *name = (struct NativeString *)text;
     NativeString_InitEmpty(name);
     if (artist)
@@ -288,22 +265,24 @@ static void browse(const struct rv_context *ctx, const char *key, int artist)
     request(key, name);
     Navigator_PopToMainScreenOnly();
     NativeString_Destroy(name);
-    MediaItem_Destroy(item);
 }
 
 static void browse_album(const struct rv_context *ctx)
 {
-    browse(ctx, "SelectAlbum", 0);
+    (void)ctx;
+    browse("SelectAlbum", 0);
 }
 
 static void browse_artist(const struct rv_context *ctx)
 {
-    browse(ctx, "SelectArtist", 1);
+    (void)ctx;
+    browse("SelectArtist", 1);
 }
 
 static void browse_compilation(const struct rv_context *ctx)
 {
-    browse(ctx, "SelectCompilation", 0);
+    (void)ctx;
+    browse("SelectCompilation", 0);
 }
 
 static const struct file_info_service *file_info(void)
@@ -313,25 +292,26 @@ static const struct file_info_service *file_info(void)
 
 static int can_show_info(const struct rv_context *ctx)
 {
-    return ctx->row >= 0 && file_info() && queue_capture(ctx->row);
+    return file_info() && queue_capture(ctx->row);
 }
 
 static void show_info(const struct rv_context *ctx)
 {
+    (void)ctx;
     const struct file_info_service *info = file_info();
-    void *record = ctx->row >= 0 ? queue_record(ctx->row) : NULL;
+    void *record = queue_record();
     if (info && record)
         info->open(record);
 }
 
 static const struct rv_context_row song_menu[] = {
-    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_STOCK(move_to_top), move_top),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_CORE(move_to_top), move_top),
                    .available = can_move_up),
-    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_STOCK(move_up), move_up),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_CORE(move_up), move_up),
                    .available = can_move_up),
-    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_STOCK(move_down), move_down),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_CORE(move_down), move_down),
                    .available = can_move_down),
-    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_STOCK(move_to_bottom), move_bottom),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_CORE(move_to_bottom), move_bottom),
                    .available = can_move_down),
     RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT(remove), remove_song),
                    .available = can_remove),
@@ -351,14 +331,13 @@ static int clear_chosen(const struct rv_context *ctx, uint32_t index)
 {
     (void)ctx;
     if (index == 0) {
-        queue_clear();
+        (void)!rv_queue_clear(self, 0);
         rv_ui_refresh(self, "queue");
     }
     return 1;
 }
 
-static const rv_text_id clear_buttons[] = {RV_TEXT(clear, label),
-                                           RV_TEXT_STOCK(cancel)};
+static const rv_text_id clear_buttons[] = {RV_TEXT(clear, label), RV_TEXT_CORE(cancel)};
 
 static struct rv_screen screens[] = {
     RV_SCREEN_DYNAMIC_LIST(
@@ -379,15 +358,13 @@ static struct rv_screen screens[] = {
     (RV_MENU_BIT(RV_MENU_ALBUM_CONTEXT) | RV_MENU_BIT(RV_MENU_ARTIST_CONTEXT))
 
 static const struct rv_menu_entry entries[] = {
-    RV_MENUS_ENTRY(ITEM_MENUS, 0, RV_ROW_ACTION(RV_TEXT(play_next), song_next),
+    RV_MENUS_ENTRY(ITEM_MENUS, 0, RV_ROW_ACTION(RV_TEXT(play_next), play_next),
                    .available = can_add_item),
-    RV_MENUS_ENTRY(ITEM_MENUS, 0, RV_ROW_ACTION(RV_TEXT(play_last), song_last),
+    RV_MENUS_ENTRY(ITEM_MENUS, 0, RV_ROW_ACTION(RV_TEXT(play_last), play_last),
                    .available = can_add_item),
-    RV_MENUS_ENTRY(SELECTION_MENUS, 0,
-                   RV_ROW_ACTION(RV_TEXT(play_next), selection_next),
+    RV_MENUS_ENTRY(SELECTION_MENUS, 0, RV_ROW_ACTION(RV_TEXT(play_next), play_next),
                    .available = can_add),
-    RV_MENUS_ENTRY(SELECTION_MENUS, 0,
-                   RV_ROW_ACTION(RV_TEXT(play_last), selection_last),
+    RV_MENUS_ENTRY(SELECTION_MENUS, 0, RV_ROW_ACTION(RV_TEXT(play_last), play_last),
                    .available = can_add),
     RV_MENU_ENTRY(RV_MENU_NOW_PLAYING_CONTEXT, 0,
                   RV_ROW_PUSH(RV_TEXT(up_next), "queue"), .available = available),
@@ -405,44 +382,16 @@ static const struct rv_setting settings[] = {
     RV_SETTING_BOOL(KEY_IN_MAIN, 0, 0),
 };
 
-/* The old core's built-in Up Next row in its menu visibility record. */
-#define OLD_MENU_KEY 0x857127e6
-
-static int first_load = 1;
-
-/* Extensions start one after another. Song Covers can start after this one. */
-static void choose_rows(void *arg)
+/* Song Covers can load after this extension. */
+static void ready(void)
 {
-    (void)arg;
     if (rv_extension_service(SONG_COVERS_ID))
         screens[0].dynamic.detail = RV_DETAIL_BELOW_COVER;
 }
 
-static void changed(uint16_t key)
-{
-    if (key == RV_SETTING_KEY_ALL) {
-        int import = first_load;
-        first_load = 0;
-        if (import)
-            rv_timer_start(self, 1, 0, choose_rows, NULL);
-        migrate_menu_visibility(self, import, OLD_MENU_KEY, KEY_IN_MUSIC, 1,
-                                KEY_IN_MAIN, 0);
-    }
-}
-
-static const struct rv_hook hooks[] = {
-    RV_HOOK_FILTER(RV_SITE_MediaPlayer_ToggleStopped_call, toggle_stopped),
-    RV_HOOK_FILTER(RV_SITE_MediaList_OnTheGoAdd_call, on_the_go_add),
-};
-
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_HOOKS(hooks),
-    RV_SETTINGS(settings),
-    .setting_changed = changed,
-    RV_SCREENS(screens),
-    RV_ENTRIES(entries),
-};
+RV_DESCRIPTOR(extension, RV_SETTINGS(settings), RV_SCREENS(screens),
+              RV_ENTRIES(entries), .setting_changed = setting_changed, .event = event,
+              .ready = ready);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

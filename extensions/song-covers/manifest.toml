@@ -5,7 +5,7 @@ version = "0.1.1"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.71"
+api = "3.0"
 stability = "beta"
 category = "media"
 

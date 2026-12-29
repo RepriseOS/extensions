@@ -3,58 +3,47 @@
 #ifndef PLAYBACK_QUEUE_H
 #define PLAYBACK_QUEUE_H
 
+#include "rv_api.h"
 #include <stdint.h>
 
-/* The native playback list, from the UI task. Queue access takes the player lock. */
+/* The queue as Up Next shows it: row 0 is the item after the current one, or the
+ * first item when nothing plays. From the UI task. */
 
-/* Whether the player has a list the queue can change, including an idle list. */
-int queue_available(void);
+extern rv_extension_handle self;
+
+/* 1 while the queue takes items. */
+int queue_editable(void);
 int queue_can_add(void);
-int queue_can_add_item(const void *item);
-int queue_start_idle(void);
 
-/* Inserts a supported context item at the first pending position, or at the
- * end with `last`. Creates an idle native list when needed. */
-void queue_add_item(const void *item, int last);
-
-/* Inserts the songs of an album or artist selection as Add to On-The-Go would
- * add them; `browser` is what Apple hands to the On-The-Go playlist. */
-void queue_add_browser(void *browser, int last);
-
-/* Pending items, starting at row 0: all items when idle, otherwise those
- * after the current one. */
+/* The items after the current one. */
 uint32_t queue_rows(void);
 
-/* Whether the playback list, current track, position, count or order changed since
- * the previous check. Called on the UI task while Up Next is open. */
+/* 1 when the rows may have changed since the last call. */
 int queue_changed(void);
 
-/* Title (or artist with `artist`) of row `row` into `out`, empty for a missing
- * row. Capacity includes the terminator; UTF-8 characters are kept whole. */
+/* Title of the item at `row`, or its artist, into `out`. Empty for a missing row. */
 void queue_text(uint32_t row, int artist, char *out, uint32_t capacity);
 
-/* Row `row` into `item`, an empty struct MediaItem, which stays empty for a missing
- * row. */
+/* The item at `row` into `item`, a struct rv_media_item, which is not valid for a
+ * missing row. */
 void queue_item(uint32_t row, void *item);
 
-/* Plays row `row`. The songs before it stay in the list, so Previous reaches
- * them. */
+/* Plays the item at `row`. The items before it stay in the list, so Previous goes
+ * back through them. */
 void queue_play(uint32_t row);
 
-/* Captures the row a context menu opens on; 0 for a missing row. */
-int queue_capture(uint32_t row);
+/* Notes the item a context menu opens on; 0 for a missing row. Playback can go on
+ * while the menu is open, so the calls below find the item again. */
+int queue_capture(int32_t row);
 
-/* The media record of upcoming row `row`, if it still names the captured
- * entry; NULL otherwise. */
-void *queue_record(uint32_t row);
+/* The noted item's media record, NULL once the item has left the queue. */
+void *queue_record(void);
 
-/* Upcoming row `from` to row `to`, if it still names the captured entry. */
-void queue_move(uint32_t from, uint32_t to);
+/* Moves the noted item by one row, or to the first or last row. */
+enum queue_step { QUEUE_TOP, QUEUE_UP, QUEUE_DOWN, QUEUE_BOTTOM };
 
-/* Removes upcoming row `row`. */
-void queue_remove(uint32_t row);
+void queue_move(enum queue_step step);
 
-/* Removes all pending items, preserving the current item and earlier history. */
-void queue_clear(void);
+void queue_remove(void);
 
 #endif

@@ -20,13 +20,14 @@ static const char *root;
 static int asleep, fail_async;
 static uint32_t now;
 
-/* The one read under way of rv_file_read_async. */
+/* The one work of rv_file_async. */
 static struct {
-    struct rv_file *file;
-    void *out;
-    uint32_t bytes;
-    void (*done)(void *, int, uint32_t);
+    int (*work)(void *);
+    void (*done)(void *, int);
+    void *arg;
 } async;
+static int on_worker;
+static unsigned ui_reads; /* of `reads`, those on the UI task */
 
 void *bidi_allocate(size_t size)
 {
@@ -63,22 +64,43 @@ void(rv_ui_redraw)(rv_extension_handle owner)
     redraws++;
 }
 
-struct rv_timer *(rv_timer_start)(rv_extension_handle owner, uint32_t ms, int repeat,
-                                  void (*fn)(void *), void *arg)
+static struct rv_timer *test_timer_start(rv_extension_handle owner, uint32_t ms,
+                                         int repeat, void (*fn)(void *), void *arg)
 {
     assert((fn == fill || fn == list_batch) && !repeat);
     return fail_timer ? NULL : fn == fill ? (void *)&reads : (void *)&redraws;
 }
 
-void(rv_timer_stop)(rv_extension_handle owner, struct rv_timer *t)
+struct rv_timer *rv_timer_start(rv_extension_handle s, uint32_t ms,
+                                void (*callback)(void *arg), void *arg)
+{
+    return test_timer_start(s, ms, 0, callback, arg);
+}
+
+struct rv_timer *rv_timer_repeat(rv_extension_handle s, uint32_t ms,
+                                 void (*callback)(void *arg), void *arg)
+{
+    return test_timer_start(s, ms, 1, callback, arg);
+}
+
+static void test_timer_stop(rv_extension_handle owner, struct rv_timer *t)
 {
     assert(t == timer || t == preload.timer);
 }
 
-int(rv_asset_open)(rv_extension_handle owner, const char *name, struct rv_file **file)
+void rv_timer_stop(rv_extension_handle s, struct rv_timer **timer)
+{
+    if (*timer)
+        test_timer_stop(s, *timer);
+    *timer = NULL;
+}
+
+int(rv_file_open)(rv_extension_handle owner, const char *name, enum rv_file_mode mode,
+                  struct rv_file **file)
 {
     char path[1024];
-    snprintf(path, sizeof path, "%s/%s.bin", root, name);
+    assert(mode == RV_FILE_READ && !strncmp(name, "asset:", 6));
+    snprintf(path, sizeof path, "%s/%s.bin", root, name + 6);
     *file = (void *)fopen(path, "rb");
     assert(*file);
     return RV_OK;
@@ -93,6 +115,7 @@ int(rv_file_read)(rv_extension_handle owner, struct rv_file *file, void *out,
                   uint32_t size, uint32_t *got)
 {
     reads++;
+    ui_reads += !on_worker;
     bytes_read += size;
     *got = fread(out, 1, size, (FILE *)file);
     return fail_read ? RV_NOT_FOUND : RV_OK;
@@ -109,32 +132,42 @@ uint32_t Clock_GetMicroseconds(void)
     return now;
 }
 
-int(rv_file_read_async)(rv_extension_handle owner, struct rv_file *file, void *out,
-                        uint32_t bytes, void (*done)(void *, int, uint32_t), void *arg)
+int(rv_file_async)(rv_extension_handle owner, enum rv_file_when when, int (*work)(void *),
+                   void (*done)(void *, int), void *arg)
 {
-    assert(!async.done && !arg);
+    assert(when == RV_FILE_WHEN_NOW && !async.done && arg);
     if (fail_async)
-        return RV_CONFLICT;
-    async.file = file;
-    async.out = out;
-    async.bytes = bytes;
+        return RV_NO_MEMORY;
+    async.work = work;
     async.done = done;
+    async.arg = arg;
     return RV_OK;
 }
 
+void(rv_file_async_cancel)(rv_extension_handle owner, const void *arg)
+{
+    if (async.arg == arg)
+        async.done = NULL;
+}
+
+/* The work, or its failure with `result`. */
 static void deliver(int result)
 {
-    void (*done)(void *, int, uint32_t) = async.done;
+    void (*done)(void *, int) = async.done;
     assert(done);
-    uint32_t got = fread(async.out, 1, async.bytes, (FILE *)async.file);
+    on_worker = 1;
+    if (result == RV_OK)
+        result = async.work(async.arg);
+    on_worker = 0;
     async.done = NULL;
-    done(NULL, result, got);
+    done(async.arg, result);
 }
 
 void(rv_file_close)(rv_extension_handle owner, struct rv_file *file)
 {
-    if (async.file == file)
-        async.done = NULL;
+    if (!file)
+        return;
+    assert(!async.done); /* the work goes before its file */
     fclose((FILE *)file);
 }
 
@@ -482,16 +515,15 @@ static void spin_up_test(void)
     fill(NULL);
     assert(async.done && reads == before);
     deliver(RV_OK);
-    assert(async.done && reads == before);
-    deliver(RV_OK);
-    assert(!async.done && !loading && reads == before + 4);
+    assert(!async.done && !loading && reads == before + 6);
     assert(prepare("🍔😀🔥") && line.count == 3);
 
     /* Soon after, a new tile loads at once. */
     now += AWAKE_US - 1;
     assert(prepare("🎵") && timer);
     fill(NULL);
-    assert(!async.done && reads == before + 6 && prepare("🎵"));
+    assert(!async.done && reads == before + 8 && prepare("🎵"));
+    before = ui_reads;
 
     /* Later, or once the disk sleeps, it does not. */
     for (int slept = 0; slept < 2; slept++) {
@@ -499,8 +531,7 @@ static void spin_up_test(void)
         asleep = slept;
         assert(prepare(slept ? "🚗" : "🎸") && timer);
         fill(NULL);
-        assert(async.done && reads == before + 6);
-        deliver(RV_OK);
+        assert(async.done && ui_reads == before);
         deliver(RV_OK);
     }
 
@@ -509,9 +540,9 @@ static void spin_up_test(void)
     asleep = 0;
     assert(prepare("🌍") && timer);
     fill(NULL);
-    assert(async.done && reads == before + 6);
+    assert(async.done && ui_reads == before);
     deliver(RV_OK);
-    deliver(RV_OK);
+    assert(!async.done && ui_reads == before);
 
     emoji_mode(NULL, EMOJI_OFF);
 }
@@ -526,7 +557,6 @@ static void asleep_test(void)
     assert(async.done && !timer && reads == before);
     /* A new emoji during the read waits for it. */
     assert(prepare("🎵") && !timer);
-    deliver(RV_OK);
     assert(async.done && redraws == drawn);
     asleep = 0;
     deliver(RV_OK);
@@ -539,11 +569,11 @@ static void asleep_test(void)
     emoji_mode(NULL, EMOJI_COLOUR);
     asleep = 1;
     assert(prepare("🍔😀"));
-    before = reads;
+    before = ui_reads;
     fill(NULL);
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < 2; i++)
         deliver(RV_OK);
-    assert(!async.done && reads == before && prepare("🍔😀") && line.count == 2);
+    assert(!async.done && ui_reads == before && prepare("🍔😀") && line.count == 2);
 
     /* A failed read leaves the tile missing and goes on. */
     emoji_mode(NULL, EMOJI_COLOUR);
@@ -552,28 +582,21 @@ static void asleep_test(void)
     deliver(RV_NOT_FOUND);
     assert(!async.done && !loading && !prepare("🍔"));
 
-    /* No room for the second read: the tile loads on the UI task. */
+    /* The file task takes no work: the tile loads on the UI task. */
+    emoji_mode(NULL, EMOJI_COLOUR);
+    assert(prepare("🍔"));
+    fail_async = 1;
+    fill(NULL);
+    assert(!async.done && !loading && prepare("🍔"));
+    fail_async = 0;
+
+    /* Turned off during a read. */
     emoji_mode(NULL, EMOJI_COLOUR);
     assert(prepare("🍔"));
     fill(NULL);
-    fail_async = 1;
-    asleep = 0;
-    deliver(RV_OK);
-    assert(!async.done && !loading && prepare("🍔"));
-    fail_async = 0;
-    asleep = 1;
-
-    /* Turned off during a read of either part. */
-    for (int part = 0; part < 2; part++) {
-        emoji_mode(NULL, EMOJI_COLOUR);
-        assert(prepare("🍔"));
-        fill(NULL);
-        if (part)
-            deliver(RV_OK);
-        assert(async.done);
-        emoji_mode(NULL, EMOJI_OFF);
-        assert(!async.done && !loading && !live);
-    }
+    assert(async.done);
+    emoji_mode(NULL, EMOJI_OFF);
+    assert(!async.done && !loading && !live);
     asleep = 0;
 }
 

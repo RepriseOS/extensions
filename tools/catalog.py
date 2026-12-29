@@ -40,6 +40,8 @@ RAW_VALUE_SOURCE_BYTES = 256 * MIB
 def required_libraries(doc):
     """The required library ids. For SDKs older than RVX API 1.84, which have no
     libraries(), the table is read here."""
+    if hasattr(manifest, "package_libraries"):
+        return manifest.package_libraries(doc)[0]
     if hasattr(manifest, "libraries"):
         return manifest.libraries(doc)[0]
     if "libraries" in doc:
@@ -302,7 +304,7 @@ def snapshot(identifier, source, version, read_file, package, release):
         release=release,
         package=asset(identifier + ".rvx", package),
     )
-    for field in ("stability", "note"):
+    for field in ("capabilities", "stability", "note"):
         if field in doc:
             entry[field] = doc[field]
     if "author_handle" in listing:

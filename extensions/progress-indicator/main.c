@@ -33,18 +33,18 @@ static void *icon_of(void *model, unsigned selected)
 }
 
 /* Player locked. */
-static int in_progress(struct MediaItem *item, void *player)
+static int in_progress(const struct rv_media_item *item, void *player)
 {
-    if (!rv_item_valid(item) ||
-        !rv_item_value(item, MediaItem_remembers_position_method))
+    if (!rv_media_item_valid(item) ||
+        !rv_media_item_value(item, MediaItem_remembers_position_method))
         return 0;
-    uint32_t start = rv_item_value(item, MediaItem_start_time_method);
-    uint32_t end = rv_item_value(item, MediaItem_stop_time_method);
+    uint32_t start = rv_media_item_value(item, MediaItem_start_time_method);
+    uint32_t end = rv_media_item_value(item, MediaItem_stop_time_method);
     if (!end)
-        end = rv_item_value(item, MediaItem_duration_method);
+        end = rv_media_item_value(item, MediaItem_duration_method);
     if (end <= start)
         return 0;
-    uint32_t position = rv_item_value(item, MediaItem_bookmark_method);
+    uint32_t position = rv_media_item_value(item, MediaItem_bookmark_method);
     if (RV_FIELD(player, MediaPlayer_current_track, void *))
         rv_player_position_of(player, item, &position);
     return position > start && position < end;
@@ -97,13 +97,11 @@ static uint32_t property(uintptr_t model_address, uint32_t type, uint32_t proper
     void *source = LibraryModelRef_Get((uint8_t *)model + MediaListSelection_model);
     if (!player || !source)
         return handled;
-    uint32_t storage[MediaItem_bytes / 4];
-    struct MediaItem *item = (void *)storage;
+    struct rv_media_item item;
     Mutex_Lock((uint8_t *)player + MediaPlayer_mutex);
-    rv_model_item(source, (int32_t)row, item);
-    int partial = in_progress(item, player);
-    int video = partial && MediaItem_HasKind8062(item);
-    MediaItem_Destroy(item);
+    rv_media_model_item(source, (int32_t)row, &item);
+    int partial = in_progress(&item, player);
+    int video = partial && MediaItem_HasKind8062(rv_media_item(&item));
     Mutex_Unlock((uint8_t *)player + MediaPlayer_mutex);
     if (!partial)
         return handled;
@@ -150,11 +148,7 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_MediaListSelection_Destroy_slot, destroy),
     RV_HOOK_FILTER(RV_SITE_MediaListSelection_Destroy_call, destroy),
 };
-static const struct rv_descriptor descriptor = {
-    .size = sizeof descriptor,
-    RV_HOOKS(hooks),
-    .unload = unload,
-};
+RV_DESCRIPTOR(descriptor, RV_HOOKS(hooks), .unload = unload);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

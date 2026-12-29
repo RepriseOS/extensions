@@ -16,7 +16,7 @@ enum { COVER_SIDE = 128 };
 extern const rv_text_id cover_corners_labels[CORNERS];
 extern const rv_text_id cover_corners_captions[CORNERS];
 /* The caption of the setting while its module did not load, or NULL. */
-const char *cover_corners_trouble(const struct rv_context *ctx, uint32_t value);
+const char *cover_corners_trouble(const struct rv_context *ctx, int32_t value);
 void cover_corners_set(int choice);
 /* The radius in pixels of the cover's picture, 0 for square corners. */
 int cover_corners_radius(void);

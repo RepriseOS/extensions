@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "../album-artists/service.h"
-#include "../shared/legacy.h"
 #include "../shared/utf8.h"
 #include "columns.h"
 #include "modules.h"
 #include "native.h"
+#include "rv_events.h"
 #include "rv_libc.h"
+#include "rv_media.h"
 #include "rv_menus.h"
-#include "rv_sites.h"
 #include "rv_ui.h"
 
 rv_extension_handle self; /* not static: the host test's generated header declares it */
@@ -16,63 +16,74 @@ rv_extension_handle self; /* not static: the host test's generated header declar
 enum { FILE_TSV, FILE_CSV };
 
 #define LOG_VERSION "3"
-#define MAC_EPOCH_OFFSET 2082844800u
 #define NO_ROW 0xff
 
-/* What the settings ask for. setting_changed (UI task) writes `staging` between two
- * increments of `staging_sequence`. A logged row copies it into `current` only from
- * an even sequence that holds across the copy, so the row sees one whole
- * configuration. Rows are logged only from the AdvanceFinish, ReleaseFinish and
- * TrackSession_Complete hooks, which run with MediaPlayer_mutex held, so one reader
- * at a time uses `current`, `buffers` and `failed_outputs`. */
-struct output {
+/* `save` runs on the core's file task and everything else on the UI task. */
+
+/* What the settings ask for. */
+static struct output {
     uint8_t outputs, podcasts, audiobooks, csv;
     struct playback_log_layout layout;
-};
-static struct output staging, current;
+} output;
 
-/* The row being built, and the detailed report's header and file name for `current`.
- * Allocated when logging is first on, before `enabled` is set, and kept until the
- * extension unloads, as a hook may be in a row when logging goes off. */
-static struct buffers {
+static uint8_t enabled;
+static uint8_t order[PLAYBACK_LOG_COLUMN_COUNT];
+
+/* A file rows go to. It lives while `reports` holds it or rows wait for it. */
+struct report {
+    uint32_t rows;
+    uint32_t header_bytes;
+    /* `save` sets it for a file with another header and for a failed write. The
+     * file gets no more rows until the settings change. */
+    volatile uint8_t failed;
+    uint8_t logged;
+    char name[1 + PLAYBACK_LOG_NAME_MAX];
+    char header[PLAYBACK_LOG_HEADER_MAX];
+};
+
+enum { SCROBBLER, DETAILED, REPORT_COUNT };
+static struct report *reports[REPORT_COUNT];
+
+struct row {
+    struct row *next;
+    struct report *report;
+    uint32_t bytes;
+    char text[];
+};
+
+struct queue {
+    struct row *first, **last;
+};
+
+/* The UI task adds to `waiting`, and `save` takes all of it. `written` goes the
+ * other way. */
+static struct queue waiting = {NULL, &waiting.first}, written = {NULL, &written.first};
+static uint32_t waiting_bytes;
+
+/* More text than this does not wait for the disk. */
+enum { WAITING_MOST = 16 * 1024 };
+
+/* The texts of one track and the row built from them. */
+struct work {
+    char texts[RV_TRACK_TEXTS_BYTES];
+
     struct {
         char data[2048];
         unsigned size;
     } line;
-    uint32_t header_size;
-    char header[PLAYBACK_LOG_HEADER_MAX];
-    char name[PLAYBACK_LOG_NAME_MAX];
-} *buffers;
-static volatile uint32_t staging_sequence;
-static uint32_t current_sequence;
-static volatile uint8_t enabled;
-static uint8_t order[PLAYBACK_LOG_COLUMN_COUNT];
-/* Outputs a header mismatch or a failed write turned off until the settings change. */
-static unsigned failed_outputs;
-
-#define BARRIER() __asm__ volatile("" ::: "memory")
-
-struct track_session {
-    uint8_t state;
-    uint8_t reserved[3];
-    struct osos_media_item item;
 };
+static struct work *work;
 
-enum ending { ENDED_END, ENDED_SKIP, ENDED_CHANGE };
+/* The Album Artist of the song that plays, for the row it gets when it ends. */
+static struct {
+    uint32_t persistent_id[2];
+    char text[256];
+} album_artist;
 
-static const char scrobbler_path[] = ".scrobbler.log";
+static const char scrobbler_path[] = "/.scrobbler.log";
 static const char scrobbler_header[] =
     "#AUDIOSCROBBLER/1.1\n#TZ/UTC\n#CLIENT/RepriseOS\n";
 
-static struct {
-    struct track_session *object;
-    struct osos_media_record *record;
-    uint32_t last_tick, listened_ms, remainder, start_local, start_utc;
-    unsigned running, started, finalized;
-} listening;
-
-/* Set while MediaPlayer_AdvanceTrack (next/previous) switches tracks. */
-static int advancing;
 static char session[16];
 
 /* Ends each field of the row being built: a tab, or a comma in a CSV report. */
@@ -80,8 +91,8 @@ static char separator;
 
 static void raw(char c)
 {
-    if (buffers->line.size + 1 < sizeof(buffers->line.data))
-        buffers->line.data[buffers->line.size++] = c;
+    if (work->line.size + 1 < sizeof(work->line.data))
+        work->line.data[work->line.size++] = c;
 }
 
 static void append(const char *text)
@@ -149,27 +160,24 @@ static void field_text(const char *text)
     raw(separator);
 }
 
-static void field_media_text(struct osos_media_item *item, enum osos_media_text field)
+static uint32_t text_bytes(const char *text)
 {
-    struct osos_native_string string;
-    osos_native_string_init(&string);
-    if (field) {
-        osos_media_item_text(item, field, &string);
-    } else {
-        const struct album_artists_service *albums =
-            rv_extension_service(ALBUM_ARTISTS_ID);
-        uint16_t text[255];
-        uint32_t units = albums ? albums->read(item->record, text, 255) : 0;
-        osos_native_string_assign_utf16(&string, text, units);
-    }
-    const char *text = osos_native_string_data(&string);
-    if (text) {
-        char clean[256];
-        utf8_clean(clean, sizeof clean, text, strlen(text));
-        append(clean);
-    }
-    osos_native_string_destroy(&string);
-    raw(separator);
+    const uint8_t *t = (const uint8_t *)text;
+    uint32_t n = strlen(text);
+    /* The core cuts a text at a character. That can leave the first half of a
+     * character that Apple stores as two. */
+    if (n >= RV_TRACK_TEXT_MAX - 6 && t[n - 3] == 0xed && (t[n - 2] & 0xf0) == 0xa0)
+        n -= 3;
+    return n;
+}
+
+static void field_track_text(const struct rv_track_ended *track,
+                             enum rv_media_text which)
+{
+    const char *text = work->texts + track->text[which];
+    char clean[RV_TRACK_TEXT_MAX];
+    utf8_clean(clean, sizeof clean, text, text_bytes(text));
+    field_text(clean);
 }
 
 /* "YYYY-MM-DD HH:MM:SS" from seconds since 1970. */
@@ -194,19 +202,6 @@ static void datetime(uint32_t seconds, char date_separator, char middle)
     decimal(date[DateTime_second], 2);
 }
 
-/* Local clock and UTC as seconds since 1970, from one clock reading. */
-static void clock_now(uint32_t *local, uint32_t *utc)
-{
-    /* The native clock record is at most 12 bytes; no libc memset in the payload. */
-    uint32_t clock[4];
-    for (unsigned i = 0; i < 4; i++)
-        clock[i] = 0;
-    osos_clock_read(clock);
-    *local = osos_clock_seconds(clock);
-    /* Mac-epoch seconds; the flag subtracts the configured time zone and DST. */
-    *utc = osos_clock_mac_seconds(clock) - MAC_EPOCH_OFFSET;
-}
-
 static void utc_offset(uint32_t local, uint32_t utc)
 {
     int32_t minutes = ((int32_t)(local - utc)) / 60;
@@ -219,113 +214,127 @@ static void utc_offset(uint32_t local, uint32_t utc)
     raw(separator);
 }
 
-/* A layout-specific filename keeps old reports; checking the header also
- * protects against collisions or a file replaced while connected over USB. */
-static int detailed_header_matches(const struct osos_path *path)
+static void push(struct queue *to, struct row *first, struct row **last)
 {
-    void *handle;
-    if (osos_file_open(path, 1, &handle) != 0)
-        return 0;
-    if (!*(uint32_t *)((uint8_t *)handle + FileHandle_size)) {
-        osos_file_close(handle);
-        return 0;
-    }
-    char data[PLAYBACK_LOG_HEADER_MAX];
-    uint32_t bytes = 0;
-    int valid = osos_file_read(handle, data, buffers->header_size, &bytes) == 0 &&
-                bytes == buffers->header_size;
-    osos_file_close(handle);
-    for (unsigned i = 0; valid && i < bytes; i++)
-        valid = data[i] == buffers->header[i];
-    return valid ? 1 : -1;
+    *last = NULL;
+    uint32_t irq = rv_irq_save();
+    *to->last = first;
+    to->last = last;
+    rv_irq_restore(irq);
 }
 
-static void write_line(unsigned output)
+static struct row *take(struct queue *from)
 {
-    if (failed_outputs & output)
-        return;
-    const char *header =
-        output == PLAYBACK_LOG_SCROBBLER ? scrobbler_header : buffers->header;
-    uint32_t bytes = output == PLAYBACK_LOG_SCROBBLER ? sizeof(scrobbler_header) - 1
-                                                      : buffers->header_size;
-    struct osos_path path;
-    osos_path_init(&path,
-                   output == PLAYBACK_LOG_SCROBBLER ? scrobbler_path : buffers->name);
-    int header_matches =
-        output == PLAYBACK_LOG_DETAILED ? detailed_header_matches(&path) : 1;
-    if (header_matches < 0) {
-        failed_outputs |= output;
-        return;
+    uint32_t irq = rv_irq_save();
+    struct row *first = from->first;
+    from->first = NULL;
+    from->last = &from->first;
+    rv_irq_restore(irq);
+    return first;
+}
+
+/* Opens a report at its end. A new one gets its header. One with another header
+ * was replaced over USB or shares the hash in its name, and stays as it is. Other
+ * programs write .scrobbler.log with a header of their own. */
+static struct rv_file *report_open(struct report *report)
+{
+    struct rv_file *file;
+    char found[128];
+    uint32_t size = 0, got;
+    int result = rv_file_open(self, report->name, RV_FILE_WRITE, &file);
+    if (result != RV_OK) {
+        rv_log_warn(self, "%s: open failed with %d", report->name, result);
+        return NULL;
     }
-    void *handle;
-    uint32_t written = 0;
-    if (osos_file_open(&path, 2, &handle) != 0)
-        return;
-    if (!header_matches && *(uint32_t *)((uint8_t *)handle + FileHandle_size)) {
-        failed_outputs |= output;
-        osos_file_close(handle);
-        return;
+    int ok = rv_file_size(self, file, &size) == RV_OK;
+    if (ok && !size) {
+        ok = rv_file_write(self, file, report->header, report->header_bytes) == RV_OK;
+        size = report->header_bytes;
+    } else if (ok && strcmp(report->name, scrobbler_path)) {
+        for (uint32_t at = 0; ok && at < report->header_bytes; at += got) {
+            uint32_t n = report->header_bytes - at;
+            if (n > sizeof found)
+                n = sizeof found;
+            ok = rv_file_read(self, file, found, n, &got) == RV_OK && got == n &&
+                 !memcmp(found, report->header + at, n);
+        }
     }
-    if (osos_file_seek(handle, 0, 2) == 0) {
-        if (!*(uint32_t *)((uint8_t *)handle + FileHandle_size) &&
-            (osos_file_write(handle, header, bytes, &written) != 0 ||
-             written != bytes)) {
-            failed_outputs |= output;
-            osos_file_close(handle);
-            return;
+    if (ok && rv_file_seek(self, file, size) == RV_OK)
+        return file;
+    report->failed = 1;
+    rv_file_close(self, file);
+    return NULL;
+}
+
+/* Runs on the core's file task. Rows of one report in a row share an open file. */
+static int save(void *arg)
+{
+    (void)arg;
+    struct row *first = take(&waiting), **last = NULL;
+    struct report *open = NULL;
+    struct rv_file *file = NULL;
+    for (struct row *row = first; row; row = row->next) {
+        last = &row->next;
+        if (row->report != open) {
+            rv_file_close(self, file);
+            open = row->report;
+            file = open->failed ? NULL : report_open(open);
         }
         /* A partial row cannot be retried without duplicating its prefix. */
-        if (osos_file_write(handle, buffers->line.data, buffers->line.size, &written) !=
-                0 ||
-            written != buffers->line.size)
-            failed_outputs |= output;
+        if (file && !open->failed &&
+            rv_file_write(self, file, row->text, row->bytes) != RV_OK)
+            open->failed = 1;
     }
-    osos_file_close(handle);
+    rv_file_close(self, file);
+    if (first)
+        push(&written, first, last);
+    return 0;
 }
 
-/* Read on existing player events and transitions; subtraction tolerates one
- * wrap of the native 32-bit microsecond clock (about 71 minutes). */
-static void tick(uint32_t now)
+/* Frees a report that no row waits for and the settings no longer use. */
+static void report_drop(struct report *report)
 {
-    if (listening.running) {
-        uint32_t delta = now - listening.last_tick;
-        uint32_t ms = delta / 1000;
-        listening.remainder += delta % 1000;
-        ms += listening.remainder / 1000;
-        listening.remainder %= 1000;
-        listening.listened_ms = UINT32_MAX - listening.listened_ms < ms
-                                    ? UINT32_MAX
-                                    : listening.listened_ms + ms;
-    }
-    listening.last_tick = now;
+    if (report && !report->rows && report != reports[SCROBBLER] &&
+        report != reports[DETAILED])
+        rv_free(self, report);
 }
 
-static void observe(struct osos_player *player)
+static void saved(void *arg, int result)
 {
-    if (!enabled)
+    (void)arg;
+    (void)result;
+    for (struct row *row = take(&written), *next; row; row = next) {
+        struct report *report = row->report;
+        next = row->next;
+        waiting_bytes -= row->bytes;
+        rv_free(self, row);
+        report->rows--;
+        if (report->failed && !report->logged) {
+            report->logged = 1;
+            rv_log_error(self, "%s: no more rows until the settings change",
+                         report->name);
+        }
+        report_drop(report);
+    }
+}
+
+/* Queues the row in `work`. */
+static void row_add(struct report *report)
+{
+    uint32_t bytes = work->line.size;
+    struct row *row =
+        report && !report->failed ? rv_alloc(self, sizeof *row + bytes) : NULL;
+    if (!row)
         return;
-    tick(osos_playback_clock());
-    struct track_session *current = player->current;
-    if (current != listening.object ||
-        (current && current->item.record != listening.record) ||
-        (current && listening.finalized &&
-         (current->state == MediaTrackState_Started ||
-          current->state == MediaTrackState_StartedLoaded))) {
-        listening.object = current;
-        listening.record = current ? current->item.record : NULL;
-        listening.listened_ms = listening.remainder = 0;
-        listening.started = listening.finalized = 0;
-    }
-    const uint8_t *state = (const uint8_t *)player;
-    listening.running = current && !listening.finalized &&
-                        state[MediaPlayer_play_state] == 1 &&
-                        !state[MediaPlayer_scan_direction] &&
-                        (current->state == MediaTrackState_Started ||
-                         current->state == MediaTrackState_StartedLoaded);
-    if (listening.running && !listening.started) {
-        clock_now(&listening.start_local, &listening.start_utc);
-        listening.started = 1;
-    }
+    row->report = report;
+    row->bytes = bytes;
+    memcpy(row->text, work->line.data, bytes);
+    report->rows++;
+    waiting_bytes += bytes;
+    push(&waiting, row, &row->next);
+    rv_file_async(
+        self, waiting_bytes > WAITING_MOST ? RV_FILE_WHEN_NOW : RV_FILE_WHEN_DISK_RUNS,
+        save, saved, NULL);
 }
 
 static int qualified(uint32_t length, uint32_t listened)
@@ -358,33 +367,23 @@ static uint32_t percent_listened(uint32_t listened, uint32_t length)
     return whole * 100 + frac;
 }
 
-static void scrobble(struct osos_media_item *item, uint32_t length, uint32_t elapsed)
+static void scrobble(const struct rv_track_ended *track)
 {
-    buffers->line.size = 0;
+    work->line.size = 0;
     separator = '\t';
-    field_media_text(item, OSOS_MEDIA_ARTIST);
-    field_media_text(item, OSOS_MEDIA_ALBUM);
-    field_media_text(item, OSOS_MEDIA_TITLE);
-    field_number(osos_media_item_track(item));
-    field_number(length / 1000);
-    field_text(qualified(length, elapsed) ? "L" : "S");
-    field_number(listening.start_utc);
+    field_track_text(track, RV_MEDIA_TEXT_ARTIST);
+    field_track_text(track, RV_MEDIA_TEXT_ALBUM);
+    field_track_text(track, RV_MEDIA_TEXT_TITLE);
+    field_number(track->track);
+    field_number(track->length_ms / 1000);
+    field_text(qualified(track->length_ms, track->listened_ms) ? "L" : "S");
+    field_number(track->start_utc);
     raw('\n');
-    write_line(PLAYBACK_LOG_SCROBBLER);
+    row_add(reports[SCROBBLER]);
 }
 
-struct log_record {
-    struct osos_player *player;
-    struct osos_media_item *item;
-    uint32_t length, position, local, utc, plays, skips, plays_before, skips_before;
-    enum ending ending;
-    uint8_t state;
-};
-
-static void detailed_column(unsigned column, const struct log_record *record)
+static void detailed_column(unsigned column, const struct rv_track_ended *track)
 {
-    struct osos_media_item *item = record->item;
-    struct osos_player *player = record->player;
     switch (column) {
     case PLAYBACK_LOG_COLUMN_VERSION:
         field_text(LOG_VERSION);
@@ -393,275 +392,191 @@ static void detailed_column(unsigned column, const struct log_record *record)
         field_text(session);
         break;
     case PLAYBACK_LOG_COLUMN_END_UTC:
-        field_number(record->utc);
+        field_number(track->end_utc);
         break;
     case PLAYBACK_LOG_COLUMN_UTC_OFFSET:
-        utc_offset(record->local, record->utc);
+        utc_offset(track->end_local, track->end_utc);
         break;
     case PLAYBACK_LOG_COLUMN_START_LOCAL:
-        datetime(listening.start_local, '-', ' ');
+        datetime(track->start_local, '-', ' ');
         raw(separator);
         break;
     case PLAYBACK_LOG_COLUMN_END_LOCAL:
-        datetime(record->local, '-', ' ');
+        datetime(track->end_local, '-', ' ');
         raw(separator);
         break;
     case PLAYBACK_LOG_COLUMN_LISTENED_MS:
-        field_number(listening.listened_ms);
+        field_number(track->listened_ms);
         break;
     case PLAYBACK_LOG_COLUMN_LENGTH_MS:
-        field_number(record->length);
+        field_number(track->length_ms);
         break;
     case PLAYBACK_LOG_COLUMN_PERCENT:
-        field_number(percent_listened(listening.listened_ms, record->length));
+        field_number(percent_listened(track->listened_ms, track->length_ms));
         break;
     case PLAYBACK_LOG_COLUMN_ENDED:
-        field_text(record->ending == ENDED_END    ? "end"
-                   : record->ending == ENDED_SKIP ? "skip"
-                                                  : "change");
+        field_text(track->ending == RV_TRACK_ENDING_END    ? "end"
+                   : track->ending == RV_TRACK_ENDING_SKIP ? "skip"
+                                                           : "change");
         break;
     case PLAYBACK_LOG_COLUMN_APPLE:
-        field_text(record->state == MediaTrackState_Counted ||
-                           record->plays > record->plays_before
-                       ? "played"
-                   : record->skips > record->skips_before ? "skipped"
-                                                          : "none");
+        field_text(track->counted                       ? "played"
+                   : track->skips > track->skips_before ? "skipped"
+                                                        : "none");
         break;
     case PLAYBACK_LOG_COLUMN_ARTIST:
-        field_media_text(item, OSOS_MEDIA_ARTIST);
+        field_track_text(track, RV_MEDIA_TEXT_ARTIST);
         break;
     case PLAYBACK_LOG_COLUMN_ALBUM_ARTIST:
-        field_media_text(item, 0);
+        field_text(track->persistent_id[0] == album_artist.persistent_id[0] &&
+                           track->persistent_id[1] == album_artist.persistent_id[1]
+                       ? album_artist.text
+                       : "");
         break;
     case PLAYBACK_LOG_COLUMN_ALBUM:
-        field_media_text(item, OSOS_MEDIA_ALBUM);
+        field_track_text(track, RV_MEDIA_TEXT_ALBUM);
         break;
     case PLAYBACK_LOG_COLUMN_TITLE:
-        field_media_text(item, OSOS_MEDIA_TITLE);
+        field_track_text(track, RV_MEDIA_TEXT_TITLE);
         break;
     case PLAYBACK_LOG_COLUMN_TRACK:
-        field_number(osos_media_item_track(item));
+        field_number(track->track);
         break;
     case PLAYBACK_LOG_COLUMN_DISC:
-        field_number(osos_media_item_disc(item));
+        field_number(track->disc);
         break;
     case PLAYBACK_LOG_COLUMN_YEAR:
-        field_number(osos_media_item_year(item));
+        field_number(track->year);
         break;
     case PLAYBACK_LOG_COLUMN_GENRE:
-        field_media_text(item, OSOS_MEDIA_GENRE);
+        field_track_text(track, RV_MEDIA_TEXT_GENRE);
         break;
     case PLAYBACK_LOG_COLUMN_COMPOSER:
-        field_media_text(item, OSOS_MEDIA_COMPOSER);
+        field_track_text(track, RV_MEDIA_TEXT_COMPOSER);
         break;
     case PLAYBACK_LOG_COLUMN_BITRATE:
-        field_number(osos_media_item_bitrate(item));
+        field_number(track->bitrate);
         break;
     case PLAYBACK_LOG_COLUMN_SAMPLE_RATE:
-        field_number(osos_media_item_sample_rate(item));
+        field_number(track->sample_rate);
         break;
     case PLAYBACK_LOG_COLUMN_RATING:
-        field_number((uint32_t)osos_media_item_rating(item) / 20);
+        field_number(track->rating / 20);
         break;
     case PLAYBACK_LOG_COLUMN_PLAY_COUNT:
-        field_number(record->plays);
+        field_number(track->plays);
         break;
     case PLAYBACK_LOG_COLUMN_SKIP_COUNT:
-        field_number(record->skips);
+        field_number(track->skips);
         break;
     case PLAYBACK_LOG_COLUMN_SHUFFLE:
-        field_text(osos_player_is_shuffled(player) ? "on" : "off");
+        field_text(track->shuffle ? "on" : "off");
         break;
     case PLAYBACK_LOG_COLUMN_REPEAT:
-        field_text(osos_player_is_repeat_one(player)   ? "one"
-                   : osos_player_is_repeat_all(player) ? "all"
-                                                       : "off");
+        field_text(track->repeat == 1 ? "one" : track->repeat == 2 ? "all" : "off");
         break;
     case PLAYBACK_LOG_COLUMN_QUEUE_POS:
-        field_number(osos_playback_list_valid(&player->playback)
-                         ? (uint32_t)player->current_index + 1
-                         : 0);
+        field_number(track->queue_position);
         break;
     case PLAYBACK_LOG_COLUMN_QUEUE_LEN:
-        field_number(osos_playback_list_valid(&player->playback)
-                         ? osos_list_root(player->playback.list)->tracks
-                         : 0);
+        field_number(track->queue_length);
         break;
     case PLAYBACK_LOG_COLUMN_PERSISTENT_ID:
-        if (item->record) {
-            const uint32_t *id =
-                (const uint32_t *)((uint8_t *)item->record + MediaRecord_dbid);
-            hex(id[1]);
-            hex(id[0]);
-        }
+        hex(track->persistent_id[1]);
+        hex(track->persistent_id[0]);
         raw(separator);
         break;
     case PLAYBACK_LOG_COLUMN_START_UTC:
-        field_number(listening.start_utc);
+        field_number(track->start_utc);
         break;
     case PLAYBACK_LOG_COLUMN_POSITION_MS:
-        field_number(record->position);
+        field_number(track->position_ms);
         break;
     }
 }
 
-/* The settings for the next row: a newer consistent `staging`, else `current` as it
- * was. A settings change also turns the failed outputs back on. */
-static const struct output *output_now(void)
+static void track_log(const struct rv_track_ended *track)
 {
-    uint32_t sequence = staging_sequence;
-    if (sequence == current_sequence || sequence & 1)
-        return &current;
-    BARRIER();
-    struct output copy = staging;
-    BARRIER();
-    if (staging_sequence == sequence) {
-        current = copy;
-        current_sequence = sequence;
-        failed_outputs = 0;
-        buffers->header_size = playback_log_header(
-            &current.layout, current.csv ? ',' : '\t', buffers->header);
-        playback_log_file_name(&current.layout, buffers->header, buffers->header_size,
-                               current.csv, buffers->name);
-    }
-    return &current;
-}
-
-static void log_session(struct osos_media_item *item, uint8_t state, uint32_t position,
-                        enum ending ending, uint32_t plays_before,
-                        uint32_t skips_before)
-{
-    const struct output *out = output_now();
-    uint32_t length = osos_media_item_duration(item);
-    uint32_t elapsed = listening.listened_ms;
-    if (!elapsed)
+    if (!track->listened_ms ||
+        !playback_log_includes(track->media_kind, output.podcasts, output.audiobooks))
         return;
-    uint32_t kind =
-        item->record ? *(uint32_t *)((uint8_t *)item->record + MediaRecord_media_kind)
-                     : 0;
-    if (!playback_log_includes(kind, out->podcasts, out->audiobooks))
+    if (output.outputs & PLAYBACK_LOG_SCROBBLER)
+        scrobble(track);
+    if (!(output.outputs & PLAYBACK_LOG_DETAILED))
         return;
-    if (out->outputs & PLAYBACK_LOG_SCROBBLER)
-        scrobble(item, length, elapsed);
-    if (!(out->outputs & PLAYBACK_LOG_DETAILED))
-        return;
-    uint32_t plays = osos_media_item_play_count(item);
-    uint32_t skips = osos_media_item_skip_count(item);
-
-    uint32_t local, utc;
-    clock_now(&local, &utc);
-    buffers->line.size = 0;
-    separator = out->csv ? ',' : '\t';
+    work->line.size = 0;
+    separator = output.csv ? ',' : '\t';
     if (!session[0]) {
-        datetime(local, 0, '-');
-        for (unsigned i = 0; i < buffers->line.size && i + 1 < sizeof(session); i++)
-            session[i] = buffers->line.data[i];
-        buffers->line.size = 0;
+        datetime(track->end_local, 0, '-');
+        memcpy(session, work->line.data, sizeof session - 1);
+        work->line.size = 0;
     }
-
-    const struct log_record record = {
-        .player = osos_player_get(),
-        .item = item,
-        .length = length,
-        .position = position,
-        .local = local,
-        .utc = utc,
-        .plays = plays,
-        .skips = skips,
-        .plays_before = plays_before,
-        .skips_before = skips_before,
-        .ending = ending,
-        .state = state,
-    };
-    for (unsigned i = 0; i < out->layout.count; i++)
-        detailed_column(out->layout.columns[i], &record);
-    buffers->line.data[buffers->line.size - 1] = '\n';
-    write_line(PLAYBACK_LOG_DETAILED);
+    for (unsigned i = 0; i < output.layout.count; i++)
+        detailed_column(output.layout.columns[i], track);
+    work->line.data[work->line.size - 1] = '\n';
+    row_add(reports[DETAILED]);
 }
 
-static void finish(struct track_session *session_object, uint32_t position,
-                   enum ending ending, const void *next)
+/* Without memory the records stay in the core for the next event. */
+static void tracks_read(void)
 {
-    struct osos_player *player = osos_player_get();
-    struct osos_media_item *item = session_object ? &session_object->item : NULL;
-    unsigned on = enabled;
-    if (on)
-        tick(osos_playback_clock());
-    int logged = on && session_object && session_object == player->current &&
-                 session_object == listening.object && listening.started &&
-                 !listening.finalized &&
-                 session_object->state != MediaTrackState_Stopped &&
-                 osos_media_item_valid(item);
-    if (logged) {
-        listening.running = 0;
-        listening.finalized = 1;
+    struct rv_track_ended track = {.size = sizeof track};
+    uint32_t lost = 0;
+    work = rv_alloc(self, sizeof *work);
+    if (!work)
+        return;
+    while (rv_event_track_ended(self, &track, work->texts, sizeof work->texts, &lost) ==
+           RV_OK) {
+        if (lost)
+            rv_log_warn(self, "%u tracks were not read in time", (unsigned)lost);
+        track_log(&track);
+        track.size = sizeof track;
     }
-    uint8_t state = logged ? session_object->state : 0;
-    uint32_t plays = logged ? osos_media_item_play_count(item) : 0;
-    uint32_t skips = logged ? osos_media_item_skip_count(item) : 0;
-    /* The native finish updates the counters; the item outlives it in the caller. */
-    rv_hook_next(next, (uintptr_t)session_object, position, 0, 0, 0, 0);
-    if (logged)
-        log_session(item, state, position,
-                    state == MediaTrackState_Counted ? ENDED_END : ending, plays,
-                    skips);
+    rv_free(self, work);
+    work = NULL;
 }
 
-/* Next/previous: MediaPlayer_AdvanceTrack can finish the current track itself. */
-static void on_skip(struct track_session *session_object, uint32_t position,
-                    const void *next)
+/* Keeps the Album Artist of the song that plays. Its record can be gone when the
+ * track's end arrives. */
+static void album_artist_read(void)
 {
-    finish(session_object, position, ENDED_SKIP, next);
-}
-
-/* Natural end, next/previous, a new selection or stop: the current-track release. */
-static void on_release(struct track_session *session_object, uint32_t position,
-                       const void *next)
-{
-    finish(session_object, position, advancing ? ENDED_SKIP : ENDED_CHANGE, next);
-}
-
-/* MediaPlayer_AdvanceTrack selects the next track, releasing the current one. */
-static int on_advance(struct osos_player *player, int index, int flags,
-                      const void *next)
-{
-    advancing = 1;
-    int result = rv_hook_next(next, (uintptr_t)player, index, flags, 0, 0, 0);
-    advancing = 0;
-    return result;
-}
-
-static int on_notify(struct osos_player *player, uint32_t property, const void *next)
-{
-    observe(player);
-    return rv_hook_next(next, (uintptr_t)player, property, 0, 0, 0, 0);
-}
-
-static int on_event(struct osos_player *player, void *event, const void *next)
-{
-    observe(player);
-    int result = rv_hook_next(next, (uintptr_t)player, (uintptr_t)event, 0, 0, 0, 0);
-    observe(player);
-    return result;
-}
-
-static void on_complete(struct track_session *object, const void *next)
-{
-    unsigned on = enabled;
-    if (on)
-        tick(osos_playback_clock());
-    int logged = on && object && object == osos_player_get()->current &&
-                 object == listening.object && listening.started &&
-                 !listening.finalized &&
-                 object->state == MediaTrackState_StartedLoaded &&
-                 osos_media_item_valid(&object->item);
-    rv_hook_next(next, (uintptr_t)object, 0, 0, 0, 0, 0);
-    if (logged && object->state == MediaTrackState_Counted) {
-        listening.running = 0;
-        listening.finalized = 1;
-        log_session(&object->item, MediaTrackState_Counted,
-                    osos_media_item_duration(&object->item), ENDED_END, 0, 0);
+    const struct album_artists_service *albums = rv_extension_service(ALBUM_ARTISTS_ID);
+    struct osos_native_string string;
+    uint16_t text[255];
+    uint32_t units = 0;
+    album_artist.persistent_id[0] = album_artist.persistent_id[1] = 0;
+    album_artist.text[0] = 0;
+    if (!albums)
+        return;
+    void *player = rv_player_lock();
+    void *track = RV_FIELD(player, MediaPlayer_current_track, void *);
+    const void *record =
+        track ? RV_FIELD(track, MediaTrack_record, const void *) : NULL;
+    if (record) {
+        const uint32_t *id =
+            (const uint32_t *)((const uint8_t *)record + MediaRecord_dbid);
+        album_artist.persistent_id[0] = id[0];
+        album_artist.persistent_id[1] = id[1];
+        units = albums->read(record, text, 255);
     }
+    rv_player_unlock(player);
+    osos_native_string_init(&string);
+    osos_native_string_assign_utf16(&string, text, units);
+    const char *utf8 = osos_native_string_data(&string);
+    if (utf8)
+        utf8_clean(album_artist.text, sizeof album_artist.text, utf8, strlen(utf8));
+    osos_native_string_destroy(&string);
+}
+
+/* A burst brings TRACK_ENDED before SONG, so the Album Artist is still that of the
+ * track that ended. */
+static void event(uint32_t event, uint32_t value)
+{
+    (void)value;
+    if (event == RV_EVENT_TRACK_ENDED)
+        tracks_read();
+    else if (event == RV_EVENT_SONG)
+        album_artist_read();
 }
 
 /* Settings. */
@@ -669,7 +584,7 @@ static void on_complete(struct track_session *object, const void *next)
 static uint32_t chosen_mask(void)
 {
     return playback_log_mask_from_setting(
-        (uint32_t)rv_setting_get_int(self, KEY_COLUMNS));
+        (uint32_t)rv_setting_int_get(self, KEY_COLUMNS));
 }
 
 static void load_order(void)
@@ -679,22 +594,44 @@ static void load_order(void)
         playback_log_order_default(order);
 }
 
+/* Makes `reports[which]` the file `name` with its header, or none for NULL. A file
+ * that stays the same takes rows again. */
+static void report_set(unsigned which, const char *name, const char *header,
+                       uint32_t header_bytes)
+{
+    struct report *old = reports[which];
+    if (old && name && !strcmp(old->name, name)) {
+        old->failed = old->logged = 0;
+        return;
+    }
+    struct report *report = name ? rv_alloc(self, sizeof *report) : NULL;
+    if (report) {
+        report->header_bytes = header_bytes;
+        memcpy(report->name, name, strlen(name));
+        memcpy(report->header, header, header_bytes);
+    }
+    reports[which] = report;
+    report_drop(old);
+    if (name && !report)
+        rv_log_error(self, "%s: no memory", name);
+}
+
 static void configure(void)
 {
-    staging_sequence++;
-    BARRIER();
-    staging.outputs = (uint8_t)(rv_setting_get_int(self, KEY_FORMAT) + 1);
-    staging.podcasts = (uint8_t)rv_setting_get_int(self, KEY_PODCASTS);
-    staging.audiobooks = (uint8_t)rv_setting_get_int(self, KEY_AUDIOBOOKS);
-    staging.csv = rv_setting_get_int(self, KEY_FILE_TYPE) == FILE_CSV;
-    playback_log_layout_build(&staging.layout, chosen_mask(), order);
-    BARRIER();
-    staging_sequence++;
-    int on = rv_setting_get_int(self, KEY_ENABLED);
-    if (on && !buffers)
-        buffers = rv_alloc(self, sizeof *buffers);
-    BARRIER();
-    enabled = on && buffers;
+    char header[PLAYBACK_LOG_HEADER_MAX], name[1 + PLAYBACK_LOG_NAME_MAX] = "/";
+    enabled = rv_setting_int_get(self, KEY_ENABLED) != 0;
+    output.outputs = (uint8_t)(rv_setting_int_get(self, KEY_FORMAT) + 1);
+    output.podcasts = (uint8_t)rv_setting_int_get(self, KEY_PODCASTS);
+    output.audiobooks = (uint8_t)rv_setting_int_get(self, KEY_AUDIOBOOKS);
+    output.csv = rv_setting_int_get(self, KEY_FILE_TYPE) == FILE_CSV;
+    playback_log_layout_build(&output.layout, chosen_mask(), order);
+    uint32_t bytes =
+        playback_log_header(&output.layout, output.csv ? ',' : '\t', header);
+    playback_log_file_name(&output.layout, header, bytes, output.csv, name + 1);
+    unsigned outputs = enabled ? output.outputs : 0;
+    report_set(SCROBBLER, outputs & PLAYBACK_LOG_SCROBBLER ? scrobbler_path : NULL,
+               scrobbler_header, sizeof scrobbler_header - 1);
+    report_set(DETAILED, outputs & PLAYBACK_LOG_DETAILED ? name : NULL, header, bytes);
 }
 
 /* Set after a boot that had no memory for the import. */
@@ -725,20 +662,18 @@ static void import_config(int first_load)
     import_due = 0;
     format = FORMAT_SCROBBLER;
     rv_setting_write(self, KEY_FORMAT, RV_SETTING_TYPE_INT, &format, sizeof format);
-    rv_setting_flush();
+    rv_setting_flush(self);
 }
 
 static int settings_ready, loading;
 
 static void changed(uint16_t key)
 {
-    /* The writes of the migration and the import are read by this load. */
+    /* The writes of the import are read by this load. */
     if (loading)
         return;
     if (key == RV_SETTING_KEY_ALL) {
         loading = 1;
-        migrate_switch(self, !settings_ready, KEY_ENABLED, 0x474f4c50, 1, 1, 0,
-                       RV_SETTING_TYPE_BOOL);
         import_config(!settings_ready);
         loading = 0;
         load_order();
@@ -749,16 +684,21 @@ static void changed(uint16_t key)
         loading = 0;
         load_order();
     }
-    unsigned was_enabled = enabled;
+    /* A track that ended before the change goes by the settings of that time. */
+    if (enabled)
+        tracks_read();
     configure();
     if (key == RV_SETTING_KEY_ALL || key == KEY_ENABLED) {
-        listening.object = NULL;
-        listening.running = listening.started = listening.finalized = 0;
+        int result = rv_event_listen(
+            self, RV_EVENT_BIT(RV_EVENT_TRACK_ENDED) | RV_EVENT_BIT(RV_EVENT_SONG),
+            enabled);
+        if (result != RV_OK)
+            rv_log_error(self, "events: %d", result);
     }
-    /* The player is constructed after boot preferences, so only a switch the user
-     * turns on reads it; at boot the player's first event starts timing. */
-    if (settings_ready && key == KEY_ENABLED && enabled && !was_enabled)
-        observe(osos_player_get());
+    /* The player is constructed after the boot preferences. At boot the first
+     * song event reads the Album Artist. */
+    if (settings_ready && key == KEY_ENABLED && enabled)
+        album_artist_read();
     settings_ready = 1;
     /* NULL also asks the panes' caption_text again. */
     if (key == KEY_FORMAT || key == KEY_FILE_TYPE || key == KEY_COLUMNS || key == KEY_ORDER)
@@ -785,9 +725,10 @@ static const struct rv_setting settings[] = {
                       format_labels, .captions = format_captions),
     RV_SETTING_CHOICE(KEY_FILE_TYPE, RV_TEXT(file_type, label), FILE_TSV,
                       file_type_labels, .captions = file_type_captions),
-    RV_SETTING_MULTI(KEY_COLUMNS, RV_TEXT(columns), -1, playback_log_column_labels),
+    RV_SETTING_MULTI_CHOICE(KEY_COLUMNS, RV_TEXT(columns), -1,
+                            playback_log_column_labels),
     RV_SETTING_BOOL(KEY_PODCASTS, RV_TEXT(podcasts), 0),
-    RV_SETTING_BOOL(KEY_AUDIOBOOKS, RV_TEXT_STOCK(audiobooks), 0),
+    RV_SETTING_BOOL(KEY_AUDIOBOOKS, RV_TEXT_CORE(audiobooks), 0),
 };
 
 /* Column Order: the chosen columns in report order. Select picks a column up and a
@@ -820,7 +761,7 @@ static void move_column(uint32_t from, uint32_t to)
     playback_log_order_move(order, chosen_mask(), from, to);
     rv_setting_write(self, KEY_ORDER, RV_SETTING_TYPE_BLOB, order, sizeof order);
     rv_ui_refresh(self, "order");
-    rv_ui_select(self, "order", to);
+    rv_ui_highlight(self, "order", to);
 }
 
 static int order_select(const struct rv_context *ctx, uint32_t index)
@@ -835,7 +776,7 @@ static int order_select(const struct rv_context *ctx, uint32_t index)
     return 0;
 }
 
-static void order_closed(const struct rv_context *ctx)
+static void order_released(const struct rv_context *ctx)
 {
     (void)ctx;
     picked = NO_ROW;
@@ -881,13 +822,13 @@ static void reset_order(const struct rv_context *ctx)
 }
 
 static const struct rv_context_row order_menu[] = {
-    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_STOCK(move_to_top), move_top),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_CORE(move_to_top), move_top),
                    .available = can_move_up),
-    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_STOCK(move_up), move_up),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_CORE(move_up), move_up),
                    .available = can_move_up),
-    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_STOCK(move_down), move_down),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_CORE(move_down), move_down),
                    .available = can_move_down),
-    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_STOCK(move_to_bottom), move_bottom),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_CORE(move_to_bottom), move_bottom),
                    .available = can_move_down),
     RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT(order, reset), reset_order)),
 };
@@ -907,7 +848,7 @@ enum {
 static int row_available(const struct rv_context *ctx, uint32_t row)
 {
     (void)ctx;
-    int detailed = rv_setting_get_int(self, KEY_FORMAT) != FORMAT_SCROBBLER;
+    int detailed = rv_setting_int_get(self, KEY_FORMAT) != FORMAT_SCROBBLER;
     if (row == ROW_FILE_TYPE || row == ROW_COLUMNS)
         return detailed;
     if (row == ROW_ORDER) {
@@ -953,7 +894,7 @@ static const struct rv_row rows[] = {
     [ROW_COLUMNS] = RV_ROW_SETTING(RV_TEXT(columns), KEY_COLUMNS),
     [ROW_ORDER] = RV_ROW_PUSH(RV_TEXT(column_order), "order"),
     [ROW_PODCASTS] = RV_ROW_SETTING(RV_TEXT(podcasts), KEY_PODCASTS),
-    [ROW_AUDIOBOOKS] = RV_ROW_SETTING(RV_TEXT_STOCK(audiobooks), KEY_AUDIOBOOKS),
+    [ROW_AUDIOBOOKS] = RV_ROW_SETTING(RV_TEXT_CORE(audiobooks), KEY_AUDIOBOOKS),
 };
 static const struct rv_pane panes[] = {
     [ROW_ENABLED] = {.caption_setting = KEY_ENABLED,
@@ -977,7 +918,7 @@ static const struct rv_screen screens[] = {
                          .list.available = row_available),
     RV_SCREEN_DYNAMIC_LIST("order", RV_TEXT(column_order), order_count, order_row,
                            .dynamic.select = order_select, .layout = RV_LAYOUT_FULL,
-                           RV_SCREEN_CONTEXT(order_menu), .closed = order_closed),
+                           RV_SCREEN_CONTEXT(order_menu), .released = order_released),
 };
 
 static const struct rv_menu_entry entries[] = {
@@ -987,22 +928,8 @@ static const struct rv_menu_entry entries[] = {
                                   .bitmap = RV_BITMAP("settings-playback-log"))),
 };
 
-static const struct rv_hook hooks[] = {
-    RV_HOOK_FILTER(RV_SITE_MediaPlayer_AdvanceFinish_call, on_skip),
-    RV_HOOK_FILTER(RV_SITE_MediaPlayer_ReleaseFinish_call, on_release),
-    RV_HOOK_FILTER(RV_SITE_MediaPlayer_AdvanceSelect_call, on_advance),
-    RV_HOOK_FILTER(RV_SITE_TrackSession_Complete_entry, on_complete),
-    RV_HOOK_FILTER(RV_SITE_MediaPlayer_Notify_entry, on_notify),
-    RV_HOOK_FILTER(RV_SITE_MediaPlayer_Event_entry, on_event),
-};
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_HOOKS(hooks),
-    RV_SETTINGS(settings),
-    .setting_changed = changed,
-    RV_SCREENS(screens),
-    RV_ENTRIES(entries),
-};
+RV_DESCRIPTOR(extension, RV_SETTINGS(settings), .setting_changed = changed,
+              .event = event, RV_SCREENS(screens), RV_ENTRIES(entries));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

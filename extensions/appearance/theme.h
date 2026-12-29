@@ -16,7 +16,7 @@ struct theme_entry {
     char name[RVT_NAME_BYTES];
 };
 
-#define THEME_FOLDER "Themes"
+#define THEME_FOLDER "content:Themes"
 #define THEME_SUFFIX ".rvt"
 /* The id of the built-in theme, which is the asset's name; a file of that
  * name in the folder is ignored. */

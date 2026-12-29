@@ -50,8 +50,8 @@ static void unload(void *arg)
 static void wait_unload(void *arg)
 {
     (void)arg;
-    rv_timer_cancel(self, &timer);
-    timer = rv_timer_start(self, KEEP_MS, 0, unload, NULL);
+    rv_timer_stop(self, &timer);
+    timer = rv_timer_start(self, KEEP_MS, unload, NULL);
 }
 
 static void release(void)

@@ -161,8 +161,8 @@ static void cover_loaded(void *listener, void *item, int index)
     (void)listener;
     (void)item;
     (void)index;
-    if (grid.empty && !grid.late_timer)
-        grid.late_timer = rv_timer_start(self, 1, 0, late_fired, NULL);
+    if (grid.empty && !grid.late_timer && !grid.covered)
+        grid.late_timer = rv_timer_start(self, 1, late_fired, NULL);
 }
 
 static const uintptr_t listener_vtable[3] = {0, 0, (uintptr_t)cover_loaded};
@@ -191,7 +191,7 @@ static void start_session(void *arg)
 
 static void release_session(void)
 {
-    rv_timer_cancel(self, &grid.start_timer);
+    rv_timer_stop(self, &grid.start_timer);
     if (grid.session) {
         ArtworkSession_Stop(grid.session);
         ArtworkSession_Destroy(grid.session);
@@ -219,10 +219,9 @@ static const uint8_t *placeholder_source(uint32_t *row_bytes)
     const uint8_t *bmap = stock_bitmap(RES_CoverFlow_Proxy_Image);
     if (!bmap || *(const uint16_t *)(bmap + BMap_format) != BMapFormat_RGB565)
         return NULL;
-    const int32_t *bounds = (const int32_t *)(bmap + BMap_bounds);
     *row_bytes = *(const uint16_t *)(bmap + BMap_stride);
-    if (bounds[2] - bounds[0] != SCALE_SOURCE ||
-        bounds[3] - bounds[1] != SCALE_SOURCE || *row_bytes < SCALE_SOURCE * 2)
+    if (bmap_height(bmap) != SCALE_SOURCE || bmap_width(bmap) != SCALE_SOURCE ||
+        *row_bytes < SCALE_SOURCE * 2)
         return NULL;
     return bmap + BMap_payload;
 }
@@ -437,7 +436,7 @@ static void poll_start(void)
 {
     if ((grid.empty || grid.above) && grid.session && grid.poll_ticks &&
         !grid.poll_timer && !grid.covered)
-        grid.poll_timer = rv_timer_start(self, POLL_MS, 1, poll_tick, NULL);
+        grid.poll_timer = rv_timer_repeat(self, POLL_MS, poll_tick, NULL);
 }
 
 /* Checks the empty cells. Progress starts the checks over, so a cover that
@@ -474,7 +473,7 @@ static void poll_tick(void *arg)
     if (grid.above && rows_loaded(GRID_VISIBLE_ROWS + GRID_FULL_ROWS))
         include_above();
     if ((!grid.empty && !grid.above) || !--grid.poll_ticks) {
-        rv_timer_cancel(self, &grid.poll_timer);
+        rv_timer_stop(self, &grid.poll_timer);
         /* A cover below the screen that cannot load does not hold these back. */
         if (grid.above && rows_loaded(GRID_VISIBLE_ROWS))
             include_above();
@@ -496,7 +495,7 @@ static void scrollbar_tick(void *arg)
     int width = scrollbar_width();
     invalidate(grid.width - width, 0, width, grid.height);
     if (!alpha)
-        rv_timer_cancel(self, &grid.scrollbar_timer);
+        rv_timer_stop(self, &grid.scrollbar_timer);
 }
 
 static void scrollbar_show(void)
@@ -504,7 +503,7 @@ static void scrollbar_show(void)
     grid.scrollbar_ms = 0;
     if (!grid.scrollbar_timer)
         grid.scrollbar_timer =
-            rv_timer_start(self, SCROLLBAR_TICK_MS, 1, scrollbar_tick, NULL);
+            rv_timer_repeat(self, SCROLLBAR_TICK_MS, scrollbar_tick, NULL);
 }
 
 /* A caption too long for the strip scrolls across it after a pause and
@@ -571,7 +570,7 @@ static void update_caption(void)
     grid.caption_width = -1;
     grid.marquee_offset = 0;
     grid.marquee_hold = MARQUEE_HOLD_TICKS;
-    rv_timer_cancel(self, &grid.marquee_timer);
+    rv_timer_stop(self, &grid.marquee_timer);
     if (grid.width)
         invalidate(0, grid.height, grid.width, GRID_CAPTION);
 }
@@ -627,7 +626,7 @@ static void draw_lifted(const struct rv_rect *clip, int x, int y, rv_color tile)
         return;
     shadow(x - GRID_EDGE, y - GRID_EDGE, edge, edge);
     frame(x - GRID_EDGE, y - GRID_EDGE, edge, edge, GRID_EDGE,
-          rv_gfx_color(RV_COLOR_HIGHLIGHT));
+          rv_gfx_color(RV_COLOR_ROLE_HIGHLIGHT));
     uint32_t row_bytes = SCALE_SOURCE * 2;
     const uint8_t *source = session_cover(grid.link->selected);
     cell_drawn(grid.link->selected, clip, x, y, GRID_LIFT_SIZE, GRID_LIFT_SIZE,
@@ -734,7 +733,7 @@ static void draw_caption(const struct rv_rect *clip, rv_color background)
     } else {
         fill(0, y, width, GRID_CAPTION, background);
         if (art)
-            rv_gfx_bmap_rows(0, y, art, GRID_CAPTION, 0);
+            rv_gfx_bitmap_rows(0, y, art, GRID_CAPTION);
     }
     if (!grid.caption[0])
         return;
@@ -742,7 +741,7 @@ static void draw_caption(const struct rv_rect *clip, rv_color background)
         grid.caption_width = rv_gfx_measure(RV_FONT_TITLE, grid.caption);
     int text_y = y + (CAPTION_ART_ROWS - rv_gfx_line_height(RV_FONT_TITLE)) / 2;
     if (grid.caption_width <= width - 2 * CAPTION_INSET) {
-        rv_timer_cancel(self, &grid.marquee_timer);
+        rv_timer_stop(self, &grid.marquee_timer);
         rv_gfx_text((width - grid.caption_width) / 2, text_y, RV_FONT_TITLE,
                     CAPTION_INK, grid.caption);
         return;
@@ -753,8 +752,7 @@ static void draw_caption(const struct rv_rect *clip, rv_color background)
         rv_gfx_text(x + grid.caption_width + MARQUEE_GAP, text_y, RV_FONT_TITLE,
                     CAPTION_INK, grid.caption);
     if (!grid.marquee_timer && !grid.covered && !card_shown())
-        grid.marquee_timer =
-            rv_timer_start(self, MARQUEE_TICK_MS, 1, marquee_tick, NULL);
+        grid.marquee_timer = rv_timer_repeat(self, MARQUEE_TICK_MS, marquee_tick, NULL);
 }
 
 /* A cover without the part behind the card. */
@@ -820,9 +818,9 @@ static void draw_covers(const struct rv_rect *clip, rv_color background, rv_colo
 static void draw(const struct rv_context *ctx, int width, int height)
 {
     const struct rv_rect *clip = rv_gfx_clip();
-    rv_color background = rv_gfx_color(RV_COLOR_BACKGROUND),
-             text = rv_gfx_color(RV_COLOR_TEXT);
-    rv_color tile = rv_gfx_color(RV_COLOR_FILL); /* an empty tile */
+    rv_color background = rv_gfx_color(RV_COLOR_ROLE_BACKGROUND),
+             text = rv_gfx_color(RV_COLOR_ROLE_TEXT);
+    rv_color tile = rv_gfx_color(RV_COLOR_ROLE_FILL); /* an empty tile */
     grid.width = width;
     grid.height = height - GRID_CAPTION;
     grid.shown_height = grid.height + card_slid(GRID_CAPTION);
@@ -845,16 +843,16 @@ static void draw(const struct rv_context *ctx, int width, int height)
     if (!card_shown())
         draw_scrollbar(clip, count());
     card_draw(clip);
-    draw_caption(clip, rv_gfx_color(RV_COLOR_BACKGROUND));
-    if (grid.late && !grid.late_timer)
-        grid.late_timer = rv_timer_start(self, 1, 0, late_fired, NULL);
+    draw_caption(clip, rv_gfx_color(RV_COLOR_ROLE_BACKGROUND));
+    if (grid.late && !grid.late_timer && !grid.covered)
+        grid.late_timer = rv_timer_start(self, 1, late_fired, NULL);
     poll_start();
 
     /* Paint placeholders before starting the artwork worker. A departing
      * canvas can draw once more with its controller already cleared. */
     if (count() && ctx->controller && !grid.covered && !grid.session &&
         !grid.start_timer) {
-        grid.start_timer = rv_timer_start(self, 1, 0, start_session, NULL);
+        grid.start_timer = rv_timer_start(self, 1, start_session, NULL);
         if (!grid.start_timer)
             start_session(NULL);
     }
@@ -878,8 +876,17 @@ static void open_album(void)
               grid.height + GRID_CAPTION);
     if (!card_shown())
         return;
-    rv_timer_cancel(self, &grid.scrollbar_timer);
-    rv_timer_cancel(self, &grid.marquee_timer);
+    rv_timer_stop(self, &grid.scrollbar_timer);
+    rv_timer_stop(self, &grid.marquee_timer);
+}
+
+/* The songs of the open card. */
+static const struct rv_media_selection *card_songs(void)
+{
+    static struct rv_media_selection songs;
+    int result =
+        rv_media_selection_model(self, RV_MEDIA_LIST_SONGS, &grid.reference, &songs);
+    return result == RV_OK ? &songs : NULL;
 }
 
 /* The song menu of the card's track, titled as the album's own list is. */
@@ -889,7 +896,7 @@ static void open_menu(void)
     struct NativeString *name = (struct NativeString *)text;
     NativeString_InitEmpty(name);
     grid_album_name(grid_browser(model()), card_album(), name);
-    rv_media_list_menu(self, RV_MEDIA_LIST_SONGS, &grid.reference, card_track(),
+    rv_media_menu_open(self, card_songs(), (uint32_t)card_track(),
                        NativeString_GetUtf8(name));
     NativeString_Destroy(name);
 }
@@ -900,7 +907,7 @@ static int card_event(const struct rv_input *in)
     case CARD_IGNORED:
         return 0;
     case CARD_PLAY:
-        rv_media_list_select(self, RV_MEDIA_LIST_SONGS, &grid.reference, card_track());
+        rv_media_row_select(self, card_songs(), (uint32_t)card_track());
         break;
     case CARD_MENU:
         open_menu();
@@ -917,7 +924,7 @@ static int input(const struct rv_context *ctx, const struct rv_input *in)
     struct grid_link *link = grid.link;
     if (card_shown())
         return card_event(in);
-    if (in->kind == RV_INPUT_WHEEL) {
+    if (in->kind == RV_INPUT_KIND_WHEEL) {
         int albums = count();
         if (!albums)
             return 1;
@@ -946,20 +953,20 @@ static int input(const struct rv_context *ctx, const struct rv_input *in)
         update_caption();
         return 1;
     }
-    if (in->kind == RV_INPUT_PRESS) {
+    if (in->kind == RV_INPUT_KIND_PRESS) {
         grid.pressed = in->button == RV_BUTTON_CENTER;
         return grid.pressed;
     }
-    if (in->kind == RV_INPUT_RELEASE && in->button == RV_BUTTON_CENTER) {
+    if (in->kind == RV_INPUT_KIND_RELEASE && in->button == RV_BUTTON_CENTER) {
         if (grid.pressed)
             open_album();
         grid.pressed = 0;
         return 1;
     }
-    return in->kind == RV_INPUT_HOLD;
+    return in->kind == RV_INPUT_KIND_HOLD_SWITCH;
 }
 
-static void opened(const struct rv_context *ctx)
+static int prepare(const struct rv_context *ctx)
 {
     memset(&grid, 0, sizeof grid);
     grid.link = ctx->arg;
@@ -967,13 +974,14 @@ static void opened(const struct rv_context *ctx)
     grid.caption_width = -1;
     grid.rise = RISE_STEPS; /* below the screen until the grid settles */
     update_caption();
+    return RV_OK;
 }
 
 static void rise_tick(void *arg)
 {
     (void)arg;
     if (!--grid.rise)
-        rv_timer_cancel(self, &grid.rise_timer);
+        rv_timer_stop(self, &grid.rise_timer);
     invalidate(0, grid.height, grid.width, GRID_CAPTION);
 }
 
@@ -982,7 +990,17 @@ static void settled(const struct rv_context *ctx)
 {
     (void)ctx;
     if (grid.rise && !grid.rise_timer)
-        grid.rise_timer = rv_timer_start(self, RISE_TICK_MS, 1, rise_tick, NULL);
+        grid.rise_timer = rv_timer_repeat(self, RISE_TICK_MS, rise_tick, NULL);
+}
+
+static void stop_animations(void)
+{
+    rv_timer_stop(self, &grid.start_timer);
+    rv_timer_stop(self, &grid.late_timer);
+    rv_timer_stop(self, &grid.scrollbar_timer);
+    rv_timer_stop(self, &grid.marquee_timer);
+    rv_timer_stop(self, &grid.rise_timer);
+    rv_timer_stop(self, &grid.poll_timer);
 }
 
 /* The animations and a pending session start stop, with the caption risen. A
@@ -993,13 +1011,9 @@ static void covered(const struct rv_context *ctx)
     card_covered();
     grid.covered = 1;
     grid.rise = 0;
-    rv_timer_cancel(self, &grid.start_timer);
-    rv_timer_cancel(self, &grid.scrollbar_timer);
-    rv_timer_cancel(self, &grid.marquee_timer);
-    rv_timer_cancel(self, &grid.rise_timer);
-    rv_timer_cancel(self, &grid.poll_timer);
+    stop_animations();
     if (!grid.idle_timer)
-        grid.idle_timer = rv_timer_start(self, IDLE_MS, 0, idle_fired, NULL);
+        grid.idle_timer = rv_timer_start(self, IDLE_MS, idle_fired, NULL);
 }
 
 /* The draw that follows starts the session again when it was released. */
@@ -1008,20 +1022,29 @@ static void uncovered(const struct rv_context *ctx)
     (void)ctx;
     grid.covered = 0;
     card_uncovered();
-    rv_timer_cancel(self, &grid.idle_timer);
+    rv_timer_stop(self, &grid.idle_timer);
     grid.poll_ticks = POLL_TICKS;
     rv_ui_invalidate(self, NULL);
+}
+
+/* The grid may draw until `released`. Those draws start no timer. */
+static void closed(const struct rv_context *ctx)
+{
+    (void)ctx;
+    card_covered();
+    grid.covered = 1;
+    stop_animations();
 }
 
 static void release_grid(void)
 {
     card_release();
-    rv_timer_cancel(self, &grid.late_timer);
-    rv_timer_cancel(self, &grid.scrollbar_timer);
-    rv_timer_cancel(self, &grid.marquee_timer);
-    rv_timer_cancel(self, &grid.idle_timer);
-    rv_timer_cancel(self, &grid.poll_timer);
-    rv_timer_cancel(self, &grid.rise_timer);
+    rv_timer_stop(self, &grid.late_timer);
+    rv_timer_stop(self, &grid.scrollbar_timer);
+    rv_timer_stop(self, &grid.marquee_timer);
+    rv_timer_stop(self, &grid.idle_timer);
+    rv_timer_stop(self, &grid.poll_timer);
+    rv_timer_stop(self, &grid.rise_timer);
     release_session();
     release_cache();
     if (grid.reference)
@@ -1029,8 +1052,7 @@ static void release_grid(void)
     grid.reference = NULL;
 }
 
-/* After the last draw of the slide-out. */
-static void closed(const struct rv_context *ctx)
+static void released(const struct rv_context *ctx)
 {
     (void)ctx;
     release_grid();
@@ -1046,19 +1068,15 @@ static void tick(const struct rv_context *ctx, uint32_t elapsed_ms)
 
 static const struct rv_screen screens[] = {
     RV_SCREEN_CANVAS("grid", RV_TEXT(cover_grid), draw, input,
-                     .transition = RV_TRANSITION_REVEAL, .opened = opened,
-                     .settled = settled, .closed = closed, .canvas.covered = covered,
-                     .canvas.uncovered = uncovered, .canvas.tick = tick,
-                     .canvas.tick_ms = 1000),
+                     .transition = RV_TRANSITION_REVEAL, .prepare = prepare,
+                     .settled = settled, .closed = closed, .released = released,
+                     .canvas.covered = covered, .canvas.uncovered = uncovered,
+                     .canvas.tick = tick, .canvas.tick_ms = 1000),
 };
 
-/* An unload while the grid is open, as after disk mode, gets no closed: the
+/* An unload while the grid is open, as after disk mode, gets no released: the
  * worker still reads into the session. */
-static const struct rv_descriptor module = {
-    .size = sizeof module,
-    RV_SCREENS(screens),
-    .unload = release_grid,
-};
+RV_DESCRIPTOR(module, RV_SCREENS(screens), .unload = release_grid);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

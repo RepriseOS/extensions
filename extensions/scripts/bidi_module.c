@@ -23,10 +23,9 @@ void bidi_free(void *block)
         rv_free(self, block);
 }
 
-static const struct bidi_service service = {bidi_visual, bidi_starts_rtl,
-                                            bidi_skip_cluster, outlines_load,
-                                            outlines_keep,     outlines_loaded,
-                                            outlines_glyph};
+static const struct bidi_service service = {
+    bidi_visual,   bidi_starts_rtl, bidi_skip_cluster, outlines_load,
+    outlines_keep, outlines_loaded, outlines_glyph};
 
 static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_ScalableFont_GetGlyphIndex_slot, font_glyphs_index),
@@ -34,8 +33,7 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_ScalableFont_RenderGlyph_slot, font_glyphs_render),
 };
 
-static const struct rv_descriptor module = {
-    .size = sizeof module, RV_HOOKS(hooks), .service = &service};
+RV_DESCRIPTOR(module, RV_HOOKS(hooks), .service = &service);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

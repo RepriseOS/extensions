@@ -34,10 +34,10 @@ void scan_free(void *p)
     free(p);
 }
 
-int(rv_file_open_path)(rv_extension_handle self, const char *path,
-                         struct rv_file **file)
+int(rv_file_open)(rv_extension_handle self, const char *path, enum rv_file_mode mode,
+                  struct rv_file **file)
 {
-    assert(self == HANDLE && !strcmp(path, "/iPod_Control/iTunes/iTunesDB") && !opened);
+    assert(mode == RV_FILE_READ && self == HANDLE && !strcmp(path, "/iPod_Control/iTunes/iTunesDB") && !opened);
     opens++;
     assert(opens <= 2);
     *file = NULL;

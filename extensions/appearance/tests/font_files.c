@@ -223,13 +223,25 @@ int rv_ui_post(rv_extension_handle s, void (*cb)(void *), void *arg)
     return RV_OK;
 }
 
-struct rv_timer *rv_timer_start(rv_extension_handle s, uint32_t ms, int repeat,
-                                void (*cb)(void *), void *arg)
+static struct rv_timer *test_timer_start(rv_extension_handle s, uint32_t ms, int repeat,
+                                         void (*cb)(void *), void *arg)
 {
     (void)s, (void)arg;
     assert(ms == FALLBACK_IDLE_MS && !repeat && !timed);
     timed = cb;
     return (struct rv_timer *)&timed;
+}
+
+struct rv_timer *rv_timer_start(rv_extension_handle s, uint32_t ms,
+                                void (*callback)(void *arg), void *arg)
+{
+    return test_timer_start(s, ms, 0, callback, arg);
+}
+
+struct rv_timer *rv_timer_repeat(rv_extension_handle s, uint32_t ms,
+                                 void (*callback)(void *arg), void *arg)
+{
+    return test_timer_start(s, ms, 1, callback, arg);
 }
 
 static void run(void (**callback)(void *))
@@ -246,34 +258,52 @@ int rv_file_seek(rv_extension_handle s, struct rv_file *f, uint32_t at)
     return RV_OK;
 }
 
-static int disk_reads;
+static int disk_reads; /* without those of a hold */
+
+/* What the read of a hold brings. */
+static struct {
+    int runs, result;
+    uint32_t got;
+} held_read;
 
 int rv_file_read(rv_extension_handle s, struct rv_file *f, void *out, uint32_t n,
                  uint32_t *got)
 {
-    (void)s, (void)f, (void)out;
+    (void)s, (void)f;
+    if (held_read.runs) {
+        assert(held_read.got <= n);
+        memset(out, 0x5a, held_read.got);
+        *got = held_read.got;
+        return held_read.result;
+    }
     disk_reads++;
     *got = n;
     return RV_OK;
 }
 
-/* The read a hold waits for. */
+/* The work a hold waits for. */
 static struct {
-    void (*done)(void *arg, int result, uint32_t got);
-    void *arg, *out;
-    uint32_t bytes;
-} read_waiting;
+    int (*work)(void *arg);
+    void (*done)(void *arg, int result);
+    void *arg;
+} work_waiting;
 
-int(rv_file_read_async)(rv_extension_handle s, struct rv_file *f, void *out, uint32_t n,
-                        void (*done)(void *arg, int result, uint32_t got), void *arg)
+int rv_file_async(rv_extension_handle s, enum rv_file_when when, int (*work)(void *arg),
+                  void (*done)(void *arg, int result), void *arg)
 {
-    (void)s, (void)f;
-    assert(!read_waiting.done);
-    read_waiting.done = done;
-    read_waiting.arg = arg;
-    read_waiting.out = out;
-    read_waiting.bytes = n;
+    (void)s;
+    assert(when == RV_FILE_WHEN_NOW && !work_waiting.done);
+    work_waiting.work = work;
+    work_waiting.done = done;
+    work_waiting.arg = arg;
     return RV_OK;
+}
+
+void rv_file_async_cancel(rv_extension_handle s, const void *arg)
+{
+    (void)s;
+    if (work_waiting.arg == arg)
+        work_waiting.done = NULL;
 }
 
 static uint32_t heap_free = 8 * 1024 * 1024;
@@ -296,7 +326,7 @@ void rv_file_close(rv_extension_handle s, struct rv_file *f)
     files_open--;
 }
 
-int32_t rv_setting_get_int(rv_extension_handle s, uint16_t key)
+int32_t rv_setting_int_get(rv_extension_handle s, uint16_t key)
 {
     (void)s, (void)key;
     return font_setting;
@@ -308,12 +338,6 @@ uint32_t rv_log_write(rv_extension_handle s, uint32_t level, const char *format,
     return 0;
 }
 
-int rv_asset_open(rv_extension_handle s, const char *name, struct rv_file **file)
-{
-    (void)s, (void)name, (void)file;
-    return RV_NOT_FOUND;
-}
-
 uint32_t rv_format(char *out, uint32_t capacity, const char *format, ...)
 {
     va_list args;
@@ -323,13 +347,14 @@ uint32_t rv_format(char *out, uint32_t capacity, const char *format, ...)
     return (uint32_t)n;
 }
 
-int rv_content_open(rv_extension_handle s, const char *path, struct rv_file **file)
+int rv_file_open(rv_extension_handle s, const char *path, enum rv_file_mode mode,
+                 struct rv_file **file)
 {
-    (void)s, (void)path, (void)file;
+    (void)s, (void)path, (void)mode, (void)file;
     return RV_NOT_FOUND;
 }
 
-int rv_setting_set_int(rv_extension_handle s, uint16_t key, int32_t value)
+int rv_setting_int_set(rv_extension_handle s, uint16_t key, int32_t value)
 {
     (void)s, (void)key;
     font_setting = value;
@@ -425,9 +450,10 @@ void rv_ui_refresh(rv_extension_handle s, const char *screen)
     (void)s, (void)screen;
 }
 
-void rv_timer_stop(rv_extension_handle s, struct rv_timer *timer)
+void rv_timer_stop(rv_extension_handle s, struct rv_timer **timer)
 {
-    (void)s, (void)timer;
+    (void)s;
+    *timer = NULL;
 }
 
 void look_font(void)
@@ -630,11 +656,11 @@ static void folder_contracts(void)
     font_setting = FONT_HELVETICA;
     fonts_chosen();
     assert(!strcmp(source("test"), "") && !fonts_available(NULL, FONT_OWN));
-    rv_setting_set_int(self, KEY_FONT, FONT_FOUND + 1);
+    rv_setting_int_set(self, KEY_FONT, FONT_FOUND + 1);
     assert(font_setting == FONT_HELVETICA && !own_source[0]);
-    rv_setting_set_int(self, KEY_FONT, FONT_FOUND);
+    rv_setting_int_set(self, KEY_FONT, FONT_FOUND);
     assert(font_setting == FONT_OWN && !strcmp(source("test"), "/own.ttf/"));
-    rv_setting_set_int(self, KEY_FONT, FONT_FOUND + 1);
+    rv_setting_int_set(self, KEY_FONT, FONT_FOUND + 1);
     assert(font_setting == FONT_OWN && own_source[0]);
     assert(!fonts_label(NULL, FONT_HELVETICA) &&
            !strcmp(fonts_label(NULL, FONT_OWN), "Own"));
@@ -649,8 +675,8 @@ static void folder_contracts(void)
     font_own_load();
     fonts_chosen();
     assert(font_setting == FONT_THEME);
-    rv_setting_set_int(self, KEY_FONT, FONT_FOUND);
-    rv_setting_set_int(self, KEY_FONT, FONT_THEME);
+    rv_setting_int_set(self, KEY_FONT, FONT_FOUND);
+    rv_setting_int_set(self, KEY_FONT, FONT_THEME);
     assert(font_setting == FONT_THEME && !own_source[0] &&
            !strcmp(source("test"), "test"));
     fonts_use("test");
@@ -684,13 +710,13 @@ static void failure_contracts(void)
     assert(!open_file(FONT_BOLD, &face) && captioned(FONT_THEME, "Lobster"));
     /* The folder's fonts have their regular one there: neither opened. */
     folder_loaded = 1;
-    rv_setting_set_int(self, KEY_FONT, FONT_FOUND);
+    rv_setting_int_set(self, KEY_FONT, FONT_FOUND);
     folder_loaded = 0;
     assert(font_setting == FONT_OWN &&
            stored_bytes == sizeof "Own" + sizeof "/own.ttf/");
     fonts_boot();
     assert(!open_file(FONT_BOLD, &face) && captioned(FONT_OWN, "Font unavailable"));
-    rv_setting_set_int(self, KEY_FONT, FONT_THEME);
+    rv_setting_int_set(self, KEY_FONT, FONT_THEME);
     assert(!stored_bytes);
     fonts_use("test");
     theme_has_font = 1;
@@ -760,12 +786,17 @@ static void hold_ready(void)
     holds_done++;
 }
 
-static void read_delivers(int result, uint32_t got)
+static void work_delivers(int result, uint32_t got)
 {
-    void (*done)(void *arg, int result, uint32_t got) = read_waiting.done;
-    read_waiting.done = NULL;
-    memset(read_waiting.out, 0x5a, got);
-    done(read_waiting.arg, result, got);
+    void (*done)(void *arg, int result) = work_waiting.done;
+    assert(done);
+    held_read.runs = 1;
+    held_read.result = result;
+    held_read.got = got;
+    result = work_waiting.work(work_waiting.arg);
+    held_read.runs = 0;
+    work_waiting.done = NULL;
+    done(work_waiting.arg, result);
 }
 
 /* A held file answers FreeType's reads until it is let go. A failed read, a large file
@@ -777,7 +808,7 @@ static void hold_contracts(void)
     fonts_use("test");
     assert(fonts_module_hold("test", FONT_REGULAR, hold_ready) && files_open == 1 &&
            allocations == 1);
-    read_delivers(RV_OK, 1000);
+    work_delivers(RV_OK, 1000);
     assert(holds_done == 1 && !files_open && allocations == 1);
     assert(open_file(FONT_REGULAR, &face));
     void *stream = ((struct host_face *)face)->stream;
@@ -788,7 +819,7 @@ static void hold_contracts(void)
     assert(disk_reads == 1);
     theme_crc++;
     assert(fonts_module_hold("test", FONT_REGULAR, hold_ready));
-    read_delivers(RV_OK, 1000);
+    work_delivers(RV_OK, 1000);
     stream_read(stream, 0, out, 16);
     assert(disk_reads == 2);
     theme_crc--;
@@ -799,23 +830,23 @@ static void hold_contracts(void)
     nothing_open();
 
     assert(fonts_module_hold("test", FONT_BOLD, hold_ready));
-    read_delivers(RV_NOT_FOUND, 0);
+    work_delivers(RV_NOT_FOUND, 0);
     assert(holds_done == 3 && !held[FONT_BOLD].whole);
     nothing_open();
     assert(fonts_module_hold("test", FONT_BOLD, hold_ready));
-    read_delivers(RV_OK, 999);
+    work_delivers(RV_OK, 999);
     nothing_open();
     /* Let go while the read runs. */
     assert(fonts_module_hold("test", FONT_BOLD, hold_ready));
-    read_waiting.done = NULL;
     fonts_module_release();
+    assert(!work_waiting.done);
     nothing_open();
     heap_free = HOLD_SPARE + 999;
     assert(!fonts_module_hold("test", FONT_BOLD, hold_ready));
     heap_free++;
     assert(fonts_module_hold("test", FONT_BOLD, hold_ready));
-    read_waiting.done = NULL;
     fonts_module_release();
+    assert(!work_waiting.done);
     font_bytes = HOLD_MAX + 1;
     heap_free = 8 * 1024 * 1024;
     assert(!fonts_module_hold("test", FONT_BOLD, hold_ready));

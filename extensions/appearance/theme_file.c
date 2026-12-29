@@ -36,12 +36,12 @@ int theme_file_open(const char *id, struct rv_file **file)
 {
     char path[sizeof THEME_FOLDER + RVT_ID_BYTES + sizeof THEME_SUFFIX];
     path_of(id, path);
-    return rv_content_open(self, path, file) == RV_OK;
+    return rv_file_open(self, path, RV_FILE_READ, file) == RV_OK;
 }
 
 int look_file_open(const struct look *look, struct rv_file **file)
 {
     if (look->id[0])
         return theme_id_valid(look->id) && theme_file_open(look->id, file);
-    return rv_asset_open(self, THEME_RESERVED_ID, file) == RV_OK;
+    return rv_file_open(self, "asset:" THEME_RESERVED_ID, RV_FILE_READ, file) == RV_OK;
 }

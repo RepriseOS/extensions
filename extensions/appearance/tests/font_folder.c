@@ -71,13 +71,13 @@ const char *look_problem(enum look_pane pane)
     return NULL;
 }
 
-int32_t rv_setting_get_int(rv_extension_handle s, uint16_t key)
+int32_t rv_setting_int_get(rv_extension_handle s, uint16_t key)
 {
     (void)s, (void)key;
     return 0;
 }
 
-int rv_setting_set_int(rv_extension_handle s, uint16_t key, int32_t value)
+int rv_setting_int_set(rv_extension_handle s, uint16_t key, int32_t value)
 {
     (void)s, (void)key, (void)value;
     return RV_OK;
@@ -115,35 +115,33 @@ static uint32_t stored_bytes;
 static void (*timed)(void *), (*ticking)(void *);
 static int refreshed, fonts_drawn_again;
 
-int rv_content_list(rv_extension_handle s, const char *path,
-                    void (*each)(const char *name, int is_folder, void *arg), void *arg)
+int rv_file_list(rv_extension_handle s, const char *path,
+                 int (*each)(const char *name, int is_folder, void *arg), void *arg)
 {
     (void)s;
-    assert(!strcmp(path, "Fonts"));
+    assert(!strcmp(path, "content:Fonts"));
     lists++;
-    each("Folder.ttf", 1, arg);
+    assert(each("Folder.ttf", 1, arg));
     for (uint32_t i = 0; i < in_folder; i++)
-        each(folder[i].name, 0, arg);
+        assert(each(folder[i].name, 0, arg));
     return RV_OK;
 }
 
-int rv_content_open(rv_extension_handle s, const char *path, struct rv_file **file)
+int rv_file_open(rv_extension_handle s, const char *path, enum rv_file_mode mode,
+                 struct rv_file **file)
 {
     (void)s;
-    assert(!strncmp(path, "Fonts/", 6));
+    assert(mode == RV_FILE_READ);
+    if (!strncmp(path, "asset:", 6))
+        return RV_NOT_FOUND;
+    assert(!strncmp(path, "content:Fonts/", 14));
     for (uint32_t i = 0; i < in_folder; i++)
-        if (!strcmp(folder[i].name, path + 6)) {
+        if (!strcmp(folder[i].name, path + 14)) {
             *file = calloc(1, sizeof **file);
             (*file)->of = &folder[i];
             files_open++;
             return RV_OK;
         }
-    return RV_NOT_FOUND;
-}
-
-int rv_asset_open(rv_extension_handle s, const char *name, struct rv_file **file)
-{
-    (void)s, (void)name, (void)file;
     return RV_NOT_FOUND;
 }
 
@@ -224,8 +222,8 @@ int(rv_setting_write)(rv_extension_handle s, uint16_t key, uint8_t type,
     return RV_OK;
 }
 
-struct rv_timer *rv_timer_start(rv_extension_handle s, uint32_t ms, int repeat,
-                                void (*cb)(void *), void *arg)
+static struct rv_timer *test_timer_start(rv_extension_handle s, uint32_t ms, int repeat,
+                                         void (*cb)(void *), void *arg)
 {
     (void)s, (void)arg;
     void (**timer)(void *) = ms == LIST_KEPT_MS ? &timed : &ticking;
@@ -235,11 +233,30 @@ struct rv_timer *rv_timer_start(rv_extension_handle s, uint32_t ms, int repeat,
     return (struct rv_timer *)timer;
 }
 
-void rv_timer_stop(rv_extension_handle s, struct rv_timer *timer)
+struct rv_timer *rv_timer_start(rv_extension_handle s, uint32_t ms,
+                                void (*callback)(void *arg), void *arg)
+{
+    return test_timer_start(s, ms, 0, callback, arg);
+}
+
+struct rv_timer *rv_timer_repeat(rv_extension_handle s, uint32_t ms,
+                                 void (*callback)(void *arg), void *arg)
+{
+    return test_timer_start(s, ms, 1, callback, arg);
+}
+
+static void test_timer_stop(rv_extension_handle s, struct rv_timer *timer)
 {
     (void)s;
     assert(*(void (**)(void *))timer);
     *(void (**)(void *))timer = NULL;
+}
+
+void rv_timer_stop(rv_extension_handle s, struct rv_timer **timer)
+{
+    if (*timer)
+        test_timer_stop(s, *timer);
+    *timer = NULL;
 }
 
 void look_font(void)
@@ -581,7 +598,7 @@ static void list_contracts(void)
     assert(!ticking && refreshed == 1 && allocations == 1);
     assert(fonts_borrowed);
     assert(fonts_available(NULL, FONT_FOUND + FONTS_LISTED - 1));
-    font_folder_closed(NULL);
+    font_folder_released(NULL);
     font_folder_opened(NULL);
     assert(!timed && !ticking && fonts_available(NULL, FONT_FOUND));
     /* A theme brings another chosen font: an open screen reads the folder again,
@@ -591,20 +608,20 @@ static void list_contracts(void)
     while (ticking)
         fire(&ticking);
     assert(fonts_available(NULL, FONT_FOUND));
-    font_folder_closed(NULL);
+    font_folder_released(NULL);
     font_folder_restart();
     assert(!allocations && !timed && !ticking && !fonts_borrowed);
     font_folder_opened(NULL);
     while (ticking)
         fire(&ticking);
-    font_folder_closed(NULL);
+    font_folder_released(NULL);
     fire(&timed);
     assert(!allocations && !timed && !fonts_available(NULL, FONT_FOUND));
     /* The screen closes before all are read. */
     font_folder_opened(NULL);
     fire(&ticking);
     fire(&ticking);
-    font_folder_closed(NULL);
+    font_folder_released(NULL);
     fire(&timed);
     assert(!allocations && !ticking);
     /* Without memory there is no list. */

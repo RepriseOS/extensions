@@ -99,7 +99,7 @@ int fonts_file(const char *path)
 /* The source for the Font setting, `theme` while it is on Theme. */
 static const char *source(const char *theme)
 {
-    uint32_t value = (uint32_t)rv_setting_get_int(self, KEY_FONT);
+    uint32_t value = (uint32_t)rv_setting_int_get(self, KEY_FONT);
     if (value == FONT_THEME)
         return theme;
     if (value == FONT_OWN)
@@ -196,7 +196,7 @@ static void own_forget(void)
 
 void fonts_chosen(void)
 {
-    int asked = rv_setting_get_int(self, KEY_FONT), value = asked;
+    int asked = rv_setting_int_get(self, KEY_FONT), value = asked;
     if (value > FONT_OWN)
         value = own_choose((uint32_t)value - FONT_FOUND) ? FONT_OWN : chosen;
     if (value == FONT_OWN && !own_source[0])
@@ -205,7 +205,7 @@ void fonts_chosen(void)
         own_forget();
     chosen = value;
     if (value != asked)
-        rv_setting_set_int(self, KEY_FONT, value);
+        rv_setting_int_set(self, KEY_FONT, value);
 }
 
 /* The Font screen */
@@ -220,7 +220,7 @@ static const char *family_of(uint32_t value, int *usable)
     return folder ? folder->name(value - FONT_FOUND, usable) : NULL;
 }
 
-const char *fonts_label(const struct rv_context *ctx, uint32_t value)
+const char *fonts_label(const struct rv_context *ctx, int32_t value)
 {
     int usable;
     (void)ctx;
@@ -230,7 +230,7 @@ const char *fonts_label(const struct rv_context *ctx, uint32_t value)
     return family ? family : "";
 }
 
-int fonts_available(const struct rv_context *ctx, uint32_t value)
+int fonts_available(const struct rv_context *ctx, int32_t value)
 {
     int usable;
     (void)ctx;
@@ -266,7 +266,7 @@ static const char *theme_draws(void)
 }
 
 /* The font asked for and what stands in its way. */
-const char *fonts_caption(const struct rv_context *ctx, uint32_t value)
+const char *fonts_caption(const struct rv_context *ctx, int32_t value)
 {
     (void)ctx;
     const struct fonts_service *fonts = fonts_part();
@@ -274,7 +274,7 @@ const char *fonts_caption(const struct rv_context *ctx, uint32_t value)
     if (problem)
         return problem;
     /* A choice that waits for its switch has opened no font yet. */
-    if (fonts && value == (uint32_t)rv_setting_get_int(self, KEY_FONT) &&
+    if (fonts && value == rv_setting_int_get(self, KEY_FONT) &&
         fonts->missing(fonts_wanted()))
         return rv_text(self, value == FONT_OWN ? RV_TEXT(problem, font_unavailable)
                                                : RV_TEXT(problem, load_font));
@@ -294,8 +294,8 @@ const char *fonts_caption(const struct rv_context *ctx, uint32_t value)
 void font_folder_drop(void)
 {
     const struct folder_service *folder = folder_part();
-    rv_timer_cancel(self, &going);
-    rv_timer_cancel(self, &opening);
+    rv_timer_stop(self, &going);
+    rv_timer_stop(self, &opening);
     listing = 0;
     part_return(FONTS_MODULE);
     if (!folder)
@@ -332,9 +332,9 @@ static void idle(void *arg)
 void font_folder_opened(const struct rv_context *ctx)
 {
     (void)ctx;
-    rv_timer_cancel(self, &going);
+    rv_timer_stop(self, &going);
     if (!listing)
-        opening = rv_timer_start(self, FOLDER_MS, 0, folder_open, NULL);
+        opening = rv_timer_start(self, FOLDER_MS, folder_open, NULL);
     listing = 1;
 }
 
@@ -346,9 +346,9 @@ void font_folder_restart(void)
         font_folder_opened(NULL);
 }
 
-void font_folder_closed(const struct rv_context *ctx)
+void font_folder_released(const struct rv_context *ctx)
 {
     (void)ctx;
     if (!going)
-        going = rv_timer_start(self, LIST_KEPT_MS, 0, idle, NULL);
+        going = rv_timer_start(self, LIST_KEPT_MS, idle, NULL);
 }

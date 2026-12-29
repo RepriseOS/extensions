@@ -15,14 +15,16 @@ const uint8_t *stock_bitmap(uint32_t id)
 
 int bmap_width(const uint8_t *bmap)
 {
-    const int32_t *bounds = (const int32_t *)(bmap + BMap_bounds);
-    return bounds[3] - bounds[1];
+    int width, height;
+    rv_bitmap_size(bmap, &width, &height);
+    return width;
 }
 
 int bmap_height(const uint8_t *bmap)
 {
-    const int32_t *bounds = (const int32_t *)(bmap + BMap_bounds);
-    return bounds[2] - bounds[0];
+    int width, height;
+    rv_bitmap_size(bmap, &width, &height);
+    return height;
 }
 
 int rect_inside(const struct rv_rect *clip, int x, int y, int width, int height)
@@ -87,7 +89,7 @@ uint32_t *strip(int width, int rows)
 
 void strip_draw(int x, int y, int rows)
 {
-    rv_gfx_bmap_rows(x, y, &block, rows, 0);
+    rv_gfx_bitmap_rows(x, y, &block, rows);
 }
 
 void strip_fill(uint32_t *out, const uint16_t *in, int count, uint32_t keep)
@@ -166,9 +168,9 @@ void scrollbar_thumb(const struct rv_rect *clip, int right, int y0, int y1,
         return;
     int top_rows = bmap_height(top), centre_rows = bmap_height(centre),
         bottom_rows = bmap_height(bottom), end = y1 - bottom_rows;
-    rv_gfx_bmap_rows_blend(x, y0, top, top_rows, alpha);
+    rv_gfx_bitmap_rows_blend(x, y0, top, top_rows, alpha);
     for (int y = y0 + top_rows; y < end; y += centre_rows)
-        rv_gfx_bmap_rows_blend(x, y, centre,
-                               end - y < centre_rows ? end - y : centre_rows, alpha);
-    rv_gfx_bmap_rows_blend(x, end, bottom, bottom_rows, alpha);
+        rv_gfx_bitmap_rows_blend(x, y, centre,
+                                 end - y < centre_rows ? end - y : centre_rows, alpha);
+    rv_gfx_bitmap_rows_blend(x, end, bottom, bottom_rows, alpha);
 }

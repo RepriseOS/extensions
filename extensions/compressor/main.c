@@ -28,13 +28,13 @@ static const struct rv_setting settings[] = {
 static void publish(void)
 {
     struct compressor_set set = {
-        .on = (uint8_t)rv_setting_get_int(self, KEY_ON),
-        .threshold_db = (int8_t)threshold_db(rv_setting_get_int(self, KEY_THRESHOLD)),
-        .makeup = (uint8_t)rv_setting_get_int(self, KEY_MAKEUP),
-        .ratio = (uint8_t)rv_setting_get_int(self, KEY_RATIO),
-        .knee = (uint8_t)rv_setting_get_int(self, KEY_KNEE),
-        .attack_ms = (uint16_t)attack_ms(rv_setting_get_int(self, KEY_ATTACK)),
-        .release_ms = (uint16_t)release_ms(rv_setting_get_int(self, KEY_RELEASE)),
+        .on = (uint8_t)rv_setting_int_get(self, KEY_ON),
+        .threshold_db = (int8_t)threshold_db(rv_setting_int_get(self, KEY_THRESHOLD)),
+        .makeup = (uint8_t)rv_setting_int_get(self, KEY_MAKEUP),
+        .ratio = (uint8_t)rv_setting_int_get(self, KEY_RATIO),
+        .knee = (uint8_t)rv_setting_int_get(self, KEY_KNEE),
+        .attack_ms = (uint16_t)attack_ms(rv_setting_int_get(self, KEY_ATTACK)),
+        .release_ms = (uint16_t)release_ms(rv_setting_int_get(self, KEY_RELEASE)),
     };
     compressor_publish(&set);
 }
@@ -70,13 +70,8 @@ static const struct rv_menu_entry entries[] = {
                   .host_after = "sound-check"),
 };
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_HOOKS(hooks),
-    RV_SETTINGS(settings),
-    .setting_changed = setting_changed,
-    RV_ENTRIES(entries),
-};
+RV_DESCRIPTOR(extension, RV_HOOKS(hooks), RV_SETTINGS(settings),
+              .setting_changed = setting_changed, RV_ENTRIES(entries));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

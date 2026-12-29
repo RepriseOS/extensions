@@ -44,6 +44,8 @@ struct main_service {
     void (*background)(uint8_t *rgba);
     void *(*cover_view)(void); /* flat_cover_view */
     void (*glass_set)(const uint8_t *section);
+    void (*pages_colors)(const rv_color *roles);      /* look_colors_set */
+    int (*pages_bar)(uint8_t radius, uint8_t margin); /* look_bar_set */
     /* The themed module's table, NULL without the memory to load it. */
     const struct themed_service *(*themed)(void);
     const char *const *font_bundled;

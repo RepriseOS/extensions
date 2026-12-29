@@ -44,6 +44,7 @@ static const struct fix *const fixes[] = {
     &cover_paths,
     &menu_cover,
     &about_pages,
+    &memo_delete,
     NULL,
 };
 
@@ -73,18 +74,20 @@ static void soften(int down)
     gl_soft_textures = down;
 }
 
-static const struct cover_ground_service cover_ground = {
-    COVER_GROUND_ID, cover_tiles_paint_with, cover_tiles_has_depths, cover_tiles_depth,
-    cover_tiles_set_depth, cover_tiles_compare, soften};
+static const struct cover_ground_service cover_ground = {COVER_GROUND_ID,
+                                                         cover_tiles_paint_with,
+                                                         cover_tiles_has_depths,
+                                                         cover_tiles_depth,
+                                                         cover_tiles_set_depth,
+                                                         cover_tiles_compare,
+                                                         soften};
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    .service = &cover_ground,
-};
+RV_DESCRIPTOR(extension, .service = &cover_ground);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     text_width_start();
+    memo_delete_start(handle);
     for (const struct fix *const *fix = fixes; *fix; fix++)
         bind(handle, *fix);
     cover_flow_memory_start(handle, COVER_TILES_MEMORY, cover_tiles_set_memory);

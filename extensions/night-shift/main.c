@@ -2,12 +2,12 @@
 
 /* Night Shift: a Settings row, Auto, On or Off, in the Appearance menu after
  * Dark Mode while that extension runs, after Brightness otherwise. While it is
- * on Auto a minute timer reads the schedule and the warmth follows it. */
+ * on Auto it reads the schedule every minute and the warmth follows it. */
 
-#include "../shared/legacy.h"
 #include "ext.h"
 #include "night_shift.h"
 #include "rv_api.h"
+#include "rv_events.h"
 #include "rv_menus.h"
 #include "rv_sites.h"
 #include "rv_ui.h"
@@ -20,7 +20,7 @@ enum { MODE = 1 };
 
 /* Auto's caption says when no time zone is set; the choice screen's pane
  * asks for it. */
-static const char *auto_caption(const struct rv_context *ctx, uint32_t value)
+static const char *auto_caption(const struct rv_context *ctx, int32_t value)
 {
     (void)ctx;
     return value == NIGHT_SHIFT_AUTO ? schedule_caption() : NULL;
@@ -31,13 +31,12 @@ static const struct rv_setting settings[] = {
                       .captions = night_shift_captions, .caption_text = auto_caption),
 };
 
-static struct rv_timer *timer; /* the minute tick while on Auto */
 static int zone_known;
-static int first_load = 1;
 
-static void tick(void *arg)
+static void event(uint32_t event, uint32_t value)
 {
-    (void)arg;
+    (void)event;
+    (void)value;
     struct schedule s;
     schedule_read(&s);
     night_shift_follow(&s);
@@ -47,35 +46,30 @@ static void tick(void *arg)
     }
 }
 
-/* The minute timer while on Auto. At load the extension runs inside Apple's
- * preferences load, before the browser holds the preferences object that
- * names the time zone: a read that finds no zone is tried again from the
- * event loop a second later, so the first screen already follows Auto. */
+/* The core loads this module inside Apple's preferences load, before the browser
+ * holds the preferences object that names the time zone. */
+static void ready(void)
+{
+    if (rv_setting_int_get(self, MODE) == NIGHT_SHIFT_AUTO)
+        event(RV_EVENT_MINUTE, 0);
+}
+
+/* The minute event while on Auto. */
 static void watch(int on)
 {
     struct schedule s;
-    if (on && !timer) {
-        timer = rv_timer_start(self, 60 * 1000, 1, tick, NULL);
+    if (on) {
         schedule_read(&s);
         zone_known = s.state != SCHEDULE_NO_ZONE;
-        if (!zone_known)
-            rv_timer_start(self, 1000, 0, tick, NULL);
     }
-    if (!on)
-        rv_timer_cancel(self, &timer);
+    rv_event_listen(self, RV_EVENT_BIT(RV_EVENT_MINUTE), on);
 }
 
 static void setting_changed(uint16_t key)
 {
-    if (key == RV_SETTING_KEY_ALL) {
-        int import = first_load;
-        first_load = 0;
-        migrate_switch(self, import, MODE, 0x5448474e, 0x31544e53, NIGHT_SHIFT_ON,
-                       NIGHT_SHIFT_OFF, RV_SETTING_TYPE_INT);
-    } else if (key != MODE) {
+    if (key != RV_SETTING_KEY_ALL && key != MODE)
         return;
-    }
-    int mode = rv_setting_get_int(self, MODE);
+    int mode = rv_setting_int_get(self, MODE);
     night_shift_set(mode);
     watch(mode == NIGHT_SHIFT_AUTO);
 }
@@ -100,21 +94,9 @@ static const struct rv_menu_entry entries[] = {
                   .host_after = "dark-mode"),
 };
 
-/* The core stops the timer itself as the module unloads. */
-static void unload(void)
-{
-    timer = NULL;
-    night_shift_stop();
-}
-
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_HOOKS(hooks),
-    RV_SETTINGS(settings),
-    .unload = unload,
-    .setting_changed = setting_changed,
-    RV_ENTRIES(entries),
-};
+RV_DESCRIPTOR(extension, RV_HOOKS(hooks), RV_SETTINGS(settings),
+              .unload = night_shift_stop, .setting_changed = setting_changed,
+              .event = event, .ready = ready, RV_ENTRIES(entries));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

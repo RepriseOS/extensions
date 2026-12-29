@@ -44,10 +44,10 @@ _Static_assert((int)EDGE_CURVE_SIDE == (int)COVER_CURVE_SIDE, "steps of the curv
 
 static void find_services(void)
 {
-    ground = (rv_extension_service)(COVER_GROUND_EXTENSION);
+    ground = rv_extension_service(COVER_GROUND_EXTENSION);
     if (ground && ground->id != COVER_GROUND_ID)
         ground = NULL;
-    curve = (rv_extension_service)(COVER_CURVE_EXTENSION);
+    curve = rv_extension_service(COVER_CURVE_EXTENSION);
     corners_known = !curve || curve->id == COVER_CURVE_ID;
     if (!corners_known)
         curve = NULL;
@@ -153,10 +153,7 @@ static const struct rv_hook hooks[] = {
                       INSIDE_CORNERS),
 };
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_HOOKS(hooks),
-};
+RV_DESCRIPTOR(extension, RV_HOOKS(hooks));
 
 static void set_memory(void *block)
 {

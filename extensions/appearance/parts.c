@@ -62,7 +62,7 @@ int parts_missing(void)
 /* The caption of `value` in the setting `key`, whose module is not there. */
 static const char *trouble_of(unsigned module, uint16_t key, uint32_t value)
 {
-    return failed & 1u << module && value == (uint32_t)rv_setting_get_int(self, key)
+    return failed & 1u << module && value == (uint32_t)rv_setting_int_get(self, key)
                ? rv_text(self, failure)
                : NULL;
 }
@@ -79,16 +79,18 @@ const void *part(unsigned module, int wanted)
     return service;
 }
 
-static void note_file(const char *entry, int is_folder, void *arg)
+/* Goes on until there is a file. */
+static int note_file(const char *entry, int is_folder, void *arg)
 {
     (void)entry;
     *(int *)arg |= !is_folder;
+    return is_folder;
 }
 
 int folder_has_files(const char *folder)
 {
     int any = 0;
-    rv_content_list(self, folder, note_file, &any);
+    rv_file_list(self, folder, note_file, &any);
     return any;
 }
 
@@ -142,7 +144,7 @@ static void load_next(void *arg)
             rv_ui_refresh(self, NULL);
             rv_ui_redraw(self);
         }
-        next_part = rv_timer_start(self, NEXT_PART_MS, 0, load_next, NULL);
+        next_part = rv_timer_start(self, NEXT_PART_MS, load_next, NULL);
         return;
     }
 }
@@ -154,11 +156,18 @@ static void wake_end(void)
     wake = NULL;
 }
 
-static void woken(void *arg, int result, uint32_t got)
+static int wake_read(void *arg)
+{
+    struct wake *w = arg;
+    uint32_t got;
+    return rv_file_read(self, w->file, w->read, sizeof w->read, &got);
+}
+
+static void woken(void *arg, int result)
 {
     int menu = wake->menu;
     void (*then)(void) = wake->then;
-    (void)arg, (void)result, (void)got;
+    (void)arg, (void)result;
     wake_end();
     tried = 0;
     if (then)
@@ -195,8 +204,7 @@ static int wake_start(void)
     if (rv_file_size(self, wake->file, &bytes) != RV_OK || at + WAKE_BYTES > bytes)
         at = 0;
     if (rv_file_seek(self, wake->file, at) != RV_OK ||
-        rv_file_read_async(self, wake->file, wake->read, sizeof wake->read, woken,
-                           NULL) != RV_OK)
+        rv_file_async(self, RV_FILE_WHEN_NOW, wake_read, woken, wake) != RV_OK)
         wake_end();
     return wake != NULL;
 }
@@ -221,13 +229,13 @@ void parts_opened(const struct rv_context *ctx)
 {
     int missing = 0;
     (void)ctx;
-    rv_timer_cancel(self, &letting_go);
+    rv_timer_stop(self, &letting_go);
     for (unsigned i = 0; i < RV_COUNT(by_setting); i++)
         missing |= !rv_module_service(self, by_setting[i]);
     if (wake)
         wake->menu = 1;
     else if (missing && !next_part)
-        next_part = rv_timer_start(self, SLID_IN_MS, 0, wake_begin, NULL);
+        next_part = rv_timer_start(self, SLID_IN_MS, wake_begin, NULL);
 }
 
 static void leave(void *arg)
@@ -241,12 +249,12 @@ static void leave(void *arg)
 void parts_closed(const struct rv_context *ctx)
 {
     (void)ctx;
-    /* The file stays open until its read is through: closing it waits for that. */
+    /* The file stays open until its read is through: giving that up waits for it. */
     if (wake)
         wake->menu = 0;
-    rv_timer_cancel(self, &next_part);
+    rv_timer_stop(self, &next_part);
     if (!letting_go)
-        letting_go = rv_timer_start(self, PARTS_KEPT_MS, 0, leave, NULL);
+        letting_go = rv_timer_start(self, PARTS_KEPT_MS, leave, NULL);
 }
 
 /* The colours of a look */
@@ -278,7 +286,7 @@ const rv_text_id cover_corners_captions[CORNERS] = {RV_TEXT(covers, use_theme_de
                                                     RV_TEXT(cover_corners, places)};
 static int corners_choice; /* the setting */
 
-const char *cover_corners_trouble(const struct rv_context *ctx, uint32_t value)
+const char *cover_corners_trouble(const struct rv_context *ctx, int32_t value)
 {
     (void)ctx;
     return trouble_of(CORNERS_MODULE, KEY_COVER_CORNERS, value);
@@ -349,7 +357,7 @@ const rv_text_id selection_bar_captions[BARS] = {
 static int bar_choice; /* the setting */
 static const struct rows_service *rows;
 
-const char *selection_bar_trouble(const struct rv_context *ctx, uint32_t value)
+const char *selection_bar_trouble(const struct rv_context *ctx, int32_t value)
 {
     (void)ctx;
     return trouble_of(ROWS_MODULE, KEY_SELECTION_BAR, value);
@@ -393,15 +401,15 @@ void list_rows_restore(void)
 
 /* Glass */
 
-const rv_text_id glass_labels[GLASS_CHOICES] = {RV_TEXT(theme), RV_TEXT_STOCK(on),
-                                                RV_TEXT_STOCK(off)};
+const rv_text_id glass_labels[GLASS_CHOICES] = {RV_TEXT(theme), RV_TEXT_CORE(on),
+                                                RV_TEXT_CORE(off)};
 const rv_text_id glass_captions[GLASS_CHOICES] = {RV_TEXT(covers, use_theme_default),
                                                   RV_TEXT(glass, every_theme),
                                                   RV_TEXT(glass, no_panes)};
 static uint8_t glass_of_look[RVT_GLASS_BYTES]; /* all zero without glass */
 static int glass_choice;                       /* the setting */
 
-const char *glass_trouble(const struct rv_context *ctx, uint32_t value)
+const char *glass_trouble(const struct rv_context *ctx, int32_t value)
 {
     (void)ctx;
     return trouble_of(GLASS_MODULE, KEY_GLASS, value);
@@ -448,7 +456,7 @@ const rv_text_id menu_layout_captions[3] = {RV_TEXT(covers, use_theme_default),
 static int layout_choice; /* the setting */
 static int layout_full;
 
-const char *menu_layout_trouble(const struct rv_context *ctx, uint32_t value)
+const char *menu_layout_trouble(const struct rv_context *ctx, int32_t value)
 {
     (void)ctx;
     return trouble_of(LAYOUT_MODULE, KEY_MENU_LAYOUT, value);

@@ -13,7 +13,8 @@
 SB_INTERNAL SBBidiType LookupBidiType(SBCodepoint cp)
 {
     if (cp < 0x20000)
-        return type_data[type_blocks[type_rows[cp >> 7] * 16 + (cp >> 3 & 15)] * 8 + (cp & 7)];
+        return type_data[type_blocks[type_rows[cp >> 7] * 16 + (cp >> 3 & 15)] * 8 +
+                         (cp & 7)];
     if (cp > 0x10ffff)
         return SBBidiTypeON;
     if (cp >= 0xe0100 && cp <= 0xe01ef)
@@ -28,7 +29,8 @@ static unsigned pair_of(SBCodepoint cp)
 {
     if (cp > 0xffff)
         return 0;
-    return pair_data[pair_blocks[pair_rows[cp >> 8] * 32 + (cp >> 3 & 31)] * 8 + (cp & 7)];
+    return pair_data[pair_blocks[pair_rows[cp >> 8] * 32 + (cp >> 3 & 31)] * 8 +
+                     (cp & 7)];
 }
 
 SB_INTERNAL SBCodepoint LookupMirror(SBCodepoint cp)

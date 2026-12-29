@@ -1,538 +1,150 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* The player's playing list: inserting after the current song or at the end,
- * removing, moving, and making the player drop the track it prepared.
- *
- * Insertion adapted from the core's payload/play_next.c and
- * payload/queue_selection.c (34fad44, 11e5ba7, c997a51) by lgreitis and
- * brilliant-alien. */
+/* The rows of Up Next over the player library (rv_player.h). */
 
 #include "queue.h"
 #include "osos-2.0.5.h"
-#include "rv_api.h"
 #include "rv_libc.h"
 #include "rv_media.h"
-#include <stddef.h>
+#include "rv_player.h"
 
-static void *view_of(void *player)
+/* The entry the context menu opened on, 0 for none. */
+static uint32_t noted;
+
+/* 0 also for a list that cannot be edited: it has no rows here. */
+static int state_of(struct rv_player_state *state)
 {
-    return (uint8_t *)player + MediaPlayer_playback_view;
+    state->size = sizeof *state;
+    return rv_player_get(state) == RV_OK && state->editable;
 }
 
-static struct MediaList *list_of(void *player)
+static uint32_t rows_of(const struct rv_player_state *state)
 {
-    return RV_FIELD(view_of(player), MediaListView_list, struct MediaList *);
+    return state->count - (uint32_t)(state->index + 1);
 }
 
-static struct MediaEntry *root_of(struct MediaList *list)
+/* The place of `row` in the queue. */
+static int place_of(uint32_t row, struct rv_player_state *state, uint32_t *place)
 {
-    return RV_FIELD(list, MediaList_root, struct MediaEntry *);
-}
-
-/* The core keeps a list's track count as a word at MediaEntry_groups, so a
- * library may pass 65,535 tracks. */
-static uint32_t tracks_of(struct MediaList *list)
-{
-    return RV_FIELD(root_of(list), MediaEntry_groups, uint32_t);
-}
-
-static uint32_t count_of(void *player)
-{
-    return tracks_of(list_of(player));
-}
-
-static int32_t *current_index(void *player)
-{
-    return &RV_FIELD(player, MediaPlayer_current_index, int32_t);
-}
-
-static int shuffled(struct MediaList *list)
-{
-    return RV_FIELD(list, MediaList_flags, uint8_t) & MediaListFlags_Shuffled;
-}
-
-static int reversed(struct MediaList *list)
-{
-    return (RV_FIELD(list, MediaList_order_flags, uint8_t) &
-            MediaListOrderFlags_Reversed) != 0;
-}
-
-static uint32_t rank_of(struct MediaEntry *entry)
-{
-    return RV_FIELD(entry, MediaEntry_song_shuffle_rank, uint32_t);
-}
-
-/* The current song when the list is a flat song list the queue can change. */
-static struct MediaEntry *current_entry(void *player)
-{
-    void *view = view_of(player);
-    if (!RV_FIELD(player, MediaPlayer_current_track, void *) ||
-        !MediaListView_IsValid(view))
-        return NULL;
-    struct MediaList *list = list_of(player);
-    uint32_t count = count_of(player);
-    if (!(RV_FIELD(list, MediaList_flags, uint8_t) & MediaListFlags_Unlisted))
-        return NULL;
-    if (*current_index(player) < 0 || (uint32_t)*current_index(player) >= count)
-        return NULL;
-    struct MediaEntry *current =
-        PlaybackList_GetEntryByIndex(view, *current_index(player));
-    if (!current ||
-        RV_FIELD(current, MediaEntry_parent, struct MediaEntry *) != root_of(list) ||
-        (RV_FIELD(current, MediaEntry_flags, uint32_t) & MediaEntryFlags_Group))
-        return NULL;
-    if (shuffled(list)) {
-        void *order = RV_FIELD(list, MediaList_shuffle_index, void *);
-        if (!order || RV_FIELD(order, MediaOrder_count, uint32_t) != count)
-            return NULL;
-    }
-    return current;
-}
-
-static int editable(void *player)
-{
-    if (RV_FIELD(player, MediaPlayer_current_track, void *))
-        return current_entry(player) != NULL;
-    if (!MediaListView_IsValid(view_of(player)))
+    if (!state_of(state) || row >= rows_of(state))
         return 0;
-    struct MediaList *list = list_of(player);
-    if (!root_of(list) ||
-        !(RV_FIELD(list, MediaList_flags, uint8_t) & MediaListFlags_Unlisted))
-        return 0;
-    uint32_t count = count_of(player);
-    if (count) {
-        struct MediaEntry *entry = PlaybackList_GetEntryByIndex(view_of(player), 0);
-        if (!entry ||
-            RV_FIELD(entry, MediaEntry_parent, struct MediaEntry *) != root_of(list) ||
-            (RV_FIELD(entry, MediaEntry_flags, uint32_t) & MediaEntryFlags_Group))
-            return 0;
-    }
-    if (shuffled(list) && count) {
-        void *order = RV_FIELD(list, MediaList_shuffle_index, void *);
-        if (!order || RV_FIELD(order, MediaOrder_count, uint32_t) != count)
-            return 0;
-    }
+    *place = (uint32_t)(state->index + 1) + row;
     return 1;
 }
 
-static uint32_t first_pending(void *player)
+int queue_editable(void)
 {
-    return RV_FIELD(player, MediaPlayer_current_track, void *)
-               ? (uint32_t)*current_index(player) + 1
-               : 0;
+    struct rv_player_state state;
+    return state_of(&state);
 }
 
-static uint32_t upcoming(void *player)
-{
-    return count_of(player) - first_pending(player);
-}
-
-static int prepare_queue(void *player)
-{
-    if (editable(player))
-        return 1;
-    if (RV_FIELD(player, MediaPlayer_current_track, void *))
-        return 0;
-    /* Native initialization attaches the list and playback source without
-     * loading a current track. Repeat 3 preserves the native preference. */
-    MediaPlayer_InitializePlaybackList(player, 0, 3);
-    return editable(player);
-}
-
-/* Artwork is indexed by list position: stopped before a change, rebuilt after. */
-static void stop_artwork(void *player)
-{
-    ArtworkSession_Stop((uint8_t *)player + MediaPlayer_artwork_session);
-}
-
-/* The player and the audio task load the next track ahead of time, the audio
- * task by its list index. Setting the source makes it look the track up again. */
-static void drop_loaded_next(void *player)
-{
-    MediaPlayer_ClearPreparedTrack(player);
-    Audio_SetPlaybackSource(RV_FIELD(player, MediaPlayer_playback_source, void *));
-}
-
-static void changed(void *player)
-{
-    if (RV_FIELD(player, MediaPlayer_current_track, void *))
-        MediaPlayer_RebuildArtwork(player);
-    drop_loaded_next(player);
-}
-
-/* Where copies go: after `anchor` in playback order, first when it is NULL. */
-struct gap {
-    struct MediaEntry *anchor;
-    uint32_t rank; /* The first of the free shuffle ranks */
-};
-
-/* Makes room for `songs` songs at playback index `position`. Each insertion drops
- * the order caches, so this looks up the entry and sets the ranks once for all. */
-static struct gap open_gap(void *player, uint32_t position, uint32_t songs)
-{
-    struct MediaList *list = list_of(player);
-    uint32_t count = count_of(player);
-    struct gap gap = {
-        position ? PlaybackList_GetEntryByIndex(view_of(player), position - 1) : NULL,
-        reversed(list) ? count - position : position};
-    if (shuffled(list)) {
-        /* The shuffle order sorts by rank. */
-        void *order = RV_FIELD(list, MediaList_shuffle_index, void *);
-        struct MediaEntry **entries =
-            (struct MediaEntry **)((uint8_t *)order + MediaOrder_entries);
-        for (uint32_t i = 0; i < count; i++)
-            RV_FIELD(entries[i], MediaEntry_song_shuffle_rank, uint32_t) =
-                i + (i >= gap.rank ? songs : 0);
-    }
-    return gap;
-}
-
-/* A copy of `entry` right after `anchor`, with a rank of the gap. */
-static struct MediaEntry *insert_after(void *player, struct MediaEntry *entry,
-                                       struct MediaEntry *anchor, uint32_t rank)
-{
-    struct MediaList *list = list_of(player);
-    struct MediaEntry *after = anchor;
-    if (reversed(list))
-        after = anchor ? RV_FIELD(anchor, MediaEntry_previous, struct MediaEntry *)
-                       : RV_FIELD(root_of(list), MediaEntry_group_last,
-                                  struct MediaEntry *);
-    struct MediaEntry *cursor[] = {root_of(list), after};
-
-    void *track_data = RV_FIELD(list, MediaList_track_data, void *);
-    TrackData_AcquireStringCaches(track_data);
-    struct MediaEntry *inserted = MediaList_CopyEntryAtPosition(entry, list, cursor, 0);
-    if (inserted && shuffled(list)) {
-        RV_FIELD(inserted, MediaEntry_song_shuffle_rank, uint32_t) = rank;
-        /* Copy notifications may rebuild the order before the rank is set. */
-        MediaList_InvalidateOrderCache(list, MediaOrderMode_Shuffle);
-    }
-    TrackData_ReleaseStringCaches(track_data);
-    return inserted;
-}
-
-/* A copy of `entry` that ends up at playback index `position`. */
-static struct MediaEntry *insert_at(void *player, struct MediaEntry *entry,
-                                    uint32_t position)
-{
-    struct gap gap = open_gap(player, position, 1);
-    return insert_after(player, entry, gap.anchor, gap.rank);
-}
-
-/* Removes the songs after `from` in playback order, all of them when it is NULL.
- * One pass over the list: each removal drops the order caches, so looking songs
- * up by index in between would rebuild them every time. A removed entry is freed
- * at once. */
-static void remove_after(struct MediaList *list, struct MediaEntry *from)
-{
-    int reverse = reversed(list);
-    if (shuffled(list)) {
-        /* Shuffled songs play by rank, descending when reversed. */
-        uint32_t start = from ? rank_of(from) : 0;
-        struct MediaEntry *entry =
-            RV_FIELD(root_of(list), MediaEntry_group_first, struct MediaEntry *);
-        while (entry) {
-            struct MediaEntry *next =
-                RV_FIELD(entry, MediaEntry_next, struct MediaEntry *);
-            uint32_t rank = rank_of(entry);
-            if (!from || (reverse ? rank < start : rank > start))
-                MediaEntry_Remove(entry);
-            entry = next;
-        }
-    } else {
-        uint32_t step = reverse ? MediaEntry_previous : MediaEntry_next;
-        struct MediaEntry *entry =
-            from ? RV_FIELD(from, step, struct MediaEntry *)
-                 : RV_FIELD(root_of(list),
-                            reverse ? MediaEntry_group_last : MediaEntry_group_first,
-                            struct MediaEntry *);
-        while (entry) {
-            struct MediaEntry *next = RV_FIELD(entry, step, struct MediaEntry *);
-            MediaEntry_Remove(entry);
-            entry = next;
-        }
-    }
-    MediaList_NotifyChanged(list);
-}
-
-/* Removes one song at playback index `index`, always after the current one. */
-static void remove_one(void *player, uint32_t index)
-{
-    struct MediaEntry *entry = PlaybackList_GetEntryByIndex(view_of(player), index);
-    if (!entry)
-        return;
-    MediaEntry_Remove(entry);
-    MediaList_NotifyChanged(list_of(player));
-}
-
-static struct MediaEntry *item_entry(struct MediaItem *item)
-{
-    struct MediaEntry *entry = RV_FIELD(item, MediaItem_entry, struct MediaEntry *);
-    void *record = RV_FIELD(item, MediaItem_record, void *);
-    if (!entry && record)
-        entry = RV_FIELD(record, MediaRecord_entries, struct MediaEntry *);
-    return entry;
-}
-
-static int is_queueable(struct MediaItem *item)
-{
-    struct MediaEntry *entry = item_entry(item);
-    return entry &&
-           !(RV_FIELD(entry, MediaEntry_flags, uint32_t) & MediaEntryFlags_Group) &&
-           !MediaItem_HasKind200000(item) && !MediaItem_HasKind8(item) &&
-           !MediaItem_HasKind8062(item);
-}
-
-int queue_available(void)
-{
-    void *player = rv_player_lock();
-    int available = editable(player);
-    rv_player_unlock(player);
-    return available;
-}
-
+/* With no track, an added song starts a queue. */
 int queue_can_add(void)
 {
-    void *player = rv_player_lock();
-    int allowed =
-        !RV_FIELD(player, MediaPlayer_current_track, void *) || editable(player);
-    rv_player_unlock(player);
-    return allowed;
-}
-
-int queue_can_add_item(const void *item)
-{
-    return item && is_queueable((struct MediaItem *)item) && queue_can_add();
-}
-
-int queue_start_idle(void)
-{
-    void *player = rv_player_lock();
-    int start = MediaPlayer_IsStopped(player) && editable(player) && upcoming(player);
-    if (start)
-        MediaPlayer_PlayIndex(player, first_pending(player), 0, 0, 0);
-    rv_player_unlock(player);
-    return start;
-}
-
-void queue_add_item(const void *item, int last)
-{
-    struct MediaItem *song = (struct MediaItem *)item;
-    void *player = rv_player_lock();
-    if (song && is_queueable(song) && prepare_queue(player)) {
-        uint32_t position = last ? count_of(player) : first_pending(player);
-        stop_artwork(player);
-        if (insert_at(player, item_entry(song), position))
-            changed(player);
-        else
-            MediaPlayer_RebuildArtwork(player);
-    }
-    rv_player_unlock(player);
-}
-
-void queue_add_browser(void *browser, int last)
-{
-    void *player = rv_player_lock();
-    struct MediaList *source = browser ? MediaBrowser_GetCurrentList(browser) : NULL;
-    if (!source || !root_of(source) || !prepare_queue(player)) {
-        rv_player_unlock(player);
-        return;
-    }
-    /* The selection's songs in the order its list shows them, built through
-     * MediaBrowser_CountSongs as the list's own build is; shuffled, in the
-     * shuffle order. */
-    uint32_t rows = MediaBrowser_CountSongs(browser);
-    struct MediaEntry **songs =
-        RV_FIELD(browser, MediaBrowser_songs, struct MediaEntry **);
-    int shuffle = shuffled(source);
-    uint32_t count = shuffle ? tracks_of(source) : rows;
-
-    stop_artwork(player);
-    int inserted = 0;
-    struct gap gap =
-        open_gap(player, last ? count_of(player) : first_pending(player), count);
-    /* Reversed, a later song has the lower rank. */
-    int descending = reversed(list_of(player)) == !!last;
-    for (uint32_t i = 0; i < count; i++) {
-        /* Play Next puts each song right after the current one: walk backwards. */
-        uint32_t index = last ? i : count - 1 - i;
-        struct MediaEntry *entry =
-            shuffle
-                ? MediaList_GetEntryByOrderIndex(
-                      source, MediaOrderMode_Shuffle,
-                      RV_FIELD(browser, MediaBrowser_order_flag, uint8_t) != 0, index)
-            : songs ? songs[index]
-                    : NULL;
-        if (!entry || !RV_FIELD(entry, MediaEntry_song_record, void *) ||
-            (shuffle && !MediaBrowser_EvaluateEntryFilters(browser, entry, source)))
-            continue;
-        struct MediaEntry *copy = insert_after(
-            player, entry, gap.anchor, gap.rank + (descending ? count - 1 - i : i));
-        if (!copy)
-            continue;
-        inserted = 1;
-        if (last)
-            gap.anchor = copy;
-    }
-    if (inserted)
-        changed(player);
-    else
-        MediaPlayer_RebuildArtwork(player);
-    rv_player_unlock(player);
+    struct rv_player_state state = {.size = sizeof state};
+    return rv_player_get(&state) == RV_OK && (state.index < 0 || state.editable);
 }
 
 uint32_t queue_rows(void)
 {
-    void *player = rv_player_lock();
-    uint32_t rows = editable(player) ? upcoming(player) : 0;
-    rv_player_unlock(player);
-    return rows;
+    struct rv_player_state state;
+    return state_of(&state) ? rows_of(&state) : 0;
 }
 
 int queue_changed(void)
 {
-    static void *last_list, *last_track;
-    static uint32_t last_count;
-    static int32_t last_index;
-    static uint8_t last_order;
-    void *player = rv_player_lock();
-    int valid = editable(player);
-    void *list = valid ? list_of(player) : NULL;
-    void *track = valid ? RV_FIELD(player, MediaPlayer_current_track, void *) : NULL;
-    uint32_t count = valid ? count_of(player) : 0;
-    int32_t index = valid ? *current_index(player) : -1;
-    uint8_t order = valid ? (shuffled(list) != 0) | (reversed(list) << 1) : 0;
-    int changed = list != last_list || track != last_track || count != last_count ||
-                  index != last_index || order != last_order;
-    last_list = list;
-    last_track = track;
-    last_count = count;
-    last_index = index;
-    last_order = order;
-    rv_player_unlock(player);
+    static struct rv_player_state last;
+    struct rv_player_state state;
+    if (!state_of(&state))
+        state = (struct rv_player_state){.index = -1};
+    int changed = state.generation != last.generation || state.index != last.index ||
+                  state.count != last.count;
+    last = state;
     return changed;
 }
 
 void queue_item(uint32_t row, void *item)
 {
-    void *player = rv_player_lock();
-    if (editable(player) && row < upcoming(player))
-        MediaPlayer_GetItemAtIndex(player, first_pending(player) + row, item);
-    rv_player_unlock(player);
+    struct rv_player_state state;
+    uint32_t place;
+    if (place_of(row, &state, &place))
+        (void)!rv_player_item((int32_t)place, item);
 }
 
 void queue_text(uint32_t row, int artist, char *out, uint32_t capacity)
 {
+    struct rv_player_state state;
+    uint32_t place;
     if (!capacity)
         return;
     out[0] = 0;
-    void *player = rv_player_lock();
-    if (editable(player) && row < upcoming(player)) {
-        _Alignas(uint32_t) uint8_t item[MediaItem_bytes];
-        MediaItem_InitFromRecord((struct MediaItem *)item, NULL, 0);
-        if (MediaPlayer_GetItemAtIndex(player, first_pending(player) + row,
-                                       (struct MediaItem *)item))
-            rv_media_item_text(item,
-                               artist ? RV_MEDIA_TEXT_ARTIST : RV_MEDIA_TEXT_TITLE, out,
-                               capacity);
-        MediaItem_Destroy((struct MediaItem *)item);
-    }
-    rv_player_unlock(player);
+    if (!place_of(row, &state, &place))
+        return;
+    struct rv_media_item item;
+    if (rv_player_item((int32_t)place, &item) == RV_OK)
+        rv_media_item_text(&item, artist ? RV_MEDIA_TEXT_ARTIST : RV_MEDIA_TEXT_TITLE,
+                           out, capacity);
 }
 
-/* The list stays as it is. The audio task looks the song up by its index later,
- * without the player lock. Previous goes back through the skipped songs. */
 void queue_play(uint32_t row)
 {
-    void *player = rv_player_lock();
-    if (editable(player) && row < upcoming(player)) {
-        drop_loaded_next(player);
-        MediaPlayer_PlayIndex(player, first_pending(player) + row, 0, 0, 0);
-    }
-    rv_player_unlock(player);
+    struct rv_player_state state;
+    uint32_t place;
+    if (!place_of(row, &state, &place))
+        return;
+    (void)!rv_queue_play(self, place, 0, state.generation);
 }
 
-/* Playback can advance while a context menu is open. Never edit a different
- * song that has since taken the captured row's place. */
-static struct MediaEntry *menu_entry;
-static struct MediaList *menu_list;
-
-int queue_capture(uint32_t row)
+int queue_capture(int32_t row)
 {
-    void *player = rv_player_lock();
-    menu_entry = NULL;
-    menu_list = NULL;
-    if (editable(player) && row < upcoming(player)) {
-        menu_list = list_of(player);
-        menu_entry =
-            PlaybackList_GetEntryByIndex(view_of(player), first_pending(player) + row);
-    }
-    rv_player_unlock(player);
-    return menu_entry != NULL;
+    struct rv_player_state state;
+    struct rv_queue_entry entry = {.size = sizeof entry};
+    uint32_t place;
+    noted = 0;
+    if (row >= 0 && place_of((uint32_t)row, &state, &place) &&
+        rv_queue_entry_get(place, &entry) == RV_OK)
+        noted = entry.id;
+    return noted != 0;
 }
 
-void *queue_record(uint32_t row)
+/* The noted entry's place, while it still waits. */
+static int find(struct rv_player_state *state, uint32_t *place, uint32_t *generation)
 {
-    void *record = NULL;
-    void *player = rv_player_lock();
-    if (editable(player) && row < upcoming(player) && list_of(player) == menu_list &&
-        PlaybackList_GetEntryByIndex(view_of(player), first_pending(player) + row) ==
-            menu_entry) {
-        _Alignas(uint32_t) uint8_t item[MediaItem_bytes];
-        MediaItem_InitFromRecord((struct MediaItem *)item, NULL, 0);
-        if (MediaPlayer_GetItemAtIndex(player, first_pending(player) + row,
-                                       (struct MediaItem *)item))
-            record = RV_FIELD(item, MediaItem_record, void *);
-        MediaItem_Destroy((struct MediaItem *)item);
-    }
-    rv_player_unlock(player);
-    return record;
+    return noted && rv_queue_index_of(noted, place, generation) == RV_OK &&
+           state_of(state) && (int32_t)*place > state->index;
 }
 
-void queue_move(uint32_t from, uint32_t to)
+void *queue_record(void)
 {
-    void *player = rv_player_lock();
-    if (editable(player) && from != to && from < upcoming(player) &&
-        to < upcoming(player)) {
-        uint32_t first = first_pending(player);
-        struct MediaEntry *entry =
-            PlaybackList_GetEntryByIndex(view_of(player), first + from);
-        if (list_of(player) != menu_list || entry != menu_entry) {
-            rv_player_unlock(player);
-            return;
-        }
-        stop_artwork(player);
-        /* A copy at the new place, then the original goes. */
-        if (insert_at(player, entry, first + to + (to > from))) {
-            MediaEntry_Remove(entry);
-            MediaList_NotifyChanged(list_of(player));
-        }
-        changed(player);
-    }
-    rv_player_unlock(player);
+    struct rv_player_state state;
+    uint32_t place, generation;
+    if (!find(&state, &place, &generation))
+        return NULL;
+    struct rv_media_item item;
+    return rv_player_item((int32_t)place, &item) == RV_OK
+               ? RV_FIELD(&item, MediaItem_record, void *)
+               : NULL;
 }
 
-void queue_remove(uint32_t row)
+void queue_move(enum queue_step step)
 {
-    void *player = rv_player_lock();
-    if (editable(player) && row < upcoming(player) && list_of(player) == menu_list &&
-        PlaybackList_GetEntryByIndex(view_of(player), first_pending(player) + row) ==
-            menu_entry) {
-        stop_artwork(player);
-        remove_one(player, first_pending(player) + row);
-        changed(player);
-    }
-    rv_player_unlock(player);
+    struct rv_player_state state;
+    uint32_t place, generation;
+    if (!find(&state, &place, &generation))
+        return;
+    uint32_t first = (uint32_t)(state.index + 1), last = state.count - 1;
+    uint32_t to = step == QUEUE_TOP                    ? RV_QUEUE_NEXT
+                  : step == QUEUE_BOTTOM               ? RV_QUEUE_END
+                  : step == QUEUE_UP && place > first  ? place - 1
+                  : step == QUEUE_DOWN && place < last ? place + 1
+                                                       : place;
+    (void)!rv_queue_move(self, place, to, generation);
 }
 
-void queue_clear(void)
+void queue_remove(void)
 {
-    void *player = rv_player_lock();
-    struct MediaEntry *current = current_entry(player);
-    if (editable(player) && upcoming(player)) {
-        stop_artwork(player);
-        remove_after(list_of(player), current);
-        changed(player);
-    }
-    rv_player_unlock(player);
+    struct rv_player_state state;
+    uint32_t place, generation;
+    if (find(&state, &place, &generation))
+        (void)!rv_queue_remove(self, place, 1, generation);
 }

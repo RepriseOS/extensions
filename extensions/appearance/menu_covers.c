@@ -26,8 +26,8 @@
 #define IDLE_RELOAD_MS (60 * 1000)
 #define IDLE_CHECK_MS (15 * 1000)
 
-const rv_text_id menu_covers_labels[3] = {RV_TEXT(theme), RV_TEXT_STOCK(on),
-                                          RV_TEXT_STOCK(off)};
+const rv_text_id menu_covers_labels[3] = {RV_TEXT(theme), RV_TEXT_CORE(on),
+                                          RV_TEXT_CORE(off)};
 const rv_text_id menu_covers_captions[3] = {RV_TEXT(covers, use_theme_default),
                                             RV_TEXT(covers, in_main_and_music),
                                             RV_TEXT(covers, icons_in_main_and_music)};
@@ -168,12 +168,12 @@ static void idle_check(void *arg)
 {
     (void)arg;
     if (!covers_shown() || !dropped) {
-        rv_timer_cancel(self, &idle_timer);
+        rv_timer_stop(self, &idle_timer);
         return;
     }
     if (rv_input_idle_ms() >= IDLE_RELOAD_MS && !rv_player_playing() &&
         on_main_menu() && rv_media_library_reload(self) == RV_OK)
-        rv_timer_cancel(self, &idle_timer);
+        rv_timer_stop(self, &idle_timer);
 }
 
 static const rv_text_id offers[] = {RV_TEXT(covers, offer),
@@ -191,7 +191,7 @@ void menu_covers_follow(enum follow_cause cause)
     int first = shown < 0;
     shown = (int8_t)on;
     if (!on) {
-        rv_timer_cancel(self, &idle_timer);
+        rv_timer_stop(self, &idle_timer);
         return;
     }
     if (first || !dropped)
@@ -203,5 +203,5 @@ void menu_covers_follow(enum follow_cause cause)
                                       rv_text(self, offers[cause == FOLLOW_LOOK]), NULL,
                                       NULL);
     if (!idle_timer)
-        idle_timer = rv_timer_start(self, IDLE_CHECK_MS, 1, idle_check, NULL);
+        idle_timer = rv_timer_repeat(self, IDLE_CHECK_MS, idle_check, NULL);
 }

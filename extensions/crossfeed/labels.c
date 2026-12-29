@@ -15,7 +15,7 @@ const char *crossfeed_label(int parameter, int index, char out[LABEL_BYTES])
         return rv_text(self, mode_labels[index]);
     case PARAM_PRECUT:
         if (index == 0)
-            return rv_text(self, RV_TEXT_STOCK(auto));
+            return rv_text(self, RV_TEXT_CORE(auto));
         tenths = precut_tenths(index);
         break;
     case PARAM_DIRECT:

@@ -51,9 +51,13 @@ extern const struct fix event_tables;
 extern const struct fix cover_paths;
 extern const struct fix menu_cover;
 extern const struct fix about_pages;
+extern const struct fix memo_delete;
 
 /* Notes the UI task. Call it there before text_width binds. */
 void text_width_start(void);
+
+/* Call it before memo_delete binds. */
+void memo_delete_start(rv_extension_handle handle);
 
 /* Adds a rect (top, left, bottom, right) that was written into a window's draw
  * bitmap to the part the next swap copies. */

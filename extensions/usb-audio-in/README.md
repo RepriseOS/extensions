@@ -12,7 +12,7 @@ A choice lasts until the cable comes out. Chargers, car stereos and other access
 
 In USB Audio mode, choose iPod as the computer's audio output. The iPod shows Computer Connected and the sample rate, and the backlight stays on. A track that plays on the iPod pauses. The computer's audio plays without the iPod's EQ and sound effects.
 
-Holding Menu dismisses the status screen while USB audio continues. After 10 seconds without button or wheel input, the status screen returns and turns the backlight on. Unplugging the cable ends USB Audio and cancels the return.
+Holding Menu dismisses the status screen while USB audio continues. After 10 seconds without button or wheel input, the status screen returns and turns the backlight on. During a game, a video or the lock screen it waits until that ends. Unplugging the cable ends USB Audio and cancels the return.
 
 - The computer's volume sets the iPod's volume, up to the Volume Limit. Unplugging brings back the volume the iPod had before.
 - The wheel and the volume buttons of a headphone remote change the computer's volume while the computer plays. With a computer that leaves the volume to the iPod, they set the iPod's volume.

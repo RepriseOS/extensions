@@ -11,8 +11,9 @@
 
 #include "browse.h"
 #include "osos-2.0.5.h"
-#include "rv_system.h"
 #include "reprise.h"
+#include "rv_canvas.h"
+#include "rv_system.h"
 
 static uint32_t heap_word(uint32_t field)
 {
@@ -54,17 +55,18 @@ static const struct {
 
 static int rows_of(const void *bmap)
 {
-    const int32_t *bounds = (const int32_t *)((const uint8_t *)bmap + BMap_bounds);
-    return bounds[2] - bounds[0];
+    int width, height;
+    rv_bitmap_size(bmap, &width, &height);
+    return height;
 }
 
 /* The heap every installed extension holds. */
 static uint32_t extension_bytes(void)
 {
-    uint32_t total = 0, count = RV_OPTIONAL(reprise_extension_count, 0);
+    uint32_t total = 0, count = reprise_extension_count();
     for (uint32_t i = 0; i < count; i++) {
         struct reprise_extension e = {0};
-        if ((reprise_extension)(i, &e))
+        if (reprise_extension(i, &e))
             total += e.live;
     }
     return total;
@@ -73,8 +75,8 @@ static uint32_t extension_bytes(void)
 static void measure_parts(uint32_t *bytes)
 {
     uint32_t used = heap_word(MainHeap_used_bytes);
-    bytes[CORE] = RV_OPTIONAL(reprise_core_bytes, 0);
-    bytes[EXTENSIONS] = reprise_extension ? extension_bytes() : 0;
+    bytes[CORE] = reprise_core_bytes();
+    bytes[EXTENSIONS] = extension_bytes();
     /* Each block also has a 16-byte list node. */
     bytes[PLAYBACK] = BlockCache_GetTotalBlocks() * (BlockCache_GetBlockBytes() + 16);
     uint32_t ours = bytes[EXTENSIONS] + bytes[PLAYBACK] + bytes[CORE];
@@ -115,14 +117,14 @@ static void draw_bar(int width, const uint32_t *bytes)
             continue;
         int from = x, to = x + widths[i];
         if (i == APPLE) {
-            rv_gfx_bmap_rows(from, BAR_TOP, left, rows_of(left), 0);
+            rv_gfx_bitmap_rows(from, BAR_TOP, left, rows_of(left));
             from += CAP;
         }
         if (i == FREE)
             to -= CAP;
-        rv_gfx_bmap_tile(from, BAR_TOP, to - from, fill);
+        rv_gfx_bitmap_tile(from, BAR_TOP, to - from, fill);
         if (i == FREE)
-            rv_gfx_bmap_rows(to, BAR_TOP, right, rows_of(right), 0);
+            rv_gfx_bitmap_rows(to, BAR_TOP, right, rows_of(right));
         x += widths[i];
     }
 }
@@ -136,8 +138,8 @@ static void draw_legend(int width, const uint32_t *bytes)
         int y = LEGEND_TOP + LEGEND_STEP * i;
         const void *swatch = rv_stock_bitmap(parts[i].swatch);
         if (swatch)
-            rv_gfx_bmap_rows(LEGEND_LEFT, y + (text_height - rows_of(swatch)) / 2,
-                             swatch, rows_of(swatch), 0);
+            rv_gfx_bitmap_rows(LEGEND_LEFT, y + (text_height - rows_of(swatch)) / 2,
+                               swatch, rows_of(swatch));
         char size[16];
         put_size(size, size + sizeof size, bytes[i]);
         rv_gfx_text(LEGEND_LEFT + 20, y, RV_FONT_TITLE, ink,
@@ -163,8 +165,7 @@ static char *put_used(char *out, const char *end, const uint32_t *bytes)
 
 char *usage_used(char *out, const char *end)
 {
-    return put_sized(out, end, RV_TEXT(used),
-                     reprise_extension ? extension_bytes() : 0);
+    return put_sized(out, end, RV_TEXT(used), extension_bytes());
 }
 
 void usage_draw(const struct rv_context *ctx, int width, int height)
@@ -189,5 +190,5 @@ int usage_input(const struct rv_context *ctx, const struct rv_input *in)
 {
     (void)ctx;
     return in->button == RV_BUTTON_CENTER &&
-           (in->kind == RV_INPUT_PRESS || in->kind == RV_INPUT_RELEASE);
+           (in->kind == RV_INPUT_KIND_PRESS || in->kind == RV_INPUT_KIND_RELEASE);
 }

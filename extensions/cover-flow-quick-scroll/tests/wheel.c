@@ -92,19 +92,22 @@ uint32_t labels_step(uint32_t row, int direction)
     return to < 0 ? 0 : to >= ROWS ? ROWS - 1 : (uint32_t)to;
 }
 
-struct rv_timer *(rv_timer_start)(rv_extension_handle of, uint32_t ms, int repeat,
+struct rv_timer *(rv_timer_start)(rv_extension_handle of, uint32_t ms,
                                   void (*callback)(void *), void *arg)
 {
     (void)of, (void)arg;
-    assert(ms == SHOWN_MS && !repeat && !timer.runs);
+    assert(ms == SHOWN_MS && !timer.runs);
     timer = (struct timer){callback, 1};
     return (struct rv_timer *)(void *)&timer;
 }
 
-void(rv_timer_stop)(rv_extension_handle of, struct rv_timer *t)
+void(rv_timer_stop)(rv_extension_handle of, struct rv_timer **t)
 {
     (void)of;
-    assert(timer.runs && t == (struct rv_timer *)(void *)&timer);
+    if (!*t)
+        return;
+    assert(timer.runs && *t == (struct rv_timer *)(void *)&timer);
+    *t = NULL;
     timer.runs = 0;
 }
 

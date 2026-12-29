@@ -31,8 +31,9 @@ static rv_extension_handle self;
 
 enum { MODE = 1 };
 enum { MODE_ASK, MODE_DISK, MODE_AUDIO };
-enum { BAR_MS = 1500, KEY_WAIT_MS = 500, REOPEN_IDLE_MS = 10000, REOPEN_WAKE_MS = 500,
-       RING_FRAMES = 4096, STREAM_INTERFACE = 1 };
+enum { BAR_MS = 1500, KEY_WAIT_MS = 500, SCREEN_RETRY_MS = 1000 };
+enum { REOPEN_IDLE_MS = 10000, REOPEN_WAKE_MS = 500 };
+enum { RING_FRAMES = 4096, STREAM_INTERFACE = 1 };
 enum { REMOTE_DB = 2 }; /* a remote's volume key on the iPod's volume */
 enum { KEY_PLAY = 0xcd, KEY_NEXT = 0xb5, KEY_PREVIOUS = 0xb6, KEY_LOUDER = 0xe9, KEY_QUIETER = 0xea };
 
@@ -68,12 +69,12 @@ static const uint8_t descriptors[] = {
     16, 0x24, 1, UAC_INPUT, 0, 1, 1, 0, 0, 0, 2, 3, 0, 0, 0, 0,
     6, 0x24, 2, 1, 2, 16,
     /* Adaptive: the iPod follows the host's clock. */
-    RV_USB_ENDPOINT(RV_USB_EP_02, 9, UAC_PACKET_BYTES, 4),
+    RV_USB_ENDPOINT(RV_USB_ENDPOINT_02, 9, UAC_PACKET_BYTES, 4),
     8, 0x25, 1, 0, 0, 0, 0, 0,
     /* Media keys: interface 2. */
     9, 4, 2, 0, 1, 3, 0, 0, 0,
     9, 0x21, RV_USB_U16(0x111), 0, 1, 0x22, RV_USB_U16(sizeof hid_report),
-    RV_USB_ENDPOINT(RV_USB_EP_83, 3, 2, 4),
+    RV_USB_ENDPOINT(RV_USB_ENDPOINT_83, 3, 2, 4),
 };
 
 static struct uac_control uac = {.rate = 48000};
@@ -81,9 +82,11 @@ static struct rv_pcm_ring ring;
 static struct rv_usb_transfer key;
 static uint8_t report[4] __attribute__((aligned(4)));
 static struct rv_timer *bar_timer;
+static struct rv_timer *screen_timer; /* runs while the status screen may not open */
 static struct rv_timer *key_timer; /* runs while the host may answer a volume key */
 static struct rv_timer *reopen_timer;
 static struct rv_timer *wake_timer;
+static uint32_t connection; /* counts the questions */
 static uint8_t chose, showing_bar, audio_open, output_open, shown_streaming, shown_muted;
 static volatile uint8_t releasing; /* a key's release is queued or in flight */
 static volatile uint8_t host_key_seen; /* the host polled a HID press */
@@ -110,8 +113,8 @@ static int usb_control(void *arg, const struct rv_usb_setup *s, uint8_t *data)
     }
     if (s->type == 0x21 && s->request == UAC_CUR && data &&
         uac_set(&uac, s->index, s->value, data, s->length)) {
-        rv_pcm_rate(self, uac.rate);
-        rv_pcm_volume(self, uac_level(uac.volume), uac.muted);
+        rv_pcm_rate_set(self, uac.rate);
+        rv_pcm_volume_set(self, uac_level(uac.volume), uac.muted);
         rv_ui_post(self, sync, NULL);
         return 0;
     }
@@ -121,9 +124,9 @@ static int usb_control(void *arg, const struct rv_usb_setup *s, uint8_t *data)
 static void usb_function_event(void *arg, enum rv_usb_function_event e, uint32_t value)
 {
     (void)arg;
-    if (e == RV_USB_FUNCTION_ALTERNATE && (value & 0xff) == STREAM_INTERFACE)
+    if (e == RV_USB_FUNCTION_EVENT_ALTERNATE && (value & 0xff) == STREAM_INTERFACE)
         uac.streaming = (value >> 8) != 0;
-    else if (e == RV_USB_FUNCTION_INACTIVE)
+    else if (e == RV_USB_FUNCTION_EVENT_INACTIVE)
         uac.streaming = 0;
     else
         return;
@@ -131,7 +134,7 @@ static void usb_function_event(void *arg, enum rv_usb_function_event e, uint32_t
 }
 
 static const struct rv_usb_function function = {
-    .struct_size = sizeof function,
+    .size = sizeof function,
     .descriptors = descriptors,
     .descriptor_bytes = sizeof descriptors,
     .serial_suffix = 'A',
@@ -142,8 +145,8 @@ static const struct rv_usb_function function = {
 };
 
 static const struct rv_pcm_source source = {
-    .struct_size = sizeof source,
-    .flags = RV_PCM_FOLLOW,
+    .size = sizeof source,
+    .flags = RV_PCM_FLAG_FOLLOW,
     .ring = &ring,
 };
 
@@ -167,7 +170,7 @@ static void press(uint16_t usage)
     releasing = 1;
     report[0] = usage & 0xff;
     report[1] = usage >> 8;
-    key = (struct rv_usb_transfer){.data = report, .bytes = 2, .endpoint = RV_USB_EP_83,
+    key = (struct rv_usb_transfer){.data = report, .bytes = 2, .endpoint = RV_USB_ENDPOINT_83,
                                    .done = key_done};
     if (rv_usb_submit(self, &key) != RV_OK)
         releasing = 0;
@@ -186,8 +189,8 @@ static void show_bar(void)
 {
     shown_volume = uac.volume;
     showing_bar = 1;
-    rv_timer_cancel(self, &bar_timer);
-    bar_timer = rv_timer_start(self, BAR_MS, 0, hide_bar, NULL);
+    rv_timer_stop(self, &bar_timer);
+    bar_timer = rv_timer_start(self, BAR_MS, hide_bar, NULL);
     rv_ui_refresh(self, "audio");
 }
 
@@ -211,7 +214,7 @@ static void sync(void *arg)
     if (!audio_open)
         return;
     if (key_timer && uac.volume != key_volume) {
-        rv_timer_cancel(self, &key_timer);
+        rv_timer_stop(self, &key_timer);
         keys_answered = 1;
     }
     int changed = shown_streaming != uac.streaming || shown_rate != uac.rate ||
@@ -232,13 +235,24 @@ static void sync(void *arg)
         rv_ui_refresh(self, "audio");
 }
 
+/* A lock screen refuses the status screen. It opens after unlocking. */
+static void show_audio(void *arg)
+{
+    (void)arg;
+    screen_timer = NULL;
+    /* A screen that waits to close stays for this connection. */
+    if (audio_open && rv_ui_push(self, "audio", NULL) != RV_OK)
+        screen_timer = rv_timer_start(self, SCREEN_RETRY_MS, show_audio, NULL);
+}
+
 /* The function stays open for one connection, so another extension may
  * open its own on the next. */
 static void stop_audio(void)
 {
-    rv_timer_cancel(self, &reopen_timer);
-    rv_timer_cancel(self, &wake_timer);
-    rv_timer_cancel(self, &key_timer);
+    rv_timer_stop(self, &screen_timer);
+    rv_timer_stop(self, &reopen_timer);
+    rv_timer_stop(self, &wake_timer);
+    rv_timer_stop(self, &key_timer);
     uac.streaming = uac.host_volume = 0;
     rv_pcm_close(self);
     output_open = 0;
@@ -263,47 +277,46 @@ static void start_audio(void)
     volume_seen = keys_answered = 0;
     host_key_seen = 0;
     int result = !ring.frames ? RV_NO_MEMORY : rv_usb_open(self, &function, NULL);
-    if (result == RV_OK && (result = rv_usb_select(self, RV_USB_FUNCTION)) != RV_OK)
+    if (result == RV_OK && (result = rv_usb_select(self, RV_USB_MODE_FUNCTION)) != RV_OK)
         rv_usb_close(self);
     if (result != RV_OK) {
         rv_free(self, ring.frames);
         ring.frames = NULL;
-        rv_usb_select(self, RV_USB_CHARGE);
+        rv_usb_select(self, RV_USB_MODE_CHARGE);
         return;
     }
     audio_open = 1;
     output_open = rv_pcm_open(self, &source, NULL) == RV_OK;
     if (output_open) {
-        rv_pcm_rate(self, uac.rate);
-        struct rv_pcm_status s = {.struct_size = sizeof s};
+        rv_pcm_rate_set(self, uac.rate);
+        struct rv_pcm_status s = {.size = sizeof s};
         if (rv_pcm_status(self, &s) == RV_OK)
             uac.volume = uac_volume(s.volume);
     }
-    /* A screen that waits to close stays for this connection. */
-    rv_ui_push(self, "audio", NULL);
+    show_audio(NULL);
 }
 
 /* A refused disk, as while Developer Tools holds it, leaves the iPod charging. */
 static void select_disk(void)
 {
-    if (rv_usb_select(self, RV_USB_DISK) != RV_OK)
-        rv_usb_select(self, RV_USB_CHARGE);
+    if (rv_usb_select(self, RV_USB_MODE_DISK) != RV_OK)
+        rv_usb_select(self, RV_USB_MODE_CHARGE);
 }
 
 static void usb_event(void *arg, enum rv_usb_event event)
 {
     (void)arg;
-    if (event == RV_USB_COMPUTER) {
-        int mode = rv_setting_get_int(self, MODE);
+    if (event == RV_USB_EVENT_COMPUTER) {
+        int mode = rv_setting_int_get(self, MODE);
         if (mode == MODE_DISK) {
             select_disk();
         } else if (mode == MODE_AUDIO) {
             start_audio();
         } else {
             chose = 0;
-            /* A dialog that waits to close stays for this connection. Without
-             * the dialog the computer gets the disk. */
-            if (rv_ui_push(self, "ask", NULL) != RV_OK)
+            connection++;
+            /* Without the dialog the computer gets the disk. */
+            if (rv_ui_push(self, "ask", (void *)connection) != RV_OK)
                 select_disk();
         }
         return;
@@ -344,17 +357,17 @@ static int ask_chosen(const struct rv_context *ctx, uint32_t index)
     chose = 1;
     if (index == 0)
         select_disk();
-    else if (!rv_timer_start(self, 1, 0, open_audio, NULL))
-        rv_usb_select(self, RV_USB_CHARGE);
+    else if (!rv_timer_start(self, 1, open_audio, NULL))
+        rv_usb_select(self, RV_USB_MODE_CHARGE);
     return 1;
 }
 
-/* Menu leaves the iPod charging, with the disk kept local. */
+/* Menu leaves the iPod charging, with the disk kept local. A question of an
+ * earlier connection changes nothing: a new one took its place. */
 static void ask_closed(const struct rv_context *ctx)
 {
-    (void)ctx;
-    if (!chose)
-        rv_usb_select(self, RV_USB_CHARGE);
+    if (!chose && (uint32_t)ctx->arg == connection)
+        rv_usb_select(self, RV_USB_MODE_CHARGE);
 }
 
 static const char *audio_detail(const struct rv_context *ctx)
@@ -390,22 +403,22 @@ static void audio_bar(const struct rv_context *ctx, uint32_t *value, uint32_t *m
 static int audio_input(const struct rv_context *ctx, const struct rv_input *in)
 {
     (void)ctx;
-    int remote = in->kind != RV_INPUT_WHEEL &&
+    int remote = in->kind != RV_INPUT_KIND_WHEEL &&
                  (in->button == RV_BUTTON_REMOTE_CENTER || in->button == RV_BUTTON_VOLUME_UP ||
                   in->button == RV_BUTTON_VOLUME_DOWN);
     if (remote && !audio_open)
         return 0; /* the cable is out: the remote is the iPod's again */
     if (remote && in->button == RV_BUTTON_REMOTE_CENTER) {
-        if (in->kind == RV_INPUT_RELEASE)
+        if (in->kind == RV_INPUT_KIND_RELEASE)
             press(KEY_PLAY);
-        else if (in->kind == RV_INPUT_DOUBLE_CLICK)
+        else if (in->kind == RV_INPUT_KIND_DOUBLE_CLICK)
             press(KEY_NEXT);
-        else if (in->kind == RV_INPUT_TRIPLE_CLICK)
+        else if (in->kind == RV_INPUT_KIND_TRIPLE_CLICK)
             press(KEY_PREVIOUS);
         return 1;
     }
-    int delta = in->kind == RV_INPUT_WHEEL ? in->delta : 0;
-    if (in->kind == RV_INPUT_PRESS) {
+    int delta = in->kind == RV_INPUT_KIND_WHEEL ? in->delta : 0;
+    if (in->kind == RV_INPUT_KIND_PRESS) {
         if (in->button == RV_BUTTON_PLAY)
             press(KEY_PLAY);
         else if (in->button == RV_BUTTON_NEXT)
@@ -418,7 +431,7 @@ static int audio_input(const struct rv_context *ctx, const struct rv_input *in)
             delta = -REMOTE_DB;
     }
     if (!delta)
-        return in->kind == RV_INPUT_WHEEL || audio_open || in->button != RV_BUTTON_MENU;
+        return in->kind == RV_INPUT_KIND_WHEEL || audio_open || in->button != RV_BUTTON_MENU;
     if (uac.host_volume && uac.streaming) {
         press(delta > 0 ? KEY_LOUDER : KEY_QUIETER);
         /* Even at a volume limit, or with an earlier key still queued,
@@ -426,14 +439,14 @@ static int audio_input(const struct rv_context *ctx, const struct rv_input *in)
          * unless a later USB volume request restores host control. */
         if (!key_timer && !host_key_seen && !keys_answered) {
             key_volume = uac.volume;
-            key_timer = rv_timer_start(self, KEY_WAIT_MS, 0, key_unanswered, NULL);
+            key_timer = rv_timer_start(self, KEY_WAIT_MS, key_unanswered, NULL);
         }
         return 1;
     }
     int db = uac.volume / UAC_STEP + delta;
     db = db > 0 ? 0 : db < UAC_MIN_DB ? UAC_MIN_DB : db;
     uac.volume = db * UAC_STEP;
-    rv_pcm_volume(self, uac_level(uac.volume), uac.muted);
+    rv_pcm_volume_set(self, uac_level(uac.volume), uac.muted);
     show_bar();
     return 1;
 }
@@ -441,8 +454,8 @@ static int audio_input(const struct rv_context *ctx, const struct rv_input *in)
 static void audio_opened(const struct rv_context *ctx)
 {
     (void)ctx;
-    rv_timer_cancel(self, &reopen_timer);
-    rv_timer_cancel(self, &wake_timer);
+    rv_timer_stop(self, &reopen_timer);
+    rv_timer_stop(self, &wake_timer);
     shown_volume = uac.volume;
 }
 
@@ -461,7 +474,8 @@ static void wake_audio(void *arg)
     }
 }
 
-/* Now Playing returns after 10 seconds without button or wheel input. */
+/* The status screen returns after 10 seconds without button or wheel input. A game,
+ * a video or a lock screen keeps it away. */
 static void reopen_audio(void *arg)
 {
     (void)arg;
@@ -470,23 +484,23 @@ static void reopen_audio(void *arg)
         return;
     uint32_t idle = rv_input_idle_ms();
     if (idle < REOPEN_IDLE_MS) {
-        reopen_timer = rv_timer_start(self, REOPEN_IDLE_MS - idle, 0, reopen_audio, NULL);
+        reopen_timer = rv_timer_start(self, REOPEN_IDLE_MS - idle, reopen_audio, NULL);
         return;
     }
-    if (rv_ui_push(self, "audio", NULL) == RV_OK)
-        wake_timer = rv_timer_start(self, REOPEN_WAKE_MS, 0, wake_audio, NULL);
+    if (!rv_ui_popup_should_wait() && rv_ui_push(self, "audio", NULL) == RV_OK)
+        wake_timer = rv_timer_start(self, REOPEN_WAKE_MS, wake_audio, NULL);
     else
-        reopen_timer = rv_timer_start(self, REOPEN_IDLE_MS, 0, reopen_audio, NULL);
+        reopen_timer = rv_timer_start(self, REOPEN_IDLE_MS, reopen_audio, NULL);
 }
 
 static void audio_closed(const struct rv_context *ctx)
 {
     (void)ctx;
-    rv_timer_cancel(self, &bar_timer);
-    rv_timer_cancel(self, &wake_timer);
+    rv_timer_stop(self, &bar_timer);
+    rv_timer_stop(self, &wake_timer);
     showing_bar = 0;
     if (audio_open && !reopen_timer)
-        reopen_timer = rv_timer_start(self, REOPEN_IDLE_MS, 0, reopen_audio, NULL);
+        reopen_timer = rv_timer_start(self, REOPEN_IDLE_MS, reopen_audio, NULL);
 }
 
 static const rv_text_id ask_buttons[] = {RV_TEXT(disk), RV_TEXT(audio)};
@@ -515,17 +529,11 @@ static void unload(void)
     rv_usb_watch(self, NULL, NULL);
     if (audio_open)
         stop_audio();
-    key_timer = bar_timer = reopen_timer = wake_timer = NULL;
+    key_timer = bar_timer = screen_timer = reopen_timer = wake_timer = NULL;
 }
 
-static const struct rv_descriptor descriptor = {
-    .size = sizeof descriptor,
-    RV_SETTINGS(settings),
-    RV_SCREENS(screens),
-    RV_ENTRIES(entries),
-    .service = &service,
-    .unload = unload,
-};
+RV_DESCRIPTOR(descriptor, RV_SETTINGS(settings), RV_SCREENS(screens),
+              RV_ENTRIES(entries), .service = &service, .unload = unload);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

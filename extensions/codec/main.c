@@ -73,7 +73,7 @@ static void bind_decoder(const struct codec *codec, codec_pcm16_decoder pcm16,
     }
     rv_irq_restore(state);
     if (!placed)
-        rv_log("codec: no room to bind a codec");
+        rv_log_write(codec_self, RV_LOG_LEVEL_ERROR, "codec: no room to bind a codec");
 }
 
 static void bind_pcm16(const struct codec *codec, codec_pcm16_decoder pcm16)
@@ -371,12 +371,7 @@ static const struct rv_hook hooks[] = {
 
 static const struct codec_service service = {.bind_pcm16 = bind_pcm16};
 
-static const struct rv_descriptor library = {
-    .size = sizeof library,
-    .service = &service,
-    RV_HOOKS(hooks),
-    .unload = unload,
-};
+RV_DESCRIPTOR(library, .service = &service, RV_HOOKS(hooks), .unload = unload);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle self)
 {

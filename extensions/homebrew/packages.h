@@ -19,6 +19,10 @@ void packages_init(rv_extension_handle self);
 /* Frees what the last started package left. */
 void packages_unload(void);
 
+/* rv_file_list of the folder `content` of the manifest. */
+void content_list(rv_extension_handle self, const char *content,
+                  int (*each)(const char *entry, int is_folder, void *arg), void *arg);
+
 /* Reads the packages of `content`, a content folder, by file name, and adds
  * them to Apple's `list`; NULL only reads them. Of files with one id the
  * first counts. A folder of that id with a manifest counts before the file. */

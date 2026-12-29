@@ -36,6 +36,7 @@ enum {
     KEY_QUIET = 1, /* the dialog's second button */
     POLL_MS = 50,
     OPEN_RETRY_MS = 5000,
+    OPEN_RETRIES = 12,
     LOG_LINE = 160,
     LOG_FLUSH_BYTES = 2048,
     QUIET_US = 5000000,
@@ -204,7 +205,7 @@ static void close_live(struct live *l, void *trace)
 
 static uint32_t passed_messages(void)
 {
-    struct rv_accessory_status status = {.struct_size = sizeof status};
+    struct rv_accessory_status status = {.size = sizeof status};
     rv_accessory_status(self, accessory, &status);
     return status.passed;
 }
@@ -243,7 +244,7 @@ static void pump(struct live *l)
         if (iap2_link_peek_tx(&l->link, &frame, &bytes) != IAP2_STATUS_OK || !frame || !bytes)
             return;
         int result = rv_accessory_send(self, accessory, frame, (uint32_t)bytes, ++token);
-        if (result == RV_CONFLICT)
+        if (result == RV_NOT_READY)
             return;
         if (result != RV_OK) {
             iap2_link_finish_tx(&l->link, false);
@@ -273,9 +274,9 @@ static void act(struct live *l, uint32_t actions, uint8_t before)
     if (l && (actions & ACT_MEDIA))
         media_disconnect(l->media);
     if (actions & ACT_RELEASE_TX)
-        rv_accessory_claim_tx(self, accessory, 0);
+        rv_accessory_tx_claim(self, accessory, 0);
     if (actions & ACT_CLAIM_TX) {
-        rv_accessory_claim_tx(self, accessory, 1);
+        rv_accessory_tx_claim(self, accessory, 1);
         opening = OPENING_DUE; /* the next tick stamps it */
     }
     uint32_t irq = rv_irq_save();
@@ -310,7 +311,7 @@ static void take_report(struct live *l, int link_lost)
         .file_session = l->link.file_session,
         .link_lost = (uint8_t)link_lost,
         .lost = l->link.lost,
-        .usb.struct_size = sizeof r.usb,
+        .usb.size = sizeof r.usb,
     };
     rv_accessory_status(self, accessory, &r.usb);
     uint32_t irq = rv_irq_save();
@@ -324,7 +325,7 @@ static void on_event(void *arg, enum rv_accessory_event event, uint32_t value)
     (void)arg;
     struct live *l = enter();
     /* The clock is read under the lock: poll moves the state's times on. */
-    if (event == RV_ACCESSORY_ACTIVE) {
+    if (event == RV_ACCESSORY_EVENT_ACTIVE) {
         l = open_live();
         uint32_t passed = passed_messages();
         uint32_t irq = rv_irq_save();
@@ -481,7 +482,7 @@ static void on_tick(void *arg, uint32_t ms)
 }
 
 static const struct rv_accessory_callbacks callbacks = {
-    .struct_size = sizeof callbacks,
+    .size = sizeof callbacks,
     .event = on_event,
     .received = on_received,
     .sent = on_sent,
@@ -493,10 +494,10 @@ static const struct rv_accessory_callbacks callbacks = {
  * zero bytes, as UConnect head units expect. UConnect asks after it selected
  * the disk configuration, and takes the HID one only when no disk is offered. */
 static const struct rv_accessory_config config = {
-    .struct_size = sizeof config,
-    .transport = RV_ACCESSORY_USB_HID,
+    .size = sizeof config,
+    .transport = RV_ACCESSORY_TRANSPORT_USB_HID,
     .identity = RV_ACCESSORY_IDENTITY_IPOD,
-    .flags = RV_ACCESSORY_USB_210 | RV_ACCESSORY_SWITCH_ON_VENDOR,
+    .flags = RV_ACCESSORY_FLAG_USB_210 | RV_ACCESSORY_FLAG_SWITCH_ON_VENDOR,
     .vendor_count = 1,
     .claims =
         {
@@ -761,7 +762,7 @@ static int car_stays(const struct rv_accessory_status *status, uint32_t announce
 
 static void follow_audio(struct live *l, uint32_t announced, int ready)
 {
-    struct rv_accessory_status status = {.struct_size = sizeof status};
+    struct rv_accessory_status status = {.size = sizeof status};
     rv_accessory_status(self, accessory, &status);
     uint32_t rate = 0;
     int on = status.active && l && media_audio_wanted(l->media, &rate);
@@ -774,7 +775,7 @@ static void follow_audio(struct live *l, uint32_t announced, int ready)
     /* Apple's player sets the rate of each track's playback once audio is on;
      * the rate here only starts it. */
     rate = rate == 48000 ? 48000 : 44100;
-    if (rv_accessory_audio(self, accessory, on, rate) == RV_OK || !on)
+    if (rv_accessory_audio_set(self, accessory, on, rate) == RV_OK || !on)
         audio_on = (uint8_t)on;
 }
 
@@ -846,7 +847,7 @@ static void poll(void *arg)
         rv_log_flush(self);
     }
 
-    struct rv_accessory_status usb = {.struct_size = sizeof usb};
+    struct rv_accessory_status usb = {.size = sizeof usb};
     rv_accessory_status(self, accessory, &usb);
     if (usb.restarting && !usb_restarting)
         rv_log_info(self, "Accessory asked for a phone: USB restarts without the disk");
@@ -868,8 +869,15 @@ static void poll(void *arg)
         logged_connection = c;
     }
     follow_requests(route);
-    if (show && !rv_setting_get_int(self, KEY_QUIET))
-        rv_ui_push(self, "failed", NULL);
+    /* The notice waits for a lock screen, a game or a video to end. */
+    static uint8_t notice;
+    if (show && !rv_setting_int_get(self, KEY_QUIET))
+        notice = 1;
+    if (route != ROUTE_FAILED)
+        notice = 0;
+    if (notice && !rv_ui_popup_should_wait() &&
+        rv_ui_push(self, "failed", NULL) == RV_OK)
+        notice = 0;
 
     uint32_t now = clock_us();
     if (woken)
@@ -895,7 +903,7 @@ static void poll(void *arg)
     rv_irq_restore(irq);
     if (!idle)
         return;
-    rv_timer_cancel(self, &poll_timer);
+    rv_timer_stop(self, &poll_timer);
     close_live(l, trace);
 }
 
@@ -906,7 +914,7 @@ static void drain(void *arg)
     if (!accessory)
         return;
     if (!poll_timer)
-        poll_timer = rv_timer_start(self, POLL_MS, 1, poll, NULL);
+        poll_timer = rv_timer_repeat(self, POLL_MS, poll, NULL);
     poll(NULL);
 }
 
@@ -929,21 +937,22 @@ static uint32_t on_usb_no_data(void *usb, const void *next)
 static void setting_changed(uint16_t key)
 {
     if (key == RV_SETTING_KEY_LOGGING || key == RV_SETTING_KEY_ALL)
-        requests_record(rv_setting_get_int(self, RV_SETTING_KEY_LOGGING) != 0);
+        requests_record(rv_setting_int_get(self, RV_SETTING_KEY_LOGGING) != 0);
 }
 
 static const char *failed_detail(const struct rv_context *ctx)
 {
     (void)ctx;
-    return rv_setting_get_int(self, RV_SETTING_KEY_LOGGING) ? rv_text(self, RV_TEXT(failed, log))
-                                                          : NULL;
+    return rv_setting_int_get(self, RV_SETTING_KEY_LOGGING)
+               ? rv_text(self, RV_TEXT(failed, log))
+               : NULL;
 }
 
 static int failed_chosen(const struct rv_context *ctx, uint32_t index)
 {
     (void)ctx;
     if (index == 1)
-        rv_setting_set_int(self, KEY_QUIET, 1);
+        rv_setting_int_set(self, KEY_QUIET, 1);
     return 1;
 }
 
@@ -981,24 +990,31 @@ static void log_open(void)
     open_logged = open_result;
 }
 
-/* Runs while the session is closed. Memory and a held site may come free.
- * Those opens run again. */
+static int open_may_work(void)
+{
+    return open_result == RV_NO_MEMORY || open_result == RV_CONFLICT ||
+           open_result == RV_NOT_READY;
+}
+
+/* Runs while the session is closed, for a minute. Memory and a held site may come
+ * free. Those opens run again. */
 static void retry_open(void *arg)
 {
     (void)arg;
+    static unsigned tries;
     log_open();
-    if (open_result == RV_NO_MEMORY || open_result == RV_CONFLICT) {
+    if (open_may_work()) {
         open_session();
         log_open();
     }
-    if (open_result != RV_NO_MEMORY && open_result != RV_CONFLICT)
-        rv_timer_cancel(self, &open_timer);
+    if (!open_may_work() || ++tries == OPEN_RETRIES)
+        rv_timer_stop(self, &open_timer);
 }
 
 static void unload(void)
 {
-    rv_timer_cancel(self, &open_timer);
-    rv_timer_cancel(self, &poll_timer);
+    rv_timer_stop(self, &open_timer);
+    rv_timer_stop(self, &poll_timer);
     if (accessory)
         rv_accessory_close(self, accessory);
     accessory = NULL;
@@ -1016,14 +1032,8 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_AudioMixer_SetOutputRoute_literal, set_output_route),
 };
 
-static const struct rv_descriptor descriptor = {
-    .size = sizeof descriptor,
-    RV_HOOKS(hooks),
-    RV_SETTINGS(settings),
-    RV_SCREENS(screens),
-    .unload = unload,
-    .setting_changed = setting_changed,
-};
+RV_DESCRIPTOR(descriptor, RV_HOOKS(hooks), RV_SETTINGS(settings), RV_SCREENS(screens),
+              .unload = unload, .setting_changed = setting_changed);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
@@ -1033,6 +1043,6 @@ const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
     route_init(&state);
     open_session();
     if (open_result != RV_OK)
-        open_timer = rv_timer_start(self, OPEN_RETRY_MS, 1, retry_open, NULL);
+        open_timer = rv_timer_repeat(self, OPEN_RETRY_MS, retry_open, NULL);
     return &descriptor;
 }

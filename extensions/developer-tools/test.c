@@ -130,29 +130,31 @@ uint32_t(rv_heap_free_bytes)(void)
     return free_bytes;
 }
 
-int(rv_setting_get_int)(rv_extension_handle of, uint16_t key)
+int(rv_setting_int_get)(rv_extension_handle of, uint16_t key)
 {
     return values[key];
 }
 
-struct rv_timer *(rv_timer_start)(rv_extension_handle of, uint32_t ms, int repeat,
-                                  void (*callback)(void *), void *arg)
+struct rv_timer *(rv_timer_repeat)(rv_extension_handle of, uint32_t ms,
+                                   void (*callback)(void *), void *arg)
 {
-    assert(!running && repeat);
+    assert(!running);
     running = 1;
     ticks_ms = ms;
     tick = callback;
     return (struct rv_timer *)&running;
 }
 
-void(rv_timer_stop)(rv_extension_handle of, struct rv_timer *which)
+void(rv_timer_stop)(rv_extension_handle of, struct rv_timer **which)
 {
-    assert(running && which == (struct rv_timer *)&running);
+    assert(running && *which == (struct rv_timer *)&running);
+    *which = NULL;
     running = 0;
 }
 
-void(rv_log)(const char *text)
+uint32_t(rv_log_write)(rv_extension_handle of, uint32_t level, const char *format, ...)
 {
+    return 0;
 }
 
 static struct {

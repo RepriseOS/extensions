@@ -30,6 +30,9 @@ static int
     standing_in;     /* Classic is on screen for a stored theme whose file is missing */
 static int stood_in; /* it was before the switch that runs */
 
+/* What the pages extensions draw look like: the colours and the bar. */
+static struct rv_look pages = {.size = sizeof pages};
+
 const struct look *look_active(void)
 {
     return &look_state.active;
@@ -76,6 +79,28 @@ void look_volume_changed(void)
         themed->volume_changed();
 }
 
+/* Classic with a square bar is no look, so another theme can set one. */
+static int hand_over(void)
+{
+    return rv_ui_look_set(self, pages.colors || pages.radius ? &pages : NULL);
+}
+
+void look_colors_set(const rv_color *roles)
+{
+    pages.colors = roles;
+    hand_over();
+}
+
+int look_bar_set(uint8_t radius, uint8_t margin)
+{
+    pages.radius = radius;
+    pages.margin = margin;
+    int result = hand_over();
+    if (result != RV_OK)
+        pages.radius = 0;
+    return result;
+}
+
 static uint32_t theme_setting(char id[RVT_ID_BYTES])
 {
     memset(id, 0, RVT_ID_BYTES);
@@ -116,13 +141,13 @@ static int theme_write_back(void)
 static void settings_write_back(int asked)
 {
     theme_write_back();
-    int32_t stored = rv_setting_get_int(self, KEY_DARK);
+    int32_t stored = rv_setting_int_get(self, KEY_DARK);
     busy = 1;
     if ((stored == DARK_AUTO ? asked : stored == DARK_ON) != look_state.active.dark)
-        rv_setting_set_int(self, KEY_DARK, look_state.active.dark ? DARK_ON : DARK_OFF);
+        rv_setting_int_set(self, KEY_DARK, look_state.active.dark ? DARK_ON : DARK_OFF);
     if (!accent_differs &&
-        (unsigned)rv_setting_get_int(self, KEY_ACCENT) != look_state.active.accent)
-        rv_setting_set_int(self, KEY_ACCENT, (int32_t)look_state.active.accent);
+        (unsigned)rv_setting_int_get(self, KEY_ACCENT) != look_state.active.accent)
+        rv_setting_int_set(self, KEY_ACCENT, (int32_t)look_state.active.accent);
     busy = 0;
 }
 
@@ -161,7 +186,7 @@ static void font_retry(void *arg)
 static void font_later(void)
 {
     if (!font_timer)
-        font_timer = rv_timer_start(self, FONT_POLL_MS, 0, font_retry, NULL);
+        font_timer = rv_timer_start(self, FONT_POLL_MS, font_retry, NULL);
     font_problem = font_timer ? 0 : RV_TEXT(problem, not_enough_memory);
 }
 
@@ -246,7 +271,7 @@ static void finish(enum switch_result result, int asked, int accent,
     if (result == SWITCH_RESTORE_FAILED) {
         theming_off = 1;
         busy = 1;
-        rv_setting_set_int(self, KEY_AVAILABLE, 0);
+        rv_setting_int_set(self, KEY_AVAILABLE, 0);
         busy = 0;
     }
     /* Nothing changed: Classic still stands in for the stored theme. */
@@ -256,7 +281,7 @@ static void finish(enum switch_result result, int asked, int accent,
     int other = theme_write_back();
     if (other && result != SWITCH_OK)
         accent_differs = 1;
-    if ((unsigned)rv_setting_get_int(self, KEY_ACCENT) == look_state.active.accent)
+    if ((unsigned)rv_setting_int_get(self, KEY_ACCENT) == look_state.active.accent)
         accent_differs = 0;
     int font = (!accent || other) && font_due(), behind = font && paged;
     /* A font that waits for a glyph pass gets the page later. */
@@ -369,7 +394,7 @@ static void switch_run(const char *id, int dark, unsigned accent, enum look_pane
     finish(result, asked, 0, at);
 }
 
-/* A switch waiting for the header of its look's file. The core's reader task
+/* A switch waiting for the header of its look's file. The core's file task
  * reads it, so a disk that spins up holds that task and the screen keeps
  * drawing; the reads after it find the disk running. */
 struct waiting {
@@ -421,11 +446,19 @@ static void waited(void)
     look_follow(cause);
 }
 
-static void header_in(void *arg, int result, uint32_t got)
+static int header_get(void *arg)
 {
     struct waiting *w = arg;
-    w->read = result == RV_OK && got == RVT_HEADER_MAX_BYTES;
-    /* Disk mode waits for open files, and the page may still slide in. */
+    uint32_t got;
+    int result = rv_file_read(self, w->file, w->header, RVT_HEADER_MAX_BYTES, &got);
+    return result != RV_OK || got == RVT_HEADER_MAX_BYTES ? result : RV_NOT_FOUND;
+}
+
+static void header_in(void *arg, int result)
+{
+    struct waiting *w = arg;
+    w->read = result == RV_OK;
+    /* The page may still slide in, and disk mode ends the use of an open file. */
     if (page_is_open())
         waiting_close(w);
     page_ready(waited);
@@ -435,8 +468,7 @@ static int waiting_read(struct waiting *w)
 {
     if (!waiting_open(w))
         return 0;
-    if (rv_file_read_async(self, w->file, w->header, RVT_HEADER_MAX_BYTES, header_in,
-                           w) == RV_OK)
+    if (rv_file_async(self, RV_FILE_WHEN_NOW, header_get, header_in, w) == RV_OK)
         return 1;
     waiting_close(w);
     return 0;
@@ -455,12 +487,12 @@ void look_follow(enum follow_cause cause)
             waiting->cause = cause;
         if (cause == FOLLOW_LOAD) { /* Reset All Settings emptied them */
             choices_read(&waiting->choices);
-            waiting->accent = (unsigned)rv_setting_get_int(self, KEY_ACCENT);
+            waiting->accent = (unsigned)rv_setting_int_get(self, KEY_ACCENT);
         }
         return;
     }
     if (accent_waits && cause == FOLLOW_LOAD)
-        accent_next = (unsigned)rv_setting_get_int(self, KEY_ACCENT);
+        accent_next = (unsigned)rv_setting_int_get(self, KEY_ACCENT);
     if (font_change_runs()) {
         if (cause < follow_after)
             follow_after = cause;
@@ -546,7 +578,7 @@ void look_switch_at_load(const char *id, int dark, unsigned accent)
 
 void look_select(const char *id)
 {
-    look_switch(id, dark_mode_wanted(), (unsigned)rv_setting_get_int(self, KEY_ACCENT),
+    look_switch(id, dark_mode_wanted(), (unsigned)rv_setting_int_get(self, KEY_ACCENT),
                 PANE_THEME);
 }
 
@@ -642,7 +674,7 @@ void look_font(void)
 void look_unload(void)
 {
     if (waiting) {
-        /* The read goes with the file, its callback with it. */
+        rv_file_async_cancel(self, waiting);
         waiting_close(waiting);
         rv_free(self, waiting);
         waiting = NULL;

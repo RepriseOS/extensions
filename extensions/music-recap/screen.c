@@ -31,7 +31,7 @@ static uint16_t *pixels;
 static struct run *cache[MAX_PAGES];
 static int page, previous, prepared, offset, ticker_width;
 static uint32_t started;
-static int frame_pending;
+static int frame_pending, covered;
 static unsigned bitmap_weight;
 static struct wheel_state wheel;
 static char ticker[384];
@@ -215,7 +215,7 @@ static unsigned transition_weight(void)
     if (elapsed < FADE_US) {
         weight = 2 + elapsed * 30 / FADE_US;
     } else {
-        rv_timer_cancel(self, &fade);
+        rv_timer_stop(self, &fade);
         read_wheel(1);
     }
     return weight;
@@ -284,15 +284,15 @@ static void draw(const struct rv_context *ctx, int w, int h)
             bitmap_weight = weight;
         }
         const struct rv_rect *clip = rv_gfx_clip();
-        rv_gfx_bmap_rows(0, 0, current, clip->y + clip->height, 0);
+        rv_gfx_bitmap_rows(0, 0, current, clip->y + clip->height);
     }
     if (!*ticker)
         return;
     if (!ticker_width) {
         ticker_width = rv_gfx_measure(RV_FONT_TITLE, ticker);
-        if (ticker_width > 300) {
+        if (ticker_width > 300 && playing && !covered) {
             offset = -48;
-            scroll = rv_timer_start(self, 40, 1, advance_ticker, NULL);
+            scroll = rv_timer_repeat(self, 40, advance_ticker, NULL);
         }
     }
     int x = (w - ticker_width) / 2;
@@ -308,21 +308,20 @@ static void soundtrack(void *arg)
     (void)arg;
     music = NULL;
     uint64_t id = book->pages[page].dbid;
-    void *player = rv_player_lock();
+    void *player = MediaPlayer_GetInstance();
     if (id != playing) {
-        if (playing && current_song(player, playing, NULL, 0))
+        if (playing && current_song(playing, NULL, 0))
             MediaPlayer_Stop(player);
-        playing = id && queue_song(player, id) ? id : 0;
+        playing = id && queue_song(self, id) ? id : 0;
     }
     if (playing && !MediaPlayer_IsStopped(player) &&
-        current_song(player, playing, *ticker ? NULL : ticker, sizeof ticker)) {
-        music = rv_timer_start(self, 500, 0, soundtrack, NULL);
+        current_song(playing, *ticker ? NULL : ticker, sizeof ticker)) {
+        music = rv_timer_start(self, 500, soundtrack, NULL);
     } else {
         playing = 0;
         *ticker = 0;
-        rv_timer_cancel(self, &scroll);
+        rv_timer_stop(self, &scroll);
     }
-    rv_player_unlock(player);
     if (!ticker_width || !playing)
         rv_ui_invalidate(self, &(struct rv_rect){0, 0, WIDTH, 30});
 }
@@ -331,22 +330,22 @@ static void show(int target)
 {
     if (!current || target < 0 || target >= count || target == page)
         return;
-    rv_timer_cancel(self, &fade);
-    rv_timer_cancel(self, &scroll);
+    rv_timer_stop(self, &fade);
+    rv_timer_stop(self, &scroll);
     read_wheel(1);
     previous = page;
     page = target;
-    rv_timer_cancel(self, &music);
+    rv_timer_stop(self, &music);
     *ticker = 0;
     /* Rapid turns should not start a disk read for each intermediate page. */
-    music = rv_timer_start(self, previous < 0 ? 10 : FADE_US / 1000 + 30, 0, soundtrack,
-                           NULL);
+    music =
+        rv_timer_start(self, previous < 0 ? 10 : FADE_US / 1000 + 30, soundtrack, NULL);
     ticker_width = 0;
     offset = 0;
 
     if (previous >= 0 && cache[previous] && cache[page]) {
         started = rv_clock_us();
-        fade = rv_timer_start(self, 20, 1, animate, NULL);
+        fade = rv_timer_repeat(self, 20, animate, NULL);
     }
     bitmap_weight = 0;
     frame_pending = 1;
@@ -378,7 +377,7 @@ static void prepare(void *arg)
             pack(pixels, runs);
             cache[prepared++] = runs;
             if (prepared < count)
-                loading = rv_timer_start(self, 10, 0, prepare, NULL);
+                loading = rv_timer_start(self, 10, prepare, NULL);
         }
     }
     if (!loading)
@@ -410,7 +409,7 @@ static void load(void *arg)
     if (result == SCAN_FAILED) {
         error = library.error;
     } else {
-        loading = rv_timer_start(self, result == SCAN_RETRY ? 150 : 10, 0, load, NULL);
+        loading = rv_timer_start(self, result == SCAN_RETRY ? 150 : 10, load, NULL);
         if (loading)
             return;
         scan_close(&library);
@@ -482,6 +481,7 @@ static void opened(const struct rv_context *ctx)
 {
     (void)ctx;
     page = -1;
+    covered = 0;
     count = 0;
     error = NULL;
     memset(&library, 0, sizeof library);
@@ -497,7 +497,7 @@ static void settled(const struct rv_context *ctx)
 {
     fill_screen(ctx);
     if (book && current)
-        loading = rv_timer_start(self, 100, 0, load, NULL);
+        loading = rv_timer_start(self, 100, load, NULL);
     if (!loading)
         error = "Not enough memory.";
     rv_ui_invalidate(self, NULL);
@@ -506,18 +506,19 @@ static void settled(const struct rv_context *ctx)
 static void closed(const struct rv_context *ctx)
 {
     (void)ctx;
+    rv_timer_stop(self, &loading);
+    rv_timer_stop(self, &fade);
+    rv_timer_stop(self, &scroll);
+    rv_timer_stop(self, &music);
+    if (playing && current_song(playing, NULL, 0))
+        rv_player_stop();
+    playing = 0;
+}
+
+static void released(const struct rv_context *ctx)
+{
+    (void)ctx;
     restore_canvas();
-    rv_timer_cancel(self, &loading);
-    rv_timer_cancel(self, &fade);
-    rv_timer_cancel(self, &scroll);
-    rv_timer_cancel(self, &music);
-    if (playing) {
-        void *player = rv_player_lock();
-        if (current_song(player, playing, NULL, 0))
-            MediaPlayer_Stop(player);
-        rv_player_unlock(player);
-        playing = 0;
-    }
     scan_close(&library);
     clear_cache();
     rv_free(self, book);
@@ -527,12 +528,28 @@ static void closed(const struct rv_context *ctx)
     pixels = NULL;
 }
 
+static void cover(const struct rv_context *ctx)
+{
+    (void)ctx;
+    covered = 1;
+    rv_timer_stop(self, &scroll);
+}
+
+/* The title scrolls again from its start. */
+static void uncover(const struct rv_context *ctx)
+{
+    (void)ctx;
+    covered = 0;
+    ticker_width = 0;
+    rv_ui_invalidate(self, &(struct rv_rect){0, 0, WIDTH, 30});
+}
+
 static int input(const struct rv_context *ctx, const struct rv_input *in)
 {
     (void)ctx;
     if (page < 0)
         return 0;
-    if (in->kind == RV_INPUT_WHEEL) {
+    if (in->kind == RV_INPUT_KIND_WHEEL) {
         int step = read_wheel(fade != NULL);
         if (step)
             show(page + step);
@@ -541,7 +558,7 @@ static int input(const struct rv_context *ctx, const struct rv_input *in)
     if (in->button != RV_BUTTON_CENTER && in->button != RV_BUTTON_NEXT &&
         in->button != RV_BUTTON_PREVIOUS)
         return 0;
-    if (in->kind == RV_INPUT_RELEASE) {
+    if (in->kind == RV_INPUT_KIND_RELEASE) {
         if (in->button == RV_BUTTON_CENTER && page == count - 1)
             rv_ui_pop(self);
         else
@@ -553,18 +570,16 @@ static int input(const struct rv_context *ctx, const struct rv_input *in)
 static void unload(void)
 {
     closed(NULL);
+    released(NULL);
 }
 
 static const struct rv_screen screens[] = {
     RV_SCREEN_CANVAS("recap", RV_TEXT_MANIFEST_NAME, draw, input,
                      .transition = RV_TRANSITION_REVEAL, .opened = opened,
-                     .settled = settled, .closed = closed),
+                     .settled = settled, .closed = closed, .released = released,
+                     .canvas.covered = cover, .canvas.uncovered = uncover),
 };
-static const struct rv_descriptor descriptor = {
-    .size = sizeof descriptor,
-    .unload = unload,
-    RV_SCREENS(screens),
-};
+RV_DESCRIPTOR(descriptor, .unload = unload, RV_SCREENS(screens));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

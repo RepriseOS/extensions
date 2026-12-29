@@ -253,7 +253,10 @@ class CatalogHistoryTests(unittest.TestCase):
     def test_actual_rvx_libraries_and_memory(self):
         sources = catalog.registry(catalog.ROOT / "catalog/sources.toml")
         packages = catalog.ROOT / "build/Extensions"
-        selected = {i: sources[i] for i in ("crossfeed", "dsp", "appearance")}
+        selected = {
+            i: sources[i]
+            for i in ("crossfeed", "dsp", "appearance", "extension-management")
+        }
         self.assertEqual(catalog.generate_v2(selected, self.out, {}, packages), [])
         entries = {
             e["id"]: e["releases"][0]
@@ -264,7 +267,9 @@ class CatalogHistoryTests(unittest.TestCase):
         self.assertEqual(effect["requires"], ["dsp"])
         self.assertEqual(effect["status"], "available")
         self.assertEqual(entries["appearance"]["rvx"]["content"], ["Themes", "Fonts"])
-        self.assertIn("reprise", entries["appearance"]["rvx"]["optional"])
+        manager = entries["extension-management"]
+        self.assertEqual(manager["requires"], [])
+        self.assertEqual(manager["rvx"]["optional"], ["reprise"])
         self.assertEqual(effect["rvx"]["manifest_version"], 5)
         self.assertGreater(effect["rvx"]["modules"][0]["image_bytes"], 0)
         self.assertEqual(effect["rvx"]["modules"][0]["preload"], "always")

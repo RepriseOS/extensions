@@ -74,9 +74,7 @@ enum {
     EVENTS,
     EVENT_LOG,
     HOLD,
-    EXTENSION,
-    EXTENSION_RESULT,
-    DISK_MODE,
+    DISK_MODE = 0xe8,
     LAST_REQUEST = DISK_MODE
 };
 
@@ -93,13 +91,10 @@ enum { DISK_MODE_OFF, DISK_MODE_ON, DISK_MODE_ONCE };
 
 enum { ONCE_NONE, ONCE_WAITING, ONCE_MOUNTED };
 
-enum { RESULT_IDLE, RESULT_PENDING, RESULT_DONE };
-
 /* EVENT_LOG kinds beyond rv_trace_kind, from the poll on `timer`. */
 enum { EVENT_DISK_POWER = 0x100, EVENT_UNDERRUN };
 
 #define TIMED_SLOTS 8
-#define NAME_BYTES 32
 #define FLUSH_THEN_RESET 1
 
 struct setup {
@@ -137,7 +132,7 @@ static uint32_t timer[EventTimer_bytes / 4];
 /* Work a request leaves for the UI task, done at the next tick of `timer`. Each
  * flag is set by the USB task and cleared by the UI task before the work. */
 static volatile uint8_t pending_stack, pending_fault, pending_reset, pending_flush,
-    pending_time, pending_hold, pending_extension, pending_events, pending_disk_mode;
+    pending_time, pending_hold, pending_events, pending_disk_mode;
 static uint8_t fault_kind;
 static uint8_t disk_mode_request;
 static volatile uint8_t disk_mode; /* a computer may mount the iPod: nothing is held */
@@ -177,11 +172,6 @@ static uint32_t stack_base,
 static uint32_t time_request;   /* site id for the next TIME_SITE, 0 stops all */
 static uint8_t hold_request;    /* HOLD_* */
 static uint16_t events_request; /* ring entries for the next EVENTS, 0 stops */
-static uint8_t extension_enable;
-static uint32_t
-    extension_name[NAME_BYTES / 4];      /* written by the host through WRITE32 */
-static volatile uint8_t extension_state; /* RESULT_* */
-static int32_t extension_result;
 
 static uint32_t word(const void *base, uint32_t offset)
 {
@@ -276,8 +266,8 @@ struct info {
     uint32_t extensions;
     uint16_t record[6]; /* next, owner, file, live, peak, failure */
     uint32_t clock_hz;
-    uint32_t extension_name; /* where the host writes EXTENSION's file name */
-    uint32_t flags;          /* INFO_DISK_MODE */
+    uint32_t reserved2;
+    uint32_t flags; /* INFO_DISK_* */
     uint32_t unused;
 };
 
@@ -294,7 +284,6 @@ static void *info(void)
     b->max_transfer = MAX_TRANSFER;
     b->display = DISPLAY_PIPE_BASE;
     b->clock_hz = CLOCK_HZ;
-    b->extension_name = (uint32_t)extension_name;
     b->flags = INFO_DISK_FLAGS | (disk_mode ? INFO_DISK_MODE : 0) |
                (once ? INFO_DISK_ONCE : 0) | (disk_idle() ? 0 : INFO_DISK_TAKEN);
     const struct rv_debug_info *d = rv_debug_info(); /* NULL on a core without one */
@@ -763,7 +752,7 @@ static void flush_now(void)
         if (irq_bind())
             reset_armed = 1;
     }
-    rv_setting_flush();
+    rv_setting_flush(self);
     if (then_reset && !reset_armed)
         reset_now(); /* no delay, or the IRQ hook could not be bound */
 }
@@ -1039,26 +1028,6 @@ static void hold_apply(uint32_t request)
     post_hold_change();
 }
 
-/* Extensions on and off by file name, as Settings > Extensions does; the
- * loader reads the disk and binds sites, so it runs on the UI task. */
-static void extension_apply(void)
-{
-    char *file = (char *)extension_name;
-    file[NAME_BYTES - 1] = 0;
-    extension_result = rv_debug_set_enabled(file, extension_enable);
-    extension_state = RESULT_DONE;
-}
-
-static void *extension_reply(void)
-{
-    uint32_t *b = new_reply(8);
-    if (b) {
-        b[0] = extension_state;
-        b[1] = (uint32_t)extension_result;
-    }
-    return b;
-}
-
 /* First main menu: at boot the first layout shown without an animation, after
  * the first UI timer tick. The hook is bound at the entry and unbound by its
  * first call; the layout manager does not exist yet at a boot-time entry. */
@@ -1098,7 +1067,7 @@ static void disk_mode_set(uint8_t request)
         return;
     }
     /* The core calls setting_changed only for a new value. */
-    rv_setting_set_int(self, KEY_DISK_MODE, request);
+    rv_setting_int_set(self, KEY_DISK_MODE, request);
     disk_mode_unsaved = 1;
     usb_apply();
     if (request == DISK_MODE_ON && debugging && disk_idle())
@@ -1132,10 +1101,6 @@ static void do_work(void)
     if (pending_hold) {
         pending_hold = 0;
         hold_apply(hold_request);
-    }
-    if (pending_extension) {
-        pending_extension = 0;
-        extension_apply();
     }
     if (pending_events) {
         pending_events = 0;
@@ -1214,12 +1179,6 @@ static int handle_request(const struct setup *s, void **data, uint32_t *length,
                 return 0;
             hold_request = s->value;
             return queue(&pending_hold);
-        case EXTENSION:
-            if (s->value > 1 || extension_state == RESULT_PENDING)
-                return 0;
-            extension_enable = s->value;
-            extension_state = RESULT_PENDING;
-            return queue(&pending_extension);
         case DISK_MODE:
             if (s->value > DISK_MODE_ONCE)
                 return 0;
@@ -1264,10 +1223,6 @@ static int handle_request(const struct setup *s, void **data, uint32_t *length,
         b = event_log(bytes);
         if (b)
             bytes = 8 + word(b, 0) * sizeof(struct event);
-        break;
-    case EXTENSION_RESULT:
-        b = extension_reply();
-        bytes = bytes < 8 ? bytes : 8;
         break;
     case HEAP_STATS:
         b = heap_stats();
@@ -1381,15 +1336,15 @@ static void disk_poll(void *arg)
  * hold when the disk is back. */
 static void disk_apply(void)
 {
-    int allowed = !debugging || once || rv_setting_get_int(self, KEY_DISK_MODE);
+    int allowed = !debugging || once || rv_setting_int_get(self, KEY_DISK_MODE);
     int held = !disk_mode;
-    disk_mode = rv_usb_hold_disk(self, !allowed) == RV_OK ? allowed : 1;
+    disk_mode = rv_usb_disk_hold(self, !allowed) == RV_OK ? allowed : 1;
     /* USB Audio In can watch again only when the disk is back. */
     int tell = once || (once_told && !disk_idle());
     if (once_told != tell) {
         once_told = tell;
         const struct usb_audio_in_service *audio =
-            (rv_extension_service)(USB_AUDIO_IN_ID);
+            rv_extension_service(USB_AUDIO_IN_ID);
         if (audio)
             audio->prefer_disk(once_told);
     }
@@ -1398,14 +1353,13 @@ static void disk_apply(void)
         disk_request(once == ONCE_WAITING);
     if (disk_mode_unsaved && idle) {
         disk_mode_unsaved = 0;
-        rv_setting_flush();
+        rv_setting_flush(self);
     }
     if (once || once_told || (!idle && (!allowed || disk_mode_unsaved))) {
         if (!disk_timer)
-            disk_timer = rv_timer_start(self, DISK_POLL_MS, 1, disk_poll, NULL);
-    } else if (disk_timer) {
-        rv_timer_stop(self, disk_timer);
-        disk_timer = NULL;
+            disk_timer = rv_timer_repeat(self, DISK_POLL_MS, disk_poll, NULL);
+    } else {
+        rv_timer_stop(self, &disk_timer);
     }
 }
 
@@ -1416,9 +1370,7 @@ static void debug_stop(void)
 {
     Timer_Stop(timer);
     pending_stack = pending_fault = pending_reset = pending_flush = pending_time =
-        pending_hold = pending_extension = pending_events = pending_disk_mode = 0;
-    if (extension_state == RESULT_PENDING)
-        extension_state = RESULT_IDLE;
+        pending_hold = pending_events = pending_disk_mode = 0;
     heap_period = 0;
     Timer_Stop(heap_timer);
     rv_hook_unbind(self, &draw_hook);
@@ -1442,7 +1394,7 @@ static void stop_after_requests(void *arg)
 {
     if (debugging || (uint32_t)arg != stop_generation)
         return;
-    if (busy && rv_timer_start(self, CAPTURE_MS, 0, stop_after_requests, arg))
+    if (busy && rv_timer_start(self, CAPTURE_MS, stop_after_requests, arg))
         return;
     debug_stop();
     if (reply)
@@ -1454,9 +1406,9 @@ static void stop_after_requests(void *arg)
 static void usb_apply(void)
 {
     int was = debugging;
-    debugging = rv_setting_get_int(self, KEY_DEBUGGING) != 0;
+    debugging = rv_setting_int_get(self, KEY_DEBUGGING) != 0;
     if (was && !debugging &&
-        !rv_timer_start(self, CAPTURE_MS, 0, stop_after_requests,
+        !rv_timer_start(self, CAPTURE_MS, stop_after_requests,
                         (void *)(uint32_t)++stop_generation))
         debug_stop();
     once = ONCE_NONE;
@@ -1471,7 +1423,7 @@ static void changed(int booting)
         boot.entry = rv_clock_us();
         rv_hook_bind(self,
                      &layout_hook); /* a core without the site records no main menu */
-        rv_timer_start(self, 1, 0, first_idle, 0);
+        rv_timer_start(self, 1, first_idle, 0);
     }
     usb_apply();
 }
@@ -1482,7 +1434,7 @@ static const struct tool_service service = {changed};
 /* Emulator test build: the emulator has no USB controller. An agent writes a
  * setup packet into the mailbox and sets status to MAILBOX_REQUEST; a UI timer
  * runs it through the same handler and leaves the reply's address and length.
- * The mailbox's address is logged through rv_log. */
+ * The tag finds the mailbox in memory. */
 enum { MAILBOX_IDLE, MAILBOX_REQUEST, MAILBOX_DONE, MAILBOX_STALL, MAILBOX_UNKNOWN };
 
 #define MAILBOX_MS 100
@@ -1542,12 +1494,7 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_USB_DispatchNoDataRequest_call, on_no_data),
 };
 
-static const struct rv_descriptor module = {
-    .size = sizeof module,
-    RV_HOOKS(hooks),
-    .unload = unload,
-    .service = &service,
-};
+RV_DESCRIPTOR(module, RV_HOOKS(hooks), .unload = unload, .service = &service);
 
 /* Runs on the UI task, so the timers post their events to its queue. */
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
@@ -1567,7 +1514,6 @@ const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
     UI_InitializeEventTimer((void *)&mailbox_recipient, mailbox_timer, MAILBOX_MS, 0);
     Timer_SetPeriod(mailbox_timer, MAILBOX_MS);
     Timer_Start(mailbox_timer);
-    rv_log(mailbox.tag);
 #endif
     return &module;
 }

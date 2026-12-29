@@ -14,6 +14,8 @@
 #include "rv_system.h"
 #include "stream.h"
 
+extern rv_extension_handle codec_self;
+
 struct decoder {
     const struct codec *codec;
     void *state;
@@ -148,7 +150,7 @@ static int configure_source(struct decoder *d, const uint8_t *format)
     d->native = native_for(codec, &f);
     d->sm1_fir = !d->native && stages == 1;
     if (stages < 0 || (!d->native && !d->sm1_fir && rate_init(&d->rate, f.channels, (uint8_t)stages))) {
-        rv_log("codec: configure: rate stage");
+        rv_log_write(codec_self, RV_LOG_LEVEL_ERROR, "codec: configure: rate stage");
         stream_unhold(d->stream_id);
         rate_free(&d->rate);
         return -1;
@@ -161,7 +163,8 @@ static int configure_source(struct decoder *d, const uint8_t *format)
     int started = d->native || pcm ? codec->decoder.start(&d->state, &f, framer) : -1;
     stream_unhold(d->stream_id);
     if (started) {
-        rv_log("codec: configure: the codec's start failed");
+        rv_log_write(codec_self, RV_LOG_LEVEL_ERROR,
+                     "codec: configure: the codec's start failed");
         if (pcm)
             sm1_pcm_release();
         rate_free(&d->rate);

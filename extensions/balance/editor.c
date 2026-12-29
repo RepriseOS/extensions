@@ -28,7 +28,7 @@ static struct rv_editor editor;
 
 static int position(void)
 {
-    return rv_clamp(rv_setting_get_int(self, KEY_BALANCE), 0, BALANCE_STEPS - 1);
+    return rv_clamp(rv_setting_int_get(self, KEY_BALANCE), 0, BALANCE_STEPS - 1);
 }
 
 static int isqrt(int n)
@@ -43,7 +43,7 @@ static int isqrt(int n)
 static void tag(const struct rv_canvas *c, int x, int y, const char *text)
 {
     rv_canvas_text(c, x - TAG_SIZE / 2, y - TAG_SIZE / 2, TAG_SIZE, TAG_SIZE, text, 0,
-                   RV_ALIGN_CENTER, RV_CANVAS_ACCENT);
+                   RV_ALIGN_CENTER, RV_COLOR_ROLE_ACCENT_TEXT);
 }
 
 /* The tag of one ear out past the arc on its lobe arm, whose tangent from the
@@ -68,7 +68,7 @@ static void edge(const struct rv_canvas *c, int cx, int cy, int w)
 {
     int length = isqrt(w * w + 65536);
     rv_canvas_line(c, cx, cy - 16, cx + RADIUS * 16 * w / length,
-                   cy - RADIUS * 16 * 256 / length, 2, RV_CANVAS_ACCENT);
+                   cy - RADIUS * 16 * 256 / length, 2, RV_COLOR_ROLE_ACCENT_TEXT);
 }
 
 /* The half disc: the lobe washed row by row, the arc and the 45-degree arms
@@ -94,20 +94,20 @@ static void draw_image(const struct rv_canvas *c, int baseline, int index)
         if (r > d)
             r = d;
         rv_canvas_rect(c, centre - l, baseline - h, l + r + 1, 1,
-                       RV_CANVAS_ACCENT_WASH);
+                       RV_COLOR_ROLE_ACCENT_WASH);
     }
     /* The listener sits at the centre of its pixel, in 1/16 px. An arm ends on
      * the arc at 181/256 of the radius across and up. */
     int cx = centre * 16 + 8, cy = baseline * 16 + 8, arm = RADIUS * 16 * 181 / 256;
-    rv_canvas_arc(c, cx, cy, RADIUS * 16, 1, 0, -1, 0, 1, RV_CANVAS_FILL);
-    rv_canvas_line(c, cx, cy, cx - arm, cy - arm, 1, RV_CANVAS_FILL);
-    rv_canvas_line(c, cx, cy, cx + arm, cy - arm, 1, RV_CANVAS_FILL);
+    rv_canvas_arc(c, cx, cy, RADIUS * 16, 1, 0, -1, 0, 1, RV_COLOR_ROLE_FILL);
+    rv_canvas_line(c, cx, cy, cx - arm, cy - arm, 1, RV_COLOR_ROLE_FILL);
+    rv_canvas_line(c, cx, cy, cx + arm, cy - arm, 1, RV_COLOR_ROLE_FILL);
     int left_w = left_gain >> TAG_SCALE, right_w = right_gain >> TAG_SCALE;
     edge(c, cx, cy, -left_w);
     edge(c, cx, cy, right_w);
     rv_canvas_arc(c, cx, cy, RADIUS * 16, right_w, -256, -left_w, -256, 2,
-                  RV_CANVAS_ACCENT);
-    rv_canvas_rect(c, centre - RADIUS, baseline, 2 * RADIUS + 1, 1, RV_CANVAS_FILL);
+                  RV_COLOR_ROLE_ACCENT_TEXT);
+    rv_canvas_rect(c, centre - RADIUS, baseline, 2 * RADIUS + 1, 1, RV_COLOR_ROLE_FILL);
     tag_on_arm(c, baseline, left_gain, 1, "L");
     tag_on_arm(c, baseline, right_gain, 0, "R");
 }
@@ -116,7 +116,7 @@ static void draw_field(const struct rv_canvas *c, int height)
 {
     const char *title = rv_text(self, RV_TEXT(balance));
     const char *value = balance_label(self, (uint32_t)position());
-    uint8_t state = RV_CELL_EDITING;
+    uint8_t state = RV_CELL_STATE_EDITING;
     rv_canvas_fields(c, height - FIELD_HEIGHT, FIELD_HEIGHT, &title, &value, &state, 1);
 }
 
@@ -133,21 +133,21 @@ static void draw(const struct rv_context *ctx, int width, int height)
 static void set_position(int next)
 {
     if (next != position())
-        rv_setting_set_int(self, KEY_BALANCE, next);
+        rv_setting_int_set(self, KEY_BALANCE, next);
 }
 
 static int input(const struct rv_context *ctx, const struct rv_input *input)
 {
     (void)ctx;
     switch (rv_editor_input(&editor, input)) {
-    case RV_EDITOR_IGNORED:
+    case RV_EDITOR_EVENT_IGNORED:
         return 0;
-    case RV_EDITOR_CONSUMED:
+    case RV_EDITOR_EVENT_CONSUMED:
         return 1;
-    case RV_EDITOR_WHEEL:
+    case RV_EDITOR_EVENT_WHEEL:
         set_position(rv_canvas_step(position(), input->delta, BALANCE_STEPS - 1));
         break;
-    case RV_EDITOR_RESET:
+    case RV_EDITOR_EVENT_RESET:
         set_position(BALANCE_CENTRE);
         break;
     default:
@@ -157,22 +157,20 @@ static int input(const struct rv_context *ctx, const struct rv_input *input)
     return 1;
 }
 
-static void opened(const struct rv_context *ctx)
+static int prepare(const struct rv_context *ctx)
 {
     (void)ctx;
     memset(&editor, 0, sizeof editor);
     editor.depths = DEPTHS;
+    return RV_OK;
 }
 
 static const struct rv_screen screens[] = {
     RV_SCREEN_CANVAS("editor", RV_TEXT(balance), draw, input,
-                     .transition = RV_TRANSITION_FROM_PANE, .opened = opened),
+                     .transition = RV_TRANSITION_FROM_PANE, .prepare = prepare),
 };
 
-static const struct rv_descriptor module = {
-    .size = sizeof module,
-    RV_SCREENS(screens),
-};
+RV_DESCRIPTOR(module, RV_SCREENS(screens));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

@@ -144,7 +144,10 @@ with tempfile.TemporaryDirectory(prefix="fatigue-reduction-tests-") as name:
     work = Path(name)
     sources = (
         [root / "host.c", sdk / "rv_libc.c"]
-        + [dsp / name for name in ("math.c", "limiter.c", "filter.c", "cascade.c", *EFFECT)]
+        + [
+            dsp / name
+            for name in ("math.c", "limiter.c", "filter.c", "cascade.c", *EFFECT)
+        ]
         + [shared / "bank.c"]
         + [root.parent / name for name in ("design.c", "modes.c")]
     )

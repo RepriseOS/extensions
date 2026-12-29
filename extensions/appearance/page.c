@@ -73,7 +73,7 @@ static void push(void *arg)
 
 void page_open(enum look_pane at)
 {
-    rv_timer_cancel(self, &late_timer);
+    rv_timer_stop(self, &late_timer);
     page_for(at, WITH_BAR);
     page_state = PAGE_OPEN;
     settles_in(PAGE_SLIDE_MS);
@@ -91,7 +91,7 @@ static void late_over(void *arg)
 void page_open_late(enum look_pane at)
 {
     page_for(at, WITH_LINE);
-    late_timer = rv_timer_start(self, PAGE_LATE_MS, 0, late_over, NULL);
+    late_timer = rv_timer_start(self, PAGE_LATE_MS, late_over, NULL);
     page_state = late_timer ? PAGE_LATE : PAGE_CLOSED;
 }
 
@@ -106,14 +106,14 @@ static void slid(void *arg)
 void page_ready(void (*then)(void))
 {
     if (page_state == PAGE_LATE) {
-        rv_timer_cancel(self, &late_timer);
+        rv_timer_stop(self, &late_timer);
         page_state = PAGE_CLOSED;
     }
     if (page_state == PAGE_OPEN) {
         int32_t left = (int32_t)(settles_at - rv_clock_us());
         waiter = then;
         if (left > 0 &&
-            (sliding = rv_timer_start(self, (uint32_t)left / 1000 + 1, 0, slid, NULL)))
+            (sliding = rv_timer_start(self, (uint32_t)left / 1000 + 1, slid, NULL)))
             return;
     }
     then();
@@ -126,7 +126,7 @@ int page_is_open(void)
 
 void page_close(void)
 {
-    rv_timer_cancel(self, &late_timer);
+    rv_timer_stop(self, &late_timer);
     if (page_state == PAGE_OPEN)
         rv_ui_close(self, page_screen);
     page_state = PAGE_CLOSED;
@@ -134,6 +134,6 @@ void page_close(void)
 
 void page_unload(void)
 {
-    rv_timer_cancel(self, &sliding);
+    rv_timer_stop(self, &sliding);
     page_close();
 }

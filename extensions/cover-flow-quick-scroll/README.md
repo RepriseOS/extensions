@@ -8,7 +8,7 @@ Scrolls Cover Flow with the speed of your finger.
 
 The letters follow the order of the albums. In Apple's order that is the artist, sorted as on your computer. The Beatles can be under B. Compilations come after the artists, by the name of the album.
 
-With [Library Sorting](../library-sorting/) 0.2.2 or later, Settings > Sorting > Cover Flow sets the order. Name jumps by the letter of the album. Oldest and Newest jump by year. Last Added jumps by the year an album was added.
+With [Library Sorting](../library-sorting/), Settings > Sorting > Cover Flow sets the order. Name jumps by the letter of the album. Oldest and Newest jump by year. Last Added jumps by the year an album was added.
 
 Digits and symbols share one stop, shown as 123. Names in Greek, Cyrillic, Hebrew, Arabic or Thai stop there too. So do albums without a year. Names in Japanese, Chinese or Korean have no letter. Jumps skip them. A very fast turn that starts there moves several albums at once.
 

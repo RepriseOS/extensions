@@ -10,6 +10,7 @@ The screen's update rate and the processor's speed follow what you do.
 - While a cover moves in a menu, the processor keeps at least half its speed.
 - In a game a turn of the wheel does not wake the menus. A key press does.
 - Games keep their speed.
+- An extension's screen with Smooth Motion on moves at up to 60 pictures a second without input.
 
 The extension has no settings. Settings > Extensions turns it off from the next restart.
 

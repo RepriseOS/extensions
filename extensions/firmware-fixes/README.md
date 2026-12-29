@@ -37,24 +37,7 @@ Fixes bugs and slowdowns that Apple's firmware has on its own. Each fix is a fil
 | 24 Hour Clock | With Date & Time > 24 Hour Clock on, the clocks show 24-hour time after a restart. The stock firmware can go back to 12-hour time while the setting still says On. |
 | About pages | In Settings > About, Previous slides back to the page before. The stock slide goes forward for every button. |
 | Docks and cars | A dock or a car can connect right after a computer is unplugged. It gets its answers once the library is loaded. Buttons pressed on a dock before that do nothing. The stock firmware crashes with a dock and stays on OK to Disconnect with a car that uses iAP1. |
-
-RepriseOS releases before API 2.42 run only Long audio, Fast seek and Time in Title. Those releases speed up reflections themselves.
-Time in Title needs API 2.21.
-Frame copy, Cache clean and Bitmap drawing need API 2.43.
-Text pages needs API 2.44.
-About pages needs API 2.45.
-Memory search needs API 2.46.
-Cover drawing, 3D drawing, Now Playing cover, Menu lists, Font search, Filled areas, Opening files, Sorting and Game sounds need API 2.49.
-Scrubbing knob needs API 2.53.
-Cover drawing and 3D drawing do more with API 2.54.
-Opening menus, Menu slides and Cover files need API 2.54.
-Menu rows and Screen updates need API 2.59.
-Menu cover needs API 2.60.
-Cover drawing does more with API 2.63.
-Cover arrival needs API 2.63.
-Cover motion needs API 2.65.
-Docks and cars needs API 2.67.
-24 Hour Clock needs API 2.68.
+| Deleted memos | A deleted recording stays deleted. In the stock firmware a recording of more than a few seconds can come back after the next sync or restart. |
 
 | | |
 |---|---|

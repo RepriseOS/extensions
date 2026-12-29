@@ -23,7 +23,7 @@ void part_return(unsigned module);
 rv_text_id part_failure(void);
 /* Whether a setting asks for a module that did not load. Its pane says why. */
 int parts_missing(void);
-/* Whether `folder` under /Reprise/ has a file: a list of them needs a module then. */
+/* Whether the content folder `folder` has a file: a list of them needs a module then. */
 int folder_has_files(const char *folder);
 /* At load: the modules that have to be there on a hard disk. */
 void parts_load(void);
@@ -32,9 +32,8 @@ void parts_load(void);
 void parts_opened(const struct rv_context *ctx);
 void parts_closed(const struct rv_context *ctx);
 
-/* 0 from the moment a computer asks for the disk. Disk mode begins once every file is
- * closed and holds the UI task until then. A read that ends meanwhile cannot close its
- * file, so none may start. */
+/* 0 from the moment a computer asks for the disk. A read that starts then waits until
+ * disk mode ends, and with it the change behind it. */
 int disk_ours(void);
 
 /* Reads from the disk off the UI task and then calls `then` on it: what follows finds the

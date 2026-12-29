@@ -75,7 +75,7 @@ unsigned choices_accent(const char *id)
 void choices_read(struct choices *out)
 {
     for (unsigned i = 0; i < CHOICES_KEPT; i++)
-        out->values[i] = (uint8_t)rv_setting_get_int(self, choice_keys[i]);
+        out->values[i] = (uint8_t)rv_setting_int_get(self, choice_keys[i]);
     out->font_bytes =
         (uint8_t)rv_setting_read(self, KEY_FONT_FILES, out->font, sizeof out->font);
 }
@@ -114,7 +114,7 @@ static void load(const char *id)
     font_own_load();
     font_folder_restart(); /* a list that is still there marks the font before */
     for (unsigned i = 0; i < CHOICES_KEPT; i++)
-        rv_setting_set_int(self, choice_keys[i], r.values[i]);
+        rv_setting_int_set(self, choice_keys[i], r.values[i]);
     fonts_chosen();
 }
 
@@ -127,10 +127,10 @@ void choices_swap(const char *from, const struct choices *kept, const char *to)
 
 void choices_apply(void)
 {
-    list_rows_set(rv_setting_get_int(self, KEY_SELECTION_BAR));
-    glass_choose(rv_setting_get_int(self, KEY_GLASS));
-    menu_layout_set(rv_setting_get_int(self, KEY_MENU_LAYOUT));
-    menu_covers_set(rv_setting_get_int(self, KEY_MENU_COVERS));
-    flat_cover_set(rv_setting_get_int(self, KEY_NOW_PLAYING_COVER));
-    cover_corners_set(rv_setting_get_int(self, KEY_COVER_CORNERS));
+    list_rows_set(rv_setting_int_get(self, KEY_SELECTION_BAR));
+    glass_choose(rv_setting_int_get(self, KEY_GLASS));
+    menu_layout_set(rv_setting_int_get(self, KEY_MENU_LAYOUT));
+    menu_covers_set(rv_setting_int_get(self, KEY_MENU_COVERS));
+    flat_cover_set(rv_setting_int_get(self, KEY_NOW_PLAYING_COVER));
+    cover_corners_set(rv_setting_int_get(self, KEY_COVER_CORNERS));
 }

@@ -17,7 +17,7 @@ An extension's page shows its version, author, stability, note and description. 
 
 Select **Enabled** to change whether an extension starts at the next boot. Choose **Restart Now** to apply all changes, or **Later** to keep using the current session. Until the iPod restarts, the extension's row shows On after restart or Off after restart. Extensions itself and the libraries have no startup switch.
 
-An extension with a Logging switch shows it beside Enabled. Use the wheel to select a switch. Logging changes immediately.
+An extension with a Logging switch shows it beside Enabled. An extension with a Smooth Motion switch shows it above them. Smooth Motion makes the extension's animations smoother and uses more battery while its screen is open. It needs Firmware Fixes. Use the wheel to select a switch. Logging and Smooth Motion change immediately.
 
 Files RepriseOS refused at boot are listed under Other by file name:
 
@@ -28,7 +28,7 @@ Files RepriseOS refused at boot are listed under Other by file name:
 | Unreadable | damaged, or a manifest RepriseOS refuses |
 | Duplicate | an earlier file has the same id |
 
-Settings > About shows the number of installed extensions on its second page, under Contacts. It is the number under Extensions in Settings. It includes libraries and files RepriseOS refused at boot. It needs RVX API 2.45.
+Settings > About shows the number of installed extensions on its second page, under Contacts. It is the number under Extensions in Settings. It includes libraries and files RepriseOS refused at boot.
 
 Usage shows the iPod's memory as library and system, playback cache, core, extensions and free, on the About screen's capacity bar.
 

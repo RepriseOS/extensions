@@ -21,10 +21,7 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_WORD(RV_SITE_MediaPlayer_PostVolumeExposureLimitEvent_word, 0xe12fff1e),
 };
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_HOOKS(hooks),
-};
+RV_DESCRIPTOR(extension, RV_HOOKS(hooks));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

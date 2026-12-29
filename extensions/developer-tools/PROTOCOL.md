@@ -1,6 +1,6 @@
 # USB Debug protocol
 
-Vendor control requests to the device (IN bmRequestType 0xC0, OUT 0x40), all little-endian. Other requests go to Apple's handlers. While Debugging is off in Settings > Developer > USB Debug, every request goes to Apple's handlers. Invalid arguments stall, as does an IN request with wLength above 4096. Apple sends no zero-length packet, so a reply shorter than wLength may end with 4 bytes of padding to avoid ending on a packet boundary.
+Vendor control requests to the device (IN bmRequestType 0xC0, OUT 0x40), all little-endian. Requests below 0xD0 or above the last one in the table go to Apple's handlers. Unknown ones between them stall. While Debugging is off in Settings > Developer > USB Debug, every request goes to Apple's handlers. Invalid arguments stall, as does an IN request with wLength above 4096. Apple sends no zero-length packet, so a reply shorter than wLength may end with 4 bytes of padding to avoid ending on a packet boundary.
 
 ## Requests
 
@@ -28,11 +28,9 @@ Vendor control requests to the device (IN bmRequestType 0xC0, OUT 0x40), all lit
 | 0xE3 EVENTS | OUT | ring entries / 0 | at the next UI timer tick, starts the event log; 0 stops and frees it |
 | 0xE4 EVENT_LOG | IN | 0 / 0 | {count, dropped since the last drain}, then count × {µs, kind, argument}: the core's rv_trace_kind events, 0x100 disk controller powered (argument 1) or off (0), 0x101 the audio output queue's underrun count changed (argument the count; one per output buffer filled with silence). The disk and underrun state is polled every 50 ms; a powered controller does not mean a spinning disk |
 | 0xE5 HOLD | OUT | state / 0 | at the next UI timer tick: 1 locked, 2 unlocked, 0 back to the switch. Buttons and the lock icon follow; wheel motion does not read the switch and keeps scrolling |
-| 0xE6 EXTENSION | OUT | 1 on, 0 off / 0 | at the next UI timer tick, asks the core to turn on or off the extension whose id the host wrote into the 32-byte buffer INFO names. RepriseOS turns extensions on and off only at boot and answers RV_UNSUPPORTED (8). Stalls while one is pending |
-| 0xE7 EXTENSION_RESULT | IN | 0 / 0 | {state (0 none, 1 pending, 2 done), rv_result} |
 | 0xE8 DISK_MODE | OUT | 2 once, 1 on, 0 off / 0 | at the next UI timer tick. 1 and 0 set Disk Mode as Settings > Developer > USB Debug does. While on, a connected computer can mount the iPod. 2 lets a computer mount the iPod once and leaves the setting alone. It ends with the eject, or after 30 s without a computer. 1 and 2 offer the disk to a computer that is already connected. 0 during a mount takes effect after the eject. The setting is saved as soon as the iPod has its disk |
 
-INFO: "RVUD", protocol version u16 (2), pad, firmware id, core build, maximum transfer, display pipe base, Apple heap total and free bytes, address of the core's extension list head, u16 offsets of next, owner, file (the extension id), live, peak and failure in a core extension record, the clock rate in Hz, the address of EXTENSION's name buffer, then flags. Bit 0 is set while Developer Tools does not keep the disk on the iPod: Disk Mode is on, a one-time mount is open, a computer has the disk, or another extension holds the disk. Bit 1 is set while a one-time mount is open. Bit 2 is set while a computer has the disk and until the iPod has loaded its library after the eject. Bit 3 is set by versions that report bits 1 and 2.
+INFO: "RVUD", protocol version u16 (2), pad, firmware id, core build, maximum transfer, display pipe base, Apple heap total and free bytes, address of the core's extension list head, u16 offsets of next, owner, file (the extension id), live, peak and failure in a core extension record, the clock rate in Hz, a reserved word, then flags. Bit 0 is set while Developer Tools does not keep the disk on the iPod: Disk Mode is on, a one-time mount is open, a computer has the disk, or another extension holds the disk. Bit 1 is set while a one-time mount is open. Bit 2 is set while a computer has the disk and until the iPod has loaded its library after the eject. Bit 3 is set by versions that report bits 1 and 2.
 
 ## Host sequencing
 
@@ -46,7 +44,7 @@ FAULT enters a panic handler with interrupts off, so a later RESET is never rece
 
 ## Emulator mailbox
 
-The emulator has no USB controller. `make SDK=… MAILBOX=1` builds a variant that also polls a mailbox in its own memory every 100 ms and passes it to the same request handler. Turn on Debugging in Settings > Developer > USB Debug first. The mailbox exists from then until the next restart. The core's `rvx_last_log` then holds the address of the last line logged, which is the mailbox. Check for the tag before writing. After Debugging is turned off again, every request reports status 4.
+The emulator has no USB controller. `make SDK=… MAILBOX=1` builds a variant that also polls a mailbox in its own memory every 100 ms and passes it to the same request handler. Turn on Debugging in Settings > Developer > USB Debug first. The mailbox exists from then until the next restart. Search the iPod's memory for the tag to find the mailbox. Check for the tag before writing. After Debugging is turned off again, every request reports status 4.
 
 | Field | |
 |---|---|

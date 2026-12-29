@@ -12,7 +12,7 @@ enum { LAYOUT_THEME, LAYOUT_SPLIT, LAYOUT_FULL };
 extern const rv_text_id menu_layout_labels[3];
 extern const rv_text_id menu_layout_captions[3];
 /* The caption of the setting while its module did not load, or NULL. */
-const char *menu_layout_trouble(const struct rv_context *ctx, uint32_t value);
+const char *menu_layout_trouble(const struct rv_context *ctx, int32_t value);
 void menu_layout_set(int choice);
 /* 1 while the menus are full width. */
 int menu_layout_full(void);

@@ -1,3 +1,4 @@
+import json
 import os
 import struct
 import subprocess
@@ -33,7 +34,7 @@ class CatalogFormatTests(unittest.TestCase):
         cls.fixtures = {version: cls.build(version) for version in (4, 5)}
 
     @classmethod
-    def build(cls, version, library=False):
+    def build(cls, version, library=False, capabilities=None):
         api = "2.4" if version == 4 else "2.6"
         category = "library" if version == 4 and library else "system"
         document = f'''id = "example"
@@ -54,6 +55,8 @@ api = "{api}"
                 document += "library = true\n"
         elif not library:
             document += '[libraries]\nrequired = ["dsp"]\n'
+        if capabilities:
+            document += f"capabilities = {json.dumps(capabilities)}\n"
         document += '[[module]]\nname = "main"\ntrigger = "always"\n'
         result = subprocess.run(
             [sys.executable, "-c", BUILD_PACKAGE, str(cls.sdks[version])],
@@ -96,6 +99,15 @@ api = "{api}"
                     else "https://example.com/issues",
                 )
                 self.assertEqual(entry["requires"], ["dsp"] if version == 4 else [])
+
+    def test_capabilities_reach_the_release_record(self):
+        for value in (None, ["interface", "raw-sites"]):
+            with self.subTest(capabilities=value):
+                entry = self.snapshot(*self.build(5, capabilities=value))
+                self.assertEqual(entry.get("capabilities"), value)
+                listing, record = catalog.catalog_v2.split(entry, {})
+                self.assertEqual(record.get("capabilities"), value)
+                self.assertNotIn("capabilities", listing)
 
     def test_api1_uses_original_required_library_format(self):
         sdk = Path(os.environ.get("SDK_API1", catalog.ROOT / ".sdk-api1/rvx-sdk"))

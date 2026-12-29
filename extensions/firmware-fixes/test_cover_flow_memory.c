@@ -8,6 +8,7 @@
 #include "../shared/cover_flow_memory.c"
 
 enum { MENU, FLOW, BACKSIDE, CANVAS, BYTES = 100 };
+
 static const struct {
     uint8_t kind;
     uint32_t id;
@@ -44,16 +45,20 @@ void(rv_free)(rv_extension_handle extension, void *freed)
 }
 
 struct rv_timer *(rv_timer_start)(rv_extension_handle extension, uint32_t ms,
-                                  int repeat, void (*callback)(void *arg), void *arg)
+                                  void (*callback)(void *arg), void *arg)
 {
-    assert(!extension && ms == LEFT_MS && !repeat && !arg && !fire);
+    assert(!extension && ms == LEFT_MS && !arg && !fire);
     fire = callback;
     return (struct rv_timer *)&fire;
 }
 
-void(rv_timer_stop)(rv_extension_handle extension, struct rv_timer *stopped)
+void(rv_timer_stop)(rv_extension_handle extension, struct rv_timer **stopped)
 {
-    assert(!extension && stopped == (struct rv_timer *)&fire && fire);
+    assert(!extension);
+    if (!*stopped)
+        return;
+    assert(*stopped == (struct rv_timer *)&fire && fire);
+    *stopped = NULL;
     fire = NULL;
 }
 

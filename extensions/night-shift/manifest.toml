@@ -1,20 +1,19 @@
 id = "night-shift"
 name = "Night Shift"
 description = "Warm the display manually or follow sunset and sunrise in the iPod's time zone."
-version = "0.2.2"
+version = "0.3.0"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.12"
+api = "3.0"
 stability = "beta"
 category = "display"
-
-[libraries]
-optional = ["reprise"]
+capabilities = ["background"]
 
 [[module]]
 name = "main"
 trigger = "always"
+events = ["minute"]
 
 [[asset]]
 name = "settings-night-shift"

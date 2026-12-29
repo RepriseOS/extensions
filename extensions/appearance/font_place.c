@@ -38,5 +38,5 @@ int font_folder_open(const char *name, uint32_t length, struct rv_file **file)
     memcpy(path, FONT_FOLDER "/", sizeof FONT_FOLDER);
     memcpy(path + sizeof FONT_FOLDER, name, length);
     path[sizeof FONT_FOLDER + length] = 0;
-    return rv_content_open(self, path, file) == RV_OK;
+    return rv_file_open(self, path, RV_FILE_READ, file) == RV_OK;
 }

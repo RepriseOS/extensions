@@ -19,8 +19,11 @@ with tempfile.TemporaryDirectory(prefix="song-covers-tests-") as name:
     api = re.sub(r"uint32_t ([abcdef])([,)])", r"uintptr_t \1\2", api)
     (work / "rv_api.h").write_text(api)
     # The contracts bring the model, whose method table has 32-bit pointers.
-    model = "void rv_model_item(void *model, int32_t row, struct MediaItem *item);"
-    (work / "rv_media.h").write_text(model + "\n")
+    (work / "rv_media.h").write_text(
+        "static inline struct MediaItem *rv_media_item(struct rv_media_item *item)\n"
+        "{ return (struct MediaItem *)item; }\n"
+        "void rv_media_model_item(void *, int32_t, struct rv_media_item *);\n"
+    )
     (work / "service.h").write_text((root.parent / "service.h").read_text())
     source = (root.parent / "main.c").read_text()
     pointers = "selection|controller|provider|list|data|metadata|out|a|b|c|d"

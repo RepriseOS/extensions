@@ -15,20 +15,20 @@
 
 rv_extension_handle self;
 
-/* The item File Info shows when another extension opened it, held until the
- * screen closes. */
-static uint32_t opened[MediaItem_bytes / 4];
-static int holding;
+/* The item of the newest screen another extension opened, NULL without one. */
+static struct MediaItem *held;
 
 /* The menu's item, or the one the service opened. */
 static const void *item_of(const struct rv_context *ctx)
 {
-    return ctx->arg ? ctx->arg : ctx->item;
+    return ctx->arg         ? ctx->arg
+           : ctx->selection ? (const void *)ctx->selection->item
+                            : NULL;
 }
 
 static int has_item(const struct rv_context *ctx)
 {
-    return ctx->item != NULL;
+    return item_of(ctx) != NULL;
 }
 
 static uint32_t count(const struct rv_context *ctx)
@@ -48,36 +48,40 @@ static uint32_t first(const struct rv_context *ctx)
     return 0;
 }
 
-static void release(void)
+static void release(struct MediaItem *item)
 {
-    if (holding)
-        MediaItem_Destroy((struct MediaItem *)opened);
-    holding = 0;
+    if (!item)
+        return;
+    if (item == held)
+        held = NULL;
+    MediaItem_Destroy(item);
+    rv_free(self, item);
 }
 
-static void closed(const struct rv_context *ctx)
+static void released(const struct rv_context *ctx)
 {
-    (void)ctx;
     info_release();
-    release();
+    release(ctx->arg);
 }
 
-/* closed is not called when the extension unloads under the screen. */
+/* released is not called when the extension unloads under the screen. */
 static void unload(void)
 {
     info_release();
-    release();
+    release(held);
 }
 
 static int open(void *record)
 {
-    release();
-    info_release();
-    MediaItem_InitFromRecord((struct MediaItem *)opened, record, 0);
-    holding = 1;
-    int status = rv_ui_push(self, "info", opened);
-    if (status != RV_OK)
-        release();
+    struct MediaItem *item = rv_alloc(self, MediaItem_bytes);
+    if (!item)
+        return RV_NO_MEMORY;
+    MediaItem_InitFromRecord(item, record, 0);
+    int status = rv_ui_push(self, "info", item);
+    if (status == RV_OK)
+        held = item;
+    else
+        release(item);
     return status;
 }
 
@@ -86,7 +90,7 @@ static const struct file_info_service service = {open};
 static const struct rv_screen screens[] = {
     RV_SCREEN_DYNAMIC_LIST("info", RV_TEXT(file_info), count, row,
                            .layout = RV_LAYOUT_FULL, .dynamic.detail = RV_DETAIL_BELOW,
-                           .dynamic.initial = first, .closed = closed),
+                           .dynamic.initial = first, .released = released),
 };
 
 /* Every context menu that hands over an item. */
@@ -103,13 +107,8 @@ static const struct rv_menu_entry entries[] = {
                    .available = has_item),
 };
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_SCREENS(screens),
-    RV_ENTRIES(entries),
-    .unload = unload,
-    .service = &service,
-};
+RV_DESCRIPTOR(extension, RV_SCREENS(screens), RV_ENTRIES(entries), .unload = unload,
+              .service = &service);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

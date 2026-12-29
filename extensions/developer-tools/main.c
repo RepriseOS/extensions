@@ -13,13 +13,13 @@ static void apply(uint32_t module, uint16_t switch_key, int booting)
 {
     const struct tool_service *tool = rv_module_service(self, module);
     if (!tool) {
-        if (!rv_setting_get_int(self, switch_key))
+        if (!rv_setting_int_get(self, switch_key))
             return;
         if (rv_module_load(self, module) != RV_OK) {
-            rv_log("developer-tools: a tool did not load");
+            rv_log_error(self, "a tool did not load");
             /* A switch the user just turned on goes back to off. */
             if (!booting)
-                rv_setting_set_int(self, switch_key, 0);
+                rv_setting_int_set(self, switch_key, 0);
             return;
         }
         tool = rv_module_service(self, module);
@@ -44,12 +44,13 @@ static const struct rv_setting settings[] = {
     RV_SETTING_BOOL(KEY_OVERLAY, RV_TEXT(show_overlay), 0),
     RV_SETTING_BOOL(KEY_PERFORMANCE, RV_TEXT(performance), 1),
     RV_SETTING_BOOL(KEY_MEMORY, RV_TEXT(memory), 1),
+    RV_SETTING_LOGGING(0),
 };
 
 static const char *debugging_caption(const struct rv_context *ctx)
 {
     (void)ctx;
-    return rv_text(self, rv_setting_get_int(self, KEY_DEBUGGING)
+    return rv_text(self, rv_setting_int_get(self, KEY_DEBUGGING)
                              ? RV_TEXT(caption, answers_debug_requests)
                              : RV_TEXT(caption, ignores_debug_requests));
 }
@@ -57,7 +58,7 @@ static const char *debugging_caption(const struct rv_context *ctx)
 static const char *disk_mode_caption(const struct rv_context *ctx)
 {
     (void)ctx;
-    return rv_text(self, rv_setting_get_int(self, KEY_DISK_MODE)
+    return rv_text(self, rv_setting_int_get(self, KEY_DISK_MODE)
                              ? RV_TEXT(caption, enters_disk_mode_on_usb)
                              : RV_TEXT(caption, never_enters_disk_mode));
 }
@@ -65,9 +66,9 @@ static const char *disk_mode_caption(const struct rv_context *ctx)
 static const char *usb_caption(const struct rv_context *ctx)
 {
     (void)ctx;
-    if (!rv_setting_get_int(self, KEY_DEBUGGING))
-        return rv_text(self, RV_TEXT_STOCK(off));
-    return rv_text(self, rv_setting_get_int(self, KEY_DISK_MODE)
+    if (!rv_setting_int_get(self, KEY_DEBUGGING))
+        return rv_text(self, RV_TEXT_CORE(off));
+    return rv_text(self, rv_setting_int_get(self, KEY_DISK_MODE)
                              ? RV_TEXT(caption, debugging_with_disk_mode)
                              : RV_TEXT(caption, debugging_without_disk_mode));
 }
@@ -117,7 +118,7 @@ static const struct rv_pane usb_panes[] = {
 static int usb_row_available(const struct rv_context *ctx, uint32_t row)
 {
     (void)ctx;
-    return row != ROW_DISK_MODE || rv_setting_get_int(self, KEY_DEBUGGING);
+    return row != ROW_DISK_MODE || rv_setting_int_get(self, KEY_DEBUGGING);
 }
 
 static const struct rv_screen screens[] = {
@@ -134,13 +135,8 @@ static const struct rv_menu_entry entries[] = {
                                   .bitmap = RV_BITMAP("settings-developer"))),
 };
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_SETTINGS(settings),
-    RV_SCREENS(screens),
-    RV_ENTRIES(entries),
-    .setting_changed = setting_changed,
-};
+RV_DESCRIPTOR(extension, RV_SETTINGS(settings), RV_SCREENS(screens), RV_ENTRIES(entries),
+              .setting_changed = setting_changed);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

@@ -79,8 +79,9 @@ static void import_file(void)
             store(KEY_ORDER, RV_SETTING_TYPE_BLOB, listed, sizeof listed);
     }
     store_int(KEY_FORMAT, RV_SETTING_TYPE_INT, config.format - 1);
-    /* Asks the store to save the marker and the imported settings first. */
-    rv_setting_flush();
+    /* The marker and the imported settings are on disk before the files go. */
+    if (rv_setting_flush(self) == RV_DISK_ERROR)
+        return;
     /* The /Reprise file wins over the old path's, which goes with it. */
     for (unsigned i = 0; imported && i < 2; i++) {
         osos_path_init(&path, config_paths[i]);
@@ -89,8 +90,7 @@ static void import_file(void)
 }
 
 static const struct import_service import_table = {import_file};
-static const struct rv_descriptor import_module = {.size = sizeof import_module,
-                                                   .service = &import_table};
+RV_DESCRIPTOR(import_module, .service = &import_table);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

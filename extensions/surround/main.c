@@ -28,13 +28,13 @@ static const struct rv_setting settings[] = {
 static void publish(void)
 {
     struct surround_set set = {
-        .on = (uint8_t)rv_setting_get_int(self, KEY_ON),
-        .delay_ms = (uint8_t)delay_ms(rv_setting_get_int(self, KEY_DELAY)),
-        .emphasis = (uint8_t)rv_setting_get_int(self, KEY_EMPHASIS),
-        .side_only = (uint8_t)rv_setting_get_int(self, KEY_SIDE_ONLY),
-        .mix = (uint8_t)mix_percent(rv_setting_get_int(self, KEY_MIX)),
-        .low_hz = (uint16_t)low_hz(rv_setting_get_int(self, KEY_LOW)),
-        .high_hz = (uint16_t)high_hz(rv_setting_get_int(self, KEY_HIGH)),
+        .on = (uint8_t)rv_setting_int_get(self, KEY_ON),
+        .delay_ms = (uint8_t)delay_ms(rv_setting_int_get(self, KEY_DELAY)),
+        .emphasis = (uint8_t)rv_setting_int_get(self, KEY_EMPHASIS),
+        .side_only = (uint8_t)rv_setting_int_get(self, KEY_SIDE_ONLY),
+        .mix = (uint8_t)mix_percent(rv_setting_int_get(self, KEY_MIX)),
+        .low_hz = (uint16_t)low_hz(rv_setting_int_get(self, KEY_LOW)),
+        .high_hz = (uint16_t)high_hz(rv_setting_int_get(self, KEY_HIGH)),
     };
     surround_publish(&set);
 }
@@ -71,13 +71,8 @@ static const struct rv_menu_entry entries[] = {
                   .host_after = "sound-check"),
 };
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_HOOKS(hooks),
-    RV_SETTINGS(settings),
-    .setting_changed = setting_changed,
-    RV_ENTRIES(entries),
-};
+RV_DESCRIPTOR(extension, RV_HOOKS(hooks), RV_SETTINGS(settings),
+              .setting_changed = setting_changed, RV_ENTRIES(entries));
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

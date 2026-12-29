@@ -160,7 +160,7 @@ static void build_later(void *arg)
         return;
     void *model = UI_GetSelectionModel();
     if (model && !SelectionModel_GlyphsReady(model)) {
-        build_armed = rv_timer_start(self, 250, 0, build_later, (void *)1) != NULL;
+        build_armed = rv_timer_start(self, 250, build_later, (void *)1) != NULL;
         return;
     }
     build_runtime_glyphs();
@@ -329,7 +329,7 @@ static void setting_changed(uint16_t key)
         bind_rows();
         /* At boot the extension loads inside Apple's preferences load, before
          * the string service and the views exist: the event loop restores. */
-        rv_timer_start(self, 1, 0, restore_later, NULL);
+        rv_timer_start(self, 1, restore_later, NULL);
         return;
     }
     restore();
@@ -360,13 +360,8 @@ static const char *chosen_script(void)
 
 static const struct languages_service languages_service = {chosen_script};
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_HOOKS(hooks),
-    .unload = unload,
-    .setting_changed = setting_changed,
-    .service = &languages_service,
-};
+RV_DESCRIPTOR(extension, RV_HOOKS(hooks), .unload = unload,
+              .setting_changed = setting_changed, .service = &languages_service);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

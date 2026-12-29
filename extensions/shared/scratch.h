@@ -20,7 +20,7 @@ struct scratch {
 
 static void scratch_drop(struct scratch *s)
 {
-    rv_timer_cancel(self, &s->timer);
+    rv_timer_stop(self, &s->timer);
     if (s->block)
         rv_free(self, s->block);
     s->block = NULL;
@@ -38,7 +38,7 @@ static void scratch_idle(void *arg)
     }
     s->used = 0;
     /* Without a timer the block stays until a draw starts one. */
-    s->timer = rv_timer_start(self, IDLE_MS, 0, scratch_idle, s);
+    s->timer = rv_timer_start(self, IDLE_MS, scratch_idle, s);
 }
 
 /* The block, of `bytes` in every call; NULL without memory. */

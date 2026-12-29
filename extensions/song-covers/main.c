@@ -202,16 +202,17 @@ static uint32_t genius_count(void)
 }
 
 /* A song of the list on screen. The caller destroys the item. */
-static int get_song(uint32_t selection, uint32_t song, struct MediaItem *item)
+static int get_song(uint32_t selection, uint32_t song, struct rv_media_item *out)
 {
+    struct MediaItem *item = rv_media_item(out);
     if (guest) {
         MediaItem_InitFromRecord(item, NULL, 0);
-        guest->song(song, item);
+        guest->song(song, out);
         return MediaItem_IsValid(item);
     }
     void *model = LibraryModelRef_Get((uint8_t *)selection + MediaListSelection_model);
     if (category_of(selection) != MediaListCategory_Genius && model) {
-        rv_model_item(model, (int32_t)song, item);
+        rv_media_model_item(model, (int32_t)song, out);
     } else {
         MediaItem_InitFromRecord(item, NULL, 0);
         if (category_of(selection) == MediaListCategory_Genius && song < genius_count())
@@ -270,9 +271,9 @@ static void start_covers(uint32_t selection)
  * moves other songs into the rows. */
 static void check_song(uint32_t selection, uint32_t song)
 {
-    uint32_t storage[MediaItem_bytes / 4];
-    struct MediaItem *item = (struct MediaItem *)storage;
-    uint64_t dbid = get_song(selection, song, item) ? MediaItem_GetDbid(item) : 0;
+    struct rv_media_item storage;
+    struct MediaItem *item = rv_media_item(&storage);
+    uint64_t dbid = get_song(selection, song, &storage) ? MediaItem_GetDbid(item) : 0;
     MediaItem_Destroy(item);
     if (!dbid)
         return;
@@ -482,9 +483,10 @@ static uint32_t song_cover(uint32_t provider, uint32_t song, const void *next)
     uintptr_t selection = (uintptr_t)MediaListSelection_GetInstance();
     if (!guest && !lists_songs(category_of(selection)))
         return rv_hook_next(next, provider, song, 0, 0, 0, 0);
-    uint32_t storage[MediaItem_bytes / 4], cover = 0;
-    struct MediaItem *item = (struct MediaItem *)storage;
-    if (get_song(selection, song, item) && MediaItem_HasArtwork(item))
+    struct rv_media_item storage;
+    struct MediaItem *item = rv_media_item(&storage);
+    uint32_t cover = 0;
+    if (get_song(selection, song, &storage) && MediaItem_HasArtwork(item))
         cover = MediaItem_GetArtworkId(item);
     MediaItem_Destroy(item);
     return cover;
@@ -513,12 +515,7 @@ static const struct rv_hook hooks[] = {
 
 static const struct song_covers_service service = {.show = show_guest};
 
-static const struct rv_descriptor extension = {
-    .size = sizeof extension,
-    RV_HOOKS(hooks),
-    .unload = unload,
-    .service = &service,
-};
+RV_DESCRIPTOR(extension, RV_HOOKS(hooks), .unload = unload, .service = &service);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

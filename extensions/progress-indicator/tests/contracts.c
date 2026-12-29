@@ -57,11 +57,6 @@ struct MediaItem *MediaItem_InitFromRecord(struct MediaItem *i, void *record,
     return i;
 }
 
-void MediaItem_Destroy(struct MediaItem *i)
-{
-    (void)i;
-}
-
 int MediaItem_IsValid(struct MediaItem *i)
 {
     (void)i;

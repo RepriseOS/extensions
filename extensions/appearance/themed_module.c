@@ -29,42 +29,44 @@ static rv_color argb(const uint8_t *color)
     return OPAQUE | (uint32_t)color[0] << 16 | (uint32_t)color[1] << 8 | color[2];
 }
 
-/* The canvas roles handed to the core. */
+/* The canvas roles main hands to the core. */
 static rv_color canvas_roles[RV_COLOR_ROLE_COUNT];
 
 static void apply_roles(void)
 {
     uint8_t bar[3][4];
     if (!style_not_stock()) {
-        rv_ui_set_colors(self, NULL);
+        main_module->pages_colors(NULL);
         return;
     }
-    canvas_roles[RV_COLOR_BACKGROUND] = argb(style_color(RVT_ROLE_BACKGROUND));
-    canvas_roles[RV_COLOR_TEXT] = argb(style_color(RVT_ROLE_TEXT));
-    canvas_roles[RV_COLOR_HIGHLIGHT] = argb(style_color(RVT_ROLE_SELECTION));
-    canvas_roles[RV_COLOR_HIGHLIGHT_TEXT] = argb(style_color(RVT_ROLE_ON_ACCENT));
-    canvas_roles[RV_COLOR_DIM] = argb(style_color(RVT_ROLE_DIM));
-    canvas_roles[RV_COLOR_PARAGRAPH] = argb(style_color(RVT_ROLE_PARAGRAPH));
-    canvas_roles[RV_COLOR_ACCENT_TEXT] = argb(style_color(RVT_ROLE_ACCENT_TEXT));
-    canvas_roles[RV_COLOR_FILL] = argb(style_color(RVT_ROLE_FILL));
-    canvas_roles[RV_COLOR_SEPARATOR] = argb(style_color(RVT_ROLE_SEPARATOR));
-    canvas_roles[RV_COLOR_ACCENT_WASH] = argb(style_color(RVT_ROLE_ACCENT_WASH));
+    canvas_roles[RV_COLOR_ROLE_BACKGROUND] = argb(style_color(RVT_ROLE_BACKGROUND));
+    canvas_roles[RV_COLOR_ROLE_TEXT] = argb(style_color(RVT_ROLE_TEXT));
+    canvas_roles[RV_COLOR_ROLE_HIGHLIGHT] = argb(style_color(RVT_ROLE_SELECTION));
+    canvas_roles[RV_COLOR_ROLE_HIGHLIGHT_TEXT] = argb(style_color(RVT_ROLE_ON_ACCENT));
+    canvas_roles[RV_COLOR_ROLE_DIM] = argb(style_color(RVT_ROLE_DIM));
+    canvas_roles[RV_COLOR_ROLE_PARAGRAPH] = argb(style_color(RVT_ROLE_PARAGRAPH));
+    canvas_roles[RV_COLOR_ROLE_ACCENT_TEXT] = argb(style_color(RVT_ROLE_ACCENT_TEXT));
+    canvas_roles[RV_COLOR_ROLE_FILL] = argb(style_color(RVT_ROLE_FILL));
+    canvas_roles[RV_COLOR_ROLE_SEPARATOR] = argb(style_color(RVT_ROLE_SEPARATOR));
+    canvas_roles[RV_COLOR_ROLE_ACCENT_WASH] = argb(style_color(RVT_ROLE_ACCENT_WASH));
     /* The bar the lists get: the look's stops, or the stock ones when the
      * stock bar stays. The RAM renderer draws no bottom line. */
     if (style_selection_bar(bar)) {
-        canvas_roles[RV_COLOR_SELECTION_TOP_LINE] = argb(bar[2]);
-        canvas_roles[RV_COLOR_SELECTION_START] = argb(bar[0]);
-        canvas_roles[RV_COLOR_SELECTION_END] =
-            canvas_roles[RV_COLOR_SELECTION_BOTTOM_LINE] = argb(bar[1]);
+        canvas_roles[RV_COLOR_ROLE_SELECTION_TOP_LINE] = argb(bar[2]);
+        canvas_roles[RV_COLOR_ROLE_SELECTION_START] = argb(bar[0]);
+        canvas_roles[RV_COLOR_ROLE_SELECTION_END] =
+            canvas_roles[RV_COLOR_ROLE_SELECTION_BOTTOM_LINE] = argb(bar[1]);
     } else {
-        canvas_roles[RV_COLOR_SELECTION_TOP_LINE] = OPAQUE | SelectionBarColor_TopLine;
-        canvas_roles[RV_COLOR_SELECTION_START] =
+        canvas_roles[RV_COLOR_ROLE_SELECTION_TOP_LINE] =
+            OPAQUE | SelectionBarColor_TopLine;
+        canvas_roles[RV_COLOR_ROLE_SELECTION_START] =
             OPAQUE | SelectionBarColor_GradientStart;
-        canvas_roles[RV_COLOR_SELECTION_END] = OPAQUE | SelectionBarColor_GradientEnd;
-        canvas_roles[RV_COLOR_SELECTION_BOTTOM_LINE] =
+        canvas_roles[RV_COLOR_ROLE_SELECTION_END] =
+            OPAQUE | SelectionBarColor_GradientEnd;
+        canvas_roles[RV_COLOR_ROLE_SELECTION_BOTTOM_LINE] =
             OPAQUE | SelectionBarColor_BottomLine;
     }
-    rv_ui_set_colors(self, canvas_roles);
+    main_module->pages_colors(canvas_roles);
 }
 
 /* Binding again after an accent change makes the core decode the pictures on
@@ -88,7 +90,7 @@ static void restore(void)
     assets_drop();
     render_bind(0);
     selection_bar_restore();
-    rv_ui_set_colors(self, NULL);
+    main_module->pages_colors(NULL);
 }
 
 static void volume_changed(void)
@@ -131,7 +133,7 @@ static const struct themed_service service = {
     .theme_font = theme_font_place,
 };
 
-static const struct rv_descriptor module = {.size = sizeof module, .service = &service};
+RV_DESCRIPTOR(module, .service = &service);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
