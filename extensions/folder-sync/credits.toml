@@ -1,7 +1,7 @@
 [package]
 copyright = ["RepriseOS contributors"]
 contributors = ["lgreitis (Maintainer)", "paviro (Maintainer)"]
-notice = "Reading the encoder padding of MP3 and AAC files is based on RenewOS by Gabe Chantayan (github.com/gabrielchantayan/RenewOS, payload/rvx/shared_gapless.h at 7612d69). Signing the iTunesDB is based on libgpod by Christophe Fergeau (github.com/fadingred/libgpod, src/itdb_hash58.c at d9cfac8), which is based on code by wtbw."
+notice = "Reading the encoder padding of MP3 and AAC files is based on RenewOS by Gabe Chantayan (github.com/gabrielchantayan/RenewOS, payload/rvx/shared_gapless.h at 7612d69)."
 
 [[part]]
 name = "TJpgDec R0.03"
@@ -17,3 +17,11 @@ by = "aurelian-th"
 source = "github.com/aurelian-th/ipod-things, source/firmware/extensions/foldersync at d6ef4e4"
 used_for = "the folder import, the tag readers, the iTunesDB writer and the file system bridge"
 license = "GPL-3.0-only"
+
+[[part]]
+name = "libgpod"
+by = "Christophe Fergeau, based on code by wtbw"
+source = "github.com/fadingred/libgpod, src/itdb_hash58.c at d9cfac8"
+used_for = "signing the iTunesDB"
+license = "BSD-3-Clause"
+license_file = "assets/LICENSE.libgpod"
