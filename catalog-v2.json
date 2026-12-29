@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "revision": 28,
-  "generated_at": "2026-12-29T08:18:40+00:00",
+  "revision": 29,
+  "generated_at": "2026-12-29T08:19:13+00:00",
   "extensions": [
     {
       "id": "album-artists",
@@ -9198,6 +9198,62 @@
       ],
       "releases": [
         {
+          "version": "0.2.3",
+          "api": "2.12",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.70",
+            "manifest_version": 5,
+            "optional": [
+              "reprise"
+            ],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 5784
+              }
+            ],
+            "imports": {
+              "b3f4a34d": [
+                "0ddaee5f"
+              ],
+              "dd5e607e": [
+                "11a89d4c",
+                "16855ba6",
+                "17ea7559",
+                "19eade07",
+                "38658267",
+                "5d110650",
+                "c4a58768",
+                "c7748e4b"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/playback-queue/859d3123267f6f5c49f30412bd2d37d2acc8b8385357a89e65e3a0ae69e10c8b/playback-queue.rvx",
+            "sha256": "859d3123267f6f5c49f30412bd2d37d2acc8b8385357a89e65e3a0ae69e10c8b",
+            "size": 23384
+          },
+          "release": {
+            "tag": "playback-queue/v0.2.3",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/playback-queue%2Fv0.2.3",
+            "commit": "89cc1928c4e02efc614f782ae7ecb00b0493ffc6",
+            "published_at": "2026-12-29T08:18:30Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "media",
+          "prerelease": true,
+          "changelog": "",
+          "channel": "beta",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
+        {
           "version": "0.2.0",
           "api": "2.12",
           "firmware_id": "660eb6ff",
@@ -9538,13 +9594,13 @@
     {
       "id": "scripts",
       "name": "Scripts",
-      "description": "Shows Hebrew in menus, song lists, Cover Flow, Now Playing and File Info.",
+      "description": "Shows Hebrew and emoji in menus, song lists, Cover Flow, Now Playing and File Info.",
       "author": "RepriseOS contributors",
       "repository": "https://github.com/RepriseOS/extensions",
       "repo": "RepriseOS/repriseos-extensions",
       "source_path": "extensions/scripts",
       "tag_prefix": "scripts/v",
-      "details": "Shows Hebrew in Apple's menus, song lists, Cover Flow, Now Playing and File Info. Mixed Hebrew and Latin text reads in the right order. With Languages installed, Settings > Language offers Hebrew.",
+      "details": "Shows Hebrew and emoji in Apple's menus, song lists, Cover Flow, Now Playing and File Info. Choose 3D, 2D, Monochrome or Off in Settings > Emoji. When Appearance is enabled, Emoji moves into its menu. Mixed Hebrew and Latin text reads in the right order. With Languages installed, Settings > Language offers Hebrew.",
       "icon": {
         "url": "assets/scripts/67dc35603c66ef574966ef10947aa238a6821cabbd795f28aea8505f1be00d1b/settings-scripts.png",
         "sha256": "67dc35603c66ef574966ef10947aa238a6821cabbd795f28aea8505f1be00d1b",
@@ -9554,6 +9610,72 @@
       },
       "screenshots": [],
       "releases": [
+        {
+          "version": "0.2.11",
+          "api": "2.26",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.70",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 12340
+              },
+              {
+                "name": "bidi",
+                "preload": "optional",
+                "image_bytes": 19828
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "0032da13",
+                "00c610bf",
+                "060ef388",
+                "11a89d4c",
+                "19eade07",
+                "3a61cfc7",
+                "426a7783",
+                "5ebc3f97",
+                "72a4e2ab",
+                "a932662d",
+                "be53b797",
+                "c4a58768",
+                "c57b468e",
+                "c7748e4b",
+                "ccc5cc46",
+                "d860cb91",
+                "e98e2626",
+                "f6572723"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/scripts/bd272b9a2eb8d8701e85651ef1e0262c9bbb24080909ae06e0e789cdd8af28b2/scripts.rvx",
+            "sha256": "bd272b9a2eb8d8701e85651ef1e0262c9bbb24080909ae06e0e789cdd8af28b2",
+            "size": 9482420
+          },
+          "release": {
+            "tag": "scripts/v0.2.11",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/scripts%2Fv0.2.11",
+            "commit": "89cc1928c4e02efc614f782ae7ecb00b0493ffc6",
+            "published_at": "2026-12-29T08:18:36Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "system",
+          "prerelease": true,
+          "changelog": "",
+          "channel": "beta",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
         {
           "version": "0.1.0",
           "api": "2.21",
