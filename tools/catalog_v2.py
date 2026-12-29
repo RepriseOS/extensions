@@ -13,6 +13,7 @@ RELEASE_FIELDS = (
     "api",
     "firmware_id",
     "requires",
+    "capabilities",
     "rvx",
     "min_repriseos",
     "models",

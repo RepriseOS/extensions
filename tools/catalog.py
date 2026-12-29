@@ -304,7 +304,7 @@ def snapshot(identifier, source, version, read_file, package, release):
         release=release,
         package=asset(identifier + ".rvx", package),
     )
-    for field in ("stability", "note"):
+    for field in ("capabilities", "stability", "note"):
         if field in doc:
             entry[field] = doc[field]
     if "author_handle" in listing:
