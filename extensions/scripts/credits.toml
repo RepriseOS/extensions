@@ -1,6 +1,6 @@
 [package]
 copyright = ["RepriseOS contributors"]
-contributors = ["paviro (Maintainer)", "smspiegel"]
+contributors = ["smspiegel", "paviro (Maintainer)"]
 
 [[part]]
 name = "SheenBidi"

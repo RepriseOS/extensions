@@ -19,6 +19,13 @@ struct mp4_ctx {
     uint32_t media_scale;
     uint32_t media_ms;
     uint64_t ticks;
+    uint64_t media_ticks;
+    uint64_t edit_start; /* Media time of the only edit, in ticks */
+    int edits;
+    uint32_t aac_rate; /* Rate of the AAC core, half the output rate for HE-AAC */
+    uint32_t start_padding;
+    uint32_t end_padding;
+    uint64_t samples; /* Between the paddings, 0 without an iTunSMPB tag */
     unsigned bits;
     unsigned channels;
     struct tags *t;
@@ -144,6 +151,76 @@ static void mp4_read_value(struct mp4_ctx *c, long ipos, long iend, int field, e
     }
 }
 
+/* iTunSMPB holds a zero, the start padding, the end padding and the sample count, in hexadecimal. */
+static void mp4_parse_gapless(struct mp4_ctx *c, const uint8_t *text, const uint8_t *end)
+{
+    uint64_t values[4];
+
+    for (int i = 0; i < 4; ++i) {
+        if (!at_parse_hex(&text, end, &values[i])) {
+            return;
+        }
+    }
+    if (!values[0] && values[1] <= UINT16_MAX && values[2] <= UINT16_MAX && values[3] <= UINT32_MAX) {
+        c->start_padding = (uint32_t)values[1];
+        c->end_padding = (uint32_t)values[2];
+        c->samples = values[3];
+    }
+}
+
+/* A comment with its own name. The start of its text is enough. */
+static void mp4_parse_comment(struct mp4_ctx *c, long pos, long end)
+{
+    static const char gapless[] = "iTunSMPB";
+    int field = -1, named = 0;
+
+    for (int i = 0; i < 8 && end - pos >= 8; ++i) {
+        uint8_t type[4], buf[8 + 64];
+        uint64_t next, header;
+        long body, n;
+
+        if (!mp4_read_hdr(c->fd, pos, end, &next, &header, type)) {
+            return;
+        }
+
+        body = pos + (long)header;
+        pos = (long)next;
+        n = pos - body;
+        if (n > (long)sizeof(buf)) {
+            n = sizeof(buf);
+        }
+        if (memcmp(type, "name", 4) && (!named || memcmp(type, "data", 4))) {
+            continue;
+        }
+        if (ls_seek(c->fd, body) != body || ls_read(c->fd, buf, n) != n) {
+            return;
+        }
+        if (!named) {
+            if (n < 4) {
+                return;
+            }
+            if (n != 4 + (long)sizeof(gapless) - 1 || memcmp(buf + 4, gapless, sizeof(gapless) - 1)) {
+                field = gain_index(buf + 4, (int)n - 4);
+                if (field < 0) {
+                    return;
+                }
+            }
+            named = 1;
+            continue;
+        }
+
+        if (n < 8) {
+            return;
+        }
+        if (field >= 0) {
+            at_set_utf8(c->t, field, buf + 8, (uint32_t)n - 8);
+        } else if (!c->samples) {
+            mp4_parse_gapless(c, buf + 8, buf + n);
+        }
+        return;
+    }
+}
+
 static void mp4_parse_ilst(struct mp4_ctx *c, long pos, long end)
 {
     int guard = 0;
@@ -191,6 +268,9 @@ static void mp4_parse_ilst(struct mp4_ctx *c, long pos, long end)
         } else if (!memcmp(fcc, "covr", 4)) {
             kind = MP4_COVER;
         } else {
+            if (!memcmp(fcc, "----", 4)) {
+                mp4_parse_comment(c, ipos, iend);
+            }
             continue;
         }
 
@@ -287,6 +367,9 @@ static void mp4_aac_config(struct mp4_ctx *c, const uint8_t *p, unsigned n)
     channels = (p[1] >> 3) & 15;
     if (!c->sr && index < sizeof(rates) / sizeof(*rates)) {
         c->sr = rates[index];
+    }
+    if (index < sizeof(rates) / sizeof(*rates)) {
+        c->aac_rate = rates[index];
     }
     if (index != 15 && channels) {
         c->channels = channels;
@@ -423,6 +506,23 @@ static void mp4_time_table(struct mp4_ctx *c, long pos, long end)
     c->ticks = ticks;
 }
 
+static void mp4_edit_list(struct mp4_ctx *c, long pos, long end)
+{
+    uint8_t b[8 + 20];
+    long n = end - pos < (long)sizeof(b) ? end - pos : (long)sizeof(b);
+    uint32_t count;
+
+    if (n < 8 || ls_seek(c->fd, pos) != pos || ls_read(c->fd, b, n) != n) {
+        return;
+    }
+
+    count = at_be32(b + 4);
+    c->edits = count < 2 ? (int)count : 2;
+    if (count == 1 && n >= (b[0] ? 28 : 20)) {
+        c->edit_start = b[0] ? at_be64(b + 16) : at_be32(b + 12);
+    }
+}
+
 static void mp4_walk(struct mp4_ctx *c, long pos, long end, int depth)
 {
     int guard = 0;
@@ -452,7 +552,8 @@ static void mp4_walk(struct mp4_ctx *c, long pos, long end, int depth)
                 continue;
             }
             c->media_ms = c->media_scale = 0;
-            c->ticks = 0;
+            c->ticks = c->media_ticks = c->edit_start = 0;
+            c->edits = 0;
             mp4_walk(c, p, e, depth + 1);
         } else if ((!memcmp(fcc, "mvhd", 4) || !memcmp(fcc, "mdhd", 4)) && e - p >= 20) {
             uint8_t b[32];
@@ -472,10 +573,13 @@ static void mp4_walk(struct mp4_ctx *c, long pos, long end, int depth)
                 c->ms = mp4_duration(dur, scale);
             } else {
                 c->media_scale = scale;
+                c->media_ticks = dur;
                 c->media_ms = mp4_duration(dur, scale);
             }
         } else if (!memcmp(fcc, "stts", 4) && !c->ms && !c->media_ms) {
             mp4_time_table(c, p, e);
+        } else if (!memcmp(fcc, "elst", 4)) {
+            mp4_edit_list(c, p, e);
         } else if (!memcmp(fcc, "stsd", 4)) {
             mp4_parse_stsd(c, p, e);
         } else if (!memcmp(fcc, "ilst", 4)) {
@@ -488,9 +592,28 @@ static void mp4_walk(struct mp4_ctx *c, long pos, long end, int depth)
                 mp4_walk(c, sub, e, depth + 1);
             }
         } else if (!memcmp(fcc, "moov", 4) || !memcmp(fcc, "mdia", 4) || !memcmp(fcc, "minf", 4) ||
-                   !memcmp(fcc, "stbl", 4) || !memcmp(fcc, "udta", 4)) {
+                   !memcmp(fcc, "stbl", 4) || !memcmp(fcc, "udta", 4) || !memcmp(fcc, "edts", 4)) {
             mp4_walk(c, p, e, depth + 1);
         }
+    }
+}
+
+/* Apple's decoder stops at the sample count, so it must never be too low. */
+static void set_samples(const struct mp4_ctx *c, struct audio_info *ai)
+{
+    uint64_t ticks = c->media_ticks ? c->media_ticks : c->ticks;
+
+    ai->v4_ns = (uint64_t)ai->ms * ai->sr / 1000;
+    ai->ns = ((uint64_t)ai->ms + 1) * ai->sr / 1000;
+
+    /* The padding counts at the rate of the AAC core. Apple's decoder doubles it for HE-AAC. */
+    if (c->samples && !c->is_alac && !c->edits && c->media_scale == c->aac_rate && !(ticks % 1024) &&
+        c->samples + c->start_padding + c->end_padding == ticks) {
+        ai->ns = c->samples;
+        ai->start_padding = c->start_padding;
+        ai->end_padding = c->end_padding;
+    } else if (c->media_scale == ai->sr && c->edits < 2 && ticks > c->edit_start) {
+        ai->ns = ticks - c->edit_start;
     }
 }
 
@@ -541,7 +664,7 @@ int read_mp4_audio(const char *path, struct audio_info *ai, struct tags *t)
 
     ai->sr = c.sr ? c.sr : 44100u;
     ai->ms = c.ms;
-    ai->ns = (uint64_t)ai->ms * (uint64_t)ai->sr / 1000ULL;
+    set_samples(&c, ai);
     ai->kbps = c.avg_bps ? (c.avg_bps / 1000u) : 0u;
     ai->is_audiobook = (uint8_t)(has_ext(path, ".m4b") ? 1 : 0);
     ai->filetype = ai->is_audiobook ? FT_M4B : FT_M4A;

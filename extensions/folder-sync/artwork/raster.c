@@ -4,6 +4,9 @@
 
 #include "../jpeg/tjpgd.h"
 #include "png.h"
+#if defined(__arm__)
+#include "rv_system.h"
+#endif
 
 struct sample {
     uint16_t index;
@@ -40,11 +43,11 @@ struct raster {
 void yield_if_due(struct raster *r)
 {
 #if defined(__arm__)
-    uint32_t now = Clock_GetMicroseconds();
+    uint32_t now = rv_clock_us();
 
     if (now - r->last_yield >= 32000) {
-        Scheduler_YieldOrDelay(1);
-        r->last_yield = Clock_GetMicroseconds();
+        rv_task_sleep(1);
+        r->last_yield = rv_clock_us();
     }
 #else
     (void)r;

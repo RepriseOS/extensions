@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 from tools import bitmaps_doc  # noqa: E402
 
 HEADER = (
-    Path(os.environ.get("SDK", ROOT.parents[1] / "osos-lab" / "rvx-sdk"))
+    Path(os.environ.get("SDK", ROOT.parents[1] / "repriseos" / "rvx-sdk"))
     / "osos-2.0.5.h"
 )
 # Catalog names, from Apple's resource name table, whose ids the header names

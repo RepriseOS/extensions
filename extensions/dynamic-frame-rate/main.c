@@ -14,14 +14,16 @@
  *
  * Apple requests the highest CPU speed while the backlight is on. lower_cpu
  * drops that request a second after the last input. Apple's governor picks the
- * speed then, as it does with the backlight off. A drifting cover and the
- * loading picture go on at that speed. raise_cpu makes the request again on
- * input, for an animation, for pictures of another task and for pictures that
- * follow each other. At a low speed the panel shows a part of the last one. */
+ * speed then, as it does with the backlight off. set_floor keeps it from the
+ * lowest ones for a drifting cover and the loading picture. raise_cpu makes the
+ * request again on input, for an animation, for pictures of another task and
+ * for pictures that follow each other. At a low speed the panel shows a part
+ * of the last one. */
 
 #include "osos-2.0.5.h"
 #include "rv_api.h"
 #include "rv_sites.h"
+#include "rv_system.h"
 #include "rv_ui.h"
 
 enum {
@@ -54,7 +56,11 @@ enum {
 };
 
 #define Backlight_On 4
+/* The layer of a developer strip: Apple's own or Developer Tools'. */
+#define STRIP_LAYER 4
 #define Showcase_Fade_Step 0x5a
+/* Half the full speed. At the next level a cover can take longer than SHOWCASE_MS. */
+#define CpuSpeed_Moving 1
 
 static void *loop_timer;
 static void *ui_queue;
@@ -94,6 +100,8 @@ static uint8_t even;
 static volatile uint32_t foreign_at;
 static volatile uint8_t foreign;
 static uint8_t lowered;
+/* The slowest level in use, CpuSpeedLevel_Slowest for all of them. */
+static uint32_t clock_floor = CpuSpeedLevel_Slowest;
 /* Ticks the counting views get in this pass, and the time they are paid up to. */
 static uint32_t ticks, ticks_at;
 /* The ticks the chosen wait spans. A slow pass adds none: a view that catches
@@ -118,6 +126,37 @@ static int backlight_on(void)
     return *(const volatile uint8_t *)&Backlight_state == Backlight_On;
 }
 
+/* A view that moves at rest needs a steady speed for even pictures. The levels below
+ * `floor` get its dividers. SetLevel compares the rows of the old and the new level, so
+ * they change while a faster level is on. Level 0 has a higher core voltage than the
+ * others, so its row is never copied. */
+static void set_floor(uint32_t floor)
+{
+    static uint32_t rows[CpuSpeedLevel_Slowest + 1][4];
+    volatile uint32_t *level = (volatile uint32_t *)&CpuSpeed_level;
+    if (floor == clock_floor)
+        return;
+    if (!rows[0][0])
+        for (int i = 0; i < 16; i++)
+            rows[i / 4][i % 4] = CpuSpeed_dividers[i / 4][i % 4];
+    uint32_t safe = floor < clock_floor ? floor : clock_floor;
+    uint32_t irq = rv_irq_save();
+    while (*level > safe)
+        CpuSpeed_StepFaster();
+    for (uint32_t row = 1; row <= CpuSpeedLevel_Slowest; row++)
+        for (int i = 0; i < 4; i++)
+            CpuSpeed_dividers[row][i] = rows[row < floor ? row : floor][i];
+    clock_floor = floor;
+    rv_irq_restore(irq);
+}
+
+static uint32_t wanted_floor(void)
+{
+    if (!counting_ms || !lowered || !backlight_on())
+        return CpuSpeedLevel_Slowest;
+    return CpuSpeed_Moving;
+}
+
 static void lower_cpu(void)
 {
     if (!(CpuSpeed_state[CpuSpeedState_requests / 4] & CpuSpeedRequest_Backlight) ||
@@ -129,6 +168,7 @@ static void lower_cpu(void)
 
 static void raise_cpu(void)
 {
+    set_floor(CpuSpeedLevel_Slowest);
     if (!lowered)
         return;
     lowered = 0;
@@ -193,6 +233,7 @@ static uint32_t choose_wait(uint32_t now)
         raise_cpu();
     else if (!recent_input && !moving && !foreign && now - input_at > QUIET_US)
         lower_cpu();
+    set_floor(wanted_floor());
     if (now - crowd_at >= CROWD_US) {
         crowded = messages - crowd_from >= CROWD && now - crowd_at < 2 * CROWD_US;
         crowd_from = messages;
@@ -217,7 +258,7 @@ static uint32_t choose_wait(uint32_t now)
 static void on_wait(void *queue, void *out, void **node, const void *next)
 {
     if (loop_timer) {
-        uint32_t wait = choose_wait(Clock_GetMicroseconds());
+        uint32_t wait = choose_wait(rv_clock_us());
         if (!wait)
             wait = YIELD_MS;
         Timer_SetPeriod(loop_timer, wait);
@@ -274,7 +315,7 @@ static void on_start_timer(void *timer, const void *next)
         input = KEY;
     }
     made_picture = 0;
-    pass_at = Clock_GetMicroseconds();
+    pass_at = rv_clock_us();
     start_pass();
 }
 
@@ -345,13 +386,16 @@ static void on_power_event(void *controller, uint32_t event, const void *next)
     end_wait(0);
 }
 
-/* A layer hands over a new picture, on the UI's task or another one's. */
+/* A layer hands over a new picture, on the UI's task or another one's. The
+ * figures of a developer strip leave the rate and the CPU speed alone. */
 static void *on_commit(void *layer, const void *next)
 {
+    if (layer == GraniteLayerManager_GetLayer(GraniteLayerManager_Get(0), STRIP_LAYER))
+        return (void *)rv_hook_next(next, (uint32_t)layer, 0, 0, 0, 0, 0);
     if (Kernel_GetCurrentTask_thunk() == ui_task) {
         made_picture = 1;
     } else {
-        foreign_at = Clock_GetMicroseconds();
+        foreign_at = rv_clock_us();
         foreign = 1;
         /* The next pass raises the CPU speed. */
         if (lowered) {

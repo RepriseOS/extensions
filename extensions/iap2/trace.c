@@ -3,6 +3,7 @@
 #include "osos-2.0.5.h"
 #include "rv_api.h"
 #include "rv_libc.h"
+#include "rv_system.h"
 #include "route.h"
 
 struct trace {
@@ -52,7 +53,7 @@ void trace_clear(void)
 
 void trace_add(enum trace_kind kind, uint16_t a, const uint8_t *data)
 {
-    uint32_t ms = Clock_GetMicroseconds() / 1000;
+    uint32_t ms = rv_clock_us() / 1000;
     uint32_t irq = rv_irq_save();
     if (trace) {
         struct trace_entry *e = slot(trace->next++);
@@ -104,7 +105,7 @@ int trace_get(uint32_t *seq, struct trace_entry *entry)
 static const char *const routes[] = {"no interface", "waiting", "iAP2", "iAP2 up", "iAP1",
                                      "failed"};
 
-/* The trace clock: Clock_GetMicroseconds / 1000, which wraps after this. */
+/* The trace clock: rv_clock_us / 1000, which wraps after this. */
 #define CLOCK_WRAP_MS 4294967u
 #define DAY_MS 86400000u
 /* The longest a log takes to write. */

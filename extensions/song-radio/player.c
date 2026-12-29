@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "player.h"
 #include "radio.h"
-#include "../shared/playback_list.h"
+#include "playback_list.h"
 #include "rv_libc.h"
 
 static int is_music(const void *record)

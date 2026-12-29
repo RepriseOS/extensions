@@ -8,6 +8,7 @@
 #include "osos-2.0.5.h"
 #include "port.h"
 #include "rv_libc.h"
+#include "rv_system.h"
 #else
 #include <string.h>
 #endif
@@ -44,7 +45,7 @@ static inline int flush_for_readback(void)
 #if defined(__arm__)
     int result = sync_flush();
 
-    Scheduler_YieldOrDelay(1);
+    rv_task_sleep(1);
     return result;
 #else
     return 0;

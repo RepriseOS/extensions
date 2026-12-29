@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* Single-pass non-interlaced, 8-bit PNG. The DEFLATE dictionary contains
- * filtered bytes, so undo PNG filters in a separate pair of scanlines. */
+/* Single-pass non-interlaced, 8-bit PNG. */
 static uint32_t big32(const uint8_t *p)
 {
     return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3];
@@ -88,51 +87,65 @@ static int png_row(struct raster *r)
     return 1;
 }
 
+static void *png_alloc(void *opaque, unsigned items, unsigned size)
+{
+    struct png *p = opaque;
+    unsigned bytes = (items * size + 7) & ~7u;
+
+    if (bytes > sizeof(p->heap) - p->taken) {
+        return NULL;
+    }
+    p->taken += bytes;
+    return (uint8_t *)p->heap + p->taken - bytes;
+}
+
+/* The heap goes with the picture. */
+static void png_free(void *opaque, void *memory)
+{
+    (void)opaque;
+    (void)memory;
+}
+
+/* One at the end of the data with every row complete, zero for more data or -1 on
+ * failure. Zlib_Inflate checks the checksum at the end. */
 static int png_data(struct raster *r, const uint8_t *data, size_t bytes)
 {
     struct png *p = &r->png;
     unsigned stride = r->width * p->bpp + 1;
 
-    while (bytes) {
-        size_t in = bytes, out = sizeof(p->dict) - p->offset;
-        const uint8_t *start = p->dict + p->offset;
-        tinfl_status status = tinfl_decompress(&p->inflater, data, &in, p->dict, p->dict + p->offset, &out,
-                                               TINFL_FLAG_PARSE_ZLIB_HEADER | TINFL_FLAG_HAS_MORE_INPUT);
-        if (status < 0 || (!in && !out && status != TINFL_STATUS_DONE)) {
-            return -1;
-        }
+    p->stream.next_in = (uint8_t *)data;
+    p->stream.avail_in = bytes;
+    while (1) {
+        int status;
 
-        p->offset = (p->offset + out) % sizeof(p->dict);
-        data += in;
-        bytes -= in;
-        while (out) {
-            size_t n;
+        if (p->row < r->height) {
+            p->stream.next_out = p->raw[p->row & 1] + p->used;
+            p->stream.avail_out = stride - p->used;
+            status = Zlib_Inflate(&p->stream, 0);
+            p->used = stride - p->stream.avail_out;
+            if (p->used == stride) {
+                if (!png_row(r)) {
+                    return -1;
+                }
+                p->used = 0;
+            }
+        } else {
+            uint8_t extra;
 
-            if (p->row >= r->height) {
+            p->stream.next_out = &extra;
+            p->stream.avail_out = 1;
+            status = Zlib_Inflate(&p->stream, 0);
+            if (!p->stream.avail_out) {
                 return -1;
             }
-            n = stride - p->used;
-            if (n > out) {
-                n = out;
-            }
-            memcpy(p->raw[p->row & 1] + p->used, start, n);
-            p->used += n;
-            start += n;
-            out -= n;
-            if (p->used != stride) {
-                continue;
-            }
-            if (!png_row(r)) {
-                return -1;
-            }
-            p->used = 0;
         }
-        if (status == TINFL_STATUS_DONE) {
-            return !bytes && p->row == r->height && !p->used ? 1 : -1;
+        if (status == 1) {
+            return !p->stream.avail_in && p->row == r->height && !p->used ? 1 : -1;
+        }
+        if (status) {
+            return status == -5 ? 0 : -1; /* -5: all input is used */
         }
     }
-
-    return 0;
 }
 
 /* One if complete, zero for more data or -1 on failure. */
@@ -184,7 +197,12 @@ static int decode_png(struct raster *r, JDEC *io)
     memset(p->alpha, 255, sizeof(p->alpha));
     p->color = header[17];
     p->bpp = channels[p->color];
-    tinfl_init(&p->inflater);
+    p->stream.opaque = p;
+    p->stream.zalloc = png_alloc;
+    p->stream.zfree = png_free;
+    if (Zlib_InflateInit(&p->stream, "1.2.3", sizeof(p->stream))) {
+        return 0;
+    }
     done = 0;
 
     while (r->end - r->position >= 12) {

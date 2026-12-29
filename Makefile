@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-only
-SDK ?= ../osos-lab/rvx-sdk
+SDK ?= ../repriseos/rvx-sdk
 OUT ?= build
 extensions := album-artists album-glow appearance balance bass-enhancement battery-percentage \
               channels chapter-marks chapter-menu clicker-modes codec compressor \
-              cover-flow-antialiasing cover-flow-quick-scroll cover-grid crossfeed dsp dynamic-frame-rate equalizer eu-volume-limit extension-management \
+              cover-flow-antialiasing cover-flow-quick-scroll cover-grid crossfeed \
+              developer-tools dsp dynamic-frame-rate equalizer eu-volume-limit extension-management \
               fatigue-reduction file-info firmware-fixes flac folder-sync hires-wav homebrew \
               iap-auth-bypass iap2 languages library-sorting \
               music-recap night-shift opus playback-log playback-queue progress-indicator \
-              scripts sleep-timer song-radio sound-menu surround usb-audio-in usb-debug vorbis \
+              scripts sleep-timer song-covers song-radio sound-menu surround usb-audio-in vorbis \
               wavpack
 
 .PHONY: all $(extensions)
@@ -29,37 +30,23 @@ $(OUT)/assets.json: $(extensions)
 	done
 
 .PHONY: check check-credits
-# Every extension credits its sources in a credits.toml. The SDK checks the
-# file.
-check: check-credits
-	$(PYTHON) extensions/album-artists/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/album-glow/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/appearance/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/balance/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/bass-enhancement/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/battery-percentage/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/channels/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/codec/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/compressor/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/chapter-marks/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/chapter-menu/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/cover-flow-quick-scroll/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/cover-grid/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/crossfeed/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/dsp/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/equalizer/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/fatigue-reduction/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/file-info/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/flac/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/folder-sync/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/hires-wav/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/iap2/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/library-sorting/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/music-recap/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/opus/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/scripts/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/surround/tests/run.py "$(abspath $(SDK))"
-	$(PYTHON) extensions/progress-indicator/tests/run.py "$(abspath $(SDK))"
+python_checks := album-artists album-glow appearance balance \
+    bass-enhancement battery-percentage channels codec \
+    compressor chapter-marks chapter-menu cover-flow-quick-scroll \
+    cover-grid crossfeed dsp equalizer \
+    fatigue-reduction file-info flac folder-sync \
+    hires-wav iap2 library-sorting music-recap \
+    opus scripts song-covers surround progress-indicator
+check_targets := $(addprefix check-,$(python_checks))
+
+.PHONY: $(check_targets) check-native
+# Start the longer suites first when checks run in parallel.
+check: check-credits check-native check-folder-sync $(filter-out check-folder-sync,$(check_targets))
+
+$(check_targets): check-%:
+	$(PYTHON) extensions/$*/tests/run.py "$(abspath $(SDK))"
+
+check-native:
 	@mkdir -p "$(OUT)"
 	cd extensions/vorbis && $(CC) -O2 -DROCKBOX -DCODEC_SIZE=0x80000 \
 	    -Ilibtremor -Ilib -idirafter include -include codeclib.h \
@@ -79,8 +66,17 @@ check: check-credits
 	"$(OUT)/test-firmware-fixes"
 	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_music_fade.c -o "$(OUT)/test-music-fade"
 	"$(OUT)/test-music-fade"
+	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_title_clock.c -o "$(OUT)/test-title-clock"
+	"$(OUT)/test-title-clock"
+	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_accessory_wait.c -o "$(OUT)/test-accessory-wait"
+	"$(OUT)/test-accessory-wait"
+	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_clock_format.c -o "$(OUT)/test-clock-format"
+	"$(OUT)/test-clock-format"
 	$(CC) $(TEST_FLAGS) extensions/dynamic-frame-rate/test.c -o "$(OUT)/test-frame-rate"
 	"$(OUT)/test-frame-rate"
+	$(CC) $(TEST_FLAGS) $(call text_flags,developer-tools) \
+	    extensions/developer-tools/test.c -o "$(OUT)/test-developer-tools"
+	"$(OUT)/test-developer-tools"
 	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_cover_arrival.c \
 	    -o "$(OUT)/test-cover-arrival"
 	"$(OUT)/test-cover-arrival"

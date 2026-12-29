@@ -35,8 +35,8 @@ tests = {
     "test_bidi": [*bidi, str(root / "script_table.c")],
     "test_bidi_tables": ["-I", str(vendor / "Headers")],
     "test_rtl": bidi,
+    "test_wrapped": [*bidi, str(root / "script_table.c")],
     "test_load": [
-        str(root / "bidi_link.c"),
         str(root / "rtl.c"),
         str(root / "script_table.c"),
         str(root / "tests" / "load_stubs.c"),

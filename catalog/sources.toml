@@ -184,6 +184,11 @@ repo = "RepriseOS/repriseos-extensions"
 path = "extensions/usb-debug"
 tag_prefix = "usb-debug/v"
 
+[developer-tools]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/developer-tools"
+tag_prefix = "developer-tools/v"
+
 [languages]
 repo = "RepriseOS/repriseos-extensions"
 path = "extensions/languages"

@@ -9,6 +9,7 @@
 #include "list_rows.h"
 #include "menu_layout.h"
 #include "rv_libc.h"
+#include "rv_system.h"
 #include "rv_ui.h"
 #include "style.h"
 #include <stddef.h>
@@ -168,7 +169,7 @@ static void woken(void *arg, int result, uint32_t got)
 
 int disk_ours(void)
 {
-    return !App || RV_FIELD(App, App_disk_mode_state, uint8_t) == DiskModeState_Idle;
+    return !rv_disk_mode_active();
 }
 
 /* 0 when no read could start. */

@@ -3,6 +3,7 @@
 #include <string.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <time.h>
 #include "native.h"
 #include "rv_api.h"
 #include "columns.c"
@@ -33,6 +34,21 @@ static uint32_t mock_mac(void *p, int f)
     return now_utc + 2082844800u;
 }
 
+static void mock_date(uint32_t seconds, struct DateTime *out)
+{
+    time_t when = seconds;
+    struct tm *fields = gmtime(&when);
+    uint8_t *date = (uint8_t *)out;
+    date[DateTime_second] = (uint8_t)fields->tm_sec;
+    date[DateTime_minute] = (uint8_t)fields->tm_min;
+    date[DateTime_hour] = (uint8_t)fields->tm_hour;
+    date[DateTime_day] = (uint8_t)fields->tm_mday;
+    date[DateTime_month] = (uint8_t)(fields->tm_mon + 1);
+    date[DateTime_year] = (uint8_t)(fields->tm_year + 1900);
+    date[DateTime_year + 1] = (uint8_t)((fields->tm_year + 1900) >> 8);
+}
+
+#define DateTime_FromUnixSeconds mock_date
 #define osos_playback_clock mock_ticks
 #define osos_clock_read mock_clock
 #define osos_clock_seconds(p) mock_local(p, 1)
@@ -923,6 +939,11 @@ int main(void)
     log_session(&track.item, 4, 1, ENDED_CHANGE, 0, 0);
     assert(strstr(output[0] + before, fixed) && strstr(output[csv], fixed));
     separator = '\t';
+    buffers->line.size = 0;
+    datetime(1700007200, '-', ' ');
+    datetime(951782399, 0, '-');
+    assert(!memcmp(buffers->line.data, "2023-11-15 00:13:2020000228-235959",
+                   buffers->line.size) && buffers->line.size == 34);
     buffers->line.size = 0;
     field_media_text(&track.item, OSOS_MEDIA_TITLE);
     assert(buffers->line.size == strlen(fixed) + 1 &&

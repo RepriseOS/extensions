@@ -71,7 +71,6 @@ uint32_t lowercase(uint32_t c);
 uint32_t uppercase(uint32_t c);
 int is_digit(uint32_t c);
 int is_alnum(uint32_t c);
-uint32_t nfc_pair(uint32_t b, uint32_t m);
 int key_is(const uint8_t *k, int kn, const char *name);
 uint32_t tag_num(const uint8_t *s, int n, int part);
 int first_chars(const uint8_t *s, int n, int chars);
@@ -120,6 +119,7 @@ int missing_track(const struct track *track, const char *moved_to);
 void pick_title(const struct media_file *f, const struct tags *tg, const uint8_t **title, int *titlen,
                 int *fromname);
 int needs_rebuild(const struct track *t);
+int has_own_sound_check(const uint8_t *header);
 uint32_t mhod_len(uint32_t n16);
 uint8_t *put_mhod(uint8_t *o, uint32_t type, const uint8_t *s8, int n8, int colon);
 int album_for(const uint8_t *al, int aln, const uint8_t *ar, int arn, uint32_t *id);

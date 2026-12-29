@@ -27,6 +27,7 @@
 #include "rv_api.h"
 #include "rv_libc.h"
 #include "rv_sites.h"
+#include "rv_system.h"
 #include "rv_ui.h"
 #include "session.h"
 #include "trace.h"
@@ -145,7 +146,7 @@ static void wake(void)
 
 static uint32_t clock_us(void)
 {
-    return Clock_GetMicroseconds();
+    return rv_clock_us();
 }
 
 /* Around each callback: `live` stays while one runs. */
@@ -660,8 +661,7 @@ static void log_route(uint8_t route, uint8_t stall, uint8_t failure, const char 
 /* The iPod owns its disk. In disk mode the computer does. */
 static int disk_is_ours(void)
 {
-    return App && !RV_FIELD(App, App_in_disk_mode, uint8_t) &&
-           RV_FIELD(App, App_disk_mode_state, uint8_t) == DiskModeState_Idle &&
+    return App && !RV_FIELD(App, App_in_disk_mode, uint8_t) && !rv_disk_mode_active() &&
            RV_FIELD(StorageArbiter_Get(), StorageArbiter_owner, void *) == (void *)DiskClient;
 }
 

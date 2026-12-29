@@ -1,6 +1,6 @@
 [package]
 copyright = ["RepriseOS contributors"]
-contributors = ["lgreitis (Maintainer)", "paviro (Maintainer)"]
+contributors = ["paviro (Maintainer)", "lgreitis (Maintainer)"]
 
 [[part]]
 name = "Rockbox channel modes"

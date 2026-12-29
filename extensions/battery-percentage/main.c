@@ -18,6 +18,7 @@
 #include "rv_libc.h"
 #include "rv_menus.h"
 #include "rv_sites.h"
+#include "rv_system.h"
 #include "rv_ui.h"
 #include <stddef.h>
 
@@ -392,8 +393,7 @@ static rv_color resolve_text_color(uint32_t id)
     if (id == RES_StatusBarWhite_Battery)
         return rv_gfx_stock_text(0xff000000u);
     if (id == RES_NowPlaying_Battery_ImageView) {
-        const uint8_t *bar = ResourceService_GetBitmap(UI_GetResourceService(),
-                                                       RES_NowPlaying_StatusBar_Image);
+        const uint8_t *bar = rv_stock_bitmap(RES_NowPlaying_StatusBar_Image);
         return battery_percent_dark_bar_color(bar, rv_gfx_color(RV_COLOR_TEXT),
                                               rv_gfx_color(RV_COLOR_BACKGROUND));
     }

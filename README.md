@@ -35,6 +35,7 @@ Every effect except Balance and Channels uses the included [DSP library](extensi
 | [Playback Queue](extensions/playback-queue/) | Adds Play Next, Play Last and an Up Next screen to edit the queue. |
 | [Progress Indicator](extensions/progress-indicator/) | Shows a half-filled status circle for partially played podcasts and iTunes U items. |
 | [Sleep Timer](extensions/sleep-timer/) | Sets Apple's sleep timer from the Now Playing context menu and shows the minutes left in Now Playing. |
+| [Song Covers](extensions/song-covers/) | Shows the album cover beside every song in Songs, playlists and Genius lists. |
 | [Song Radio](extensions/song-radio/) | Builds a mix from the current song and adds it to the iPod's playback list. |
 
 ## Codecs
@@ -65,6 +66,7 @@ Every codec uses the included [Codec library](extensions/codec/).
 | Extension | What it does |
 | --- | --- |
 | [Clicker Modes](extensions/clicker-modes/) | Lets Settings > Clicker choose the speaker, the headphones, both or off. |
+| [Developer Tools](extensions/developer-tools/) | Adds Settings > Developer. Overlay shows the frame rate, processor load and free memory on the screen. USB Debug lets a computer inspect and control the iPod with `reprise debug`. |
 | [Extensions](extensions/extension-management/) | Lists the installed extensions in Settings > Extensions with their state and memory. Turns them on or off for the next boot. It also shows how the iPod's memory is used. |
 | [Firmware Fixes](extensions/firmware-fixes/) | Fixes bugs and slowdowns in Apple's firmware. Long AAC and Apple Lossless files play to the end. Seeks in them are fast. Waking from the idle clock lights the screen once Now Playing is back. |
 | [Homebrew](extensions/homebrew/) | Lists apps and games from `/Reprise/Apps` and `/Reprise/Games` under Extras and starts them without an Apple signature. Also plays PodBox Arcade games (`.pbg`). |
@@ -74,7 +76,6 @@ Every codec uses the included [Codec library](extensions/codec/).
 | [Scripts](extensions/scripts/) | Shows Hebrew and emoji in menus and song titles. Choose 3D, 2D or monochrome emoji. [Languages](extensions/languages/) adds Hebrew to Settings > Language. |
 | [Sound Menu](extensions/sound-menu/) | Adds Settings > Sound with Apple's Volume Limit, EQ and Sound Check rows and the audio extensions' rows after them. |
 | [USB Audio In](extensions/usb-audio-in/) | Plays a computer's audio through the headphone jack over USB. Settings > Computer picks Ask, Disk or USB Audio for a plugged-in computer. |
-| [USB Debug](extensions/usb-debug/) | Lets a computer inspect and control the iPod over USB with `reprise debug`, for developers. Its Debugging row in Settings turns it on. Its Disk Mode row lets the iPod sync while Debugging is on. |
 
 ## Libraries
 
@@ -85,7 +86,7 @@ Every codec uses the included [Codec library](extensions/codec/).
 
 To add your extension to the catalog, open a PR following the [submission guide](catalog/README.md). Later releases are picked up automatically.
 
-Each extension's `NOTICE` and `LICENSE` come from its `credits.toml` through `make credits`.
+Each extension's `NOTICE` and `LICENSE` come from its `credits.toml` through `make credits`. A workflow adds contributors to `credits.toml` after each merge.
 
 ## Licence
 

@@ -17,7 +17,7 @@
 enum { REQUESTS = 48 };
 
 struct request {
-    uint32_t ms;      /* Clock_GetMicroseconds / 1000 */
+    uint32_t ms;      /* rv_clock_us / 1000 */
     uint8_t setup[8]; /* the setup packet */
     uint8_t answered; /* 0 for a stalled request */
     uint8_t dated;

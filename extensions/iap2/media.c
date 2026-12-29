@@ -15,6 +15,7 @@
 #include "rates.h"
 #include "rv_libc.h"
 #include "rv_media.h"
+#include "rv_system.h"
 
 static rv_extension_handle self;
 
@@ -335,7 +336,7 @@ static struct MediaList *find_list(struct MediaList **lists, uint32_t count, uin
 static uint32_t on_random(void *context)
 {
     (void)context;
-    return Clock_GetMicroseconds() ^ 0x5a5a9696u;
+    return rv_clock_us() ^ 0x5a5a9696u;
 }
 
 static void on_usb_audio(void *context, bool active, uint32_t rate)
