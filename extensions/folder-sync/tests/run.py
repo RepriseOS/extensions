@@ -15,6 +15,7 @@ from pathlib import Path
 import gapless
 import regressions
 import rescans
+import sound_check
 from regressions import SyncLog
 
 extension = Path(__file__).resolve().parents[1]
@@ -207,7 +208,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     sdk = (
         Path(sys.argv[1])
         if len(sys.argv) > 1
-        else extension.parents[2] / "osos-lab/rvx-sdk"
+        else extension.parents[2] / "repriseos/rvx-sdk"
     )
     flac_src = extension.parent / "flac"
     wav_src = extension.parent / "hires-wav"
@@ -249,6 +250,8 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
                 *sorted((extension / "artwork").glob("*.c")),
                 extension / "jpeg/tjpgd.c",
                 extension / "tests/host.c",
+                extension / "tests/firmware.c",
+                "-lz",
                 "-o",
                 target,
             ]
@@ -257,7 +260,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     builds.append(subprocess.Popen(
         [*compiler, f"-I{extension}", *sorted((extension / "libsync").glob("*.c")),
          *sorted((extension / "libsync/audio").glob("*.c")), *sorted((extension / "artwork").glob("*.c")),
-         extension / "jpeg/tjpgd.c", extension / "tests/arena.c", "-o", arena]
+         extension / "jpeg/tjpgd.c", extension / "tests/arena.c", extension / "tests/firmware.c", "-lz", "-o", arena]
     ))
     for build in builds:
         assert build.wait() == 0, build.args
@@ -1002,6 +1005,16 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     gapless.moves(root, run, library)
     root = original_root / "gapless-upgrade"
     gapless.upgrade(root, run, library, jpeg, tagged_mp3(red_png(8)))
+    root = original_root / "sound-check"
+    sound_check.tags(root, run)
+    root = original_root / "sound-check-gains"
+    sound_check.every_gain(root, run)
+    root = original_root / "sound-check-changes"
+    sound_check.changes(root, run, library, jpeg)
+    root = original_root / "sound-check-marker"
+    sound_check.lost_marker(root, run, library)
+    root = original_root / "sound-check-ogg"
+    sound_check.ogg(root, run)
 
     root = original_root / "staging"
     db = root / "iPod_Control/iTunes/iTunesDB"

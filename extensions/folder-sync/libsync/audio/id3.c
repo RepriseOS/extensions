@@ -111,16 +111,8 @@ static void expand_genre(struct tags *t)
     }
 }
 
-static void read_text_frame(struct tags *t, int field, const uint8_t *data, uint32_t size)
+static void set_text(struct tags *t, int field, uint8_t encoding, const uint8_t *data, uint32_t size)
 {
-    uint8_t encoding;
-
-    if (field < 0 || t->v[field] != NULL || size < 2) {
-        return;
-    }
-
-    encoding = *data++;
-    --size;
     if (encoding == 0) {
         at_set_latin1(t, field, data, size);
     } else if (encoding == 1) {
@@ -130,9 +122,60 @@ static void read_text_frame(struct tags *t, int field, const uint8_t *data, uint
     } else if (encoding == 3) {
         at_set_utf8(t, field, data, size);
     }
+}
+
+static void read_text_frame(struct tags *t, int field, const uint8_t *data, uint32_t size)
+{
+    if (field < 0 || t->v[field] != NULL || size < 2) {
+        return;
+    }
+
+    set_text(t, field, data[0], data + 1, size - 1);
     if (field == T_GENRE) {
         expand_genre(t);
     }
+}
+
+/* TXXX and COMM hold a name before their text. COMM has a language before the name. */
+static int has_name(const uint8_t *frame, uint8_t ver)
+{
+    return ver == 2 ? !memcmp(frame, "TXX", 3) || !memcmp(frame, "COM", 3)
+                    : !memcmp(frame, "TXXX", 4) || !memcmp(frame, "COMM", 4);
+}
+
+static void read_named_frame(struct tags *t, int comment, const uint8_t *data, uint32_t size)
+{
+    uint8_t name[24];
+    uint32_t pos = comment ? 4 : 1, length = 0;
+    uint32_t unit, low;
+    uint8_t encoding;
+
+    if (size <= pos) {
+        return;
+    }
+
+    encoding = data[0];
+    unit = encoding == 1 || encoding == 2 ? 2 : 1;
+    low = encoding == 2 ? 1 : 0;
+    if (encoding == 1 && size - pos >= 2 && (data[pos] == 0xfe || data[pos] == 0xff)) {
+        low = data[pos] == 0xfe;
+        pos += 2;
+    }
+
+    for (;; pos += unit) {
+        if (size - pos < unit) {
+            return;
+        }
+        if (!data[pos] && (unit == 1 || !data[pos + 1])) {
+            break;
+        }
+        if (length == sizeof(name) || (unit == 2 && data[pos + 1 - low])) {
+            return;
+        }
+        name[length++] = data[pos + (unit == 2 ? low : 0)];
+    }
+    pos += unit;
+    set_text(t, gain_index(name, (int)length), encoding, data + pos, size - pos);
 }
 
 void at_parse_id3v2_buf(const uint8_t *buf, uint32_t len, uint8_t ver, uint8_t flags, struct tags *t)
@@ -174,7 +217,11 @@ void at_parse_id3v2_buf(const uint8_t *buf, uint32_t len, uint8_t ver, uint8_t f
 
         /* ID3v2.4 may prefix the text with a data length indicator. */
         skip = ver == 4 && (fh[9] & 1u) && fsz >= 4 ? 4 : 0;
-        read_text_frame(t, id3_text_field(fh, ver), buf + pos + skip, fsz - skip);
+        if (has_name(fh, ver)) {
+            read_named_frame(t, fh[0] == 'C', buf + pos + skip, fsz - skip);
+        } else {
+            read_text_frame(t, id3_text_field(fh, ver), buf + pos + skip, fsz - skip);
+        }
         pos += fsz;
     }
 }
@@ -232,7 +279,7 @@ void read_mp3_tags(int fd, uint32_t length, uint8_t ver, uint8_t flags, struct t
             break;
         }
 
-        if (frame[0] == 'T' && size <= WINDOW - header) {
+        if ((frame[0] == 'T' || has_name(frame, ver)) && size <= WINDOW - header) {
             frame = window_at(&input, pos, header + size);
             if (frame == NULL) {
                 return;

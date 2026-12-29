@@ -12,7 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../crc.c"
+#include "firmware_crc.h"
 #include "../font_place.c"
 /* The host's theme_font is below. */
 #define theme_font real_theme_font

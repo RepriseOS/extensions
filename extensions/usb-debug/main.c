@@ -23,11 +23,19 @@
 #include "rv_menus.h"
 #include "rv_sites.h"
 #include "rv_ui.h"
+#include "../usb-audio-in/service.h"
 
 #define PROTOCOL_VERSION 2
 #define MAX_TRANSFER 4096
 #define INFO_BYTES 64
-#define INFO_DISK_MODE 1 /* INFO flags: a computer may mount the iPod */
+/* INFO flags. */
+#define INFO_DISK_MODE 1     /* A computer may mount the iPod. */
+#define INFO_DISK_ONCE 2     /* A one-time mount is open. */
+#define INFO_DISK_TAKEN 4    /* Apple's disk mode runs. */
+#define INFO_DISK_FLAGS 8    /* The two flags above are reported. */
+#define DISK_POLL_MS 250
+/* How long DISK_MODE_ONCE waits for a computer. */
+#define DISK_WAIT_POLLS (30000 / DISK_POLL_MS)
 #define SCREEN_BYTES 2048
 #define SCREEN_RECORD 17 /* bytes of a record before its text */
 #define CAPTURE_MS 50 /* period of `timer`: capture steps and queued work, RESET too */
@@ -80,6 +88,11 @@ enum { FAULT_UNDEFINED = 1, FAULT_ABORT, FAULT_DATA_ABORT };
 
 enum { HOLD_RELEASE, HOLD_LOCKED, HOLD_UNLOCKED };
 
+/* DISK_MODE's values. */
+enum { DISK_MODE_OFF, DISK_MODE_ON, DISK_MODE_ONCE };
+
+enum { ONCE_NONE, ONCE_WAITING, ONCE_MOUNTED };
+
 /* EVENT_LOG kinds beyond rv_trace_kind, from the poll on `timer`. */
 enum { EVENT_DISK_POWER = 0x100, EVENT_UNDERRUN };
 
@@ -124,7 +137,14 @@ static volatile uint8_t pending_stack, pending_fault, pending_reset, pending_flu
     pending_time, pending_hold, pending_events, pending_disk_mode;
 static uint8_t fault_kind;
 static uint8_t disk_mode_request;
-static uint8_t disk_mode; /* a computer may mount the iPod: nothing is held */
+static volatile uint8_t disk_mode; /* a computer may mount the iPod: nothing is held */
+/* ONCE_*: the disk is open for one mount. */
+static volatile uint8_t once;
+static uint8_t once_polls;
+static uint8_t once_told; /* USB Audio In leaves the computer to the disk. */
+/* The setting waits for the disk to be saved. */
+static uint8_t disk_mode_unsaved;
+static struct rv_timer *disk_timer;
 static volatile uint8_t debugging; /* DEBUG_KEY */
 static volatile uint8_t busy;      /* the USB task is inside handle() */
 static uint8_t stop_generation; /* counts switches to off; a stale stop timer skips */
@@ -158,6 +178,19 @@ static uint16_t events_request; /* ring entries for the next EVENTS, 0 stops */
 static uint32_t word(const void *base, uint32_t offset)
 {
     return *(const volatile uint32_t *)((const uint8_t *)base + offset);
+}
+
+/* DiskModeState_*. Apple creates the App after the extensions load. */
+static uint8_t disk_state(void)
+{
+    const void *app = *(const void *const *)ADDR_App;
+    return app ? ((const volatile uint8_t *)app)[App_disk_mode_state]
+               : DiskModeState_Idle;
+}
+
+static int disk_idle(void)
+{
+    return disk_state() == DiskModeState_Idle;
 }
 
 RV_ARM static void clean_dcache(const void *start, uint32_t bytes)
@@ -236,7 +269,7 @@ struct info {
     uint16_t record[6]; /* next, owner, file, live, peak, failure */
     uint32_t clock_hz;
     uint32_t reserved2;
-    uint32_t flags; /* INFO_DISK_MODE */
+    uint32_t flags; /* INFO_DISK_* */
     uint32_t unused;
 };
 
@@ -253,7 +286,9 @@ static void *info(void)
     b->max_transfer = MAX_TRANSFER;
     b->display = DISPLAY_PIPE_BASE;
     b->clock_hz = CLOCK_HZ;
-    b->flags = disk_mode ? INFO_DISK_MODE : 0;
+    b->flags = INFO_DISK_FLAGS | (disk_mode ? INFO_DISK_MODE : 0) |
+               (once ? INFO_DISK_ONCE : 0) |
+               (disk_idle() ? 0 : INFO_DISK_TAKEN);
     const struct rv_debug_info *d = rv_debug_info(); /* NULL on a core without one */
     if (d) {
         b->core_build = d->core_build;
@@ -1019,6 +1054,28 @@ static void first_idle(void *arg)
     boot.first_idle = Clock_GetMicroseconds();
 }
 
+static void usb_apply(void);
+static void disk_apply(void);
+static void disk_request(int pending);
+
+/* UI task. RESET restarts the iPod without a save. disk_apply saves a
+ * requested setting as soon as the iPod has the disk. */
+static void disk_mode_set(uint8_t request)
+{
+    if (request == DISK_MODE_ONCE) {
+        once = ONCE_WAITING;
+        once_polls = 0;
+        disk_apply();
+        return;
+    }
+    /* The core calls setting_changed only for a new value. */
+    rv_setting_int_set(self, DISK_MODE_KEY, request);
+    disk_mode_unsaved = 1;
+    usb_apply();
+    if (request == DISK_MODE_ON && debugging && disk_idle())
+        disk_request(0);
+}
+
 static int queue(volatile uint8_t *flag)
 {
     *flag = 1;
@@ -1053,7 +1110,7 @@ static void do_work(void)
     }
     if (pending_disk_mode) {
         pending_disk_mode = 0;
-        rv_setting_int_set(self, DISK_MODE_KEY, disk_mode_request);
+        disk_mode_set(disk_mode_request);
     }
     events_poll();
     if (events)
@@ -1125,7 +1182,7 @@ static int handle_request(const struct setup *s, void **data, uint32_t *length,
             hold_request = s->value;
             return queue(&pending_hold);
         case DISK_MODE:
-            if (s->value > 1)
+            if (s->value > DISK_MODE_ONCE)
                 return 0;
             disk_mode_request = s->value;
             return queue(&pending_disk_mode);
@@ -1236,14 +1293,76 @@ static uint32_t on_no_data(uint8_t *usb, const void *next)
     return result;
 }
 
-/* While disk mode is not allowed, the OS disk client keeps the volume and SCSI
- * answers "medium not present". Once it is allowed, the next computer that asks
- * for the volume mounts the iPod. When the hold cannot start, for example while
- * a computer has the disk, `disk_mode` reads 1: this extension keeps nothing
- * out until the switch is set again. */
-static void disk_mode_apply(int allowed)
+/* USB mass storage asks for the disk once, when the connection starts, and
+ * answers later commands from the refusal. This repeats the request for a
+ * connected computer. The refused client outlives the connection. The
+ * configuration is 0 without a cable and on a charger. StorageArbiter_clients
+ * is a vector: its start and its end. With `pending`, a request that waits
+ * is made again: a question USB Audio In asked may have been dismissed, and
+ * the arbiter asks the iPod only once for a waiting client. */
+RV_ARM static void disk_request(int pending)
 {
+    const void *usb = *(const void *const *)(USBDeviceState + USBDeviceState_device);
+    if (!*(void *const *)ADDR_App || !usb || !word(usb, USBDevice_configuration))
+        return;
+    void **const *clients = (void **const *)(StorageArbiter + StorageArbiter_clients);
+    for (void **c = clients[0]; c != clients[1]; c++) {
+        if (*(const uint32_t *)*c != ADDR_ScsiDiskClient_vtable)
+            continue;
+        uint8_t state = ((const volatile uint8_t *)*c)[ScsiDiskClient_state];
+        if (pending && state == ScsiDiskClientState_Pending)
+            StorageArbiter_Release(StorageArbiter, *c);
+        else if (state != ScsiDiskClientState_Refused)
+            continue;
+        ScsiDiskClient_Request(*c);
+    }
+}
+
+static void disk_poll(void *arg)
+{
+    (void)arg;
+    int idle = disk_idle();
+    /* During Reloading the last mount ends. */
+    if (once == ONCE_WAITING && !idle) {
+        if (disk_state() != DiskModeState_Reloading)
+            once = ONCE_MOUNTED;
+    } else if ((once == ONCE_MOUNTED && idle) ||
+             (once == ONCE_WAITING && ++once_polls >= DISK_WAIT_POLLS))
+        once = ONCE_NONE;
+    disk_apply();
+}
+
+/* A hold keeps the volume with the OS disk client, and SCSI answers "medium
+ * absent". Without a hold, a computer mounts the iPod, and `disk_mode` reads 1.
+ * The core refuses a hold while a computer has the disk. The poll takes the
+ * hold when the disk is back. */
+static void disk_apply(void)
+{
+    int allowed = !debugging || once || rv_setting_int_get(self, DISK_MODE_KEY);
+    int held = !disk_mode;
     disk_mode = rv_usb_disk_hold(self, !allowed) == RV_OK ? allowed : 1;
+    /* USB Audio In can watch again only when the disk is back. */
+    int tell = once || (once_told && !disk_idle());
+    if (once_told != tell) {
+        once_told = tell;
+        const struct usb_audio_in_service *audio =
+            rv_extension_service(USB_AUDIO_IN_ID);
+        if (audio)
+            audio->prefer_disk(once_told);
+    }
+    int idle = disk_idle();
+    if (disk_mode && debugging && idle && (held || once == ONCE_WAITING))
+        disk_request(once == ONCE_WAITING);
+    if (disk_mode_unsaved && idle) {
+        disk_mode_unsaved = 0;
+        rv_setting_flush(self);
+    }
+    if (once || once_told || (!idle && (!allowed || disk_mode_unsaved))) {
+        if (!disk_timer)
+            disk_timer = rv_timer_repeat(self, DISK_POLL_MS, disk_poll, NULL);
+    } else {
+        rv_timer_stop(self, &disk_timer);
+    }
 }
 
 /* UI task. Ends everything a computer started: queued work, the heap watch,
@@ -1294,7 +1413,8 @@ static void usb_apply(void)
         !rv_timer_start(self, CAPTURE_MS, stop_after_requests,
                         (void *)(uint32_t)++stop_generation))
         debug_stop();
-    disk_mode_apply(!debugging || rv_setting_int_get(self, DISK_MODE_KEY));
+    once = ONCE_NONE;
+    disk_apply();
     rv_ui_refresh(self, NULL); /* the Disk Mode row and the captions */
 }
 
@@ -1447,11 +1567,10 @@ const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
     rv_hook_bind(self, &layout_hook); /* a core without the site records no main menu */
     rv_setting_read(self, FLUSH_KEY, &boot.flush_at_boot, 4);
     /* The declarations are not known inside the entry: read the stored word. */
-    int32_t on = 0, allowed = 0;
+    int32_t on = 0;
     rv_setting_read(self, DEBUG_KEY, &on, 4);
-    rv_setting_read(self, DISK_MODE_KEY, &allowed, 4);
     debugging = on != 0;
-    disk_mode_apply(!debugging || allowed);
+    disk_apply();
     boot.flush_written = boot.flush_at_boot;
     rv_timer_start(self, 1, first_idle, 0);
     UI_InitializeEventTimer((void *)&heap_recipient, heap_timer, CAPTURE_MS, 0);

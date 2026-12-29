@@ -38,7 +38,7 @@ struct root {
     const char *content;
     const char *data;
     const char *user_data, *stats, *shared_data;
-    const char *icons; /* of its carts, a folder of this extension's data */
+    const char *icons; /* of its carts, a folder of this extension's cache */
 };
 static const struct root games_root = {"/Reprise/Games/", "Games", "/Reprise/Data/Games/",
                                        "gamedata_RW/", "gamestats_WO/", "gamedata_ShareRW/",
@@ -366,7 +366,7 @@ static int package_path(char **at, char *end, const char *id, const char *leaf)
     if (cart && strcmp(leaf, CART_ICON_LEAF) == 0) {
         char icon[CART_ICON_NAME_BYTES];
         carts_icon(listed_carts, id, icon);
-        return append(at, end, DATA_FOLDER) && append(at, end, listed_root->icons) &&
+        return append(at, end, CACHE_FOLDER) && append(at, end, listed_root->icons) &&
                append(at, end, "/") && append(at, end, icon);
     }
     return append(at, end, listed_root->path) && append(at, end, id) && append(at, end, "/") &&

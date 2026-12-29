@@ -18,7 +18,12 @@ Noto Color Emoji by Google Inc. Source: github.com/googlefonts/noto-emoji, commi
 
 Noto Emoji by Google LLC. Source: github.com/google/fonts, commit 99c71a0, ofl/notoemoji/NotoEmoji[wght].ttf. Used for the monochrome emoji in glyphs/emoji-mono.bin, converted to 19-pixel masks. OFL-1.1.
 
-FreeType by David Turner, Robert Wilhelm, and Werner Lemberg. Source: freetype.org, 2.13.3, src/base/ftoutln.c. Used for the adaptation of FT_Outline_EmboldenXY in font_glyphs.c for bold Hebrew text. GPL-2.0-or-later, used here under GPL-3.0-only.
+FreeType
+Copyright (C) 1996-2024 David Turner, Robert Wilhelm, and Werner Lemberg
+
+Source: freetype.org, 2.13.3, src/base/ftoutln.c.
+Used for the adaptation of FT_Outline_EmboldenXY in font_glyphs.c for bold Hebrew text.
+GPL-2.0-or-later, used here under GPL-3.0-only.
 
 Unicode Character Database 16.0 by Unicode, Inc. Source: unicode.org/ucd. Used for the combining mark ranges in marks.inc and SheenBidi's lookup tables. Unicode-3.0.
 

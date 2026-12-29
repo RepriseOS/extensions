@@ -207,6 +207,7 @@ int relink_moves(void)
         dest = find_destination(old, files, count, path, other);
         if (dest != NULL) {
             dest->source = dest->source == -1 ? i : -2;
+            ls_state.old_tracks[i].own_sound_check = has_own_sound_check(old);
         }
     }
 

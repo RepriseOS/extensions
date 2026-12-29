@@ -847,6 +847,35 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
         rv_gfx_text(LEFT, y, RV_FONT_TITLE, PROBLEM, why);
 }
 
+/* The state the last switch of the open page asked for. The core saves after the
+ * switch moved and puts it back when that fails, so a timer looks for a while. */
+enum { SAVE_CHECK_MS = 500, SAVE_CHECKS = 20 };
+static int asked_startup;
+static struct rv_timer *save_timer;
+static uint32_t save_checks;
+
+/* Reports a switch the core put back, once, and closes the restart question. */
+static int save_failed(void)
+{
+    if (page >= listed_count || startup_switch(core_index[page]) == asked_startup)
+        return 0;
+    asked_startup = startup_switch(core_index[page]);
+    rv_timer_stop(self, &save_timer);
+    rv_ui_invalidate(self, NULL);
+    rv_ui_refresh(self, "extensions");
+    if (rv_ui_push(self, "save-error", NULL) != RV_OK)
+        return 0;
+    rv_ui_close(self, "restart");
+    return 1;
+}
+
+static void check_save(void *arg)
+{
+    (void)arg;
+    if (!save_failed() && !--save_checks)
+        rv_timer_stop(self, &save_timer);
+}
+
 static int page_input(const struct rv_context *ctx, const struct rv_input *input)
 {
     if (page >= listed_count)
@@ -874,6 +903,10 @@ static int page_input(const struct rv_context *ctx, const struct rv_input *input
             rv_ui_push(self, "save-error", NULL);
             return 1;
         }
+        asked_startup = state;
+        save_checks = SAVE_CHECKS;
+        if (!save_timer)
+            save_timer = rv_timer_repeat(self, SAVE_CHECK_MS, check_save, NULL);
         rv_ui_invalidate(ctx->self, NULL);
         rv_ui_refresh(self, "extensions");
         if (reprise_restart_pending())
@@ -889,13 +922,21 @@ static int restart_chosen(const struct rv_context *ctx, uint32_t index)
 {
     (void)ctx;
     if (index)
-        return 1;
+        return !save_failed();
     (void)reprise_restart();
+    if (save_failed())
+        return 0;
     return rv_ui_push(self, "restart-error", NULL) != RV_OK;
 }
 
 static const rv_text_id restart_buttons[] = {RV_TEXT(restart_now), RV_TEXT_STOCK(later)};
 static const rv_text_id dismiss[] = {RV_TEXT(dismiss)};
+
+static void page_closed(const struct rv_context *ctx)
+{
+    (void)ctx;
+    rv_timer_stop(self, &save_timer);
+}
 
 /* A category's screen, over its callbacks and meter. */
 #define CATEGORY_SCREEN(name, category_, label_, screen_, empty_)                      \
@@ -931,7 +972,8 @@ static const struct rv_screen screens[] = {
         .dynamic.select = list_select, .dynamic.detail = RV_DETAIL_BELOW_SUBMENU,
         .dynamic.empty = RV_TEXT(update_repriseos), .caption_text = meter_text,
         .bitmap = RV_BITMAP("extensions")),
-    RV_SCREEN_CANVAS("extension", 0, page_draw, page_input, .title_text = title_text),
+    RV_SCREEN_CANVAS("extension", 0, page_draw, page_input, .title_text = title_text,
+                     .closed = page_closed),
     RV_SCREEN_CANVAS("usage", RV_TEXT(memory_usage), usage_draw, usage_input,
                      .canvas.background = RV_BACKGROUND_ABOUT),
     CATEGORY_ROWS(CATEGORY_SCREEN)};

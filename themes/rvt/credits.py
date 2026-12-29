@@ -31,14 +31,15 @@ copyright holders and licence, and each outside work the package contains:
 
 The Notice page holds the package's copyright lines, its licence with the
 no-warranty line, the repository, the contributors, the package's notice, one
-paragraph per part with its notice, and a pointer to the Licence page. Every
+block per part with its notice, and a pointer to the Licence page. Every
 notice is reflowed like a licence file: line breaks inside a paragraph join,
-and blank lines separate paragraphs. A part's notice continues its paragraph;
-the notice's further paragraphs follow it.
+and blank lines separate paragraphs. A GNU part with copyright lines gets separate lines for its details
+and a new paragraph for its notice. Other notices continue the credit.
 
 The Licence page starts with the package licence, followed by the other
-licence texts from smallest to largest. Each section shows the text's title,
-the names and copyright lines it covers, then the rest of the text. A part
+licence texts from smallest to largest. GNU texts keep their title and
+body together, with the work's copyright lines on Notice. Other sections show
+the title, names and copyright lines, then the rest of the text. A part
 without a copyright value on the package's text is credited on the Notice page
 only. A rule comes between sections in one part. A text without a title gets
 the short names of its parts' licences. A part may share the package's text or
@@ -536,6 +537,19 @@ class Part:
         self.lines = []  # the copyright lines printed
         self.notice_text = None  # the notice or notice_file text, reflowed
 
+    @property
+    def gnu(self):
+        return self.license.startswith(("GPL-", "LGPL-", "AGPL-", "GFDL-"))
+
+    def credited_author(self):
+        """Keep a distinct author even when Notice also lists a holder."""
+        if self.by and self.gnu:
+            for line in self.lines:
+                name = re.sub(r"^\d{4}(?:-\d{4})? ", "", holder(line))
+                if name == self.by.strip().lower():
+                    return None
+        return self.by
+
 
 class Credits:
     """A loaded and checked credits.toml."""
@@ -1030,21 +1044,24 @@ def notice_page(credits, *, kind, name, project, repository=None):
     if credits.notice:
         paragraphs.append(credits.notice)
     for part in credits.parts:
-        if part.credit:
-            sentences = [sentence(part.credit)]
-        else:
-            sentences = [
-                sentence(f"{part.name} by {part.by}" if part.by else part.name)
-            ]
+        by = part.credited_author()
+        label = part.credit or (f"{part.name} by {by}" if by else part.name)
+        sentences = []
+        if not part.credit:
             if part.source:
                 sentences.append(sentence(f"Source: {part.source}"))
             if part.used_for:
                 sentences.append(sentence(f"Used for {part.used_for}"))
         sentences.append(_label(part) + ".")
-        # The notice's first paragraph continues the part's; the rest follow.
         notice = part.notice_text.split("\n\n") if part.notice_text else []
-        paragraphs.append(" ".join(sentences + notice[:1]))
-        paragraphs += notice[1:]
+        if part.gnu and part.lines:
+            heading = "\n".join([label, *part.lines])
+            gap = "\n\n" if len(sentences) > 1 else "\n"
+            paragraphs.append(heading + gap + "\n".join(sentences))
+            paragraphs.extend(notice)
+        else:
+            paragraphs.append(" ".join([sentence(label), *sentences, *notice[:1]]))
+            paragraphs.extend(notice[1:])
     paragraphs.append("The licence texts are on the Licence page.")
     page = ("\n\n".join(paragraphs) + "\n").encode()
     if len(page) > MAX_NOTICE:
@@ -1068,6 +1085,7 @@ class Section:
         self.text = entry.text
         self.body = entry.body
         self.size = len(entry.text.encode())
+        self.first = None  # name for a moved file
         self.entries = []  # (name, lines)
         self.headings = []  # each entry's licence name, once, in file order
         self.moved = None  # the file the text went to
@@ -1076,7 +1094,10 @@ class Section:
         """Adds an entry. A titled entry gives an untitled section its title,
         body and heading. An untitled text's heading names every licence of
         its entries."""
-        self.entries.append((label, entry.lines))
+        if self.first is None:
+            self.first = label
+        if not entry.gnu:
+            self.entries.append((label, entry.lines))
         if entry.titled and not self.titled:
             self.titled = True
             self.title, self.body, self.heading = entry.title, entry.body, entry.heading
@@ -1220,7 +1241,7 @@ def license_page(credits, *, name, move_texts=False, warn=None):
 
 def move(section, why, moved, warn):
     """Moves `section`'s text to a file in `moved`; `warn` hears why."""
-    first = section.entries[0][0] if section.entries else section.heading
+    first = section.first or section.heading
     file = f"COPYING.{_slug(first)}"
     while file in moved:
         file += "-2"

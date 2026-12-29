@@ -11,7 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../crc.c"
+#include "firmware_crc.h"
 #include "../font_place.c"
 #include "../font_source.c"
 #include "../font_folder.c"

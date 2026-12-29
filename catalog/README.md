@@ -40,7 +40,7 @@ For the extensions in this repo, a tag such as `balance/v0.1.0` builds and publi
 To preview the listings locally with the SDK and ARM compiler available:
 
 ```sh
-make -j8 PYTHON=python3.11 CROSS_COMPILE="$PWD/../osos-lab/toolchains/rockbox-arm/bin/arm-elf-eabi-"
+make -j8 PYTHON=python3.11 CROSS_COMPILE="$PWD/../repriseos/toolchains/rockbox-arm/bin/arm-elf-eabi-"
 python3.11 tools/catalog.py preview
 ```
 

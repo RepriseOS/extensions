@@ -61,7 +61,7 @@ uint8_t Palette_White[4] = {255, 255, 255, 255};
 /* The modules' sources in one program. switch.c defines `self` and `main_module`. */
 #include "../bmap.c"
 #include "../catalog.c"
-#include "../crc.c"
+#include "firmware_crc.h"
 
 /* Pointers of the tile and texture records at their firmware offsets overlap on a
  * 64-bit host. */

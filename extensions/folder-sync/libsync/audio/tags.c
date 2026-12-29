@@ -192,6 +192,33 @@ void at_set_num_pair(struct tags *t, int idx, uint32_t a, uint32_t b)
     }
 }
 
+int at_parse_hex(const uint8_t **text, const uint8_t *end, uint64_t *value)
+{
+    const uint8_t *p = *text;
+    int digits = 0;
+
+    while (p < end && *p == ' ') {
+        ++p;
+    }
+
+    *value = 0;
+    for (; p < end && digits < 16; ++p, ++digits) {
+        unsigned c = *p;
+
+        if (c >= '0' && c <= '9') {
+            c -= '0';
+        } else if ((c | 32) >= 'a' && (c | 32) <= 'f') {
+            c = (c | 32) - 'a' + 10;
+        } else {
+            break;
+        }
+        *value = *value << 4 | c;
+    }
+
+    *text = p;
+    return digits > 0;
+}
+
 /* Use the tag reader's open file. FLAC strings can still point into tagbuf.
  * Mix every word of the image, including the tail, before sharing a cover. */
 void finish_tags(int fd)

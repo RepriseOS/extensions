@@ -387,7 +387,7 @@ The SDK's `docs/credits.md` is the full reference: every key, the rules and the 
 - The compiler has the texts of the GPL and LGPL family, MPL-2.0, Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, 0BSD, Zlib, OFL-1.1, CC-BY-3.0, CC-BY-4.0, CC-BY-SA-4.0 and CC0-1.0. Any other licence and every `LicenseRef-<Name>` need `license_file`, a file in the theme folder. Set `license_file` too when the upstream wording differs from the template, such as a named organisation in BSD-3-Clause.
 - The header's licence field holds 31 characters. A `WITH` exception does not fit: write the licence's id and put the exception in its `license_file`.
 - The Notice page starts with the copyright lines, the licence and the repository. The package's `notice` follows, then one paragraph per part and a pointer to the Licence page.
-- The Licence page starts with the package licence. Other licence texts follow from smallest to largest. Each section shows the text's title, the names it covers with their copyright lines, then the text.
+- The Licence page starts with the package licence. Other licence texts follow from smallest to largest. GPL, LGPL, AGPL and GFDL texts keep their title and body together. The Notice page lists the works and their copyright lines. Other sections show the title, the names and copyright lines, then the text.
 - Every text holds only the system font's characters: printable ASCII, U+00A0 to U+017F and `– — ‘ ’ “ ” „ • … € ™`. Files are UTF-8. Notices and licence files are written in paragraphs separated by blank lines.
 - The Notice page holds at most 8 KiB. The Licence page holds at most six parts of 24,000 bytes. A larger page stops the compile.
 

@@ -47,7 +47,7 @@ Music keeps playing during a game. A game can follow the beat, control playback,
 
 The pause menu and the questions are in the language of the iPod where `arcade/text/` has a file for it: English and German so far. Other languages show English. The game's own texts stay as its author wrote them.
 
-Saves, scores and settings are in `/Reprise/Data/Games/gamedata_RW/pbg-<number>/`, or under `Apps/appdata_RW/`. The number is the game's own, so renaming the file keeps them. A kept game is `resume.bin` in the same folder. It takes 512 KB per game. Homebrew keeps the pictures for the lists in `/Reprise/Data/Extensions/homebrew/icons/`.
+Saves, scores and settings are in `/Reprise/Data/Games/gamedata_RW/pbg-<number>/`, or under `Apps/appdata_RW/`. The number is the game's own, so renaming the file keeps them. A kept game is `resume.bin` in the same folder. It takes 512 KB per game. Homebrew keeps the pictures for the lists in `/Reprise/Cache/Extensions/homebrew/icons/`. It makes a missing picture again when the list opens.
 
 To write your own game, use the [Arcade IDE](https://anthonyfletcher.github.io/podbox/ide/) in a browser. The [Arcade manual](https://github.com/anthonyfletcher/podbox/blob/master/arcade/manual/README.md) describes the language and every function.
 

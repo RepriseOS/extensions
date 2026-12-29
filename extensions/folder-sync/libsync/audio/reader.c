@@ -5,9 +5,19 @@
 
 int tag_index(const uint8_t *key, int length)
 {
-    static const char *const tag_names[NTAGS] = {"TITLE", "ARTIST",      "ALBUM",      "ALBUMARTIST",
-                                                 "GENRE", "TRACKNUMBER", "TRACKTOTAL", "DISCNUMBER",
-                                                 "DATE",  "COMPOSER"};
+    static const char *const tag_names[NTAGS] = {"TITLE",
+                                                 "ARTIST",
+                                                 "ALBUM",
+                                                 "ALBUMARTIST",
+                                                 "GENRE",
+                                                 "TRACKNUMBER",
+                                                 "TRACKTOTAL",
+                                                 "DISCNUMBER",
+                                                 "DATE",
+                                                 "COMPOSER",
+                                                 "REPLAYGAIN_TRACK_GAIN",
+                                                 "R128_TRACK_GAIN",
+                                                 "ITUNNORM"};
 
     for (int i = 0; i < NTAGS; ++i) {
         if (key_is(key, length, tag_names[i])) {
@@ -16,6 +26,14 @@ int tag_index(const uint8_t *key, int length)
     }
 
     return -1;
+}
+
+/* The gain fields, for tags that hold other names in fields of their own. */
+int gain_index(const uint8_t *key, int length)
+{
+    int field = tag_index(key, length);
+
+    return field >= T_TRACK_GAIN ? field : -1;
 }
 
 int at_is_audio_ext(const char *n)
@@ -49,110 +67,177 @@ int probe_audio(const char *path, uint32_t *sr, uint64_t *frames)
     return 0;
 }
 
-/* The active framer checks the complete stream header and supplies duration.
- * Only metadata from the first logical Ogg stream or the APEv2 footer is used. */
-static void read_comments(struct tags *tags, const uint8_t *p, uint32_t n, uint32_t count, int ape)
+static void read_ape_items(struct tags *tags, const uint8_t *p, uint32_t n, uint32_t count)
 {
-    while (count-- && n >= 4) {
+    while (count-- && n >= 8) {
         uint32_t bytes = read_le32(p);
-        uint32_t key;
+        uint32_t flags = read_le32(p + 4);
+        uint32_t key = 0;
 
-        p += 4;
-        n -= 4;
-        key = 0;
-        if (ape) {
-            uint32_t flags;
-
-            if (n < 4) {
-                break;
-            }
-            flags = read_le32(p);
-            p += 4;
-            n -= 4;
-            while (key < n && p[key]) {
-                ++key;
-            }
-            if (key == n || bytes > n - key - 1) {
-                break;
-            }
-            if (!(flags & 6)) {
-                at_set_utf8(tags, tag_index(p, key), p + key + 1, bytes);
-            }
-            bytes += key + 1;
-        } else {
-            if (bytes > n) {
-                break;
-            }
-            while (key < bytes && p[key] != '=') {
-                ++key;
-            }
-            if (key < bytes) {
-                at_set_utf8(tags, tag_index(p, key), p + key + 1, bytes - key - 1);
-            }
+        p += 8;
+        n -= 8;
+        while (key < n && p[key]) {
+            ++key;
         }
+        if (key == n || bytes > n - key - 1) {
+            break;
+        }
+        if (!(flags & 6)) {
+            at_set_utf8(tags, tag_index(p, key), p + key + 1, bytes);
+        }
+        bytes += key + 1;
         p += bytes;
         n -= bytes;
     }
 }
 
-static void read_ogg_pages(struct audio_info *ai, struct tags *tags, uint32_t got)
+/* One packet of the first logical Ogg stream. It can span many pages. */
+struct ogg_packet {
+    struct reader input;
+    uint32_t serial;
+    uint32_t pos;  /* Next byte of the packet */
+    uint32_t left; /* Its bytes left on this page */
+    uint32_t next; /* Next page */
+    int ends;      /* The packet ends on this page */
+    int failed;    /* The disk did not deliver, unlike a damaged or short file */
+};
+
+static const uint8_t *ogg_window(struct ogg_packet *o, uint32_t pos, uint32_t n)
 {
-    uint32_t offset = 0;
+    const uint8_t *data;
 
-    for (int page = 0; page < 2; ++page) {
-        uint32_t segments;
-        uint32_t start;
-        uint32_t bytes;
-        const uint8_t *data;
-
-        if (offset + 27 > got || memcmp(ls_state.tagbuf + offset, "OggS", 4)) {
-            break;
-        }
-
-        segments = ls_state.tagbuf[offset + 26];
-        start = offset + 27 + segments;
-        if (start + 8 > got) {
-            break;
-        }
-
-        bytes = 0;
-        for (uint32_t i = 0; i < segments; ++i) {
-            bytes += ls_state.tagbuf[offset + 27 + i];
-        }
-        data = ls_state.tagbuf + start;
-        if (!page) {
-            int opus = !memcmp(data, "OpusHead", 8);
-            if (!opus && memcmp(data, "\1vorbis", 7)) {
-                break;
-            }
-            ai->kind = opus ? "Opus audio file" : "Vorbis audio file";
-            ai->filetype = opus ? 0x4f505553 : 0x4f474720;
-        } else {
-            int opus = ai->filetype == 0x4f505553;
-            uint32_t prefix = opus ? 8 : 7;
-            uint32_t avail;
-            uint32_t vendor;
-            uint32_t header;
-
-            if (memcmp(data, opus ? "OpusTags" : "\3vorbis", prefix)) {
-                break;
-            }
-            avail = got - start;
-            if (avail > bytes) {
-                avail = bytes;
-            }
-            if (avail < prefix + 8) {
-                break;
-            }
-            vendor = read_le32(data + prefix);
-            if (vendor > avail - prefix - 8) {
-                break;
-            }
-            header = prefix + 8 + vendor;
-            read_comments(tags, data + header, avail - header, read_le32(data + header - 4), 0);
-        }
-        offset = start + bytes;
+    if (pos > o->input.size || n > o->input.size - pos) {
+        return NULL;
     }
+    data = window_at(&o->input, pos, n);
+    o->failed |= data == NULL;
+    return data;
+}
+
+/* Enters the page at next. A new packet starts there, or the open one continues. */
+static int ogg_page(struct ogg_packet *o, int first)
+{
+    const uint8_t *h = ogg_window(o, o->next, 27);
+    uint32_t segments, total = 0;
+
+    if (h == NULL || memcmp(h, "OggS", 4) || (h[5] & 1) != !first) {
+        return 0;
+    }
+    segments = h[26];
+    if (!o->next) {
+        o->serial = read_le32(h + 14);
+    } else if (read_le32(h + 14) != o->serial) {
+        return 0;
+    }
+
+    h = ogg_window(o, o->next + 27, segments);
+    if (h == NULL) {
+        return 0;
+    }
+    o->left = 0;
+    o->ends = 0;
+    for (uint32_t i = 0; i < segments; ++i) {
+        total += h[i];
+        if (!o->ends) {
+            o->left += h[i];
+            o->ends = h[i] < 255;
+        }
+    }
+    o->pos = o->next + 27 + segments;
+    o->next = o->pos + total;
+    return 1;
+}
+
+/* Copies the next bytes of the packet, or skips them without a destination. */
+static int ogg_read(struct ogg_packet *o, uint8_t *dest, uint32_t n)
+{
+    while (n) {
+        uint32_t part = o->left < n ? o->left : n;
+
+        if (!part) {
+            if (o->ends || !ogg_page(o, 0)) {
+                return 0;
+            }
+            continue;
+        }
+        if (dest != NULL) {
+            const uint8_t *data;
+
+            part = part < READ_BLOCK ? part : READ_BLOCK;
+            data = ogg_window(o, o->pos, part);
+            if (data == NULL) {
+                return 0;
+            }
+            memcpy(dest, data, part);
+            dest += part;
+        }
+        o->pos += part;
+        o->left -= part;
+        n -= part;
+    }
+    return 1;
+}
+
+static int ogg_word(struct ogg_packet *o, uint32_t *value)
+{
+    uint8_t word[4];
+
+    if (!ogg_read(o, word, 4)) {
+        return 0;
+    }
+    *value = read_le32(word);
+    return 1;
+}
+
+/* The active framer checks the complete stream header and supplies duration.
+ * Only metadata from the first logical Ogg stream is used. A comment longer than
+ * the text pool, such as a picture, is skipped. Returns 0 on a read error. */
+static int read_ogg_tags(int fd, struct audio_info *ai, struct tags *tags)
+{
+    struct ogg_packet o = {.input = {.fd = fd, .size = (uint32_t)ls_fsize(fd)}};
+    uint8_t *comment = aligned_buffer(ls_state.tagbuf);
+    uint8_t magic[8];
+    uint32_t vendor, count, bytes;
+    int opus;
+
+    o.input.data = comment;
+    comment += WINDOW;
+    if (!ogg_page(&o, 1) || !ogg_read(&o, magic, 8)) {
+        return !o.failed;
+    }
+    opus = !memcmp(magic, "OpusHead", 8);
+    if (!opus && memcmp(magic, "\1vorbis", 7)) {
+        return !o.failed;
+    }
+    ai->kind = opus ? "Opus audio file" : "Vorbis audio file";
+    ai->filetype = opus ? FT_OPUS : 0x4f474720;
+
+    if (!ogg_page(&o, 1) || !ogg_read(&o, magic, opus ? 8 : 7) ||
+        memcmp(magic, opus ? "OpusTags" : "\3vorbis", opus ? 8 : 7) || !ogg_word(&o, &vendor) ||
+        !ogg_read(&o, NULL, vendor) || !ogg_word(&o, &count)) {
+        return !o.failed;
+    }
+
+    while (count-- && ogg_word(&o, &bytes)) {
+        uint32_t key = 0;
+
+        if (bytes > AT_POOL_CAP) {
+            if (!ogg_read(&o, NULL, bytes)) {
+                return !o.failed;
+            }
+            continue;
+        }
+        if (!ogg_read(&o, comment, bytes)) {
+            return !o.failed;
+        }
+        while (key < bytes && comment[key] != '=') {
+            ++key;
+        }
+        if (key < bytes) {
+            at_set_utf8(tags, tag_index(comment, key), comment + key + 1, bytes - key - 1);
+        }
+    }
+    return !o.failed;
 }
 
 static int read_extension_audio(const char *path, struct audio_info *ai, struct tags *tags)
@@ -184,18 +269,14 @@ static int read_extension_audio(const char *path, struct audio_info *ai, struct 
             if (size >= 32 && size <= AT_RAW_CAP && size <= (uint32_t)end &&
                 ls_seek(fd, end - (long)size) == end - (long)size &&
                 ls_read(fd, ls_state.tagbuf, size) == (long)size) {
-                read_comments(tags, ls_state.tagbuf, size - 32, read_le32(footer + 16), 1);
+                read_ape_items(tags, ls_state.tagbuf, size - 32, read_le32(footer + 16));
             }
         }
     } else {
-        long got = ls_read(fd, ls_state.tagbuf, 32768);
-
-        if (got < 0) {
+        if (!read_ogg_tags(fd, ai, tags)) {
             ls_close(fd);
             return -1;
         }
-
-        read_ogg_pages(ai, tags, (uint32_t)got);
     }
 
     ls_close(fd);
