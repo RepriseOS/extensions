@@ -1,6 +1,6 @@
 # USB Debug protocol
 
-Vendor control requests to the device (IN bmRequestType 0xC0, OUT 0x40), all little-endian. Other requests go to Apple's handlers. While Debugging is off in Settings > USB Debug, every request goes to Apple's handlers. Invalid arguments stall, as does an IN request with wLength above 4096. Apple sends no zero-length packet, so a reply shorter than wLength may end with 4 bytes of padding to avoid ending on a packet boundary.
+Vendor control requests to the device (IN bmRequestType 0xC0, OUT 0x40), all little-endian. Other requests go to Apple's handlers. While Debugging is off in Settings > Developer > USB Debug, every request goes to Apple's handlers. Invalid arguments stall, as does an IN request with wLength above 4096. Apple sends no zero-length packet, so a reply shorter than wLength may end with 4 bytes of padding to avoid ending on a packet boundary.
 
 ## Requests
 
@@ -16,10 +16,10 @@ Vendor control requests to the device (IN bmRequestType 0xC0, OUT 0x40), all lit
 | 0xD7 SCREEN | OUT | 0 / 0 | captures every string drawn in the next full redraw, the text of scrolling (marquee) rows included |
 | 0xD8 SCREEN_DATA | IN | 0 / 0 | header {"RVSC", status (0 pending, 1 ready), count u16, bytes u32}, then records {top, left, bottom, right i16, colour u32, view vtable u32, length u8, UTF-8 text} padded to 4 bytes; reading a ready capture frees it |
 | 0xD9 CLOCK | IN | 0 / 0 | µs u32 from Apple's microsecond counter, which starts with OSOS (not at reset) and wraps after 71.6 minutes |
-| 0xDA BOOT | IN | 0 / 0 | µs at the extension's entry, at the first main menu (the first layout shown without an animation, 0 when that was another layout) and at the first UI timer tick after the entry; the FLUSH sequence number at the entry and the last one written. The times describe the boot when the extension loaded at boot |
+| 0xDA BOOT | IN | 0 / 0 | µs when the USB Debug tool started, at the first main menu (the first layout shown without an animation, 0 when that was another layout) and at the first UI timer tick after the start; the FLUSH sequence number at the start and the last one written. The times are 0 when Debugging was off at the last restart |
 | 0xDB HEAP_WATCH | OUT | period ms / 0 | samples Apple's free heap bytes on a UI timer from now on; 0 stops |
 | 0xDC HEAP_STATS | IN | 0 / 0 | {samples, latest, minimum, maximum free bytes, heap total} |
-| 0xDD STACK | IN | 0 or 1 / 0 | {UI stack base, size, top of the filled part, lowest word that changed}; the stack is filled with a pattern from its base to 512 bytes below the stack pointer at the entry, and 1 refills it at the next UI timer tick after replying. Stalls when the entry did not run on the UI stack |
+| 0xDD STACK | IN | 0 or 1 / 0 | {UI stack base, size, top of the filled part, lowest word that changed}; the stack is filled with a pattern from its base to 512 bytes below the stack pointer when Debugging is first turned on after a restart, or during the restart when it was already on, and 1 refills it at the next UI timer tick after replying. Stalls when the tool did not start on the UI stack |
 | 0xDE FAULT | OUT | kind / 0 | at the next UI timer tick: 1 undefined instruction, 2 Runtime_Abort, 3 data abort (a read of MMU_UNMAPPED_ADDRESS) |
 | 0xDF RESET | OUT | 0 / 0 | warm reset (WarmBootMode_None) about 50 ms after the reply |
 | 0xE0 FLUSH | OUT | mode / delay | at the next UI timer tick, stores the next sequence number and flushes the settings. Mode 1 then resets: `delay` × 100 µs after the flush began (from an IRQ, so possibly during the write), or as soon as it returns when `delay` is 0 |
@@ -30,9 +30,9 @@ Vendor control requests to the device (IN bmRequestType 0xC0, OUT 0x40), all lit
 | 0xE5 HOLD | OUT | state / 0 | at the next UI timer tick: 1 locked, 2 unlocked, 0 back to the switch. Buttons and the lock icon follow; wheel motion does not read the switch and keeps scrolling |
 | 0xE6 EXTENSION | OUT | 1 on, 0 off / 0 | at the next UI timer tick, asks the core to turn on or off the extension whose id the host wrote into the 32-byte buffer INFO names. RepriseOS turns extensions on and off only at boot and answers RV_UNSUPPORTED (8). Stalls while one is pending |
 | 0xE7 EXTENSION_RESULT | IN | 0 / 0 | {state (0 none, 1 pending, 2 done), rv_result} |
-| 0xE8 DISK_MODE | OUT | 2 once, 1 on, 0 off / 0 | at the next UI timer tick. 1 and 0 set Disk Mode as Settings > USB Debug does. While on, a connected computer can mount the iPod. 2 lets a computer mount the iPod once and leaves the setting alone. It ends with the eject, or after 30 s without a computer. 1 and 2 offer the disk to a computer that is already connected. 0 during a mount takes effect after the eject. The setting is saved as soon as the iPod has its disk |
+| 0xE8 DISK_MODE | OUT | 2 once, 1 on, 0 off / 0 | at the next UI timer tick. 1 and 0 set Disk Mode as Settings > Developer > USB Debug does. While on, a connected computer can mount the iPod. 2 lets a computer mount the iPod once and leaves the setting alone. It ends with the eject, or after 30 s without a computer. 1 and 2 offer the disk to a computer that is already connected. 0 during a mount takes effect after the eject. The setting is saved as soon as the iPod has its disk |
 
-INFO: "RVUD", protocol version u16 (2), pad, firmware id, core build, maximum transfer, display pipe base, Apple heap total and free bytes, address of the core's extension list head, u16 offsets of next, owner, file (the extension id), live, peak and failure in a core extension record, the clock rate in Hz, the address of EXTENSION's name buffer, then flags. Bit 0 is set while USB Debug does not keep the disk on the iPod: Disk Mode is on, a one-time mount is open, a computer has the disk, or another extension holds the disk. Bit 1 is set while a one-time mount is open. Bit 2 is set while a computer has the disk and until the iPod has loaded its library after the eject. Bit 3 is set by versions that report bits 1 and 2.
+INFO: "RVUD", protocol version u16 (2), pad, firmware id, core build, maximum transfer, display pipe base, Apple heap total and free bytes, address of the core's extension list head, u16 offsets of next, owner, file (the extension id), live, peak and failure in a core extension record, the clock rate in Hz, the address of EXTENSION's name buffer, then flags. Bit 0 is set while Developer Tools does not keep the disk on the iPod: Disk Mode is on, a one-time mount is open, a computer has the disk, or another extension holds the disk. Bit 1 is set while a one-time mount is open. Bit 2 is set while a computer has the disk and until the iPod has loaded its library after the eject. Bit 3 is set by versions that report bits 1 and 2.
 
 ## Host sequencing
 
@@ -46,7 +46,7 @@ FAULT enters a panic handler with interrupts off, so a later RESET is never rece
 
 ## Emulator mailbox
 
-The emulator has no USB controller. `make SDK=… MAILBOX=1` builds a variant that also polls a mailbox in its own memory every 100 ms and passes it to the same request handler. Every request reports status 4 until Debugging is on in Settings > USB Debug. The core's `rvx_last_log` holds the address of the last line logged, which is the mailbox.
+The emulator has no USB controller. `make SDK=… MAILBOX=1` builds a variant that also polls a mailbox in its own memory every 100 ms and passes it to the same request handler. Turn on Debugging in Settings > Developer > USB Debug first. The mailbox exists from then until the next restart. The core's `rvx_last_log` then holds the address of the last line logged, which is the mailbox. Check for the tag before writing. After Debugging is turned off again, every request reports status 4.
 
 | Field | |
 |---|---|

@@ -18,7 +18,7 @@ Holding Menu dismisses the status screen while USB audio continues. After 10 sec
 - The wheel and the volume buttons of a headphone remote change the computer's volume while the computer plays. With a computer that leaves the volume to the iPod, they set the iPod's volume.
 - Play/Pause, Next and Previous control the computer's player. So does the centre button of a headphone remote: one click for Play/Pause, two for Next, three for Previous.
 
-With Debugging on in [USB Debug](../usb-debug/) and its Disk Mode off, the disk stays on the iPod and Settings > Computer has no effect. `reprise debug mount` gets the disk without a question.
+With Debugging on in [Developer Tools](../developer-tools/) and its Disk Mode off, the disk stays on the iPod and Settings > Computer has no effect. `reprise debug mount` gets the disk without a question.
 
 | | |
 |---|---|
