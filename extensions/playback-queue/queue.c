@@ -421,16 +421,12 @@ void queue_text(uint32_t row, int artist, char *out, uint32_t capacity)
     void *player = rv_player_lock();
     if (editable(player) && row < upcoming(player)) {
         _Alignas(uint32_t) uint8_t item[MediaItem_bytes];
-        _Alignas(uint32_t) uint8_t text[NativeString_bytes];
         MediaItem_InitFromRecord((struct MediaItem *)item, NULL, 0);
         if (MediaPlayer_GetItemAtIndex(player, first_pending(player) + row,
-                                       (struct MediaItem *)item)) {
-            const char *utf8 = rv_item_text(
-                item, artist ? MediaItem_artist_method : MediaItem_title_method,
-                (struct NativeString *)text);
-            rv_copy_utf8(out, capacity, utf8);
-            NativeString_Destroy((struct NativeString *)text);
-        }
+                                       (struct MediaItem *)item))
+            rv_media_item_text(item,
+                               artist ? RV_MEDIA_TEXT_ARTIST : RV_MEDIA_TEXT_TITLE, out,
+                               capacity);
         MediaItem_Destroy((struct MediaItem *)item);
     }
     rv_player_unlock(player);

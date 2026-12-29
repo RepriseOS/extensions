@@ -3,6 +3,7 @@
 #include "labels.h"
 #include "osos-2.0.5.h"
 #include "rv_libc.h"
+#include "rv_system.h"
 #include "rv_ui.h"
 
 /* A bucket contains (little-endian tile number, key length, UTF-8 key)
@@ -141,7 +142,7 @@ static void read_ended(void)
     uint32_t powered = 0;
     Disk_GetPowerState(&powered);
     ran = powered != 0;
-    read_at = Clock_GetMicroseconds();
+    read_at = rv_clock_us();
 }
 
 /* The tile has its pixels or is missing; the next ones follow. */
@@ -192,7 +193,7 @@ static void bucket_read(void *arg, int result, uint32_t got)
 static int disk_runs(void)
 {
     uint32_t powered = 0;
-    if (ran && Clock_GetMicroseconds() - read_at >= AWAKE_US)
+    if (ran && rv_clock_us() - read_at >= AWAKE_US)
         ran = 0;
     if (ran)
         Disk_GetPowerState(&powered);

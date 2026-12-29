@@ -3,6 +3,7 @@
 #include "osos-2.0.5.h"
 #include "rv_api.h"
 #include "rv_libc.h"
+#include "rv_system.h"
 
 static rv_extension_handle self;
 /* Shared under rv_irq_save. The USB task makes the list with the first
@@ -20,7 +21,7 @@ void requests_init(rv_extension_handle handle)
 static void add(const void *usb, int answered)
 {
     const uint8_t *setup = (const uint8_t *)usb + USBDevice_setup;
-    uint32_t ms = Clock_GetMicroseconds() / 1000;
+    uint32_t ms = rv_clock_us() / 1000;
     struct request_list *fresh = list ? NULL : rv_alloc(self, sizeof *fresh);
     uint32_t irq = rv_irq_save();
     if (!list)
@@ -91,7 +92,7 @@ struct request_list *requests_take(uint32_t *total)
     return taken;
 }
 
-/* Clock_GetMicroseconds / 1000 wraps after this. */
+/* rv_clock_us / 1000 wraps after this. */
 #define CLOCK_WRAP_MS 4294967u
 #define DAY_MS 86400000u
 #define SECOND_MS 1100u /* a second, and the time between the two clocks */

@@ -22,6 +22,7 @@
 #include "osos-2.0.5.h"
 #include "rv_api.h"
 #include "rv_sites.h"
+#include "rv_system.h"
 #include "rv_ui.h"
 
 enum {
@@ -217,7 +218,7 @@ static uint32_t choose_wait(uint32_t now)
 static void on_wait(void *queue, void *out, void **node, const void *next)
 {
     if (loop_timer) {
-        uint32_t wait = choose_wait(Clock_GetMicroseconds());
+        uint32_t wait = choose_wait(rv_clock_us());
         if (!wait)
             wait = YIELD_MS;
         Timer_SetPeriod(loop_timer, wait);
@@ -274,7 +275,7 @@ static void on_start_timer(void *timer, const void *next)
         input = KEY;
     }
     made_picture = 0;
-    pass_at = Clock_GetMicroseconds();
+    pass_at = rv_clock_us();
     start_pass();
 }
 
@@ -351,7 +352,7 @@ static void *on_commit(void *layer, const void *next)
     if (Kernel_GetCurrentTask_thunk() == ui_task) {
         made_picture = 1;
     } else {
-        foreign_at = Clock_GetMicroseconds();
+        foreign_at = rv_clock_us();
         foreign = 1;
         /* The next pass raises the CPU speed. */
         if (lowered) {

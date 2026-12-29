@@ -3,6 +3,7 @@
 #include "page.h"
 #include "ext.h"
 #include "osos-2.0.5.h"
+#include "rv_system.h"
 #include "rv_ui.h"
 #include <stddef.h>
 
@@ -41,7 +42,7 @@ void page_bar(const struct rv_context *ctx, uint32_t *value, uint32_t *maximum)
 
 static void settles_in(uint32_t ms)
 {
-    settles_at = Clock_GetMicroseconds() + 1000 * ms;
+    settles_at = rv_clock_us() + 1000 * ms;
 }
 
 void page_progress(uint32_t percent)
@@ -109,7 +110,7 @@ void page_ready(void (*then)(void))
         page_state = PAGE_CLOSED;
     }
     if (page_state == PAGE_OPEN) {
-        int32_t left = (int32_t)(settles_at - Clock_GetMicroseconds());
+        int32_t left = (int32_t)(settles_at - rv_clock_us());
         waiter = then;
         if (left > 0 &&
             (sliding = rv_timer_start(self, (uint32_t)left / 1000 + 1, 0, slid, NULL)))

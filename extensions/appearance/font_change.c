@@ -4,6 +4,7 @@
 #include "ext.h"
 #include "fonts.h"
 #include "osos-2.0.5.h"
+#include "rv_system.h"
 #include "page.h"
 #include "parts.h"
 #include <stddef.h>
@@ -78,7 +79,7 @@ static int later(uint32_t ms)
 
 static void steps(void *arg)
 {
-    uint32_t from = Clock_GetMicroseconds();
+    uint32_t from = rv_clock_us();
     (void)arg;
     next = NULL;
     if (!switcher)
@@ -96,10 +97,10 @@ static void steps(void *arg)
         }
         page_progress(FILES_PERCENT +
                       (100 - FILES_PERCENT) * switcher->fonts_percent() / 100);
-        if (Clock_GetMicroseconds() - from >= SLICE_US) {
+        if (rv_clock_us() - from >= SLICE_US) {
             if (later(TURN_MS))
                 return;
-            from = Clock_GetMicroseconds();
+            from = rv_clock_us();
         }
     }
 }

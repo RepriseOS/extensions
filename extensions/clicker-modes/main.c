@@ -12,6 +12,7 @@
 #include "rv_api.h"
 #include "rv_libc.h"
 #include "rv_sites.h"
+#include "rv_system.h"
 #include "rv_ui.h"
 
 /* The values of RV_STOCK_SETTING_CLICKER. */
@@ -44,9 +45,9 @@ static uint32_t on_property(uint32_t model, uint32_t type, uint32_t property,
     void *service = UI_GetResourceService();
     if (image) {
         /* Apple's picks the picture by the speaker bit alone. */
-        *(uintptr_t *)out = (uintptr_t)ResourceService_GetBitmap(
-            service, value == OFF ? RES_Settings_ClickerOff_Image
-                                  : RES_Settings_ClickerOn_Image);
+        *(uintptr_t *)out =
+            (uintptr_t)rv_stock_bitmap(value == OFF ? RES_Settings_ClickerOff_Image
+                                                    : RES_Settings_ClickerOn_Image);
         return 1;
     }
     uint32_t id;
