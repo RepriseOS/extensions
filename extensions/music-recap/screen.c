@@ -31,7 +31,7 @@ static uint16_t *pixels;
 static struct run *cache[MAX_PAGES];
 static int page, previous, prepared, offset, ticker_width;
 static uint32_t started;
-static int frame_pending;
+static int frame_pending, covered;
 static unsigned bitmap_weight;
 static struct wheel_state wheel;
 static char ticker[384];
@@ -290,7 +290,7 @@ static void draw(const struct rv_context *ctx, int w, int h)
         return;
     if (!ticker_width) {
         ticker_width = rv_gfx_measure(RV_FONT_TITLE, ticker);
-        if (ticker_width > 300 && playing) {
+        if (ticker_width > 300 && playing && !covered) {
             offset = -48;
             scroll = rv_timer_repeat(self, 40, advance_ticker, NULL);
         }
@@ -481,6 +481,7 @@ static void opened(const struct rv_context *ctx)
 {
     (void)ctx;
     page = -1;
+    covered = 0;
     count = 0;
     error = NULL;
     memset(&library, 0, sizeof library);
@@ -527,6 +528,22 @@ static void released(const struct rv_context *ctx)
     pixels = NULL;
 }
 
+static void cover(const struct rv_context *ctx)
+{
+    (void)ctx;
+    covered = 1;
+    rv_timer_stop(self, &scroll);
+}
+
+/* The title scrolls again from its start. */
+static void uncover(const struct rv_context *ctx)
+{
+    (void)ctx;
+    covered = 0;
+    ticker_width = 0;
+    rv_ui_invalidate(self, &(struct rv_rect){0, 0, WIDTH, 30});
+}
+
 static int input(const struct rv_context *ctx, const struct rv_input *in)
 {
     (void)ctx;
@@ -559,7 +576,8 @@ static void unload(void)
 static const struct rv_screen screens[] = {
     RV_SCREEN_CANVAS("recap", RV_TEXT_MANIFEST_NAME, draw, input,
                      .transition = RV_TRANSITION_REVEAL, .opened = opened,
-                     .settled = settled, .closed = closed, .released = released),
+                     .settled = settled, .closed = closed, .released = released,
+                     .canvas.covered = cover, .canvas.uncovered = uncover),
 };
 RV_DESCRIPTOR(descriptor, .unload = unload, RV_SCREENS(screens));
 

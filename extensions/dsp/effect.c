@@ -22,6 +22,7 @@ static int idle(const struct dsp_effect_slot *slot,
 static void retry(void *arg)
 {
     struct dsp_effect_slot *slot = arg;
+    slot->retry = NULL;
     slot->publish();
 }
 
@@ -31,7 +32,7 @@ void dsp_effect_publish(struct dsp_effect_slot *slot, const void *set, int on)
     struct dsp_effect_state *state = slot->state;
     if (!state && on && !(state = rv_alloc(slot->self, type->bytes))) {
         if (!slot->retry)
-            slot->retry = rv_timer_repeat(slot->self, RETRY_MS, retry, slot);
+            slot->retry = rv_timer_start(slot->self, RETRY_MS, retry, slot);
         return;
     }
     rv_timer_stop(slot->self, &slot->retry);

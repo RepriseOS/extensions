@@ -7,7 +7,6 @@ license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
 api = "3.0"
 stability = "beta"
-capabilities = ["background"]
 library = true
 exports = [
     "dsp_limiter_run",

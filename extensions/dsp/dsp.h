@@ -93,7 +93,7 @@ struct dsp_effect_slot {
     const struct dsp_effect *type;
     rv_extension_handle self; /* set in the module's entry */
     void (*publish)(void);    /* leaves the set of the settings again; UI task */
-    struct rv_timer *retry;   /* runs while a set that is on has no state */
+    struct rv_timer *retry;   /* the next try for a set that is on without a state */
     struct dsp_effect_state *volatile state;
     uint32_t expected, rate;  /* pump task: the output's position and rate */
     volatile uint8_t busy, on;
