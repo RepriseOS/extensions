@@ -19,12 +19,28 @@ enum {
     KEY_OVERLAY,
     KEY_PERFORMANCE,
     KEY_MEMORY,
+    KEY_AUDIO,
+    KEY_FRAME_TIME,
 };
 
-/* A tool module's service. UI task, after its module has loaded and after a
- * change of its settings. `booting` is 1 while the extensions start. */
+struct metrics {
+    uint32_t time, fps, max_us, cpu, mhz, free, block, extensions;
+    uint32_t fill, capacity, underruns, requests, boost, governor, rate;
+};
+
+enum { CAP_IDLE, CAP_WAIT, CAP_RUNNING, CAP_DONE };
+
+struct capture {
+    uint32_t state, samples, levels[4], minimum, drops, boosted;
+};
+
 struct tool_service {
+    /* UI task after module load and setting changes. */
     void (*changed)(int booting);
+    void (*watch)(void);
+    void (*record)(void);
+    const volatile struct metrics *metrics;
+    const volatile struct capture *capture;
 };
 
 #endif

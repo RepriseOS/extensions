@@ -15,7 +15,7 @@
 #include "rv_ui.h"
 #include "tools.h"
 
-enum { PERFORMANCE = 1, MEMORY = 2 };
+enum { PERFORMANCE = 1, MEMORY = 2, AUDIO = 4, FRAME_TIME = 8 };
 
 enum {
     LCD_WIDTH = 320,
@@ -42,6 +42,17 @@ enum {
     PERFORMANCE_COLUMN = 66,
     MEMORY_COLUMN = 98,
     PERFORMANCE_WIDTH = 146,
+    BAR_WIDTH = 4,
+    BAR_HEIGHT = 80,
+    BAR_LEFT = LCD_WIDTH - BAR_WIDTH,
+    GRAPH_HEIGHT = 18,
+    COMBINED_HEIGHT = 24,
+    /* A common scale keeps the same history when the layout changes. */
+    PEAK_STEPS = 72,
+    GRAPH_GAP = 2,
+    COLUMN_WIDTH = 4,
+    COLUMNS = LCD_WIDTH / COLUMN_WIDTH,
+    COLUMN_US = 100000,
 };
 
 rv_extension_handle self;
@@ -52,9 +63,22 @@ static void *layer;
 #define CLEAR 0x00000000u
 #define DARK 0xff202020u
 #define VALUE 0xff60ff70u
+#define INACTIVE 0xffaaaaaau
+#define WARNING 0xffff6050u
 #define LABEL 0xffffc040u /* names and units */
 static uint32_t *pixels;
 static int shown;
+static uint32_t *surface_pixels;
+static volatile struct metrics latest;
+static volatile struct capture capture;
+static uint32_t watch_at, capture_at, baseline;
+static int watching;
+static uint32_t column_at;
+static unsigned column;
+static uint8_t peaks[COLUMNS];
+static int graphing;
+static uint32_t previous_drops;
+static int have_drops;
 
 /* Layers are committed on the UI task and, for videos, on others. */
 static volatile uint32_t pictures, picture_at;
@@ -148,7 +172,7 @@ static void sample_load(uint32_t now)
     load_count++;
 }
 
-static void draw_performance(int x)
+static void performance(struct metrics *m)
 {
     uint32_t recent = 0, us = 0, longest = 0;
     for (unsigned i = 0; i < HISTORY; i++) {
@@ -163,11 +187,10 @@ static void draw_performance(int x)
     uint32_t ms = us / 1000;
     uint32_t level = CpuSpeed_level & 3;
     uint32_t divider = CpuSpeed_dividers[level][0];
-    draw_figure(x, LINE_1, "FPS", ms ? (recent * 1000 + ms / 2) / ms : 0, "");
-    draw_figure(x + PERFORMANCE_COLUMN, LINE_1, "MAX", longest / 1000, "MS");
-    draw_figure(x, LINE_2, "CPU", load_count ? load_sum / load_count : 0, "%");
-    draw_figure(x + PERFORMANCE_COLUMN, LINE_2, "MHZ",
-                divider ? SocClock_source_mhz[2] / divider : 0, "");
+    m->fps = ms ? (recent * 1000 + ms / 2) / ms : 0;
+    m->max_us = longest;
+    m->cpu = load_count ? load_sum / load_count : 0;
+    m->mhz = divider ? SocClock_source_mhz[2] / divider : 0;
 }
 
 static uint32_t largest_free_block(void)
@@ -198,26 +221,131 @@ static uint32_t extension_bytes(void)
     return bytes;
 }
 
-static void draw_memory(int x)
+static void audio(struct metrics *m)
 {
-    draw_figure(x, LINE_1, "FREE", rv_heap_free_bytes() / 1024, "K");
-    draw_figure(x, LINE_2, "BLOCK", largest_free_block() / 1024, "K");
-    draw_figure(x + MEMORY_COLUMN, LINE_1, "EXT", extension_bytes() / 1024, "K");
+    /* queued_bytes has two unsynchronised writers. Read only committed PCM. */
+    uint32_t start =
+        RV_FIELD(AudioOutputQueue, AudioOutputQueue_ring_start, volatile uint32_t);
+    uint32_t end =
+        RV_FIELD(AudioOutputQueue, AudioOutputQueue_ring_end, volatile uint32_t);
+    uint32_t read =
+        RV_FIELD(AudioOutputQueue, AudioOutputQueue_read, volatile uint32_t);
+    uint32_t write =
+        RV_FIELD(AudioOutputQueue, AudioOutputQueue_committed_write, volatile uint32_t);
+    if (read >= start && read < end && write >= start && write < end &&
+        end - start == RV_FIELD(AudioOutputQueue, AudioOutputQueue_ring_bytes,
+                                volatile uint32_t)) {
+        m->capacity = end - start;
+        m->fill = write - read + (write < read ? m->capacity : 0);
+    }
+    m->underruns =
+        RV_FIELD(AudioOutputQueue, AudioOutputQueue_underruns, volatile uint32_t);
+    m->requests = CpuSpeed_state[CpuSpeedState_requests / 4];
+    m->boost = CpuSpeed_state[CpuSpeedState_boost / 4];
+    m->governor = CpuSpeed_state[CpuSpeedState_governor_level / 4];
+    m->rate = RV_FIELD(AudioMixer, AudioMixer_output_rate, volatile uint32_t);
 }
 
-static int open_strip(void)
+static void draw_bar(const struct metrics *m)
 {
+    unsigned stride = shown == AUDIO ? BAR_WIDTH : LCD_WIDTH;
+    uint32_t *bar = surface_pixels + (shown == AUDIO ? 0 : BAR_LEFT);
+    unsigned fill = m->capacity ? m->fill * BAR_HEIGHT / m->capacity : 0;
+    uint32_t color = RV_FIELD(AudioMixer, AudioMixer_effects, uint32_t) &&
+                             AudioMixer_IsMusicActive(AudioMixer)
+                         ? VALUE
+                         : INACTIVE;
+    int dropped = have_drops && previous_drops != m->underruns;
+    previous_drops = m->underruns;
+    have_drops = 1;
+    for (unsigned y = 0; y < BAR_HEIGHT; y++)
+        for (unsigned x = 0; x < BAR_WIDTH; x++)
+            bar[y * stride + x] = dropped && y >= BAR_HEIGHT - 6 ? WARNING
+                                  : y >= BAR_HEIGHT - fill       ? color
+                                                                 : DARK;
+}
+
+/* Each column keeps the slowest completed pass in 100 ms. A long wait
+ * leaves a gap. Subtract unsigned times so the clock can wrap. */
+static void advance_graph(uint32_t now)
+{
+    uint32_t elapsed = now - column_at;
+    if (elapsed < COLUMN_US)
+        return;
+    uint32_t count = elapsed / COLUMN_US;
+    column_at += count * COLUMN_US;
+    if (count > COLUMNS)
+        count = COLUMNS;
+    while (count--) {
+        column = (column + 1) % COLUMNS;
+        peaks[column] = 0;
+    }
+}
+
+static int beside(int groups)
+{
+    int figures = groups & (PERFORMANCE | MEMORY);
+    return figures == PERFORMANCE || figures == MEMORY;
+}
+
+static void draw_graph(uint32_t now, int groups, uint32_t *bottom)
+{
+    advance_graph(now);
+    /* Two adjacent samples share a column beside a single group. */
+    int compact = beside(groups);
+    unsigned step = compact ? 2 : 1;
+    unsigned height = groups & (PERFORMANCE | MEMORY) ? COMBINED_HEIGHT : GRAPH_HEIGHT;
+    unsigned guide = height / 3;
+    unsigned left = compact ? (groups & MEMORY ? 184 : MARGIN + PERFORMANCE_WIDTH) : 0;
+    unsigned begin = left;
+    for (unsigned i = 0; i < COLUMNS; i += step) {
+        unsigned index = (column + 1 + i) % COLUMNS;
+        unsigned peak = peaks[index];
+        if (compact && peaks[(index + 1) % COLUMNS] > peak)
+            peak = peaks[(index + 1) % COLUMNS];
+        unsigned end = left + (i + step) * (LCD_WIDTH - left) / COLUMNS;
+        unsigned width = end - begin;
+        peak = (peak * height + PEAK_STEPS - 1) / PEAK_STEPS;
+        uint32_t color = peak > 2 * guide ? WARNING : peak > guide ? LABEL : VALUE;
+        for (unsigned y = 0; y < height; y++) {
+            unsigned level = height - y;
+            uint32_t *row = bottom + y * LCD_WIDTH + begin;
+            for (unsigned x = 0; x < width; x++) {
+                uint32_t background = row[x];
+                if (level == guide || level == 2 * guide)
+                    background = 0xff808080u;
+                row[x] = level <= peak && x < width - 1 ? color : background;
+            }
+        }
+        begin = end;
+    }
+}
+
+static unsigned strip_height_for(int groups)
+{
+    if (!(groups & (PERFORMANCE | MEMORY)))
+        return groups & FRAME_TIME ? GRAPH_HEIGHT : 0;
+    return HEIGHT +
+           ((groups & FRAME_TIME) && !beside(groups) ? COMBINED_HEIGHT + GRAPH_GAP : 0);
+}
+
+static int open_strip(int groups)
+{
+    unsigned width = groups == AUDIO ? BAR_WIDTH : LCD_WIDTH;
+    unsigned top = groups & AUDIO ? 0 : LCD_HEIGHT - strip_height_for(groups);
+    unsigned height = groups == AUDIO ? BAR_HEIGHT : LCD_HEIGHT - top;
     uint32_t config[(DisplayLayerConfig_aspect_height + 4) / 4] = {0};
     layer = GraniteLayerManager_GetLayer(GraniteLayerManager_Get(LCD_OUTPUT), LAYER);
     /* Leaves has_aspect and the words behind it alone. */
     DisplayLayerConfig_Init(config);
     RV_FIELD(config, DisplayLayerConfig_format, uint8_t) = DisplayLayerFormat_ARGB8888;
     RV_FIELD(config, DisplayLayerConfig_buffers, uint8_t) = DisplayLayerBuffers_One;
-    RV_FIELD(config, DisplayLayerConfig_y, uint32_t) = (uint32_t)(LCD_HEIGHT - HEIGHT);
-    RV_FIELD(config, DisplayLayerConfig_width, uint32_t) = LCD_WIDTH;
-    RV_FIELD(config, DisplayLayerConfig_height, uint32_t) = HEIGHT;
-    RV_FIELD(config, DisplayLayerConfig_stride, uint32_t) = LCD_WIDTH;
-    RV_FIELD(config, DisplayLayerConfig_rows, uint32_t) = HEIGHT;
+    RV_FIELD(config, DisplayLayerConfig_x, uint32_t) = groups == AUDIO ? BAR_LEFT : 0;
+    RV_FIELD(config, DisplayLayerConfig_y, uint32_t) = top;
+    RV_FIELD(config, DisplayLayerConfig_width, uint32_t) = width;
+    RV_FIELD(config, DisplayLayerConfig_height, uint32_t) = height;
+    RV_FIELD(config, DisplayLayerConfig_stride, uint32_t) = width;
+    RV_FIELD(config, DisplayLayerConfig_rows, uint32_t) = height;
     if (DisplayLayer_Configure(layer, config) ||
         DisplayLayer_AllocateSurfaces(layer, 0))
         return 0;
@@ -233,6 +361,12 @@ static int open_strip(void)
     /* DisplayLayer_ReleaseSurfaces gives back two references to a single
      * surface, which has one. This takes the second. */
     DisplayLayer_GetDrawSurface(layer);
+    surface_pixels = pixels;
+    if (groups != AUDIO) {
+        for (unsigned i = 0; i < (height - strip_height_for(groups)) * width; i++)
+            pixels[i] = CLEAR;
+        pixels += (height - (groups & (PERFORMANCE | MEMORY) ? HEIGHT : 0)) * width;
+    }
     return 1;
 }
 
@@ -241,7 +375,9 @@ static int wanted_groups(void)
     if (!rv_setting_get_int(self, KEY_OVERLAY))
         return 0;
     return (rv_setting_get_int(self, KEY_PERFORMANCE) ? PERFORMANCE : 0) |
-           (rv_setting_get_int(self, KEY_MEMORY) ? MEMORY : 0);
+           (rv_setting_get_int(self, KEY_MEMORY) ? MEMORY : 0) |
+           (rv_setting_get_int(self, KEY_AUDIO) ? AUDIO : 0) |
+           (rv_setting_get_int(self, KEY_FRAME_TIME) ? FRAME_TIME : 0);
 }
 
 /* The display holds the surface until the next pass hands over the change. */
@@ -277,34 +413,85 @@ static void update(void *arg)
     (void)arg;
     uint32_t start = Clock_GetMicroseconds();
     int groups = wanted_groups();
-    if (!groups) {
+    if (watching && start - watch_at >= 3000000)
+        watching = 0;
+    int recording = capture.state == CAP_WAIT || capture.state == CAP_RUNNING;
+    if (!groups && !watching && !recording) {
+        latest.time = 0;
         stop();
         return;
     }
     record(start);
     sample_load(start);
-    if (*(const volatile uint32_t *)&Lcd_powered_off)
+    struct metrics m = {.time = start};
+    performance(&m);
+    load_sum = load_count = 0;
+    if ((groups & AUDIO) || watching || recording)
+        audio(&m);
+    if (recording && start - capture_at >= 65000000) {
+        capture.state = CAP_DONE;
+        rv_ui_refresh(self, NULL);
+    } else if (recording && start - capture_at >= 5000000) {
+        if (capture.state == CAP_WAIT) {
+            baseline = m.underruns;
+            capture.state = CAP_RUNNING;
+        }
+        capture.samples++;
+        capture.levels[CpuSpeed_level & 3]++;
+        capture.boosted += m.boost != 0;
+        capture.drops = m.underruns - baseline;
+        if (m.capacity) {
+            uint32_t percent = m.fill * 100 / m.capacity;
+            if (percent < capture.minimum)
+                capture.minimum = percent;
+        }
+    }
+    if ((groups & MEMORY) || watching) {
+        m.free = rv_heap_free_bytes();
+        m.block = largest_free_block();
+        m.extensions = extension_bytes();
+    }
+    if (watching)
+        latest = m;
+    else
+        latest.time = 0;
+    if (!groups || *(const volatile uint32_t *)&Lcd_powered_off) {
+        own_us += Clock_GetMicroseconds() - start;
         return;
+    }
     if (!shown) {
-        if (!open_strip()) {
+        if (!open_strip(groups)) {
             rv_log("developer-tools: no memory for the strip");
-            stop();
+            if (!watching && !recording)
+                stop();
             return;
         }
-        shown = 1;
+        shown = groups;
     }
+    if (groups & AUDIO)
+        draw_bar(&m);
     /* Every second pixel, so the screen below looks darker. */
-    for (int row = 0; row < HEIGHT; row++)
+    unsigned rows = strip_height_for(groups);
+    uint32_t *bottom = surface_pixels +
+                       ((groups & AUDIO) && rows ? (LCD_HEIGHT - rows) * LCD_WIDTH : 0);
+    for (unsigned row = 0; row < rows; row++)
         for (int column = 0; column < LCD_WIDTH; column++)
-            pixels[row * LCD_WIDTH + column] = (row ^ column) & 1 ? DARK : CLEAR;
+            bottom[row * LCD_WIDTH + column] = (row ^ column) & 1 ? DARK : CLEAR;
+    if (groups & FRAME_TIME)
+        draw_graph(start, groups, bottom);
     int x = MARGIN;
     if (groups & PERFORMANCE) {
-        draw_performance(x);
+        draw_figure(x, LINE_1, "FPS", m.fps, "");
+        draw_figure(x + PERFORMANCE_COLUMN, LINE_1, "MAX", m.max_us / 1000, "MS");
+        draw_figure(x, LINE_2, "CPU", m.cpu, "%");
+        draw_figure(x + PERFORMANCE_COLUMN, LINE_2, "MHZ", m.mhz, "");
         x += PERFORMANCE_WIDTH;
     }
-    if (groups & MEMORY)
-        draw_memory(x);
-    load_sum = load_count = 0;
+    if (groups & MEMORY) {
+        draw_figure(x, LINE_1, "FREE", m.free / 1024, "K");
+        draw_figure(x, LINE_2, "BLOCK", m.block / 1024, "K");
+        draw_figure(x + MEMORY_COLUMN, LINE_1, "EXT", m.extensions / 1024, "K");
+    }
     DisplayLayer_SetSurface(layer, RV_FIELD(layer, DisplayLayer_draw_surface, void *));
     own_us += Clock_GetMicroseconds() - start;
 }
@@ -313,9 +500,21 @@ static void changed(int booting)
 {
     (void)booting;
     int groups = wanted_groups();
-    if (shown && !groups)
+    if ((groups & FRAME_TIME) && !graphing) {
+        column_at = Clock_GetMicroseconds();
+        for (unsigned i = 0; i < COLUMNS; i++)
+            peaks[i] = 0;
+    }
+    graphing = groups & FRAME_TIME;
+    if (!(groups & AUDIO))
+        have_drops = 0;
+    if (shown && (!groups || ((shown ^ groups) & AUDIO) ||
+                  strip_height_for(shown) != strip_height_for(groups)))
         close_strip();
-    if (groups && !timer) {
+    if ((groups || watching || capture.state == CAP_WAIT ||
+         capture.state == CAP_RUNNING) &&
+        !timer) {
+        load_count = load_sum = 0;
         updated_at = Clock_GetMicroseconds();
         updated_pictures = pictures;
         longest_us = 0;
@@ -353,7 +552,16 @@ static uint32_t on_pass(void *loop_timer, const void *next)
 static uint32_t on_wait(void *queue, void *out, void **node, const void *next)
 {
     if (in_pass) {
-        uint32_t us = Clock_GetMicroseconds() - pass_at - own_us;
+        uint32_t now = Clock_GetMicroseconds();
+        uint32_t us = now - pass_at - own_us;
+        if (graphing && timer) {
+            advance_graph(now);
+            /* Clip at 50 ms. */
+            unsigned height =
+                us >= 50000 ? PEAK_STEPS : (us * PEAK_STEPS + 49999) / 50000;
+            if (height > peaks[column])
+                peaks[column] = height;
+        }
         if (us > longest_us)
             longest_us = us;
         in_pass = 0;
@@ -371,7 +579,26 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_GraniteLayerManager_Update_Commit_call, on_commit),
 };
 
-static const struct tool_service service = {changed};
+static void watch(void)
+{
+    watch_at = Clock_GetMicroseconds();
+    watching = 1;
+    changed(0);
+}
+
+static void start_capture(void)
+{
+    if (capture.state == CAP_WAIT || capture.state == CAP_RUNNING)
+        return;
+    capture_at = Clock_GetMicroseconds();
+    capture = (struct capture){.state = CAP_WAIT, .minimum = 101};
+    changed(0);
+    if (!timer)
+        capture.state = CAP_IDLE;
+}
+
+static const struct tool_service service = {changed, watch, start_capture, &latest,
+                                            &capture};
 
 static const struct rv_descriptor module = {
     .size = sizeof module,

@@ -34,6 +34,13 @@ Vendor control requests to the device (IN bmRequestType 0xC0, OUT 0x40), all lit
 
 INFO: "RVUD", protocol version u16 (2), pad, firmware id, core build, maximum transfer, display pipe base, Apple heap total and free bytes, address of the core's extension list head, u16 offsets of next, owner, file (the extension id), live, peak and failure in a core extension record, the clock rate in Hz, the address of EXTENSION's name buffer, then flags. Bit 0 is set while Developer Tools does not keep the disk on the iPod: Disk Mode is on, a one-time mount is open, a computer has the disk, or another extension holds the disk. Bit 1 is set while a one-time mount is open. Bit 2 is set while a computer has the disk and until the iPod has loaded its library after the eject. Bit 3 is set by versions that report bits 1 and 2.
 
+### Performance requests
+
+Both IN requests require the exact byte count. Fields are little-endian u32 values.
+
+* 0xE9 METRICS (60 bytes) returns sample time in µs, FPS, longest UI pass in µs, CPU percent, MHz, heap free bytes, largest block bytes, extension bytes, committed audio bytes, ring capacity, cumulative underruns, CPU request mask, boost, governor level and output Hz. Time zero means pending. Each read asks the UI task to keep sampling every 500 ms for three seconds. No display layer is needed.
+* 0xEA RECORDING (36 bytes) returns state (0 idle, 1 waiting, 2 sampling, 3 complete), sample count, four CPU level counts, minimum buffer percent (101 if unavailable during a capture), underrun delta and count of boosted samples. Reads leave the recording intact.
+
 ## Host sequencing
 
 TIME_SITE has one pending request slot. After requesting a site, poll TIMINGS until it appears before the next request; after a stop, wait for an empty result. An unsupported or exclusively bound site may never appear, so use a bounded wait and report it as not timed. Stop timing after any collection or registration error. Report an unacknowledged stop as a failure, since timing may still be active.

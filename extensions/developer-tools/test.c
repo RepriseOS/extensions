@@ -6,12 +6,26 @@
 #include "overlay.c"
 
 static uint32_t now, ticks_ms, free_bytes = 17935 * 1024;
-static int values[KEY_MEMORY + 1] = {[KEY_PERFORMANCE] = 1, [KEY_MEMORY] = 1};
+static int values[KEY_FRAME_TIME + 1] = {[KEY_PERFORMANCE] = 1, [KEY_MEMORY] = 1};
+uint8_t AudioOutputQueue[AudioOutputQueue_underruns + 4];
+uint8_t AudioMixer[AudioMixer_output_rate + 4];
+static int active;
+
+uint32_t AudioMixer_IsMusicActive(void *mixer)
+{
+    assert(mixer == AudioMixer);
+    return active;
+}
+
+void(rv_ui_refresh)(rv_extension_handle of, const char *screen)
+{
+}
+
 static int running, configured, enabled, presented, no_memory, no_pixels, locked;
 /* References to the surface: the layer's, the extension's and the display's. */
 static int references, on_display, freed;
 static uint32_t strip_y, strip_height;
-static uint32_t plane[LCD_WIDTH * 25];
+static uint32_t plane[LCD_WIDTH * LCD_HEIGHT];
 static char surface, strip[128], menu[128], tv[128];
 static uint8_t heap[MainHeap_free_list + 16], blocks[3][16];
 static void (*tick)(void *);
@@ -365,6 +379,92 @@ int main(void)
     display();
     assert(!running && !enabled);
 
+    /* A USB reader sees all groups without opening a display surface. */
+    RV_FIELD(AudioOutputQueue, AudioOutputQueue_ring_start, uint32_t) = 100;
+    RV_FIELD(AudioOutputQueue, AudioOutputQueue_ring_end, uint32_t) = 500;
+    RV_FIELD(AudioOutputQueue, AudioOutputQueue_ring_bytes, uint32_t) = 400;
+    RV_FIELD(AudioOutputQueue, AudioOutputQueue_read, uint32_t) = 400;
+    RV_FIELD(AudioOutputQueue, AudioOutputQueue_committed_write, uint32_t) = 200;
+    watch();
+    now += 500000;
+    tick(NULL);
+    assert(!configured && latest.fill == 200 && latest.capacity == 400);
+    assert(latest.mhz == 108 && latest.block == 3000 * 1024);
+    now += 3000000;
+    tick(NULL);
+    assert(!running && !latest.time);
+    start_capture();
+    now += 5000000;
+    tick(NULL);
+    assert(capture.minimum == 50 && !configured);
+    now += 60000000;
+    tick(NULL);
+    assert(capture.state == CAP_DONE && capture.levels[1] == 1);
+    set(KEY_AUDIO, 1);
+    tick(NULL);
+    display();
+    assert(strip_height == BAR_HEIGHT && strip_y == 0);
+    assert(plane[BAR_WIDTH * 40] == INACTIVE);
+    RV_FIELD(AudioMixer, AudioMixer_effects, uint32_t) = 1;
+    active = 1;
+    RV_FIELD(AudioOutputQueue, AudioOutputQueue_underruns, uint32_t)++;
+    tick(NULL);
+    assert(plane[BAR_WIDTH * 79] == WARNING);
+    tick(NULL);
+    assert(plane[BAR_WIDTH * 79] == VALUE);
+    assert(plane[BAR_WIDTH * 39] == DARK && plane[BAR_WIDTH * 40] == VALUE);
+    set(KEY_MEMORY, 1);
+    display();
+    tick(NULL);
+    display();
+    assert(plane[39 * LCD_WIDTH + BAR_LEFT] == DARK);
+    assert(plane[40 * LCD_WIDTH + LCD_WIDTH - 1] == VALUE);
+    assert(plane[100 * LCD_WIDTH] == CLEAR);
+    set(KEY_AUDIO, 0);
+    set(KEY_MEMORY, 0);
+    display();
+    tick(NULL);
+    /* Fast, over 16.7 ms and over 33.3 ms. No bar for the idle wait. */
+    set(KEY_FRAME_TIME, 1);
+    pass(menu, 1, 12000, COLUMN_US);
+    pass(menu, 1, 18000, COLUMN_US);
+    pass(menu, 1, 40000, COLUMN_US);
+    tick(NULL);
+    display();
+    assert(strip_height == GRAPH_HEIGHT);
+    unsigned end = GRAPH_HEIGHT * LCD_WIDTH;
+    assert(plane[end - 16] == VALUE && plane[end - 12] == LABEL);
+    assert(plane[end - 8] == 0xffff6050u && plane[end - 4] != VALUE);
+    now += COLUMN_US * COLUMNS;
+    tick(NULL);
+    assert(plane[end - 8] != 0xffff6050u);
+    set(KEY_PERFORMANCE, 1);
+    display();
+    pass(menu, 1, 40000, COLUMN_US);
+    tick(NULL);
+    display();
+    assert(strip_height == HEIGHT);
+    assert(plane[23 * LCD_WIDTH + 316] == WARNING);
+    assert(plane[8 * LCD_WIDTH + 150] == 0xff808080u);
+    set(KEY_MEMORY, 1);
+    display();
+    tick(NULL);
+    display();
+    assert(strip_height == HEIGHT + COMBINED_HEIGHT + 2);
+    assert(plane[(COMBINED_HEIGHT - 1) * LCD_WIDTH + 312] == WARNING);
+    assert(plane[COMBINED_HEIGHT * LCD_WIDTH + 312] == CLEAR);
+    assert(plane[(COMBINED_HEIGHT + 1) * LCD_WIDTH + 312] == DARK);
+    set(KEY_PERFORMANCE, 0);
+    display();
+    tick(NULL);
+    display();
+    assert(strip_height == HEIGHT);
+    assert(plane[23 * LCD_WIDTH + 317] == WARNING);
+    assert(plane[8 * LCD_WIDTH + 184] == 0xff808080u);
+    set(KEY_MEMORY, 0);
+    set(KEY_FRAME_TIME, 0);
+    display();
+    tick(NULL);
     /* Without memory for the strip it stays off. */
     no_memory = 1;
     set(KEY_MEMORY, 1);

@@ -3,6 +3,7 @@
 /* Developer Tools: Settings > Developer, with a page for each tool. */
 
 #include "rv_api.h"
+#include "rv_libc.h"
 #include "rv_menus.h"
 #include "rv_ui.h"
 #include "tools.h"
@@ -34,7 +35,8 @@ static void setting_changed(uint16_t key)
     started = 1;
     if (all || key == KEY_DEBUGGING || key == KEY_DISK_MODE)
         apply(MODULE_USB, KEY_DEBUGGING, booting);
-    if (all || key == KEY_OVERLAY || key == KEY_PERFORMANCE || key == KEY_MEMORY)
+    if (all || key == KEY_OVERLAY || key == KEY_PERFORMANCE || key == KEY_MEMORY ||
+        key == KEY_AUDIO || key == KEY_FRAME_TIME)
         apply(MODULE_OVERLAY, KEY_OVERLAY, booting);
 }
 
@@ -44,6 +46,8 @@ static const struct rv_setting settings[] = {
     RV_SETTING_BOOL(KEY_OVERLAY, RV_TEXT(show_overlay), 0),
     RV_SETTING_BOOL(KEY_PERFORMANCE, RV_TEXT(performance), 1),
     RV_SETTING_BOOL(KEY_MEMORY, RV_TEXT(memory), 1),
+    RV_SETTING_BOOL(KEY_AUDIO, RV_TEXT(audio), 0),
+    RV_SETTING_BOOL(KEY_FRAME_TIME, RV_TEXT(frame_time), 0),
 };
 
 static const char *debugging_caption(const struct rv_context *ctx)
@@ -72,20 +76,51 @@ static const char *usb_caption(const struct rv_context *ctx)
                              : RV_TEXT(caption, debugging_without_disk_mode));
 }
 
+static void start_recording(const struct rv_context *ctx)
+{
+    (void)ctx;
+    if (rv_module_load(self, MODULE_OVERLAY) == RV_OK) {
+        const struct tool_service *tool = rv_module_service(self, MODULE_OVERLAY);
+        tool->record();
+        rv_ui_refresh(self, NULL);
+    }
+}
+
+static const char *record_caption(const struct rv_context *ctx)
+{
+    (void)ctx;
+    static char text[48];
+    const struct tool_service *tool = rv_module_service(self, MODULE_OVERLAY);
+    if (!tool || !tool->capture->state)
+        return rv_text(self, RV_TEXT(caption, record));
+    const volatile struct capture *c = tool->capture;
+    if (c->state != CAP_DONE)
+        return rv_text(self, RV_TEXT(caption, recording));
+    if (!c->samples)
+        return rv_text(self, RV_TEXT(caption, no_samples));
+    rv_format(text, sizeof text, rv_text(self, RV_TEXT(caption, results)),
+              c->levels[0] * 100 / c->samples, c->drops);
+    return text;
+}
+
 static const struct rv_row tool_rows[] = {
     RV_ROW_PUSH(RV_TEXT(overlay), "overlay", .id = "overlay"),
     RV_ROW_PUSH(RV_TEXT(usb_debugging), "usb-debugging", .id = "usb-debugging"),
+    RV_ROW_ACTION(RV_TEXT(record), start_recording, .id = "record"),
 };
 
 static const struct rv_pane tool_panes[] = {
     {.caption_setting = KEY_OVERLAY, .bitmap = RV_BITMAP("settings-overlay")},
     {.caption_text = usb_caption, .bitmap = RV_BITMAP("usb-debugging")},
+    {.caption_text = record_caption, .bitmap = RV_BITMAP("settings-overlay")},
 };
 
 static const struct rv_row overlay_rows[] = {
     RV_ROW_SETTING(RV_TEXT(show_overlay), KEY_OVERLAY, .id = "show-overlay"),
     RV_ROW_SETTING(RV_TEXT(performance), KEY_PERFORMANCE, .id = "performance"),
     RV_ROW_SETTING(RV_TEXT(memory), KEY_MEMORY, .id = "memory"),
+    RV_ROW_SETTING(RV_TEXT(audio), KEY_AUDIO, .id = "audio"),
+    RV_ROW_SETTING(RV_TEXT(frame_time), KEY_FRAME_TIME, .id = "frame-time"),
 };
 
 static const struct rv_pane overlay_panes[] = {
@@ -95,6 +130,8 @@ static const struct rv_pane overlay_panes[] = {
      .bitmap = RV_BITMAP("settings-overlay")},
     {.caption = RV_TEXT(caption, free_and_used),
      .bitmap = RV_BITMAP("settings-overlay")},
+    {.caption = RV_TEXT(caption, buffer), .bitmap = RV_BITMAP("settings-overlay")},
+    {.caption = RV_TEXT(caption, frame_time), .bitmap = RV_BITMAP("settings-overlay")},
 };
 
 enum { ROW_DEBUGGING, ROW_DISK_MODE };
