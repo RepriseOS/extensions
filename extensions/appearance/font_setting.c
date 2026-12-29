@@ -220,7 +220,7 @@ static const char *family_of(uint32_t value, int *usable)
     return folder ? folder->name(value - FONT_FOUND, usable) : NULL;
 }
 
-const char *fonts_label(const struct rv_context *ctx, uint32_t value)
+const char *fonts_label(const struct rv_context *ctx, int32_t value)
 {
     int usable;
     (void)ctx;
@@ -230,7 +230,7 @@ const char *fonts_label(const struct rv_context *ctx, uint32_t value)
     return family ? family : "";
 }
 
-int fonts_available(const struct rv_context *ctx, uint32_t value)
+int fonts_available(const struct rv_context *ctx, int32_t value)
 {
     int usable;
     (void)ctx;
@@ -266,7 +266,7 @@ static const char *theme_draws(void)
 }
 
 /* The font asked for and what stands in its way. */
-const char *fonts_caption(const struct rv_context *ctx, uint32_t value)
+const char *fonts_caption(const struct rv_context *ctx, int32_t value)
 {
     (void)ctx;
     const struct fonts_service *fonts = fonts_part();
@@ -274,7 +274,7 @@ const char *fonts_caption(const struct rv_context *ctx, uint32_t value)
     if (problem)
         return problem;
     /* A choice that waits for its switch has opened no font yet. */
-    if (fonts && value == (uint32_t)rv_setting_int_get(self, KEY_FONT) &&
+    if (fonts && value == rv_setting_int_get(self, KEY_FONT) &&
         fonts->missing(fonts_wanted()))
         return rv_text(self, value == FONT_OWN ? RV_TEXT(problem, font_unavailable)
                                                : RV_TEXT(problem, load_font));

@@ -13,7 +13,7 @@
 
 static rv_extension_handle self;
 
-static const char *label_text(const struct rv_context *ctx, uint32_t value)
+static const char *label_text(const struct rv_context *ctx, int32_t value)
 {
     (void)ctx;
     return balance_label(self, value);

@@ -20,7 +20,7 @@ enum { MODE = 1 };
 
 /* Auto's caption says when no time zone is set; the choice screen's pane
  * asks for it. */
-static const char *auto_caption(const struct rv_context *ctx, uint32_t value)
+static const char *auto_caption(const struct rv_context *ctx, int32_t value)
 {
     (void)ctx;
     return value == NIGHT_SHIFT_AUTO ? schedule_caption() : NULL;

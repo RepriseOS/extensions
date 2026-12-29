@@ -169,25 +169,25 @@ static const char *artist_text(uint32_t value, uint32_t artist_value, int captio
                                  : RV_TEXT_STOCK(album_artist));
 }
 
-static const char *cover_flow_label(const struct rv_context *ctx, uint32_t value)
+static const char *cover_flow_label(const struct rv_context *ctx, int32_t value)
 {
     (void)ctx;
     return artist_text(value, COVER_FLOW_ARTIST, 0);
 }
 
-static const char *cover_flow_caption(const struct rv_context *ctx, uint32_t value)
+static const char *cover_flow_caption(const struct rv_context *ctx, int32_t value)
 {
     (void)ctx;
     return artist_text(value, COVER_FLOW_ARTIST, 1);
 }
 
-static const char *albums_label(const struct rv_context *ctx, uint32_t value)
+static const char *albums_label(const struct rv_context *ctx, int32_t value)
 {
     (void)ctx;
     return artist_text(value, ALBUMS_ARTIST, 0);
 }
 
-static const char *albums_caption(const struct rv_context *ctx, uint32_t value)
+static const char *albums_caption(const struct rv_context *ctx, int32_t value)
 {
     (void)ctx;
     return artist_text(value, ALBUMS_ARTIST, 1);

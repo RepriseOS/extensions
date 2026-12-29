@@ -12,7 +12,7 @@ enum { GLASS_THEME, GLASS_ON, GLASS_OFF, GLASS_CHOICES };
 extern const rv_text_id glass_labels[GLASS_CHOICES];
 extern const rv_text_id glass_captions[GLASS_CHOICES];
 /* The caption of the setting while its module did not load, or NULL. */
-const char *glass_trouble(const struct rv_context *ctx, uint32_t value);
+const char *glass_trouble(const struct rv_context *ctx, int32_t value);
 void glass_choose(int choice);
 
 /* The glass of a theme's appearance: its section of RVT_GLASS_BYTES, checked, or NULL

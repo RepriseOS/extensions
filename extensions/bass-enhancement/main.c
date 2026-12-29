@@ -16,7 +16,7 @@ static rv_extension_handle self;
 static struct dsp_effect_slot slot = {.type = &bank_effect};
 _Static_assert(BANK_STAGES == BASS_STAGES, "the Makefile's BANK_STAGES");
 
-static const char *label_text(const struct rv_context *ctx, uint32_t value)
+static const char *label_text(const struct rv_context *ctx, int32_t value)
 {
     (void)ctx;
     return strength_label(self, value);

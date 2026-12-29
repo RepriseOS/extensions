@@ -22,11 +22,11 @@ _Static_assert(FONT_OWN == FONT_FIRST_BUNDLED + FONT_BUNDLED,
 
 extern const rv_text_id font_labels[FONT_CHOICES];
 /* The names of the listener's fonts; NULL for the other values. */
-const char *fonts_label(const struct rv_context *ctx, uint32_t value);
-int fonts_available(const struct rv_context *ctx, uint32_t value);
+const char *fonts_label(const struct rv_context *ctx, int32_t value);
+int fonts_available(const struct rv_context *ctx, int32_t value);
 /* The Font setting's caption for `value`: what it draws, a failed change, a
  * font that did not open or a theme without one. */
-const char *fonts_caption(const struct rv_context *ctx, uint32_t value);
+const char *fonts_caption(const struct rv_context *ctx, int32_t value);
 
 /* The Font setting changed, or all of them were read or reset. A listed font of
  * the folder becomes the chosen one; one the iPod cannot use puts the setting

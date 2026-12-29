@@ -285,7 +285,7 @@ const rv_text_id cover_corners_captions[CORNERS] = {RV_TEXT(covers, use_theme_de
                                                     RV_TEXT(cover_corners, places)};
 static int corners_choice; /* the setting */
 
-const char *cover_corners_trouble(const struct rv_context *ctx, uint32_t value)
+const char *cover_corners_trouble(const struct rv_context *ctx, int32_t value)
 {
     (void)ctx;
     return trouble_of(CORNERS_MODULE, KEY_COVER_CORNERS, value);
@@ -356,7 +356,7 @@ const rv_text_id selection_bar_captions[BARS] = {
 static int bar_choice; /* the setting */
 static const struct rows_service *rows;
 
-const char *selection_bar_trouble(const struct rv_context *ctx, uint32_t value)
+const char *selection_bar_trouble(const struct rv_context *ctx, int32_t value)
 {
     (void)ctx;
     return trouble_of(ROWS_MODULE, KEY_SELECTION_BAR, value);
@@ -408,7 +408,7 @@ const rv_text_id glass_captions[GLASS_CHOICES] = {RV_TEXT(covers, use_theme_defa
 static uint8_t glass_of_look[RVT_GLASS_BYTES]; /* all zero without glass */
 static int glass_choice;                       /* the setting */
 
-const char *glass_trouble(const struct rv_context *ctx, uint32_t value)
+const char *glass_trouble(const struct rv_context *ctx, int32_t value)
 {
     (void)ctx;
     return trouble_of(GLASS_MODULE, KEY_GLASS, value);
@@ -455,7 +455,7 @@ const rv_text_id menu_layout_captions[3] = {RV_TEXT(covers, use_theme_default),
 static int layout_choice; /* the setting */
 static int layout_full;
 
-const char *menu_layout_trouble(const struct rv_context *ctx, uint32_t value)
+const char *menu_layout_trouble(const struct rv_context *ctx, int32_t value)
 {
     (void)ctx;
     return trouble_of(LAYOUT_MODULE, KEY_MENU_LAYOUT, value);
