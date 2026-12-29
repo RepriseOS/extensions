@@ -10,9 +10,21 @@ lgreitis (Maintainer)
 
 Cupertino Icons by Vladimir Kharlampidi. Source: github.com/flutter/packages, CupertinoIcons.ttf. Used for the catalog icon. MIT.
 
-PodBox Arcade by Anthony Fletcher. Source: github.com/anthonyfletcher/podbox, apps-ipod/games/arcade and apps-ipod/audio. Used for running .pbg games and finding the beat of the music. GPL-2.0-or-later, used here under GPL-3.0-only. PodBox is based on RockPod by Nux Li and on Rockbox. The code between the engine and the iPod is based on PodBox's and was written by RepriseOS contributors, 2026.
+PodBox Arcade
+Copyright (C) Anthony Fletcher
 
-Rockbox fixed-point maths by Jens Arnold and Rockbox contributors. Source: github.com/anthonyfletcher/podbox, lib/fixedpoint. Used for the music levels games show. GPL-2.0-or-later, used here under GPL-3.0-only.
+Source: github.com/anthonyfletcher/podbox, apps-ipod/games/arcade and apps-ipod/audio.
+Used for running .pbg games and finding the beat of the music.
+GPL-2.0-or-later, used here under GPL-3.0-only.
+
+PodBox is based on RockPod by Nux Li and on Rockbox. The code between the engine and the iPod is based on PodBox's and was written by RepriseOS contributors, 2026.
+
+Rockbox fixed-point maths by Jens Arnold and Rockbox contributors
+Copyright (C) 2006 Jens Arnold
+
+Source: github.com/anthonyfletcher/podbox, lib/fixedpoint.
+Used for the music levels games show.
+GPL-2.0-or-later, used here under GPL-3.0-only.
 
 Fusion Pixel Font by TakWolf. Source: github.com/TakWolf/fusion-pixel-font. Used for text in .pbg games and their menus, as converted by PodBox. OFL-1.1. It draws on the four fonts named next.
 

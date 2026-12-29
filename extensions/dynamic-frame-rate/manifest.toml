@@ -1,7 +1,7 @@
 id = "dynamic-frame-rate"
 name = "Dynamic Frame Rate"
 description = "Moves menus, lists and Cover Flow more smoothly and slows the processor down while you do nothing."
-version = "0.1.2"
+version = "0.1.3"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
