@@ -12,6 +12,8 @@ Adds Play Next and Play Last to the context menu of a song, album, artist or aud
 
 Browse Album and Browse Artist work as in the stock song menus. A compilation track offers Browse Compilation. File Info shows while the File Info extension runs.
 
+While [Song Covers](../song-covers/) runs, Up Next shows the cover beside every item, in the height of Apple's Albums list.
+
 Adding items while nothing plays builds the queue, and Play/Pause starts the first item. Adding items while paused keeps playback paused. Playing a selection from the library replaces the queue.
 
 Podcast episodes keep their saved position and played status. Video podcasts and whole shows stay out of the queue.
