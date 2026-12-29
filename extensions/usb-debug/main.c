@@ -22,6 +22,7 @@
 #include "rv_firmware.h"
 #include "rv_menus.h"
 #include "rv_sites.h"
+#include "rv_system.h"
 #include "rv_ui.h"
 #include "../usb-audio-in/service.h"
 
@@ -43,7 +44,7 @@
 #define CACHE_LINE 32
 #define LIFT_THRESHOLD 6 /* what Wheel_HandleInterrupt stores on lift */
 #define PADDING 4
-#define CLOCK_HZ 1000000          /* Clock_GetMicroseconds */
+#define CLOCK_HZ 1000000          /* rv_clock_us */
 #define STACK_MARGIN 512          /* left unfilled below the stack pointer */
 #define STACK_PATTERN 0x4b415453u /* "STAK" */
 #define FLUSH_KEY 1               /* setting the FLUSH sequence number is stored in */
@@ -350,7 +351,7 @@ RV_ARM static void reset_now(void)
 static uint32_t on_irq(uint32_t *frame, const void *next)
 {
     (void)next;
-    uint32_t now = Clock_GetMicroseconds();
+    uint32_t now = rv_clock_us();
     if (reset_armed && (int32_t)(now - reset_at) >= 0)
         reset_now();
     struct ring *r = ring;
@@ -414,7 +415,7 @@ static int profile(uint32_t rate, uint32_t entries)
         return 0;
     r->rate = rate;
     r->slots = entries + 1;
-    r->last = Clock_GetMicroseconds();
+    r->last = rv_clock_us();
     ring = r;
     if (!irq_bind()) {
         ring = 0;
@@ -606,7 +607,7 @@ static void *clock_now(void)
 {
     uint32_t *b = new_reply(4);
     if (b)
-        b[0] = Clock_GetMicroseconds();
+        b[0] = rv_clock_us();
     return b;
 }
 
@@ -750,7 +751,7 @@ static void flush_now(void)
         boot.flush_written = sequence;
     int then_reset = flush_mode & FLUSH_THEN_RESET;
     if (then_reset && flush_delay) {
-        reset_at = Clock_GetMicroseconds() + flush_delay * 100u;
+        reset_at = rv_clock_us() + flush_delay * 100u;
         __asm__ volatile("" ::: "memory");
         if (irq_bind())
             reset_armed = 1;
@@ -782,10 +783,10 @@ static uint32_t time_call(struct timed *t, const uint32_t *p)
         a[n++] = p[i];
     for (uint32_t i = 0; i < t->stack; i++)
         a[n++] = p[t->registers + 1 + i];
-    uint32_t start = Clock_GetMicroseconds();
+    uint32_t start = rv_clock_us();
     uint32_t result =
         rv_hook_next((const void *)p[t->registers], a[0], a[1], a[2], a[3], a[4], a[5]);
-    uint32_t took = Clock_GetMicroseconds() - start;
+    uint32_t took = rv_clock_us() - start;
     uint32_t state = rv_irq_save();
     if (!t->calls++ || took < t->min)
         t->min = took;
@@ -898,7 +899,7 @@ static void event_add(uint32_t kind, uint32_t argument)
     if (following == r->tail) {
         r->dropped++;
     } else {
-        r->events[head] = (struct event){Clock_GetMicroseconds(), kind, argument};
+        r->events[head] = (struct event){rv_clock_us(), kind, argument};
         r->head = following;
     }
     rv_irq_restore(state);
@@ -1043,7 +1044,7 @@ static uint32_t on_layout_shown(void *manager, void *layout, const void *next)
     uint32_t result =
         rv_hook_next(next, (uint32_t)manager, (uint32_t)layout, 0, 0, 0, 0);
     if (word(UI_GetLayoutManager(), LayoutManager_layout) == RES_MainMenus_Main_Layout)
-        boot.main_menu = Clock_GetMicroseconds();
+        boot.main_menu = rv_clock_us();
     rv_hook_unbind(self, &layout_hook);
     return result;
 }
@@ -1051,7 +1052,7 @@ static uint32_t on_layout_shown(void *manager, void *layout, const void *next)
 static void first_idle(void *arg)
 {
     (void)arg;
-    boot.first_idle = Clock_GetMicroseconds();
+    boot.first_idle = rv_clock_us();
 }
 
 static void usb_apply(void);
@@ -1559,7 +1560,7 @@ RV_DESCRIPTOR(extension, RV_HOOKS(hooks), RV_SETTINGS(settings), .unload = unloa
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     self = handle;
-    boot.entry = Clock_GetMicroseconds();
+    boot.entry = rv_clock_us();
     stack_fill();
     const struct rv_debug_info *debug = rv_debug_info();
     if (debug)

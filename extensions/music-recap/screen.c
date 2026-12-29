@@ -4,6 +4,8 @@
  * open. */
 
 #include "rv_canvas.h"
+#include "rv_media.h"
+#include "rv_system.h"
 #include "rv_ui.h"
 
 #include "frames.h"
@@ -192,7 +194,7 @@ static int read_wheel(int busy)
 {
     uint32_t motion = *(volatile uint32_t *)(ADDR_WheelState + WheelState_position);
     uint32_t contact = *(volatile uint32_t *)(ADDR_WheelState + WheelState_touch_count);
-    return wheel_turn(&wheel, motion, contact, Clock_GetMicroseconds(), busy);
+    return wheel_turn(&wheel, motion, contact, rv_clock_us(), busy);
 }
 
 static void animate(void *arg)
@@ -208,7 +210,7 @@ static void animate(void *arg)
 static unsigned transition_weight(void)
 {
     frame_pending = 0;
-    uint32_t elapsed = Clock_GetMicroseconds() - started;
+    uint32_t elapsed = rv_clock_us() - started;
     unsigned weight = 32;
     if (elapsed < FADE_US) {
         weight = 2 + elapsed * 30 / FADE_US;
@@ -342,7 +344,7 @@ static void show(int target)
     offset = 0;
 
     if (previous >= 0 && cache[previous] && cache[page]) {
-        started = Clock_GetMicroseconds();
+        started = rv_clock_us();
         fade = rv_timer_repeat(self, 20, animate, NULL);
     }
     bitmap_weight = 0;
@@ -483,7 +485,7 @@ static void opened(const struct rv_context *ctx)
     error = NULL;
     memset(&library, 0, sizeof library);
     library.self = self;
-    MediaPlayer_Stop(MediaPlayer_GetInstance());
+    rv_player_stop();
     book = rv_alloc(self, sizeof *book);
     current = rv_alloc(self, RV_CANVAS_BMAP_BYTES(WIDTH, HEIGHT));
     if (current)
@@ -508,7 +510,7 @@ static void closed(const struct rv_context *ctx)
     rv_timer_stop(self, &scroll);
     rv_timer_stop(self, &music);
     if (playing && current_song(playing, NULL, 0))
-        MediaPlayer_Stop(MediaPlayer_GetInstance());
+        rv_player_stop();
     playing = 0;
 }
 

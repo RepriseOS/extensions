@@ -6,6 +6,7 @@
 #include "port.h"
 #include "progress.h"
 #include "rv_libc.h"
+#include "rv_system.h"
 
 rv_extension_handle sync_self;
 static const struct sync_progress *view;
@@ -80,7 +81,7 @@ static void import_library(void)
                               .free_bytes = free_bytes, .now = sync_time(), .probe = probe,
                               .progress = progress, .art_progress = art_progress,
                               .stop = rv_media_library_step_stop};
-    uint32_t seed = Clock_GetMicroseconds() ^ options.now;
+    uint32_t seed = rv_clock_us() ^ options.now;
     for (int i = 0; i < 8; i++) {
         options.fwid[i] = info[ImportedSysInfo_firewire_guid + 7 - i];
         options.seed[i] = (seed >> (8 * (i & 3))) ^ options.fwid[i] ^ (i * 91);

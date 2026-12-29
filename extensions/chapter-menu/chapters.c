@@ -70,9 +70,8 @@ static int start_of(const void *item, uint32_t index, uint32_t *ms)
 {
     if (index >= chapters_count(item))
         return 0;
-    typedef uint32_t (*getter)(const void *);
     *ms = MediaItem_GetChapterStartMs(media(item), index);
-    return *ms < RV_METHOD(item, MediaItem_duration_method, getter)(item);
+    return *ms < rv_media_item_number(item, RV_MEDIA_NUMBER_DURATION_MS);
 }
 
 uint32_t chapters_current(const void *item)
@@ -116,7 +115,7 @@ void chapters_play(void *list, int32_t row, const void *item, uint32_t index)
         return;
     /* As AudiobookChapters_SelectRow: Now Playing reads and removes the start
      * time when it activates after PlayRow. */
-    MediaPlayer_Stop(MediaPlayer_GetInstance());
+    rv_player_stop();
     uint32_t key[CppString_bytes / 4];
     CppString_Init(key, "NowPlayingStartTime");
     NavigatorProperties_SetInteger(NavigatorProperties, key, &ms);

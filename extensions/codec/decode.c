@@ -11,6 +11,7 @@
 #include "rate.h"
 #include "rv_api.h"
 #include "rv_libc.h"
+#include "rv_system.h"
 #include "stream.h"
 
 extern rv_extension_handle codec_self;
@@ -65,7 +66,7 @@ static int fetch(struct decoder *d, const uint8_t **chunk, uint32_t *bytes, uint
     void *data = 0;
     *flags = 0;
     int status;
-    uint32_t started = startup_measuring ? Clock_GetMicroseconds() : 0;
+    uint32_t started = startup_measuring ? rv_clock_us() : 0;
     unsigned retry = 0;
     for (;;) {
         status = StreamController_FetchFrame(controller, d->stream_id, 0, 0, &got, &data, &ms, flags);
@@ -78,12 +79,12 @@ static int fetch(struct decoder *d, const uint8_t **chunk, uint32_t *bytes, uint
         if ((d->fetched && !d->mark_seek) || retry == 6 || !decoder_sm1_stream(d->stream_id))
             break;
         ++retry;
-        Scheduler_YieldOrDelay(10);
+        rv_task_sleep(10);
         if (!decoder_sm1_stream(d->stream_id))
             return 0;
     }
     if (startup_measuring)
-        startup_fetch(status ? 0 : got, Clock_GetMicroseconds() - started, !d->fetched);
+        startup_fetch(status ? 0 : got, rv_clock_us() - started, !d->fetched);
     if (status || !got)
         return 0;
     d->fetched = 1;
@@ -740,7 +741,7 @@ static int make_packet(struct decoder *d, uint32_t *bytes, void **data, uint32_t
     if (d->ended)
         return 0;
     startup_check_queue();
-    uint32_t started = startup_measuring ? Clock_GetMicroseconds() : 0;
+    uint32_t started = startup_measuring ? rv_clock_us() : 0;
     int first_packet = !d->fetched;
     uint32_t frames = 0;
     uint8_t *packet = 0;
@@ -761,7 +762,7 @@ static int make_packet(struct decoder *d, uint32_t *bytes, void **data, uint32_t
         frames = make_pcm_packet(d, bytes, &packet);
     }
     if (startup_measuring)
-        startup_prepared(frames, Clock_GetMicroseconds() - started);
+        startup_prepared(frames, rv_clock_us() - started);
     if (!frames) {
         d->ended = 1;
         return 0;
@@ -827,7 +828,7 @@ static void retire_native(void)
     native_id = UINT32_MAX;
     rv_irq_restore(irq);
     while (fetching)
-        Scheduler_YieldOrDelay(1);
+        rv_task_sleep(1);
     stop_codec(&live);
 }
 

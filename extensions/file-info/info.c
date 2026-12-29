@@ -251,10 +251,10 @@ static const char *value(const void *item, enum field field)
     const uint8_t *r = record(item);
     switch (field) {
     case YEAR:
-        number(rv_media_item_value(item, MediaItem_year_method) & 0xffff, "");
+        number(rv_media_item_number(item, RV_MEDIA_NUMBER_YEAR), "");
         break;
     case DURATION: {
-        uint32_t ms = rv_media_item_value(item, MediaItem_duration_method);
+        uint32_t ms = rv_media_item_number(item, RV_MEDIA_NUMBER_DURATION_MS);
         if (ms)
             rv_format_duration(info.value, sizeof info.value, ms / 1000);
         else
@@ -262,25 +262,25 @@ static const char *value(const void *item, enum field field)
         break;
     }
     case CHAPTERS:
-        number(rv_media_item_value(item, MediaItem_chapter_count_method), "");
+        number(rv_media_item_number(item, RV_MEDIA_NUMBER_CHAPTER_COUNT), "");
         break;
     /* The record keeps the track and disc totals beside the ordinals. */
     case TRACK:
-        ordinal(rv_media_item_value(item, MediaItem_track_number_method) & 0xffff,
+        ordinal(rv_media_item_number(item, RV_MEDIA_NUMBER_TRACK),
                 RV_FIELD(r, MediaRecord_track_total, uint16_t));
         break;
     case DISC:
-        ordinal(rv_media_item_value(item, MediaItem_disc_number_method) & 0xffff,
+        ordinal(rv_media_item_number(item, RV_MEDIA_NUMBER_DISC),
                 RV_FIELD(r, MediaRecord_disc_total, uint16_t));
         break;
     case SAMPLE_RATE:
         sample_rate(RV_FIELD(r, MediaRecord_sample_rate, uint32_t));
         break;
     case BITRATE:
-        number(rv_media_item_value(item, MediaItem_bitrate_method) & 0xffff, " kbps");
+        number(rv_media_item_number(item, RV_MEDIA_NUMBER_BITRATE), " kbps");
         break;
     case FILE_SIZE: {
-        uint32_t bytes = rv_media_item_value(item, MediaItem_file_size_method);
+        uint32_t bytes = rv_media_item_number(item, RV_MEDIA_NUMBER_FILE_SIZE);
         if (bytes)
             rv_format(info.value, sizeof info.value, "%lu.%lu MiB",
                       (unsigned long)(bytes >> 20),
@@ -290,8 +290,8 @@ static const char *value(const void *item, enum field field)
         break;
     }
     case RATING: {
-        int32_t rating = (int32_t)rv_media_item_value(item, MediaItem_rating_method);
-        if (rating > 0 && rating <= 100)
+        uint32_t rating = rv_media_item_number(item, RV_MEDIA_NUMBER_RATING);
+        if (rating)
             rv_format(info.value, sizeof info.value, "%d/5", (int)(rating / 20));
         else
             rv_format(info.value, sizeof info.value, "%s",
@@ -323,12 +323,12 @@ static const char *value(const void *item, enum field field)
     case PLAY_COUNT:
         rv_format(
             info.value, sizeof info.value, "%lu",
-            (unsigned long)rv_media_item_value(item, MediaItem_play_count_method));
+            (unsigned long)rv_media_item_number(item, RV_MEDIA_NUMBER_PLAY_COUNT));
         break;
     case SKIP_COUNT:
         rv_format(
             info.value, sizeof info.value, "%lu",
-            (unsigned long)rv_media_item_value(item, MediaItem_skip_count_method));
+            (unsigned long)rv_media_item_number(item, RV_MEDIA_NUMBER_SKIP_COUNT));
         break;
     case ALBUM_ARTIST:
         return album_artist(item);

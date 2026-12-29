@@ -17,6 +17,8 @@
 #include "rate.h"
 #include "rv_api.h"
 #include "rv_libc.h"
+#include "rv_media.h"
+#include "rv_system.h"
 #include "sm1.h"
 #include "startup.h"
 #include "stream.h"
@@ -123,11 +125,11 @@ static void close_framer(struct codec_stream *stream)
         stream->framer = FRAMER_CLOSING;
     rv_irq_restore(state);
     while (mine && (stream->busy || stream->held))
-        Scheduler_YieldOrDelay(RELEASE_STEP_MS);
+        rv_task_sleep(RELEASE_STEP_MS);
     if (mine)
         finish_close(stream);
     while (stream->framer == FRAMER_CLOSING)
-        Scheduler_YieldOrDelay(RELEASE_STEP_MS);
+        rv_task_sleep(RELEASE_STEP_MS);
 }
 
 /* Marks a read in the framer; 0 once the framer has closed. */
@@ -256,7 +258,7 @@ static int parser_open(struct codec_stream *stream, const char *path)
 {
     (void)path;
     while (opening == stream)
-        Scheduler_YieldOrDelay(OPENING_STEP_MS);
+        rv_task_sleep(OPENING_STEP_MS);
     return stream->silent || stream->framer == FRAMER_OPEN ? MediaParserResult_Ok
                                                            : MediaParserResult_Failed;
 }
@@ -310,9 +312,9 @@ static int parser_read_samples(struct codec_stream *stream, uint8_t *block, uint
         startup_trace(STARTUP_READ_BEGIN, stream->id);
         startup_trace(STARTUP_READ_OFFSET, (uint32_t)stream->input.position);
     }
-    uint32_t started = Clock_GetMicroseconds();
+    uint32_t started = rv_clock_us();
     int result = block_fill(&stream->input, block, bytes, stop);
-    uint32_t elapsed = Clock_GetMicroseconds() - started;
+    uint32_t elapsed = rv_clock_us() - started;
     if (first)
         startup_trace(STARTUP_READ_END, stream->id);
     if (result == MediaParserResult_Stopped)
@@ -603,10 +605,10 @@ static void stop_streams(const struct codec *codec)
 {
     if (!holds(codec))
         return;
-    MediaPlayer_Stop(MediaPlayer_GetInstance());
+    rv_player_stop();
     for (uint32_t waited = 0; holds(codec) && waited < RELEASE_WAIT_MS;
          waited += RELEASE_STEP_MS)
-        Scheduler_YieldOrDelay(RELEASE_STEP_MS);
+        rv_task_sleep(RELEASE_STEP_MS);
 }
 
 void stream_release(const struct codec *codec)
@@ -633,7 +635,7 @@ void stream_release(const struct codec *codec)
         if (claimed)
             finish_close(claimed);
         else if (waiting)
-            Scheduler_YieldOrDelay(RELEASE_STEP_MS);
+            rv_task_sleep(RELEASE_STEP_MS);
         else
             return;
     }

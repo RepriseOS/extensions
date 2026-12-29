@@ -2,6 +2,7 @@
 
 #include "../fix.h"
 #include "rv_audio.h"
+#include "rv_system.h"
 
 /* Audio_FillOutputBuffer still calls the mixer with silence when paused.
  * Keep the last few milliseconds of music here so a stop can fade real
@@ -84,7 +85,7 @@ static uint32_t mix(void *mixer, int16_t *pcm, uint32_t frames, const void *next
 {
     if (frames && pcm) {
         struct music *m = &music;
-        uint32_t now = Clock_GetMicroseconds();
+        uint32_t now = rv_clock_us();
         uint32_t read =
             RV_FIELD(AudioOutputQueue, AudioOutputQueue_read, volatile uint32_t);
         uint32_t size =

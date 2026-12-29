@@ -9,6 +9,7 @@
 #include "rv_canvas.h"
 #include "rv_libc.h"
 #include "rv_media.h"
+#include "rv_system.h"
 #include <stddef.h>
 
 enum {
@@ -208,8 +209,9 @@ static void read_track(int index, char *time, uint32_t time_bytes)
         rv_media_item_text(&item, RV_MEDIA_TEXT_TITLE, card.long_title,
                            sizeof card.long_title);
         if (time)
-            rv_format_duration(time, time_bytes,
-                               MediaItem_GetDurationMs(rv_media_item(&item)) / 1000);
+            rv_format_duration(
+                time, time_bytes,
+                rv_media_item_number(&item, RV_MEDIA_NUMBER_DURATION_MS) / 1000);
     }
 }
 
@@ -233,17 +235,13 @@ static struct track *track(int index)
 
 static void read_header(void)
 {
-    uint32_t text[NativeString_bytes / 4];
-    struct NativeString *string = (struct NativeString *)text;
-    NativeString_InitEmpty(string);
+    struct rv_native_string storage;
+    struct NativeString *string = rv_native_string_open(&storage);
     grid_album_name(grid_browser(card.model), card.album, string);
-    rv_copy_utf8(card.title, sizeof card.title, NativeString_GetUtf8(string));
-    NativeString_Destroy(string);
-    NativeString_InitEmpty(string);
+    rv_native_string_take(string, card.title, sizeof card.title);
+    string = rv_native_string_open(&storage);
     LibraryBrowser_CopyAlbumArtistSubtitle(card.model, card.album, string);
-    const char *artist = NativeString_GetUtf8(string);
-    rv_copy_utf8(card.artist, sizeof card.artist, artist);
-    NativeString_Destroy(string);
+    rv_native_string_take(string, card.artist, sizeof card.artist);
     card.fitted = 0;
 }
 
@@ -270,7 +268,7 @@ static void finish(void)
 /* Moves the card on at the end of each draw and asks for the next frame. */
 static void step(void)
 {
-    uint32_t now = Clock_GetMicroseconds(), delta = now - card.last_us;
+    uint32_t now = rv_clock_us(), delta = now - card.last_us;
     card.last_us = now;
     if (delta > LONGEST_STEP_US)
         delta = LONGEST_STEP_US;
@@ -310,7 +308,7 @@ static void start(int direction)
         return;
     }
     /* The first frame already moves. */
-    card.last_us = Clock_GetMicroseconds() - FIRST_STEP_US;
+    card.last_us = rv_clock_us() - FIRST_STEP_US;
     rv_ui_invalidate(card.self, NULL);
     step();
 }

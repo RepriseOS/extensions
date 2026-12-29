@@ -13,6 +13,7 @@
 #include "rv_api.h"
 #include "rv_libc.h"
 #include "rv_sites.h"
+#include "rv_system.h"
 #include "rv_ui.h"
 #include "stream.h"
 
@@ -148,7 +149,7 @@ void codec_unbind(const struct codec *codec)
         }
     rv_irq_restore(state);
     while (users)
-        Scheduler_YieldOrDelay(WAIT_STEP_MS);
+        rv_task_sleep(WAIT_STEP_MS);
     stream_release(codec);
     decoder_release(codec);
 }

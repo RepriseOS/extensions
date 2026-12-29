@@ -8,6 +8,7 @@
 #include "codec_module.h"
 #include "osos-2.0.5.h"
 #include "rv_libc.h"
+#include "rv_system.h"
 
 enum { KEEP_MS = 5000, WAIT_STEP_MS = 5, OGG_HEADER = 27, OGG_MAGIC_MAX = 8 };
 
@@ -72,7 +73,7 @@ static const struct codec_module *hold(void)
         if (!busy)
             break;
         rv_irq_restore(state);
-        Scheduler_YieldOrDelay(WAIT_STEP_MS);
+        rv_task_sleep(WAIT_STEP_MS);
     }
     held++;
     const struct codec_module *loaded = module;
