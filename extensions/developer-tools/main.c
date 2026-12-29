@@ -89,10 +89,12 @@ static const struct rv_row overlay_rows[] = {
 };
 
 static const struct rv_pane overlay_panes[] = {
-    {.caption = RV_TEXT(caption, at_the_bottom), .bitmap = RV_BITMAP("settings-overlay")},
+    {.caption = RV_TEXT(caption, at_the_bottom),
+     .bitmap = RV_BITMAP("settings-overlay")},
     {.caption = RV_TEXT(caption, pictures_and_processor),
      .bitmap = RV_BITMAP("settings-overlay")},
-    {.caption = RV_TEXT(caption, free_and_used), .bitmap = RV_BITMAP("settings-overlay")},
+    {.caption = RV_TEXT(caption, free_and_used),
+     .bitmap = RV_BITMAP("settings-overlay")},
 };
 
 enum { ROW_DEBUGGING, ROW_DISK_MODE };

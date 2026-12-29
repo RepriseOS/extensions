@@ -31,18 +31,29 @@ enum {
     /* Glyphs are 3 x 5 cells of SCALE pixels. */
     SCALE = 2,
     ADVANCE = 4 * SCALE,
-    LINE = 5 * SCALE + 1,
+    LINE = 5 * SCALE + 2,
+    /* Between a name and its value. */
+    GAP = 4,
+    LINE_1 = 1,
+    LINE_2 = LINE_1 + LINE,
+    HEIGHT = LINE_2 + LINE,
     MARGIN = 4,
+    /* From the left edge of a group to its second column. */
+    PERFORMANCE_COLUMN = 66,
+    MEMORY_COLUMN = 98,
+    PERFORMANCE_WIDTH = 146,
 };
 
 rv_extension_handle self;
 static struct rv_timer *timer;
 static void *layer;
-/* The display mixes the shade with the screen below it. */
-#define SHADE 0xb0000000u
-#define WHITE 0xffffffffu
+/* On the iPod this layer ignores the alpha byte. Black shows the screen below, and
+ * every other color covers it. */
+#define CLEAR 0x00000000u
+#define DARK 0xff202020u
+#define VALUE 0xff60ff70u
+#define LABEL 0xffffc040u /* names and units */
 static uint32_t *pixels;
-/* The lines on screen. */
 static int shown;
 
 /* Layers are committed on the UI task and, for videos, on others. */
@@ -79,30 +90,36 @@ static const struct {
     {'Z', {7, 1, 2, 4, 7}},
 };
 
-static int height_of(int lines)
+/* One cell of a glyph, larger by `border` pixels on each side. */
+static void draw_cell(int x, int y, int border, uint32_t color)
 {
-    return ((lines & PERFORMANCE ? 1 : 0) + (lines & MEMORY ? 1 : 0)) * LINE + 1;
+    for (int row = y - border; row < y + SCALE + border; row++)
+        for (int column = x - border; column < x + SCALE + border; column++)
+            pixels[row * LCD_WIDTH + column] = color;
 }
 
-static int draw_text(int x, int y, const char *text)
+/* With a dark outline, which fits between two characters and between two lines. */
+static int draw_text(int x, int y, const char *text, uint32_t color)
 {
     for (; *text; text++, x += ADVANCE) {
         const uint8_t *rows = NULL;
         for (unsigned i = 0; i < RV_COUNT(font); i++)
             if (font[i].character == *text)
                 rows = font[i].rows;
-        if (!rows || x + ADVANCE > LCD_WIDTH)
+        if (!rows || x < 1 || x + ADVANCE > LCD_WIDTH)
             continue;
-        for (int row = 0; row < 5 * SCALE; row++)
-            for (int column = 0; column < 3 * SCALE; column++)
-                if (rows[row / SCALE] >> (2 - column / SCALE) & 1)
-                    pixels[(y + row) * LCD_WIDTH + x + column] = WHITE;
+        for (int border = 1; border >= 0; border--)
+            for (int row = 0; row < 5; row++)
+                for (int column = 0; column < 3; column++)
+                    if (rows[row] >> (2 - column) & 1)
+                        draw_cell(x + column * SCALE, y + row * SCALE, border,
+                                  border ? DARK : color);
     }
     return x;
 }
 
-/* "NAME 123UNIT" from column `x`. Returns the end. */
-static int draw_figure(int x, int y, const char *name, uint32_t value, const char *unit)
+static void draw_figure(int x, int y, const char *name, uint32_t value,
+                        const char *unit)
 {
     char digits[11];
     int i = sizeof digits - 1;
@@ -111,9 +128,9 @@ static int draw_figure(int x, int y, const char *name, uint32_t value, const cha
         digits[--i] = (char)('0' + value % 10);
         value /= 10;
     } while (value);
-    x = draw_text(x, y, name);
-    x = draw_text(x, y, digits + i);
-    return draw_text(x, y, unit);
+    x = draw_text(x, y, name, LABEL) + GAP;
+    x = draw_text(x, y, digits + i, VALUE);
+    draw_text(x, y, unit, LABEL);
 }
 
 /* Takes the governor's last count. Its idle tasks run at the lowest priority. */
@@ -131,7 +148,7 @@ static void sample_load(uint32_t now)
     load_count++;
 }
 
-static void draw_performance(int y)
+static void draw_performance(int x)
 {
     uint32_t recent = 0, us = 0, longest = 0;
     for (unsigned i = 0; i < HISTORY; i++) {
@@ -146,13 +163,11 @@ static void draw_performance(int y)
     uint32_t ms = us / 1000;
     uint32_t level = CpuSpeed_level & 3;
     uint32_t divider = CpuSpeed_dividers[level][0];
-    draw_figure(MARGIN, y, "FPS ", ms ? (recent * 1000 + ms / 2) / ms : 0, "");
-    draw_figure(MARGIN + 8 * ADVANCE, y, "MAX ", longest / 1000, "MS");
-    draw_figure(MARGIN + 20 * ADVANCE, y, "CPU ",
-                load_count ? load_sum / load_count : 0, "%");
-    draw_figure(MARGIN + 30 * ADVANCE, y, "", divider ? CpuSpeed_FullMHz / divider : 0,
-                "MHZ");
-    load_sum = load_count = 0;
+    draw_figure(x, LINE_1, "FPS", ms ? (recent * 1000 + ms / 2) / ms : 0, "");
+    draw_figure(x + PERFORMANCE_COLUMN, LINE_1, "MAX", longest / 1000, "MS");
+    draw_figure(x, LINE_2, "CPU", load_count ? load_sum / load_count : 0, "%");
+    draw_figure(x + PERFORMANCE_COLUMN, LINE_2, "MHZ",
+                divider ? CpuSpeed_FullMHz / divider : 0, "");
 }
 
 static uint32_t largest_free_block(void)
@@ -183,27 +198,26 @@ static uint32_t extension_bytes(void)
     return bytes;
 }
 
-static void draw_memory(int y)
+static void draw_memory(int x)
 {
-    draw_figure(MARGIN, y, "FREE ", rv_heap_free_bytes() / 1024, "K");
-    draw_figure(MARGIN + 13 * ADVANCE, y, "BLOCK ", largest_free_block() / 1024, "K");
-    draw_figure(MARGIN + 27 * ADVANCE, y, "EXT ", extension_bytes() / 1024, "K");
+    draw_figure(x, LINE_1, "FREE", rv_heap_free_bytes() / 1024, "K");
+    draw_figure(x, LINE_2, "BLOCK", largest_free_block() / 1024, "K");
+    draw_figure(x + MEMORY_COLUMN, LINE_1, "EXT", extension_bytes() / 1024, "K");
 }
 
-static int open_strip(int lines)
+static int open_strip(void)
 {
-    int height = height_of(lines);
     uint32_t config[(DisplayLayerConfig_aspect_height + 4) / 4] = {0};
     layer = GraniteLayerManager_GetLayer(GraniteLayerManager_Get(LCD_OUTPUT), LAYER);
     /* Leaves has_aspect and the words behind it alone. */
     DisplayLayerConfig_Init(config);
     RV_FIELD(config, DisplayLayerConfig_format, uint8_t) = DisplayLayerFormat_ARGB8888;
     RV_FIELD(config, DisplayLayerConfig_buffers, uint8_t) = DisplayLayerBuffers_One;
-    RV_FIELD(config, DisplayLayerConfig_y, uint32_t) = (uint32_t)(LCD_HEIGHT - height);
+    RV_FIELD(config, DisplayLayerConfig_y, uint32_t) = (uint32_t)(LCD_HEIGHT - HEIGHT);
     RV_FIELD(config, DisplayLayerConfig_width, uint32_t) = LCD_WIDTH;
-    RV_FIELD(config, DisplayLayerConfig_height, uint32_t) = (uint32_t)height;
+    RV_FIELD(config, DisplayLayerConfig_height, uint32_t) = HEIGHT;
     RV_FIELD(config, DisplayLayerConfig_stride, uint32_t) = LCD_WIDTH;
-    RV_FIELD(config, DisplayLayerConfig_rows, uint32_t) = (uint32_t)height;
+    RV_FIELD(config, DisplayLayerConfig_rows, uint32_t) = HEIGHT;
     if (DisplayLayer_Configure(layer, config) ||
         DisplayLayer_AllocateSurfaces(layer, 0))
         return 0;
@@ -222,7 +236,7 @@ static int open_strip(int lines)
     return 1;
 }
 
-static int wanted_lines(void)
+static int wanted_groups(void)
 {
     if (!rv_setting_get_int(self, KEY_OVERLAY))
         return 0;
@@ -262,8 +276,8 @@ static void update(void *arg)
 {
     (void)arg;
     uint32_t start = Clock_GetMicroseconds();
-    int lines = wanted_lines();
-    if (!lines) {
+    int groups = wanted_groups();
+    if (!groups) {
         stop();
         return;
     }
@@ -272,22 +286,25 @@ static void update(void *arg)
     if (*(const volatile uint32_t *)&Lcd_powered_off)
         return;
     if (!shown) {
-        if (!open_strip(lines)) {
+        if (!open_strip()) {
             rv_log("developer-tools: no memory for the strip");
             stop();
             return;
         }
-        shown = lines;
+        shown = 1;
     }
-    for (int i = 0; i < LCD_WIDTH * height_of(shown); i++)
-        pixels[i] = SHADE;
-    int y = 1;
-    if (shown & PERFORMANCE) {
-        draw_performance(y);
-        y += LINE;
+    /* Every second pixel, so the screen below looks darker. */
+    for (int row = 0; row < HEIGHT; row++)
+        for (int column = 0; column < LCD_WIDTH; column++)
+            pixels[row * LCD_WIDTH + column] = (row ^ column) & 1 ? DARK : CLEAR;
+    int x = MARGIN;
+    if (groups & PERFORMANCE) {
+        draw_performance(x);
+        x += PERFORMANCE_WIDTH;
     }
-    if (shown & MEMORY)
-        draw_memory(y);
+    if (groups & MEMORY)
+        draw_memory(x);
+    load_sum = load_count = 0;
     DisplayLayer_SetSurface(layer, RV_FIELD(layer, DisplayLayer_draw_surface, void *));
     own_us += Clock_GetMicroseconds() - start;
 }
@@ -295,10 +312,10 @@ static void update(void *arg)
 static void changed(int booting)
 {
     (void)booting;
-    int lines = wanted_lines();
-    if (shown && lines != shown)
+    int groups = wanted_groups();
+    if (shown && !groups)
         close_strip();
-    if (lines && !timer) {
+    if (groups && !timer) {
         updated_at = Clock_GetMicroseconds();
         updated_pictures = pictures;
         longest_us = 0;

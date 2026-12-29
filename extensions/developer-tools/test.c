@@ -11,7 +11,7 @@ static int running, configured, enabled, presented, no_memory, no_pixels, locked
 /* References to the surface: the layer's, the extension's and the display's. */
 static int references, on_display, freed;
 static uint32_t strip_y, strip_height;
-static uint32_t plane[LCD_WIDTH * 23];
+static uint32_t plane[LCD_WIDTH * 25];
 static char surface, strip[128], menu[128], tv[128];
 static uint8_t heap[MainHeap_free_list + 16], blocks[3][16];
 static void (*tick)(void *);
@@ -179,39 +179,49 @@ static void set(int key, int value)
     changed(0);
 }
 
-/* The text of a line, read back from the pixels. */
-static const char *line(int index)
+/* The character whose left edge is `x`, read back from the pixels. */
+static char read(int x, int line)
 {
-    static char text[41];
-    for (int cell = 0; cell < 39; cell++) {
-        uint8_t rows[5] = {0};
-        for (int i = 0; i < 15; i++) {
-            int y = 1 + index * LINE + i / 3 * SCALE;
-            if (plane[y * LCD_WIDTH + MARGIN + cell * ADVANCE + i % 3 * SCALE] == WHITE)
-                rows[i / 3] |= (uint8_t)(4 >> i % 3);
-        }
-        text[cell] = ' ';
-        for (unsigned i = 0; i < RV_COUNT(font); i++)
-            if (!memcmp(font[i].rows, rows, 5)) {
-                text[cell] = font[i].character;
-                break;
-            }
+    uint8_t rows[5] = {0};
+    for (int i = 0; i < 15; i++) {
+        uint32_t pixel =
+            plane[(1 + line * LINE + i / 3 * SCALE) * LCD_WIDTH + x + i % 3 * SCALE];
+        if (pixel == VALUE || pixel == LABEL)
+            rows[i / 3] |= (uint8_t)(4 >> i % 3);
     }
-    text[39] = 0;
-    for (int end = 39; end && text[end - 1] == ' ';)
-        text[--end] = 0;
+    for (unsigned i = 0; i < RV_COUNT(font); i++)
+        if (!memcmp(font[i].rows, rows, 5))
+            return font[i].character;
+    return ' ';
+}
+
+/* The figure that starts at `x`. A blank cell ends its value. */
+static const char *figure(int x, int index)
+{
+    static char text[16];
+    int length = 0, cells = 3;
+    if (read(x + ADVANCE, index) == 'R')
+        cells = 4; /* FREE */
+    if (read(x + ADVANCE, index) == 'L')
+        cells = 5; /* BLOCK */
+    for (; cells; cells--, x += ADVANCE)
+        text[length++] = read(x, index);
+    text[length++] = ' ';
+    for (x += GAP; x + ADVANCE <= LCD_WIDTH && read(x, index) != ' '; x += ADVANCE)
+        text[length++] = read(x, index);
+    text[length] = 0;
     return text;
 }
 
-static void check(int index, const char *want)
+static void check(int x, int index, const char *want)
 {
-    char got[41];
-    strcpy(got, line(index));
+    char got[16];
+    strcpy(got, figure(x, index));
     /* O and 0 share a shape. */
     for (char *c = got; *c; c++)
         if (*c == '0')
             *c = 'O';
-    char expected[41];
+    char expected[16];
     strcpy(expected, want);
     for (char *c = expected; *c; c++)
         if (*c == '0')
@@ -259,7 +269,7 @@ int main(void)
         if (!half)
             tick(NULL);
     }
-    assert(configured && strip_height == 23 && strip_y == 217);
+    assert(configured && strip_height == 25 && strip_y == 215);
     on_pass(NULL, NULL);
     now += 138000;
     on_wait(NULL, NULL, NULL, NULL);
@@ -271,12 +281,15 @@ int main(void)
     on_commit(tv, NULL);
     now -= 10000;
     tick(NULL);
-    check(0, "FPS 60  MAX 138MS   CPU 30%   96MHZ");
+    check(MARGIN, 0, "FPS 60");
+    check(MARGIN + PERFORMANCE_COLUMN, 0, "MAX 138MS");
+    check(MARGIN, 1, "CPU 30%");
+    check(MARGIN + PERFORMANCE_COLUMN, 1, "MHZ 96");
     display();
     display();
     assert(!locked && enabled && references == 3);
 
-    /* The memory line. The free list is in ascending order. */
+    /* The memory group. The free list is in ascending order. */
     for (int i = 0; i < 3; i++)
         RV_FIELD(blocks[i], HeapBlock_header, uint32_t) =
             (uint32_t)(i + 1) * 1000 * 1024;
@@ -285,19 +298,27 @@ int main(void)
     RV_FIELD(blocks[1], HeapBlock_next, void *) = blocks[2];
     now += 500000;
     tick(NULL);
-    check(1, "FREE 17935K  BLOCK 3000K   EXT 412K");
+    check(MARGIN + PERFORMANCE_WIDTH, 0, "FREE 17935K");
+    check(MARGIN + PERFORMANCE_WIDTH, 1, "BLOCK 3000K");
+    check(MARGIN + PERFORMANCE_WIDTH + MEMORY_COLUMN, 0, "EXT 412K");
 
     /* At rest the rate falls to 0. The longest pass stays for two seconds. */
     for (int i = 0; i < 2; i++) {
         now += 500000;
         tick(NULL);
     }
-    check(0, "FPS 0   MAX 138MS   CPU 30%   96MHZ");
+    check(MARGIN, 0, "FPS 0");
+    check(MARGIN + PERFORMANCE_COLUMN, 0, "MAX 138MS");
+    check(MARGIN, 1, "CPU 30%");
+    check(MARGIN + PERFORMANCE_COLUMN, 1, "MHZ 96");
     for (int i = 0; i < 3; i++) {
         now += 500000;
         tick(NULL);
     }
-    check(0, "FPS 0   MAX 0MS     CPU 30%   96MHZ");
+    check(MARGIN, 0, "FPS 0");
+    check(MARGIN + PERFORMANCE_COLUMN, 0, "MAX 0MS");
+    check(MARGIN, 1, "CPU 30%");
+    check(MARGIN + PERFORMANCE_COLUMN, 1, "MHZ 96");
 
     /* The panel is off: nothing is drawn. */
     int before = presented;
@@ -306,15 +327,15 @@ int main(void)
     assert(presented == before);
     Lcd_powered_off = 0;
 
-    /* Fewer lines: the strip goes at once and returns with the new height. */
+    /* One group alone starts at the left. */
     set(KEY_PERFORMANCE, 0);
-    assert(!enabled && references == 1 && running);
-    display();
-    assert(freed == 1);
+    assert(enabled && running);
     tick(NULL);
     display();
-    assert(freed == 1 && enabled && strip_height == 12 && strip_y == 228);
-    check(0, "FREE 17935K  BLOCK 3000K   EXT 412K");
+    assert(!freed && enabled);
+    check(MARGIN, 0, "FREE 17935K");
+    check(MARGIN, 1, "BLOCK 3000K");
+    check(MARGIN + MEMORY_COLUMN, 0, "EXT 412K");
 
     /* Off: the memory goes back and the timer ends. */
     set(KEY_OVERLAY, 0);
@@ -322,7 +343,7 @@ int main(void)
     display();
     tick(NULL);
     display();
-    assert(freed == 2 && !running && !configured);
+    assert(freed == 1 && !running && !configured);
 
     /* Off and on again between two updates. */
     set(KEY_OVERLAY, 1);
@@ -333,12 +354,12 @@ int main(void)
     set(KEY_OVERLAY, 1);
     tick(NULL);
     display();
-    assert(freed == 3 && enabled);
+    assert(freed == 2 && enabled);
 
-    /* No line left ends it as well. */
+    /* No group left ends it as well. */
     set(KEY_MEMORY, 0);
     display();
-    assert(freed == 4 && !references);
+    assert(freed == 3 && !references);
     tick(NULL);
     display();
     assert(!running && !enabled);

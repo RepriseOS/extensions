@@ -6,7 +6,7 @@ Adds Settings > Developer, below Legal, with tools for people who write extensio
 
 Shows live figures in a see-through strip at the bottom of the screen.
 
-Settings > Developer > Overlay has three switches. **Show Overlay** is off by default. **Performance** and **Memory** each add a line. A change applies at once.
+Settings > Developer > Overlay has three switches. **Show Overlay** is off by default. **Performance** and **Memory** each add a group of figures. A change shows within half a second.
 
 | Performance | |
 |---|---|
@@ -23,7 +23,7 @@ Settings > Developer > Overlay has three switches. **Show Overlay** is off by de
 
 The figures update twice a second. `FPS` and `MAX` leave out the strip's own work.
 
-The strip covers the lowest 12 or 23 lines of the screen. The screen below it shows through.
+The strip covers the lowest 25 lines of the screen. The screen below it shows through.
 
 ## USB Debug
 
