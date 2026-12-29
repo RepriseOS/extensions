@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "revision": 33,
-  "generated_at": "2026-12-29T08:21:11+00:00",
+  "revision": 34,
+  "generated_at": "2026-12-29T11:43:31+00:00",
   "extensions": [
     {
       "id": "album-artists",
@@ -11029,6 +11029,8 @@
         "height": 121
       },
       "screenshots": [],
+      "deprecated": "Part of Developer Tools.",
+      "replacement": "developer-tools",
       "releases": [
         {
           "version": "0.3.1",
