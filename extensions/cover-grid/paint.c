@@ -14,14 +14,16 @@ const uint8_t *stock_bitmap(uint32_t id)
 
 int bmap_width(const uint8_t *bmap)
 {
-    const int32_t *bounds = (const int32_t *)(bmap + BMap_bounds);
-    return bounds[3] - bounds[1];
+    int width, height;
+    rv_bitmap_size(bmap, &width, &height);
+    return width;
 }
 
 int bmap_height(const uint8_t *bmap)
 {
-    const int32_t *bounds = (const int32_t *)(bmap + BMap_bounds);
-    return bounds[2] - bounds[0];
+    int width, height;
+    rv_bitmap_size(bmap, &width, &height);
+    return height;
 }
 
 int rect_inside(const struct rv_rect *clip, int x, int y, int width, int height)

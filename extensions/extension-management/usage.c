@@ -12,6 +12,7 @@
 #include "browse.h"
 #include "osos-2.0.5.h"
 #include "reprise.h"
+#include "rv_canvas.h"
 
 static uint32_t heap_word(uint32_t field)
 {
@@ -58,8 +59,9 @@ static const void *piece(uint32_t id)
 
 static int rows_of(const void *bmap)
 {
-    const int32_t *bounds = (const int32_t *)((const uint8_t *)bmap + BMap_bounds);
-    return bounds[2] - bounds[0];
+    int width, height;
+    rv_bitmap_size(bmap, &width, &height);
+    return height;
 }
 
 /* The heap every installed extension holds. */

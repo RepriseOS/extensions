@@ -219,10 +219,9 @@ static const uint8_t *placeholder_source(uint32_t *row_bytes)
     const uint8_t *bmap = stock_bitmap(RES_CoverFlow_Proxy_Image);
     if (!bmap || *(const uint16_t *)(bmap + BMap_format) != BMapFormat_RGB565)
         return NULL;
-    const int32_t *bounds = (const int32_t *)(bmap + BMap_bounds);
     *row_bytes = *(const uint16_t *)(bmap + BMap_stride);
-    if (bounds[2] - bounds[0] != SCALE_SOURCE ||
-        bounds[3] - bounds[1] != SCALE_SOURCE || *row_bytes < SCALE_SOURCE * 2)
+    if (bmap_height(bmap) != SCALE_SOURCE || bmap_width(bmap) != SCALE_SOURCE ||
+        *row_bytes < SCALE_SOURCE * 2)
         return NULL;
     return bmap + BMap_payload;
 }
