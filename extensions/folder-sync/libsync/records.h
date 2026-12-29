@@ -36,9 +36,7 @@ extern "C" {
 #define LS_F_EMBEDDED 64
 
 struct sha1 {
-    uint32_t h[5];
-    uint64_t n;
-    uint8_t b[64];
+    uint32_t context[0x60 / 4]; /* Sha1_Init sets it up */
 };
 
 struct h58_ctx {
