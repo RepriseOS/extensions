@@ -296,7 +296,7 @@ static void start_audio(void)
     show_audio(NULL);
 }
 
-/* A refused disk, as while USB Debug holds it, leaves the iPod charging. */
+/* A refused disk, as while Developer Tools holds it, leaves the iPod charging. */
 static void select_disk(void)
 {
     if (rv_usb_select(self, RV_USB_MODE_DISK) != RV_OK)

@@ -58,6 +58,8 @@ enum {
 };
 
 #define Backlight_On 4
+/* The layer of a developer strip: Apple's own or Developer Tools'. */
+#define STRIP_LAYER 4
 #define Showcase_Fade_Step 0x5a
 
 static void *loop_timer;
@@ -361,9 +363,12 @@ static void on_power_event(void *controller, uint32_t event, const void *next)
     end_wait(0);
 }
 
-/* A layer hands over a new picture, on the UI's task or another one's. */
+/* A layer hands over a new picture, on the UI's task or another one's. The
+ * figures of a developer strip leave the rate and the CPU speed alone. */
 static void *on_commit(void *layer, const void *next)
 {
+    if (layer == GraniteLayerManager_GetLayer(GraniteLayerManager_Get(0), STRIP_LAYER))
+        return (void *)rv_hook_next(next, (uint32_t)layer, 0, 0, 0, 0, 0);
     if (Kernel_GetCurrentTask_thunk() == ui_task) {
         made_picture = 1;
     } else {

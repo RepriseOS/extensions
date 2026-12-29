@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
-/* USB Debug. While Debugging is on, a plugged-in iPod stays in the UI and answers vendor
+/* USB debugging. While Debugging is on, a plugged-in iPod stays in the UI and answers vendor
  * control requests on EP0 for `reprise debug` (protocol in PROTOCOL.md).
  *
  * Disk mode: the OS disk client owns the volume from boot, and USB mass storage
@@ -20,20 +20,20 @@
 #include "rv_debug.h"
 #include "rv_usb.h"
 #include "rv_firmware.h"
-#include "rv_menus.h"
 #include "rv_sites.h"
 #include "rv_system.h"
 #include "rv_ui.h"
+#include "tools.h"
 #include "../usb-audio-in/service.h"
 
 #define PROTOCOL_VERSION 2
 #define MAX_TRANSFER 4096
 #define INFO_BYTES 64
 /* INFO flags. */
-#define INFO_DISK_MODE 1     /* A computer may mount the iPod. */
-#define INFO_DISK_ONCE 2     /* A one-time mount is open. */
-#define INFO_DISK_TAKEN 4    /* Apple's disk mode runs. */
-#define INFO_DISK_FLAGS 8    /* The two flags above are reported. */
+#define INFO_DISK_MODE 1  /* A computer may mount the iPod. */
+#define INFO_DISK_ONCE 2  /* A one-time mount is open. */
+#define INFO_DISK_TAKEN 4 /* Apple's disk mode runs. */
+#define INFO_DISK_FLAGS 8 /* The two flags above are reported. */
 #define DISK_POLL_MS 250
 /* How long DISK_MODE_ONCE waits for a computer. */
 #define DISK_WAIT_POLLS (30000 / DISK_POLL_MS)
@@ -47,9 +47,6 @@
 #define CLOCK_HZ 1000000          /* rv_clock_us */
 #define STACK_MARGIN 512          /* left unfilled below the stack pointer */
 #define STACK_PATTERN 0x4b415453u /* "STAK" */
-#define FLUSH_KEY 1               /* setting the FLUSH sequence number is stored in */
-#define DISK_MODE_KEY 2           /* 1 lets a computer mount the iPod */
-#define DEBUG_KEY 3 /* 0 leaves USB to Apple: no request answered, disk mode allowed */
 
 #define VENDOR_IN 0xc0
 #define VENDOR_OUT 0x40
@@ -146,7 +143,7 @@ static uint8_t once_told; /* USB Audio In leaves the computer to the disk. */
 /* The setting waits for the disk to be saved. */
 static uint8_t disk_mode_unsaved;
 static struct rv_timer *disk_timer;
-static volatile uint8_t debugging; /* DEBUG_KEY */
+static volatile uint8_t debugging; /* KEY_DEBUGGING */
 static volatile uint8_t busy;      /* the USB task is inside handle() */
 static uint8_t stop_generation; /* counts switches to off; a stale stop timer skips */
 static uint8_t flush_mode;      /* FLUSH_THEN_RESET */
@@ -288,8 +285,7 @@ static void *info(void)
     b->display = DISPLAY_PIPE_BASE;
     b->clock_hz = CLOCK_HZ;
     b->flags = INFO_DISK_FLAGS | (disk_mode ? INFO_DISK_MODE : 0) |
-               (once ? INFO_DISK_ONCE : 0) |
-               (disk_idle() ? 0 : INFO_DISK_TAKEN);
+               (once ? INFO_DISK_ONCE : 0) | (disk_idle() ? 0 : INFO_DISK_TAKEN);
     const struct rv_debug_info *d = rv_debug_info(); /* NULL on a core without one */
     if (d) {
         b->core_build = d->core_build;
@@ -747,7 +743,7 @@ static void data_abort(void)
 static void flush_now(void)
 {
     uint32_t sequence = boot.flush_written + 1;
-    if (rv_setting_write(self, FLUSH_KEY, RV_SETTING_TYPE_BLOB, &sequence, 4) == RV_OK)
+    if (rv_setting_write(self, KEY_FLUSH, RV_SETTING_TYPE_BLOB, &sequence, 4) == RV_OK)
         boot.flush_written = sequence;
     int then_reset = flush_mode & FLUSH_THEN_RESET;
     if (then_reset && flush_delay) {
@@ -805,7 +801,8 @@ static uint32_t time_call(struct timed *t, const uint32_t *p)
         return time_call(&timed[n], p);                                                \
     }
 TIMED(0)
-TIMED(1) TIMED(2) TIMED(3) TIMED(4) TIMED(5) TIMED(6) TIMED(7)
+TIMED(1)
+TIMED(2) TIMED(3) TIMED(4) TIMED(5) TIMED(6) TIMED(7)
 #undef TIMED
     static void *const timed_handlers[TIMED_SLOTS] = {
         timed_0, timed_1, timed_2, timed_3, timed_4, timed_5, timed_6, timed_7};
@@ -1070,7 +1067,7 @@ static void disk_mode_set(uint8_t request)
         return;
     }
     /* The core calls setting_changed only for a new value. */
-    rv_setting_int_set(self, DISK_MODE_KEY, request);
+    rv_setting_int_set(self, KEY_DISK_MODE, request);
     disk_mode_unsaved = 1;
     usb_apply();
     if (request == DISK_MODE_ON && debugging && disk_idle())
@@ -1328,7 +1325,7 @@ static void disk_poll(void *arg)
         if (disk_state() != DiskModeState_Reloading)
             once = ONCE_MOUNTED;
     } else if ((once == ONCE_MOUNTED && idle) ||
-             (once == ONCE_WAITING && ++once_polls >= DISK_WAIT_POLLS))
+               (once == ONCE_WAITING && ++once_polls >= DISK_WAIT_POLLS))
         once = ONCE_NONE;
     disk_apply();
 }
@@ -1339,7 +1336,7 @@ static void disk_poll(void *arg)
  * hold when the disk is back. */
 static void disk_apply(void)
 {
-    int allowed = !debugging || once || rv_setting_int_get(self, DISK_MODE_KEY);
+    int allowed = !debugging || once || rv_setting_int_get(self, KEY_DISK_MODE);
     int held = !disk_mode;
     disk_mode = rv_usb_disk_hold(self, !allowed) == RV_OK ? allowed : 1;
     /* USB Audio In can watch again only when the disk is back. */
@@ -1409,7 +1406,7 @@ static void stop_after_requests(void *arg)
 static void usb_apply(void)
 {
     int was = debugging;
-    debugging = rv_setting_int_get(self, DEBUG_KEY) != 0;
+    debugging = rv_setting_int_get(self, KEY_DEBUGGING) != 0;
     if (was && !debugging &&
         !rv_timer_start(self, CAPTURE_MS, stop_after_requests,
                         (void *)(uint32_t)++stop_generation))
@@ -1419,74 +1416,19 @@ static void usb_apply(void)
     rv_ui_refresh(self, NULL); /* the Disk Mode row and the captions */
 }
 
-static void setting_changed(uint16_t key)
+/* The boot times are known only to a module that loads while the iPod starts. */
+static void changed(int booting)
 {
-    if (key == DEBUG_KEY || key == DISK_MODE_KEY || key == RV_SETTING_KEY_ALL)
-        usb_apply();
+    if (booting) {
+        boot.entry = rv_clock_us();
+        rv_hook_bind(self,
+                     &layout_hook); /* a core without the site records no main menu */
+        rv_timer_start(self, 1, first_idle, 0);
+    }
+    usb_apply();
 }
 
-static const struct rv_setting settings[] = {
-    RV_SETTING_BOOL(DEBUG_KEY, RV_TEXT(debugging), 0),
-    RV_SETTING_BOOL(DISK_MODE_KEY, RV_TEXT(disk_mode), 0),
-};
-
-enum { ROW_DEBUGGING, ROW_DISK_MODE };
-
-static const struct rv_row rows[] = {
-    [ROW_DEBUGGING] = RV_ROW_SETTING(RV_TEXT(debugging), DEBUG_KEY),
-    [ROW_DISK_MODE] = RV_ROW_SETTING(RV_TEXT(disk_mode), DISK_MODE_KEY),
-};
-
-static const char *debugging_caption(const struct rv_context *ctx)
-{
-    (void)ctx;
-    return rv_text(self, debugging ? RV_TEXT(caption, answers_debug_requests)
-                                   : RV_TEXT(caption, ignores_debug_requests));
-}
-
-static const char *disk_mode_caption(const struct rv_context *ctx)
-{
-    (void)ctx;
-    return rv_text(self, rv_setting_int_get(self, DISK_MODE_KEY)
-                             ? RV_TEXT(caption, enters_disk_mode_on_usb)
-                             : RV_TEXT(caption, never_enters_disk_mode));
-}
-
-static const char *entry_caption(const struct rv_context *ctx)
-{
-    (void)ctx;
-    if (!debugging)
-        return rv_text(self, RV_TEXT_CORE(off));
-    return rv_text(self, rv_setting_int_get(self, DISK_MODE_KEY)
-                             ? RV_TEXT(caption, debugging_with_disk_mode)
-                             : RV_TEXT(caption, debugging_without_disk_mode));
-}
-
-static const struct rv_pane panes[] = {
-    [ROW_DEBUGGING] = {.caption_text = debugging_caption,
-                       .bitmap = RV_BITMAP("settings-usb-debug")},
-    [ROW_DISK_MODE] = {.caption_text = disk_mode_caption,
-                       .bitmap = RV_BITMAP("settings-usb-debug")},
-};
-
-/* Disk Mode matters only while Debugging keeps the computer out. */
-static int row_available(const struct rv_context *ctx, uint32_t row)
-{
-    (void)ctx;
-    return row != ROW_DISK_MODE || debugging;
-}
-
-static const struct rv_screen screens[] = {
-    RV_SCREEN_LIST_PANES("usb-debug", RV_TEXT(usb_debug), rows, panes,
-                         .list.available = row_available),
-};
-
-static const struct rv_menu_entry entries[] = {
-    RV_MENU_ENTRY(RV_MENU_SETTINGS, RV_SETTINGS_LEGAL,
-                  RV_ROW_PUSH(RV_TEXT(usb_debug), "usb-debug"),
-                  .pane = RV_PANE(.caption_text = entry_caption,
-                                  .bitmap = RV_BITMAP("settings-usb-debug"))),
-};
+static const struct tool_service service = {changed};
 
 #ifdef USB_DEBUG_MAILBOX
 /* Emulator test build: the emulator has no USB controller. An agent writes a
@@ -1552,28 +1494,18 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_USB_DispatchNoDataRequest_call, on_no_data),
 };
 
-RV_DESCRIPTOR(extension, RV_HOOKS(hooks), RV_SETTINGS(settings), .unload = unload,
-              .setting_changed = setting_changed, RV_SCREENS(screens),
-              RV_ENTRIES(entries));
+RV_DESCRIPTOR(module, RV_HOOKS(hooks), .unload = unload, .service = &service);
 
 /* Runs on the UI task, so the timers post their events to its queue. */
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     self = handle;
-    boot.entry = rv_clock_us();
     stack_fill();
     const struct rv_debug_info *debug = rv_debug_info();
     if (debug)
         heap_object = debug->heap;
-    rv_hook_bind(self, &layout_hook); /* a core without the site records no main menu */
-    rv_setting_read(self, FLUSH_KEY, &boot.flush_at_boot, 4);
-    /* The declarations are not known inside the entry: read the stored word. */
-    int32_t on = 0;
-    rv_setting_read(self, DEBUG_KEY, &on, 4);
-    debugging = on != 0;
-    disk_apply();
+    rv_setting_read(self, KEY_FLUSH, &boot.flush_at_boot, 4);
     boot.flush_written = boot.flush_at_boot;
-    rv_timer_start(self, 1, first_idle, 0);
     UI_InitializeEventTimer((void *)&heap_recipient, heap_timer, CAPTURE_MS, 0);
     /* Timer_Start ignores a timer whose period is unset. */
     UI_InitializeEventTimer((void *)&timer_recipient, timer, CAPTURE_MS, 0);
@@ -1583,5 +1515,5 @@ const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
     Timer_SetPeriod(mailbox_timer, MAILBOX_MS);
     Timer_Start(mailbox_timer);
 #endif
-    return &extension;
+    return &module;
 }

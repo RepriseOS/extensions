@@ -31,6 +31,9 @@ Regenerate this page with `python3 tools/extension_bitmaps_doc.py`.
 | `channels` | `settings-channels` | 78x121 | mask8 | - | yes |
 | `compressor` | `settings-compressor` | 78x121 | mask8 | - | yes |
 | `crossfeed` | `settings-crossfeed` | 78x121 | mask8 | - | yes |
+| `developer-tools` | `settings-developer` | 78x121 | mask8 | - | yes |
+| `developer-tools` | `settings-overlay` | 78x121 | mask8 | - | yes |
+| `developer-tools` | `usb-debugging` | 78x121 | mask8 | - | yes |
 | `equalizer` | `settings-eq` | 78x121 | mask8 | - | yes |
 | `extension-management` | `codecs` | 78x121 | mask8 | - | yes |
 | `extension-management` | `display` | 78x121 | mask8 | - | yes |
@@ -58,4 +61,3 @@ Regenerate this page with `python3 tools/extension_bitmaps_doc.py`.
 | `surround` | `settings-surround` | 78x121 | mask8 | - | yes |
 | `usb-audio-in` | `settings-computer` | 78x121 | mask8 | - | yes |
 | `usb-audio-in` | `status-headphones` | 94x101 | bgra8888 | - | no |
-| `usb-debug` | `settings-usb-debug` | 78x121 | mask8 | - | yes |
