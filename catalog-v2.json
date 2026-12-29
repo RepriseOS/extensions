@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "revision": 23,
-  "generated_at": "2026-12-29T08:12:02+00:00",
+  "revision": 24,
+  "generated_at": "2026-12-29T08:12:34+00:00",
   "extensions": [
     {
       "id": "album-artists",
@@ -39,6 +39,60 @@
         }
       ],
       "releases": [
+        {
+          "version": "0.2.3",
+          "api": "2.12",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.70",
+            "manifest_version": 5,
+            "optional": [
+              "reprise"
+            ],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 9476
+              }
+            ],
+            "imports": {
+              "b3f4a34d": [
+                "0ddaee5f"
+              ],
+              "dd5e607e": [
+                "060ef388",
+                "16855ba6",
+                "38658267",
+                "c7748e4b",
+                "d103e5f9",
+                "f6572723"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/album-artists/e89ea7c9681b406f1534b67d68b1afac4c9fa54374eb01b4324e149c362ac519/album-artists.rvx",
+            "sha256": "e89ea7c9681b406f1534b67d68b1afac4c9fa54374eb01b4324e149c362ac519",
+            "size": 26296
+          },
+          "release": {
+            "tag": "album-artists/v0.2.3",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/album-artists%2Fv0.2.3",
+            "commit": "89cc1928c4e02efc614f782ae7ecb00b0493ffc6",
+            "published_at": "2026-12-29T08:12:18Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "media",
+          "prerelease": true,
+          "changelog": "",
+          "channel": "beta",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
         {
           "version": "0.2.0",
           "api": "2.12",
@@ -2344,6 +2398,77 @@
       ]
     },
     {
+      "id": "cover-flow-antialiasing",
+      "name": "Cover Flow Antialiasing",
+      "description": "Smooths the edges and the pictures of the covers while Cover Flow moves.",
+      "author": "RepriseOS contributors",
+      "repository": "https://github.com/RepriseOS/extensions",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/cover-flow-antialiasing",
+      "tag_prefix": "cover-flow-antialiasing/v",
+      "details": "The edges of the covers are smooth while Cover Flow moves. Apple's firmware smooths only the slanted edges, once the covers stand still. The pictures on turned covers have smooth lines and letters. This part needs Firmware Fixes. Round corners from Appearance are smooth too. Games and Now Playing look the same. Nothing is added to the menus.",
+      "icon": {
+        "url": "assets/cover-flow-antialiasing/8be68aa088b66485a47a781557adba09690a0ca048b17edddb597a29f94dea85/settings-cover-flow-antialiasing.png",
+        "sha256": "8be68aa088b66485a47a781557adba09690a0ca048b17edddb597a29f94dea85",
+        "size": 1907,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [],
+      "releases": [
+        {
+          "version": "0.1.3",
+          "api": "2.63",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.70",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 11164
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "060ef388",
+                "11a89d4c",
+                "19eade07",
+                "76275515",
+                "c4a58768",
+                "c7748e4b",
+                "f6572723"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/cover-flow-antialiasing/9e43f91bf7ed08c72ae362d47731a2b274a12d936bf702f86c6264605c04e51d/cover-flow-antialiasing.rvx",
+            "sha256": "9e43f91bf7ed08c72ae362d47731a2b274a12d936bf702f86c6264605c04e51d",
+            "size": 27260
+          },
+          "release": {
+            "tag": "cover-flow-antialiasing/v0.1.3",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/cover-flow-antialiasing%2Fv0.1.3",
+            "commit": "89cc1928c4e02efc614f782ae7ecb00b0493ffc6",
+            "published_at": "2026-12-29T08:12:05Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "display",
+          "prerelease": true,
+          "changelog": "",
+          "channel": "beta",
+          "unavailable_libraries": [],
+          "status": "available"
+        }
+      ]
+    },
+    {
       "id": "cover-grid",
       "name": "Cover Grid",
       "description": "Browse albums as a grid of covers next to Cover Flow, in Music and on the main menu.",
@@ -3194,6 +3319,73 @@
       ]
     },
     {
+      "id": "dynamic-frame-rate",
+      "name": "Dynamic Frame Rate",
+      "description": "Moves menus, lists and Cover Flow more smoothly and slows the processor down while you do nothing.",
+      "author": "RepriseOS contributors",
+      "repository": "https://github.com/RepriseOS/extensions",
+      "repo": "RepriseOS/repriseos-extensions",
+      "source_path": "extensions/dynamic-frame-rate",
+      "tag_prefix": "dynamic-frame-rate/v",
+      "details": "Menus, lists and Cover Flow show up to 60 pictures a second while you use them. Apple's firmware shows 30 at most. While nothing moves, the screen checks for changes once a second. The processor slows down a second after your last input, also with the backlight on. A key press or a turn of the wheel ends both at once. In a game a turn of the wheel does not wake the menus. Games keep their speed. Nothing is added to the menus.",
+      "icon": {
+        "url": "assets/dynamic-frame-rate/c721599003ea6896e5483382583e2f8a7a8e826aff7f76184f676cfa86baf337/settings-dynamic-frame-rate.png",
+        "sha256": "c721599003ea6896e5483382583e2f8a7a8e826aff7f76184f676cfa86baf337",
+        "size": 2631,
+        "width": 78,
+        "height": 121
+      },
+      "screenshots": [],
+      "releases": [
+        {
+          "version": "0.1.3",
+          "api": "2.61",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.70",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 2856
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "4c4f8a81",
+                "c7748e4b",
+                "fde7ac98"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/dynamic-frame-rate/1882f379222a6927ce46d07edec2387d3999ca0af4c5c86826b2ae707c929b82/dynamic-frame-rate.rvx",
+            "sha256": "1882f379222a6927ce46d07edec2387d3999ca0af4c5c86826b2ae707c929b82",
+            "size": 18960
+          },
+          "release": {
+            "tag": "dynamic-frame-rate/v0.1.3",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/dynamic-frame-rate%2Fv0.1.3",
+            "commit": "89cc1928c4e02efc614f782ae7ecb00b0493ffc6",
+            "published_at": "2026-12-29T08:12:02Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "display",
+          "prerelease": true,
+          "changelog": "",
+          "channel": "beta",
+          "unavailable_libraries": [],
+          "status": "available"
+        }
+      ]
+    },
+    {
       "id": "equalizer",
       "name": "Equalizer",
       "description": "Stop the EQ presets from distorting, and add a Custom preset with five bands you shape yourself.",
@@ -3221,6 +3413,89 @@
         }
       ],
       "releases": [
+        {
+          "version": "0.2.5",
+          "api": "2.19",
+          "firmware_id": "660eb6ff",
+          "requires": [
+            "dsp"
+          ],
+          "rvx": {
+            "sdk": "2.70",
+            "manifest_version": 5,
+            "optional": [
+              "reprise"
+            ],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 4744
+              },
+              {
+                "name": "editor",
+                "preload": "optional",
+                "image_bytes": 7032
+              }
+            ],
+            "imports": {
+              "b3f4a34d": [
+                "0ddaee5f"
+              ],
+              "cf237450": [
+                "322131ca",
+                "57af3036",
+                "6bf4d524",
+                "95aa05e8",
+                "a1a9aa83",
+                "a8a1dc5f",
+                "e4e4d4fa"
+              ],
+              "dd5e607e": [
+                "0032da13",
+                "012eabb5",
+                "0a7528df",
+                "16855ba6",
+                "2156d82c",
+                "2ed598a8",
+                "38658267",
+                "3a61cfc7",
+                "4c4f8a81",
+                "56a35cb1",
+                "5af36f4f",
+                "9246f0fc",
+                "b3eac393",
+                "bcd59e7e",
+                "c7748e4b",
+                "d103e5f9",
+                "ef0f43ed",
+                "fcaf67b4",
+                "fde7ac98"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/equalizer/94ba283fa085952f1500b51a0f9485ca67a27068e09369f878e89a7004ef59f0/equalizer.rvx",
+            "sha256": "94ba283fa085952f1500b51a0f9485ca67a27068e09369f878e89a7004ef59f0",
+            "size": 28568
+          },
+          "release": {
+            "tag": "equalizer/v0.2.5",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/equalizer%2Fv0.2.5",
+            "commit": "89cc1928c4e02efc614f782ae7ecb00b0493ffc6",
+            "published_at": "2026-12-29T08:12:12Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "effects",
+          "prerelease": true,
+          "changelog": "",
+          "channel": "beta",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
         {
           "version": "0.2.1",
           "api": "2.19",
@@ -4340,6 +4615,52 @@
       ],
       "releases": [
         {
+          "version": "0.2.2",
+          "api": "2.12",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.70",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 3432
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "19eade07",
+                "56a35cb1",
+                "d103e5f9"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/file-info/fc2db9d935056d270a6f078469695e4c5a155b5c93fc35f05c698829a65a6570/file-info.rvx",
+            "sha256": "fc2db9d935056d270a6f078469695e4c5a155b5c93fc35f05c698829a65a6570",
+            "size": 21716
+          },
+          "release": {
+            "tag": "file-info/v0.2.2",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/file-info%2Fv0.2.2",
+            "commit": "89cc1928c4e02efc614f782ae7ecb00b0493ffc6",
+            "published_at": "2026-12-29T08:12:12Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "media",
+          "prerelease": true,
+          "changelog": "",
+          "channel": "beta",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
+        {
           "version": "0.2.1",
           "api": "2.12",
           "firmware_id": "660eb6ff",
@@ -5157,13 +5478,13 @@
     {
       "id": "homebrew",
       "name": "Homebrew",
-      "description": "Apps and games from /Reprise/Apps and /Reprise/Games under Extras, started without an Apple signature.",
+      "description": "Apps and games from /Reprise/Apps and /Reprise/Games under Extras, started without an Apple signature. Also plays PodBox Arcade games.",
       "author": "RepriseOS contributors",
       "repository": "https://github.com/RepriseOS/extensions",
       "repo": "RepriseOS/repriseos-extensions",
       "source_path": "extensions/homebrew",
       "tag_prefix": "homebrew/v",
-      "details": "In disk mode, copy a package folder to /Reprise/Games/<id>/ or /Reprise/Apps/<id>/. Games appear in Extras > Games beside the stock ones; Apps gets its own row under Extras. Manifests in those two folders skip Apple's signature check; games under iPod_Control keep it.",
+      "details": "In disk mode, copy a game's .eapp file to /Reprise/Games/ or an app's to /Reprise/Apps/. A package can also be a folder, such as /Reprise/Games/<id>/. Games appear in Extras > Games beside the stock ones; Apps gets its own row under Extras. A PodBox Arcade game is one .pbg file; copy it into /Reprise/Games/ or /Reprise/Apps/. Manifests in those two folders skip Apple's signature check; games under iPod_Control keep it.",
       "icon": {
         "url": "assets/homebrew/87510bbc5ea6753e75a7e32e5cee671a1dba0211c2dab3e9e69e4c0bc5701143/settings-homebrew.png",
         "sha256": "87510bbc5ea6753e75a7e32e5cee671a1dba0211c2dab3e9e69e4c0bc5701143",
@@ -5198,6 +5519,71 @@
         }
       ],
       "releases": [
+        {
+          "version": "0.4.3",
+          "api": "2.70",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.70",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [
+              "Games",
+              "Apps"
+            ],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 17016
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "00c610bf",
+                "060ef388",
+                "174f491c",
+                "56a35cb1",
+                "58db8ba4",
+                "5d110650",
+                "5ebc3f97",
+                "64d0e052",
+                "755d6f3d",
+                "8308e5fc",
+                "9663bf40",
+                "a932662d",
+                "b78a1298",
+                "c7748e4b",
+                "cb2924d9",
+                "d103e5f9",
+                "d194c1a1",
+                "d860cb91",
+                "f6572723"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/homebrew/b71b6822a5b7fbe27cf4543c05d0a17a017fc0e1bb80acf7b54e9c486a87c2c4/homebrew.rvx",
+            "sha256": "b71b6822a5b7fbe27cf4543c05d0a17a017fc0e1bb80acf7b54e9c486a87c2c4",
+            "size": 513200
+          },
+          "release": {
+            "tag": "homebrew/v0.4.3",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/homebrew%2Fv0.4.3",
+            "commit": "89cc1928c4e02efc614f782ae7ecb00b0493ffc6",
+            "published_at": "2026-12-29T08:12:15Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "system",
+          "prerelease": true,
+          "changelog": "",
+          "channel": "beta",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
         {
           "version": "0.2.0",
           "api": "2.12",
