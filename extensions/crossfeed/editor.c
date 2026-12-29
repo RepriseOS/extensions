@@ -19,8 +19,8 @@ rv_extension_handle self;
 enum { DEPTH_PARAMETER, DEPTH_EDIT, DEPTHS };
 
 static const rv_text_id title_ids[PARAM_COUNT] = {
-    RV_TEXT_STOCK(mode), RV_TEXT_STOCK(precut), RV_TEXT(direct),
-    RV_TEXT(cross),      RV_TEXT(highs),        RV_TEXT(cutoff)};
+    RV_TEXT_CORE(mode), RV_TEXT_CORE(precut), RV_TEXT(direct),
+    RV_TEXT(cross),     RV_TEXT(highs),       RV_TEXT(cutoff)};
 static const uint8_t keys[PARAM_COUNT] = {KEY_MODE,  KEY_PRECUT, KEY_DIRECT,
                                           KEY_CROSS, KEY_HF,     KEY_CUTOFF};
 static const uint8_t counts[PARAM_COUNT] = {MODE_LABELS,  PRECUT_LABELS, DIRECT_LABELS,
@@ -86,8 +86,8 @@ static void draw_plot(const struct rv_canvas *c)
     static const char *const scale[] = {"0", "-12", "-24"};
     int off = value(PARAM_MODE) == CROSSFEED_OFF;
     int same_side = off || editor.parameter == PARAM_DIRECT;
-    uint8_t same_color = same_side ? RV_CANVAS_COLOR_ACCENT : RV_CANVAS_COLOR_DIM;
-    uint8_t other_color = same_side ? RV_CANVAS_COLOR_DIM : RV_CANVAS_COLOR_ACCENT;
+    uint8_t same_color = same_side ? RV_COLOR_ROLE_ACCENT_TEXT : RV_COLOR_ROLE_DIM;
+    uint8_t other_color = same_side ? RV_COLOR_ROLE_DIM : RV_COLOR_ROLE_ACCENT_TEXT;
     const struct rv_canvas_legend legend[] = {
         {rv_text(self, RV_TEXT(same_side)), same_color},
         {rv_text(self, RV_TEXT(other_side)), other_color}};

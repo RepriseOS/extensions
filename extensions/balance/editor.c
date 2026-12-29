@@ -43,7 +43,7 @@ static int isqrt(int n)
 static void tag(const struct rv_canvas *c, int x, int y, const char *text)
 {
     rv_canvas_text(c, x - TAG_SIZE / 2, y - TAG_SIZE / 2, TAG_SIZE, TAG_SIZE, text, 0,
-                   RV_ALIGN_CENTER, RV_CANVAS_COLOR_ACCENT);
+                   RV_ALIGN_CENTER, RV_COLOR_ROLE_ACCENT_TEXT);
 }
 
 /* The tag of one ear out past the arc on its lobe arm, whose tangent from the
@@ -68,7 +68,7 @@ static void edge(const struct rv_canvas *c, int cx, int cy, int w)
 {
     int length = isqrt(w * w + 65536);
     rv_canvas_line(c, cx, cy - 16, cx + RADIUS * 16 * w / length,
-                   cy - RADIUS * 16 * 256 / length, 2, RV_CANVAS_COLOR_ACCENT);
+                   cy - RADIUS * 16 * 256 / length, 2, RV_COLOR_ROLE_ACCENT_TEXT);
 }
 
 /* The half disc: the lobe washed row by row, the arc and the 45-degree arms
@@ -94,21 +94,20 @@ static void draw_image(const struct rv_canvas *c, int baseline, int index)
         if (r > d)
             r = d;
         rv_canvas_rect(c, centre - l, baseline - h, l + r + 1, 1,
-                       RV_CANVAS_COLOR_ACCENT_WASH);
+                       RV_COLOR_ROLE_ACCENT_WASH);
     }
     /* The listener sits at the centre of its pixel, in 1/16 px. An arm ends on
      * the arc at 181/256 of the radius across and up. */
     int cx = centre * 16 + 8, cy = baseline * 16 + 8, arm = RADIUS * 16 * 181 / 256;
-    rv_canvas_arc(c, cx, cy, RADIUS * 16, 1, 0, -1, 0, 1, RV_CANVAS_COLOR_FILL);
-    rv_canvas_line(c, cx, cy, cx - arm, cy - arm, 1, RV_CANVAS_COLOR_FILL);
-    rv_canvas_line(c, cx, cy, cx + arm, cy - arm, 1, RV_CANVAS_COLOR_FILL);
+    rv_canvas_arc(c, cx, cy, RADIUS * 16, 1, 0, -1, 0, 1, RV_COLOR_ROLE_FILL);
+    rv_canvas_line(c, cx, cy, cx - arm, cy - arm, 1, RV_COLOR_ROLE_FILL);
+    rv_canvas_line(c, cx, cy, cx + arm, cy - arm, 1, RV_COLOR_ROLE_FILL);
     int left_w = left_gain >> TAG_SCALE, right_w = right_gain >> TAG_SCALE;
     edge(c, cx, cy, -left_w);
     edge(c, cx, cy, right_w);
     rv_canvas_arc(c, cx, cy, RADIUS * 16, right_w, -256, -left_w, -256, 2,
-                  RV_CANVAS_COLOR_ACCENT);
-    rv_canvas_rect(c, centre - RADIUS, baseline, 2 * RADIUS + 1, 1,
-                   RV_CANVAS_COLOR_FILL);
+                  RV_COLOR_ROLE_ACCENT_TEXT);
+    rv_canvas_rect(c, centre - RADIUS, baseline, 2 * RADIUS + 1, 1, RV_COLOR_ROLE_FILL);
     tag_on_arm(c, baseline, left_gain, 1, "L");
     tag_on_arm(c, baseline, right_gain, 0, "R");
 }

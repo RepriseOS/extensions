@@ -247,10 +247,10 @@ static const char *state_text(const struct reprise_extension *e, char *out,
     rv_text_id text;
     switch (e->state) {
     case REPRISE_EXTENSION_STATE_DISABLED:
-        text = RV_TEXT_STOCK(off);
+        text = RV_TEXT_CORE(off);
         break;
     case REPRISE_EXTENSION_STATE_RUNNING:
-        text = RV_TEXT_STOCK(on);
+        text = RV_TEXT_CORE(on);
         break;
     case REPRISE_EXTENSION_STATE_CONFLICT:
         text = RV_TEXT(conflict);
@@ -319,7 +319,7 @@ static const char *entry_row(uint32_t index, const char **detail)
         return label(&listed[index]);
     }
     if (!active && e.state == REPRISE_EXTENSION_STATE_RUNNING)
-        put_text(state, state + sizeof state, rv_text(self, RV_TEXT_STOCK(off)));
+        put_text(state, state + sizeof state, rv_text(self, RV_TEXT_CORE(off)));
     else
         state_text(&e, state, state + sizeof state);
     if (active) {
@@ -589,7 +589,7 @@ static const char *fitting(int width, const char *label, const char *names,
 static const char *switch_text(int state)
 {
     return rv_text(self,
-                   state == REPRISE_SWITCH_ON ? RV_TEXT_STOCK(on) : RV_TEXT_STOCK(off));
+                   state == REPRISE_SWITCH_ON ? RV_TEXT_CORE(on) : RV_TEXT_CORE(off));
 }
 
 /* A row, or its left cell with the right cell in `right`. */
@@ -614,9 +614,9 @@ static void draw_cell(int x, int y, int width, const struct page_row *cell,
              detail = rv_gfx_color(RV_COLOR_ROLE_DIM);
     if (highlighted) {
         if (!shape.radius)
-            rv_gfx_bar(&(struct rv_rect){(int16_t)x, (int16_t)y, (int16_t)width,
-                                         RV_GFX_ROW_HEIGHT},
-                       0);
+            rv_gfx_selection_bar(&(struct rv_rect){(int16_t)x, (int16_t)y,
+                                                   (int16_t)width, RV_GFX_ROW_HEIGHT},
+                                 0);
         ink = detail = rv_gfx_color(RV_COLOR_ROLE_HIGHLIGHT_TEXT);
     }
     int top = y + (RV_GFX_ROW_HEIGHT - rv_gfx_line_height(RV_FONT_TITLE) + 2) / 2;
@@ -784,7 +784,7 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
                                     : RV_TEXT(library_count_one),
                             library ? RV_TEXT(extension_count) : RV_TEXT(library_count),
                             counted, counted + sizeof counted)
-                  : rv_text(self, RV_TEXT_STOCK(none)),
+                  : rv_text(self, RV_TEXT_CORE(none)),
                 NULL};
     }
     rows[count++] = uses.label ? uses : file;
@@ -929,7 +929,7 @@ static int restart_chosen(const struct rv_context *ctx, uint32_t index)
     return rv_ui_push(self, "restart-error", NULL) != RV_OK;
 }
 
-static const rv_text_id restart_buttons[] = {RV_TEXT(restart_now), RV_TEXT_STOCK(later)};
+static const rv_text_id restart_buttons[] = {RV_TEXT(restart_now), RV_TEXT_CORE(later)};
 static const rv_text_id dismiss[] = {RV_TEXT(dismiss)};
 
 static void page_closed(const struct rv_context *ctx)

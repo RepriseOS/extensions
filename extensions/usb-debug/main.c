@@ -1455,7 +1455,7 @@ static const char *entry_caption(const struct rv_context *ctx)
 {
     (void)ctx;
     if (!debugging)
-        return rv_text(self, RV_TEXT_STOCK(off));
+        return rv_text(self, RV_TEXT_CORE(off));
     return rv_text(self, rv_setting_int_get(self, DISK_MODE_KEY)
                              ? RV_TEXT(caption, debugging_with_disk_mode)
                              : RV_TEXT(caption, debugging_without_disk_mode));

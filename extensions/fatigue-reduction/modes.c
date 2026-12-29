@@ -3,4 +3,4 @@
 #include "shared.h"
 
 const rv_text_id strength_labels[FATIGUE_STRENGTHS] = {
-    RV_TEXT_STOCK(off), RV_TEXT(weak), RV_TEXT(moderate), RV_TEXT(strong)};
+    RV_TEXT_CORE(off), RV_TEXT(weak), RV_TEXT(moderate), RV_TEXT(strong)};

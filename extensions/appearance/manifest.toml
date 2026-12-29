@@ -8,7 +8,7 @@ repository = "https://github.com/RepriseOS/extensions"
 api = "3.0"
 stability = "beta"
 category = "display"
-capabilities = ["background", "colors"]
+capabilities = ["background", "look"]
 content = ["Themes", "Fonts"]
 
 [[module]]

@@ -61,12 +61,12 @@ const uint8_t playback_log_column_at[PLAYBACK_LOG_COLUMN_COUNT] = {
 
 const rv_text_id playback_log_column_labels[PLAYBACK_LOG_COLUMN_COUNT] = {
     RV_TEXT(column, title),
-    RV_TEXT_STOCK(artist),
-    RV_TEXT_STOCK(album_artist),
-    RV_TEXT_STOCK(album),
+    RV_TEXT_CORE(artist),
+    RV_TEXT_CORE(album_artist),
+    RV_TEXT_CORE(album),
     RV_TEXT(column, composer),
     RV_TEXT(column, genre),
-    RV_TEXT_STOCK(year),
+    RV_TEXT_CORE(year),
     RV_TEXT(column, track_number),
     RV_TEXT(column, disc_number),
     RV_TEXT(column, rating),

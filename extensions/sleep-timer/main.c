@@ -80,7 +80,7 @@ static const char *row(const struct rv_context *ctx, uint32_t index,
     *detail = NULL;
     int minutes = rv_sleep_timer_minutes((int)index);
     if (minutes <= 0)
-        return rv_text(self, RV_TEXT_STOCK(off));
+        return rv_text(self, RV_TEXT_CORE(off));
     rv_format(label, sizeof label, rv_text(self, RV_TEXT(minutes)), (uint32_t)minutes);
     return label;
 }

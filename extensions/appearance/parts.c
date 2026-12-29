@@ -400,8 +400,8 @@ void list_rows_restore(void)
 
 /* Glass */
 
-const rv_text_id glass_labels[GLASS_CHOICES] = {RV_TEXT(theme), RV_TEXT_STOCK(on),
-                                                RV_TEXT_STOCK(off)};
+const rv_text_id glass_labels[GLASS_CHOICES] = {RV_TEXT(theme), RV_TEXT_CORE(on),
+                                                RV_TEXT_CORE(off)};
 const rv_text_id glass_captions[GLASS_CHOICES] = {RV_TEXT(covers, use_theme_default),
                                                   RV_TEXT(glass, every_theme),
                                                   RV_TEXT(glass, no_panes)};

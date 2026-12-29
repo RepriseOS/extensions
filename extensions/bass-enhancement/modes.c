@@ -4,7 +4,7 @@
 #include "shared.h"
 
 const rv_text_id strength_labels[BASS_STRENGTHS] = {
-    [BASS_OFF] = RV_TEXT_STOCK(off),
+    [BASS_OFF] = RV_TEXT_CORE(off),
     [BASS_25 ... BASS_100] = RV_TEXT(percent),
 };
 

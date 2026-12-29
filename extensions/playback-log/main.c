@@ -728,9 +728,10 @@ static const struct rv_setting settings[] = {
                       format_labels, .captions = format_captions),
     RV_SETTING_CHOICE(KEY_FILE_TYPE, RV_TEXT(file_type, label), FILE_TSV,
                       file_type_labels, .captions = file_type_captions),
-    RV_SETTING_MULTI(KEY_COLUMNS, RV_TEXT(columns), -1, playback_log_column_labels),
+    RV_SETTING_MULTI_CHOICE(KEY_COLUMNS, RV_TEXT(columns), -1,
+                            playback_log_column_labels),
     RV_SETTING_BOOL(KEY_PODCASTS, RV_TEXT(podcasts), 0),
-    RV_SETTING_BOOL(KEY_AUDIOBOOKS, RV_TEXT_STOCK(audiobooks), 0),
+    RV_SETTING_BOOL(KEY_AUDIOBOOKS, RV_TEXT_CORE(audiobooks), 0),
 };
 
 /* Column Order: the chosen columns in report order. Select picks a column up and a
@@ -763,7 +764,7 @@ static void move_column(uint32_t from, uint32_t to)
     playback_log_order_move(order, chosen_mask(), from, to);
     rv_setting_write(self, KEY_ORDER, RV_SETTING_TYPE_BLOB, order, sizeof order);
     rv_ui_refresh(self, "order");
-    rv_ui_select(self, "order", to);
+    rv_ui_highlight(self, "order", to);
 }
 
 static int order_select(const struct rv_context *ctx, uint32_t index)
@@ -824,13 +825,13 @@ static void reset_order(const struct rv_context *ctx)
 }
 
 static const struct rv_context_row order_menu[] = {
-    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_STOCK(move_to_top), move_top),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_CORE(move_to_top), move_top),
                    .available = can_move_up),
-    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_STOCK(move_up), move_up),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_CORE(move_up), move_up),
                    .available = can_move_up),
-    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_STOCK(move_down), move_down),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_CORE(move_down), move_down),
                    .available = can_move_down),
-    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_STOCK(move_to_bottom), move_bottom),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_CORE(move_to_bottom), move_bottom),
                    .available = can_move_down),
     RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT(order, reset), reset_order)),
 };
@@ -896,7 +897,7 @@ static const struct rv_row rows[] = {
     [ROW_COLUMNS] = RV_ROW_SETTING(RV_TEXT(columns), KEY_COLUMNS),
     [ROW_ORDER] = RV_ROW_PUSH(RV_TEXT(column_order), "order"),
     [ROW_PODCASTS] = RV_ROW_SETTING(RV_TEXT(podcasts), KEY_PODCASTS),
-    [ROW_AUDIOBOOKS] = RV_ROW_SETTING(RV_TEXT_STOCK(audiobooks), KEY_AUDIOBOOKS),
+    [ROW_AUDIOBOOKS] = RV_ROW_SETTING(RV_TEXT_CORE(audiobooks), KEY_AUDIOBOOKS),
 };
 static const struct rv_pane panes[] = {
     [ROW_ENABLED] = {.caption_setting = KEY_ENABLED,

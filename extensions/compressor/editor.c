@@ -16,8 +16,8 @@ rv_extension_handle self;
 enum { DEPTH_PARAMETER, DEPTH_EDIT, DEPTHS };
 
 static const rv_text_id title_ids[PARAM_COUNT] = {
-    RV_TEXT_STOCK(state), RV_TEXT(threshold), RV_TEXT(ratio),  RV_TEXT(knee),
-    RV_TEXT(makeup),      RV_TEXT(attack),    RV_TEXT(release)};
+    RV_TEXT_CORE(state), RV_TEXT(threshold), RV_TEXT(ratio),  RV_TEXT(knee),
+    RV_TEXT(makeup),     RV_TEXT(attack),    RV_TEXT(release)};
 static const uint8_t keys[PARAM_COUNT] = {
     KEY_ON, KEY_THRESHOLD, KEY_RATIO, KEY_KNEE, KEY_MAKEUP, KEY_ATTACK, KEY_RELEASE};
 static const uint8_t counts[PARAM_COUNT] = {
@@ -138,21 +138,21 @@ static void draw_plot(const struct rv_canvas *c)
     /* Off plays the input unchanged, so that line takes the accent. */
     const struct rv_canvas_legend legend[] = {
         {rv_text(self, RV_TEXT(unchanged)),
-         editor.on ? RV_CANVAS_COLOR_DIM : RV_CANVAS_COLOR_ACCENT},
+         editor.on ? RV_COLOR_ROLE_DIM : RV_COLOR_ROLE_ACCENT_TEXT},
         {rv_text(self, RV_TEXT(compressed)),
-         editor.on ? RV_CANVAS_COLOR_ACCENT : RV_CANVAS_COLOR_DIM},
+         editor.on ? RV_COLOR_ROLE_ACCENT_TEXT : RV_COLOR_ROLE_DIM},
     };
     rv_plot_ticks(c, &plot, ticks, 4, TICK_TOP, TICK_HEIGHT);
     rv_plot_grid(c, &plot, scale, 4);
     rv_canvas_header(c, rv_text(self, RV_TEXT(output_level)), legend, 2);
     if (!editor.on) {
-        draw_curve(c, 0, 2, RV_CANVAS_COLOR_ACCENT);
+        draw_curve(c, 0, 2, RV_COLOR_ROLE_ACCENT_TEXT);
         return;
     }
     rv_canvas_rect(c, plot_x(editor.in[1]), plot.top, 1, plot.bottom - plot.top + 1,
-                   RV_CANVAS_COLOR_SEPARATOR);
-    draw_curve(c, 0, 1, RV_CANVAS_COLOR_DIM);
-    draw_curve(c, 1, 2, RV_CANVAS_COLOR_ACCENT);
+                   RV_COLOR_ROLE_SEPARATOR);
+    draw_curve(c, 0, 1, RV_COLOR_ROLE_DIM);
+    draw_curve(c, 1, 2, RV_COLOR_ROLE_ACCENT_TEXT);
 }
 
 /* The values read inactive while the compressor is off. */

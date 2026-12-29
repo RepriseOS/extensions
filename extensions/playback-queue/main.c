@@ -136,7 +136,7 @@ static int song_select(const struct rv_context *ctx, uint32_t index)
         UI_GetControllerRegistry(), "TMediaNowPlayingCntlr", "TMediaNowPlayingCntlr");
     if (created)
         rv_controller_push(ctx->controller, created);
-    rv_ui_select(self, "queue", 0);
+    rv_ui_highlight(self, "queue", 0);
     return 0;
 }
 
@@ -186,7 +186,7 @@ static void remove_song(const struct rv_context *ctx)
 {
     queue_remove();
     rv_ui_refresh(self, "queue");
-    rv_ui_select(self, "queue", ctx->row > 0 ? (uint32_t)ctx->row - 1 : 0);
+    rv_ui_highlight(self, "queue", ctx->row > 0 ? (uint32_t)ctx->row - 1 : 0);
 }
 
 /* Browse Album, Artist and Compilation as the stock song list offers them:
@@ -299,13 +299,13 @@ static void show_info(const struct rv_context *ctx)
 }
 
 static const struct rv_context_row song_menu[] = {
-    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_STOCK(move_to_top), move_top),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_CORE(move_to_top), move_top),
                    .available = can_move_up),
-    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_STOCK(move_up), move_up),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_CORE(move_up), move_up),
                    .available = can_move_up),
-    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_STOCK(move_down), move_down),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_CORE(move_down), move_down),
                    .available = can_move_down),
-    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_STOCK(move_to_bottom), move_bottom),
+    RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT_CORE(move_to_bottom), move_bottom),
                    .available = can_move_down),
     RV_CONTEXT_ROW(RV_ROW_ACTION(RV_TEXT(remove), remove_song),
                    .available = can_remove),
@@ -331,8 +331,7 @@ static int clear_chosen(const struct rv_context *ctx, uint32_t index)
     return 1;
 }
 
-static const rv_text_id clear_buttons[] = {RV_TEXT(clear, label),
-                                           RV_TEXT_STOCK(cancel)};
+static const rv_text_id clear_buttons[] = {RV_TEXT(clear, label), RV_TEXT_CORE(cancel)};
 
 static const struct rv_screen screens[] = {
     RV_SCREEN_DYNAMIC_LIST(

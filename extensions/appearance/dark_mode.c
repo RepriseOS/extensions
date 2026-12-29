@@ -6,8 +6,8 @@
 #include "schedule.h"
 #include "style.h"
 
-const rv_text_id dark_mode_labels[3] = {RV_TEXT_STOCK(auto), RV_TEXT_STOCK(on),
-                                        RV_TEXT_STOCK(off)};
+const rv_text_id dark_mode_labels[3] = {RV_TEXT_CORE(auto), RV_TEXT_CORE(on),
+                                        RV_TEXT_CORE(off)};
 const rv_text_id dark_mode_captions[3] = {RV_TEXT(sunset_to_sunrise),
                                           RV_TEXT(dark_mode, always_dark),
                                           RV_TEXT(dark_mode, always_light)};

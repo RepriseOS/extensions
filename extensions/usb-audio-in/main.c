@@ -134,7 +134,7 @@ static void usb_function_event(void *arg, enum rv_usb_function_event e, uint32_t
 }
 
 static const struct rv_usb_function function = {
-    .struct_size = sizeof function,
+    .size = sizeof function,
     .descriptors = descriptors,
     .descriptor_bytes = sizeof descriptors,
     .serial_suffix = 'A',
@@ -145,7 +145,7 @@ static const struct rv_usb_function function = {
 };
 
 static const struct rv_pcm_source source = {
-    .struct_size = sizeof source,
+    .size = sizeof source,
     .flags = RV_PCM_FLAG_FOLLOW,
     .ring = &ring,
 };
@@ -289,7 +289,7 @@ static void start_audio(void)
     output_open = rv_pcm_open(self, &source, NULL) == RV_OK;
     if (output_open) {
         rv_pcm_rate_set(self, uac.rate);
-        struct rv_pcm_status s = {.struct_size = sizeof s};
+        struct rv_pcm_status s = {.size = sizeof s};
         if (rv_pcm_status(self, &s) == RV_OK)
             uac.volume = uac_volume(s.volume);
     }

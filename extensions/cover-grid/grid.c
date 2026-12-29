@@ -733,7 +733,7 @@ static void draw_caption(const struct rv_rect *clip, rv_color background)
     } else {
         fill(0, y, width, GRID_CAPTION, background);
         if (art)
-            rv_gfx_bmap_rows(0, y, art, GRID_CAPTION, 0);
+            rv_gfx_bitmap_rows(0, y, art, GRID_CAPTION);
     }
     if (!grid.caption[0])
         return;
@@ -963,7 +963,7 @@ static int input(const struct rv_context *ctx, const struct rv_input *in)
         grid.pressed = 0;
         return 1;
     }
-    return in->kind == RV_INPUT_KIND_HOLD;
+    return in->kind == RV_INPUT_KIND_HOLD_SWITCH;
 }
 
 static int prepare(const struct rv_context *ctx)

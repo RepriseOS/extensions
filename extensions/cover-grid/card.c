@@ -475,9 +475,8 @@ static void draw_mark(int x, int y, rv_color ink)
         stock_bitmap(light ? RES_Media_NowPlayingIcon_Playlist_White_Image
                            : RES_Media_NowPlayingIcon_Playlist_Black_Image);
     if (icon)
-        rv_gfx_bmap_rows(x + (MARK_WIDTH - bmap_width(icon)) / 2,
-                         y + (CARD_ROW - bmap_height(icon)) / 2, icon,
-                         bmap_height(icon), ink);
+        rv_gfx_mask(x + (MARK_WIDTH - bmap_width(icon)) / 2,
+                    y + (CARD_ROW - bmap_height(icon)) / 2, icon, ink);
 }
 
 /* The clip lies inside the rectangle, so a text may run past its ends. */
@@ -554,7 +553,7 @@ static void draw_row(const struct rv_rect *clip, int index, int x, int y,
     int selected = index == card.selected;
     if (selected) {
         struct rv_rect bar = {(int16_t)x, (int16_t)y, CARD_WIDTH, CARD_ROW};
-        rv_gfx_bar(&bar, 0);
+        rv_gfx_selection_bar(&bar, 0);
     } else {
         fill(x, y, CARD_WIDTH, CARD_ROW, row_color(index, background));
     }
@@ -581,7 +580,7 @@ static void draw_header(int x, int y, rv_color background)
     if (!art || bmap_height(art) < CARD_HEADER)
         fill(x, y, CARD_WIDTH, CARD_HEADER, background);
     if (art)
-        rv_gfx_bmap_tile(x, y, CARD_WIDTH, art);
+        rv_gfx_bitmap_tile(x, y, CARD_WIDTH, art);
     rv_color color = rv_gfx_stock_text(0xffffffffu);
     text(x + INSET, y + (*card.artist ? TITLE_Y : (CARD_HEADER - TITLE_ROWS) / 2),
          CARD_WIDTH - 2 * INSET, TITLE_ROWS, RV_FONT_LARGE, color, card.title,
@@ -659,7 +658,8 @@ static void invalidate_row(int index)
 
 enum card_result card_input(const struct rv_input *in)
 {
-    int button = in->kind != RV_INPUT_KIND_WHEEL && in->kind != RV_INPUT_KIND_HOLD;
+    int button =
+        in->kind != RV_INPUT_KIND_WHEEL && in->kind != RV_INPUT_KIND_HOLD_SWITCH;
     int center = in->button == RV_BUTTON_CENTER, menu = in->button == RV_BUTTON_MENU;
     if (button && !center && !menu)
         return CARD_IGNORED;

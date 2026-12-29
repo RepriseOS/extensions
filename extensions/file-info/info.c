@@ -52,10 +52,10 @@ enum field {
 
 /* Labels in field order, keys of translations/en.toml. */
 static const rv_text_id labels[FIELDS] = {
-    RV_TEXT(field, title),         RV_TEXT_STOCK(artist),
-    RV_TEXT(field, author),        RV_TEXT_STOCK(album),
+    RV_TEXT(field, title),         RV_TEXT_CORE(artist),
+    RV_TEXT(field, author),        RV_TEXT_CORE(album),
     RV_TEXT(field, podcast),       RV_TEXT(field, book),
-    RV_TEXT(field, show),          RV_TEXT_STOCK(year),
+    RV_TEXT(field, show),          RV_TEXT_CORE(year),
     RV_TEXT(field, genre),         RV_TEXT(field, category),
     RV_TEXT(field, composer),      RV_TEXT(field, grouping),
     RV_TEXT(field, comment),       RV_TEXT(field, description),
@@ -67,7 +67,7 @@ static const rv_text_id labels[FIELDS] = {
     RV_TEXT(field, rating),        RV_TEXT(field, play_count),
     RV_TEXT(field, last_played),   RV_TEXT(field, skip_count),
     RV_TEXT(field, last_skipped),  RV_TEXT(field, date_added),
-    RV_TEXT(field, date_modified), RV_TEXT_STOCK(album_artist),
+    RV_TEXT(field, date_modified), RV_TEXT_CORE(album_artist),
 };
 
 /* Rows per media kind, in display order. Fields without a value are left out. */

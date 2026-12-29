@@ -739,7 +739,7 @@ static const rv_text_id styles[] = {
     [EMOJI_COLOUR] = RV_TEXT(colour),
     [EMOJI_FLAT] = RV_TEXT(flat),
     [EMOJI_MONO] = RV_TEXT(monochrome),
-    [EMOJI_OFF] = RV_TEXT_STOCK(off),
+    [EMOJI_OFF] = RV_TEXT_CORE(off),
 };
 static const rv_text_id captions[] = {
     [EMOJI_COLOUR] = RV_TEXT(full_colour),

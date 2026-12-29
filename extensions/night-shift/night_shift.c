@@ -14,8 +14,8 @@
 #include "schedule.h"
 #include <stddef.h>
 
-const rv_text_id night_shift_labels[3] = {RV_TEXT_STOCK(auto), RV_TEXT_STOCK(on),
-                                          RV_TEXT_STOCK(off)};
+const rv_text_id night_shift_labels[3] = {RV_TEXT_CORE(auto), RV_TEXT_CORE(on),
+                                          RV_TEXT_CORE(off)};
 const rv_text_id night_shift_captions[3] = {
     RV_TEXT(sunset_to_sunrise), RV_TEXT(warm_colors), RV_TEXT(neutral_colors)};
 

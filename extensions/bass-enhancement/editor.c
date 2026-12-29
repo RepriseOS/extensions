@@ -71,15 +71,15 @@ static void draw_plot(const struct rv_canvas *c, const struct rv_plot *plot)
     rv_plot_ticks(c, plot, ticks, 4, plot->bottom + TICK_GAP, TICK_HEIGHT);
     rv_plot_grid(c, plot, scale, 4);
     rv_canvas_header(c, rv_text(self, RV_TEXT(response)), NULL, 0);
-    rv_plot_curve(c, plot, editor.curve, 2, RV_CANVAS_COLOR_ACCENT);
+    rv_plot_curve(c, plot, editor.curve, 2, RV_COLOR_ROLE_ACCENT_TEXT);
 }
 
 /* Strength edits; the precut beside it only reads, muted, so the level under
  * the zero line has a name. */
 static void draw_fields(const struct rv_canvas *c, int height)
 {
-    const char *titles[] = {rv_text(self, RV_TEXT_STOCK(strength)),
-                            rv_text(self, RV_TEXT_STOCK(precut))};
+    const char *titles[] = {rv_text(self, RV_TEXT_CORE(strength)),
+                            rv_text(self, RV_TEXT_CORE(precut))};
     char precut[PRECUT_BYTES];
     rv_format_tenths(precut, sizeof precut, -(int)editor.precut, 0, " dB");
     const char *values[] = {strength_label(self, (uint32_t)strength()), precut};

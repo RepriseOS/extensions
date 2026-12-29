@@ -282,7 +282,7 @@ static void draw(const struct rv_context *ctx, int w, int h)
             bitmap_weight = weight;
         }
         const struct rv_rect *clip = rv_gfx_clip();
-        rv_gfx_bmap_rows(0, 0, current, clip->y + clip->height, 0);
+        rv_gfx_bitmap_rows(0, 0, current, clip->y + clip->height);
     }
     if (!*ticker)
         return;

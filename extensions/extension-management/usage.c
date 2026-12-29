@@ -120,14 +120,14 @@ static void draw_bar(int width, const uint32_t *bytes)
             continue;
         int from = x, to = x + widths[i];
         if (i == APPLE) {
-            rv_gfx_bmap_rows(from, BAR_TOP, left, rows_of(left), 0);
+            rv_gfx_bitmap_rows(from, BAR_TOP, left, rows_of(left));
             from += CAP;
         }
         if (i == FREE)
             to -= CAP;
-        rv_gfx_bmap_tile(from, BAR_TOP, to - from, fill);
+        rv_gfx_bitmap_tile(from, BAR_TOP, to - from, fill);
         if (i == FREE)
-            rv_gfx_bmap_rows(to, BAR_TOP, right, rows_of(right), 0);
+            rv_gfx_bitmap_rows(to, BAR_TOP, right, rows_of(right));
         x += widths[i];
     }
 }
@@ -141,8 +141,8 @@ static void draw_legend(int width, const uint32_t *bytes)
         int y = LEGEND_TOP + LEGEND_STEP * i;
         const void *swatch = piece(parts[i].swatch);
         if (swatch)
-            rv_gfx_bmap_rows(LEGEND_LEFT, y + (text_height - rows_of(swatch)) / 2,
-                             swatch, rows_of(swatch), 0);
+            rv_gfx_bitmap_rows(LEGEND_LEFT, y + (text_height - rows_of(swatch)) / 2,
+                               swatch, rows_of(swatch));
         char size[16];
         put_size(size, size + sizeof size, bytes[i]);
         rv_gfx_text(LEGEND_LEFT + 20, y, RV_FONT_TITLE, ink,

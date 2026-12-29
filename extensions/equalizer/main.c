@@ -195,7 +195,7 @@ RV_DESCRIPTOR(extension, RV_HOOKS(hooks), RV_SETTINGS(settings), .unload = unloa
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     self = handle;
-    uint32_t name = rv_resource_text(self, RV_TEXT_STOCK(custom));
+    uint32_t name = rv_resource_text(self, RV_TEXT_CORE(custom));
     if (!name)
         return NULL;
     eq_presets_start(name);

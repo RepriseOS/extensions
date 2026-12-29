@@ -15,7 +15,7 @@ rv_extension_handle self;
 
 enum { DEPTH_PARAMETER, DEPTH_EDIT, DEPTHS };
 
-static const rv_text_id title_ids[PARAM_COUNT] = {RV_TEXT_STOCK(mode), RV_TEXT(width)};
+static const rv_text_id title_ids[PARAM_COUNT] = {RV_TEXT_CORE(mode), RV_TEXT(width)};
 static const uint8_t keys[PARAM_COUNT] = {KEY_MODE, KEY_WIDTH};
 static const uint8_t counts[PARAM_COUNT] = {CHANNELS_MODES, WIDTH_LABELS};
 static const uint8_t defaults[PARAM_COUNT] = {MODE_DEFAULT, WIDTH_DEFAULT};
@@ -94,7 +94,7 @@ static struct image image_of(int mode, int width_index)
 static void tag(const struct rv_canvas *c, int x, int y, const char *text)
 {
     rv_canvas_text(c, x - TAG_SIZE / 2, y - TAG_SIZE / 2, TAG_SIZE, TAG_SIZE, text, 0,
-                   RV_ALIGN_CENTER, RV_CANVAS_COLOR_ACCENT);
+                   RV_ALIGN_CENTER, RV_COLOR_ROLE_ACCENT_TEXT);
 }
 
 /* One edge of the lobe, from the listener at (cx, cy) out to the arc. It leans
@@ -105,7 +105,7 @@ static void edge(const struct rv_canvas *c, int cx, int cy, int w)
 {
     int length = isqrt(w * w + 10000);
     rv_canvas_line(c, cx, cy - 16, cx + RADIUS * 16 * w / length,
-                   cy - RADIUS * 16 * 100 / length, 2, RV_CANVAS_COLOR_ACCENT);
+                   cy - RADIUS * 16 * 100 / length, 2, RV_COLOR_ROLE_ACCENT_TEXT);
 }
 
 /* The half disc: the lobe washed row by row, the arc and the 45-degree arms of
@@ -123,15 +123,15 @@ static void draw_image(const struct rv_canvas *c, const struct image *image)
             if (e > d)
                 e = d;
             rv_canvas_rect(c, centre - e, CENTRE_Y - h, 2 * e + 1, 1,
-                           RV_CANVAS_COLOR_ACCENT_WASH);
+                           RV_COLOR_ROLE_ACCENT_WASH);
         }
     }
     /* The listener sits at the centre of its pixel, in 1/16 px. An arm ends on
      * the arc at 181/256 of the radius across and up. */
     int cx = centre * 16 + 8, cy = CENTRE_Y * 16 + 8, arm = RADIUS * 16 * 181 / 256;
-    rv_canvas_arc(c, cx, cy, RADIUS * 16, 1, 0, -1, 0, 1, RV_CANVAS_COLOR_FILL);
-    rv_canvas_line(c, cx, cy, cx - arm, cy - arm, 1, RV_CANVAS_COLOR_FILL);
-    rv_canvas_line(c, cx, cy, cx + arm, cy - arm, 1, RV_CANVAS_COLOR_FILL);
+    rv_canvas_arc(c, cx, cy, RADIUS * 16, 1, 0, -1, 0, 1, RV_COLOR_ROLE_FILL);
+    rv_canvas_line(c, cx, cy, cx - arm, cy - arm, 1, RV_COLOR_ROLE_FILL);
+    rv_canvas_line(c, cx, cy, cx + arm, cy - arm, 1, RV_COLOR_ROLE_FILL);
     if (image->lobe) {
         int w = image->width;
         edge(c, cx, cy, w);
@@ -139,14 +139,13 @@ static void draw_image(const struct rv_canvas *c, const struct image *image)
         if (w) {
             edge(c, cx, cy, -w);
             rv_canvas_arc(c, cx, cy, RADIUS * 16, w, -100, -w, -100, 2,
-                          RV_CANVAS_COLOR_ACCENT);
+                          RV_COLOR_ROLE_ACCENT_TEXT);
         }
     }
-    rv_canvas_rect(c, centre - RADIUS, CENTRE_Y, 2 * RADIUS + 1, 1,
-                   RV_CANVAS_COLOR_FILL);
+    rv_canvas_rect(c, centre - RADIUS, CENTRE_Y, 2 * RADIUS + 1, 1, RV_COLOR_ROLE_FILL);
     if (image->baseline)
         rv_canvas_rect(c, centre - RADIUS, CENTRE_Y - 1, 2 * RADIUS + 1, 2,
-                       RV_CANVAS_COLOR_ACCENT);
+                       RV_COLOR_ROLE_ACCENT_TEXT);
 
     /* The arm tags follow the lobe's edge out past the arc; at 0 % they would
      * meet, so they keep a little apart. */

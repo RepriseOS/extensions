@@ -204,7 +204,7 @@ static void close_live(struct live *l, void *trace)
 
 static uint32_t passed_messages(void)
 {
-    struct rv_accessory_status status = {.struct_size = sizeof status};
+    struct rv_accessory_status status = {.size = sizeof status};
     rv_accessory_status(self, accessory, &status);
     return status.passed;
 }
@@ -310,7 +310,7 @@ static void take_report(struct live *l, int link_lost)
         .file_session = l->link.file_session,
         .link_lost = (uint8_t)link_lost,
         .lost = l->link.lost,
-        .usb.struct_size = sizeof r.usb,
+        .usb.size = sizeof r.usb,
     };
     rv_accessory_status(self, accessory, &r.usb);
     uint32_t irq = rv_irq_save();
@@ -481,7 +481,7 @@ static void on_tick(void *arg, uint32_t ms)
 }
 
 static const struct rv_accessory_callbacks callbacks = {
-    .struct_size = sizeof callbacks,
+    .size = sizeof callbacks,
     .event = on_event,
     .received = on_received,
     .sent = on_sent,
@@ -493,7 +493,7 @@ static const struct rv_accessory_callbacks callbacks = {
  * zero bytes, as UConnect head units expect. UConnect asks after it selected
  * the disk configuration, and takes the HID one only when no disk is offered. */
 static const struct rv_accessory_config config = {
-    .struct_size = sizeof config,
+    .size = sizeof config,
     .transport = RV_ACCESSORY_TRANSPORT_USB_HID,
     .identity = RV_ACCESSORY_IDENTITY_IPOD,
     .flags = RV_ACCESSORY_FLAG_USB_210 | RV_ACCESSORY_FLAG_SWITCH_ON_VENDOR,
@@ -762,7 +762,7 @@ static int car_stays(const struct rv_accessory_status *status, uint32_t announce
 
 static void follow_audio(struct live *l, uint32_t announced, int ready)
 {
-    struct rv_accessory_status status = {.struct_size = sizeof status};
+    struct rv_accessory_status status = {.size = sizeof status};
     rv_accessory_status(self, accessory, &status);
     uint32_t rate = 0;
     int on = status.active && l && media_audio_wanted(l->media, &rate);
@@ -847,7 +847,7 @@ static void poll(void *arg)
         rv_log_flush(self);
     }
 
-    struct rv_accessory_status usb = {.struct_size = sizeof usb};
+    struct rv_accessory_status usb = {.size = sizeof usb};
     rv_accessory_status(self, accessory, &usb);
     if (usb.restarting && !usb_restarting)
         rv_log_info(self, "Accessory asked for a phone: USB restarts without the disk");

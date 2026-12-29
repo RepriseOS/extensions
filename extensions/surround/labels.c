@@ -11,7 +11,7 @@ const char *surround_label(int parameter, int index, char out[LABEL_BYTES])
     switch (parameter) {
     case PARAM_ON:
     case PARAM_SIDE_ONLY:
-        return rv_text(self, index ? RV_TEXT_STOCK(on) : RV_TEXT_STOCK(off));
+        return rv_text(self, index ? RV_TEXT_CORE(on) : RV_TEXT_CORE(off));
     case PARAM_DELAY:
         rv_format_int(out, LABEL_BYTES, (int)delay_ms(index), " ms");
         return out;

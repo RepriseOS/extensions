@@ -2,5 +2,5 @@
 
 #include "modes.h"
 
-const rv_text_id mode_labels[MODE_LABELS] = {RV_TEXT_STOCK(off), RV_TEXT(simple),
-                                             RV_TEXT_STOCK(custom)};
+const rv_text_id mode_labels[MODE_LABELS] = {RV_TEXT_CORE(off), RV_TEXT(simple),
+                                             RV_TEXT_CORE(custom)};

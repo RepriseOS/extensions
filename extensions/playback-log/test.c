@@ -469,7 +469,7 @@ void rv_ui_refresh(rv_extension_handle ext, const char *screen)
     (void)screen;
 }
 
-void rv_ui_select(rv_extension_handle ext, const char *screen, uint32_t row)
+void rv_ui_highlight(rv_extension_handle ext, const char *screen, uint32_t row)
 {
     (void)ext;
     (void)screen;

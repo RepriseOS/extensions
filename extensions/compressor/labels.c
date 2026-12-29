@@ -12,7 +12,7 @@ const char *compressor_label(int parameter, int index, char out[LABEL_BYTES])
 {
     switch (parameter) {
     case PARAM_ON:
-        return rv_text(self, index ? RV_TEXT_STOCK(on) : RV_TEXT_STOCK(off));
+        return rv_text(self, index ? RV_TEXT_CORE(on) : RV_TEXT_CORE(off));
     case PARAM_THRESHOLD:
         rv_format_int(out, LABEL_BYTES, threshold_db(index), " dB");
         return out;
@@ -21,7 +21,7 @@ const char *compressor_label(int parameter, int index, char out[LABEL_BYTES])
     case PARAM_KNEE:
         return rv_text(self, index ? RV_TEXT(soft) : RV_TEXT(hard));
     case PARAM_MAKEUP:
-        return rv_text(self, index ? RV_TEXT_STOCK(auto) : RV_TEXT_STOCK(off));
+        return rv_text(self, index ? RV_TEXT_CORE(auto) : RV_TEXT_CORE(off));
     case PARAM_ATTACK:
         rv_format_int(out, LABEL_BYTES, (int)attack_ms(index), " ms");
         return out;

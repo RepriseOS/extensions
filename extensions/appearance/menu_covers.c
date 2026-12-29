@@ -26,8 +26,8 @@
 #define IDLE_RELOAD_MS (60 * 1000)
 #define IDLE_CHECK_MS (15 * 1000)
 
-const rv_text_id menu_covers_labels[3] = {RV_TEXT(theme), RV_TEXT_STOCK(on),
-                                          RV_TEXT_STOCK(off)};
+const rv_text_id menu_covers_labels[3] = {RV_TEXT(theme), RV_TEXT_CORE(on),
+                                          RV_TEXT_CORE(off)};
 const rv_text_id menu_covers_captions[3] = {RV_TEXT(covers, use_theme_default),
                                             RV_TEXT(covers, in_main_and_music),
                                             RV_TEXT(covers, icons_in_main_and_music)};
