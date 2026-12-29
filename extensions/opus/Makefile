@@ -85,8 +85,7 @@ decoder_ARM_SOURCES := \
 # Each function and object in its own section, so --gc-sections drops what the
 # decoder never calls, among it the 26 KB static decoder of
 # opus_decoder_create.
-# RV_LIBC_ARM: CELT moves its history and copies bands through memmove and memcpy on every frame.
-EXTRA_CFLAGS := -I../shared -DRV_LIBC_ARM -I../shared/ogg -Iinclude -Ilibopus -Ilibopus/celt -Ilibopus/silk -DHAVE_CONFIG_H \
+EXTRA_CFLAGS := -I../shared -I../shared/ogg -Iinclude -Ilibopus -Ilibopus/celt -Ilibopus/silk -DHAVE_CONFIG_H \
     -ffunction-sections -fdata-sections
 # Set OPUS_SM1_Q12=0 for packed stereo comparisons on hardware.
 ifeq ($(OPUS_SM1_DEEMPHASIS),1)
