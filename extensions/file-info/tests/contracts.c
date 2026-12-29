@@ -82,6 +82,30 @@ const void *rv_extension_service(const char *id)
     return album_artists_present ? &album_artists : NULL;
 }
 
+/* The English texts of the two kinds File Info asks for. */
+static uint8_t service;
+
+void *UI_GetResourceService(void)
+{
+    return &service;
+}
+
+int LanguageResourceService_FormatDate(void *s, char *out, uint32_t out_bytes,
+                                       uint32_t kind, struct DateTime *date)
+{
+    static const char *const months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                         "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    const uint8_t *w = (const uint8_t *)date;
+    assert(s == &service && out_bytes >= 32);
+    if (kind == DateFormatKind_MediumDate)
+        return snprintf(out, out_bytes, "%s %u %u", months[w[DateTime_month] - 1],
+                        w[DateTime_day], RV_FIELD(w, DateTime_year, uint16_t));
+    assert(kind == DateFormatKind_ShortTime);
+    unsigned hour = w[DateTime_hour];
+    return snprintf(out, out_bytes, "%u:%02u %s", hour % 12 ? hour % 12 : 12,
+                    w[DateTime_minute], hour < 12 ? "AM" : "PM");
+}
+
 static int item_valid = 1;
 
 int MediaItem_IsValid(struct MediaItem *i)
@@ -294,11 +318,11 @@ int main(void)
     expect(15, "Volume Adjustment", "-20%");
     expect(16, "Rating", "4/5");
     expect(17, "Play Count", "0");
-    expect(18, "Last Played", "2025-01-02 23:59");
+    expect(18, "Last Played", "Jan 2 2025 11:59 PM");
     expect(19, "Skip Count", "2");
-    expect(20, "Last Skipped", "2025-02-03 00:01");
-    expect(21, "Date Added", "2024-03-05 14:07");
-    expect(22, "Date Modified", "2024-04-06 09:30");
+    expect(20, "Last Skipped", "Feb 3 2025 12:01 AM");
+    expect(21, "Date Added", "Mar 5 2024 2:07 PM");
+    expect(22, "Date Modified", "Apr 6 2024 9:30 AM");
     /* The rows are kept for the same item; the last text value's string stays
      * until the next text value, a new item or release. */
     assert(info_rows(item) == 23 && strings_live == 1);
@@ -358,7 +382,7 @@ int main(void)
     };
     expect_labels(podcast, 17);
     expect(1, "Podcast", "Album A");
-    expect(6, "Release Date", "2019-12-24 18:00");
+    expect(6, "Release Date", "Dec 24 2019 6:00 PM");
     expect(8, "Chapters", "5");
     fake.release = 0;
     RV_FIELD(item, MediaItem_generation, uint32_t)++;
