@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "revision": 31,
-  "generated_at": "2026-12-29T08:20:11+00:00",
+  "revision": 32,
+  "generated_at": "2026-12-29T08:20:55+00:00",
   "extensions": [
     {
       "id": "album-artists",
@@ -8768,6 +8768,74 @@
       "screenshots": [],
       "releases": [
         {
+          "version": "0.1.5",
+          "api": "2.54",
+          "firmware_id": "660eb6ff",
+          "requires": [
+            "codec"
+          ],
+          "rvx": {
+            "sdk": "2.70",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 1292
+              },
+              {
+                "name": "decoder",
+                "preload": "optional",
+                "image_bytes": 117744
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "060ef388",
+                "11a89d4c",
+                "19eade07",
+                "1ee6e913",
+                "426a7783",
+                "4c4f8a81",
+                "c4a58768",
+                "e47db768",
+                "e98e2626",
+                "f6572723",
+                "fde7ac98"
+              ],
+              "dfcdf1b5": [
+                "0da98d9d",
+                "967dbc36",
+                "b15e1cf6",
+                "f664bc9c"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/opus/6eedaeb1c97f4d4309c38eb6ad130999a8ccd942fcfbb9822db0cb63f95b1fd2/opus.rvx",
+            "sha256": "6eedaeb1c97f4d4309c38eb6ad130999a8ccd942fcfbb9822db0cb63f95b1fd2",
+            "size": 146692
+          },
+          "release": {
+            "tag": "opus/v0.1.5",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/opus%2Fv0.1.5",
+            "commit": "89cc1928c4e02efc614f782ae7ecb00b0493ffc6",
+            "published_at": "2026-12-29T08:20:37Z"
+          },
+          "stability": "beta",
+          "note": "Ported from Rockbox",
+          "license": "GPL-3.0-only",
+          "category": "codecs",
+          "prerelease": true,
+          "changelog": "",
+          "channel": "beta",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
+        {
           "version": "0.1.0",
           "api": "2.12",
           "firmware_id": "660eb6ff",
@@ -11104,6 +11172,74 @@
       },
       "screenshots": [],
       "releases": [
+        {
+          "version": "0.1.7",
+          "api": "2.54",
+          "firmware_id": "660eb6ff",
+          "requires": [
+            "codec"
+          ],
+          "rvx": {
+            "sdk": "2.70",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 1224
+              },
+              {
+                "name": "decoder",
+                "preload": "optional",
+                "image_bytes": 96880
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "060ef388",
+                "11a89d4c",
+                "1ee6e913",
+                "426a7783",
+                "4c4f8a81",
+                "be53b797",
+                "c4a58768",
+                "e47db768",
+                "e98e2626",
+                "f6572723",
+                "fde7ac98"
+              ],
+              "dfcdf1b5": [
+                "0da98d9d",
+                "967dbc36",
+                "b15e1cf6",
+                "f664bc9c"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/vorbis/5d6945ac33e8c925c5ea704c1f13abc713ba2338433af768b408f27a9fbc22d8/vorbis.rvx",
+            "sha256": "5d6945ac33e8c925c5ea704c1f13abc713ba2338433af768b408f27a9fbc22d8",
+            "size": 134988
+          },
+          "release": {
+            "tag": "vorbis/v0.1.7",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/vorbis%2Fv0.1.7",
+            "commit": "89cc1928c4e02efc614f782ae7ecb00b0493ffc6",
+            "published_at": "2026-12-29T08:20:48Z"
+          },
+          "stability": "beta",
+          "note": "Ported from Rockbox",
+          "license": "GPL-3.0-only",
+          "category": "codecs",
+          "prerelease": true,
+          "changelog": "",
+          "channel": "beta",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
         {
           "version": "0.1.0",
           "api": "2.12",
