@@ -250,6 +250,8 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
                 *sorted((extension / "artwork").glob("*.c")),
                 extension / "jpeg/tjpgd.c",
                 extension / "tests/host.c",
+                extension / "tests/firmware.c",
+                "-lz",
                 "-o",
                 target,
             ]
@@ -258,7 +260,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     builds.append(subprocess.Popen(
         [*compiler, f"-I{extension}", *sorted((extension / "libsync").glob("*.c")),
          *sorted((extension / "libsync/audio").glob("*.c")), *sorted((extension / "artwork").glob("*.c")),
-         extension / "jpeg/tjpgd.c", extension / "tests/arena.c", "-o", arena]
+         extension / "jpeg/tjpgd.c", extension / "tests/arena.c", extension / "tests/firmware.c", "-lz", "-o", arena]
     ))
     for build in builds:
         assert build.wait() == 0, build.args

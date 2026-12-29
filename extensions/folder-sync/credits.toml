@@ -1,7 +1,7 @@
 [package]
 copyright = ["RepriseOS contributors"]
 contributors = ["lgreitis (Maintainer)", "paviro (Maintainer)"]
-notice = "The PNG reader uses the public-domain tinfl decompressor from miniz v1.15 by Rich Geldreich via Rockbox apps/plugins/xrick/3rd_party/miniz.\nReading the encoder padding of MP3 and AAC files is based on RenewOS by Gabe Chantayan (github.com/gabrielchantayan/RenewOS, payload/rvx/shared_gapless.h at 7612d69)."
+notice = "Reading the encoder padding of MP3 and AAC files is based on RenewOS by Gabe Chantayan (github.com/gabrielchantayan/RenewOS, payload/rvx/shared_gapless.h at 7612d69)."
 
 [[part]]
 name = "TJpgDec R0.03"
