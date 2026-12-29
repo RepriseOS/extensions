@@ -8,8 +8,10 @@
 
 static uint8_t selection[MediaListSelection_playlist_order];
 static int starts, stops, selects, selected_source, genius_songs, has_art = 1;
-static uint8_t property_category; /* the category while Apple's function runs */
-static uint32_t answer;           /* what it writes for a layout */
+/* What Apple's function finds while it runs. */
+static uint8_t property_category, property_all_row, property_enabled;
+static void *property_model;
+static uint32_t answer; /* what it writes for a layout */
 static const uint32_t *answer_set;
 
 /* The resource bank: one SORC per id. */
@@ -206,6 +208,9 @@ uint32_t(rv_hook_next)(const void *next, uintptr_t a, uintptr_t b, uintptr_t c,
 {
     (void)b, (void)f;
     property_category = selection[MediaListSelection_category];
+    property_all_row = selection[MediaListSelection_all_row];
+    property_enabled = selection[MediaListSelection_row_artwork_enabled];
+    property_model = RV_FIELD(selection, MediaListSelection_model, void *);
     if (next == song_count)
         return *RV_FIELD(a, SongArtworkProvider_model, uint32_t *);
     if (next == song_cover)
@@ -475,6 +480,119 @@ static void scrolling(void)
     end_transition(1, 0, 0, 0, end_transition);
 }
 
+/* The field at its 32-bit offset is aligned for a pointer of the host. */
+static _Alignas(void *) uint8_t memory[Navigator_top_controller + 2 * sizeof(void *)];
+static uint8_t *const navigator =
+    memory + (-(unsigned)Navigator_top_controller & (sizeof(void *) - 1));
+
+void *Navigator_Get(void)
+{
+    return navigator;
+}
+
+static void set_top(void *controller)
+{
+    RV_FIELD(navigator, Navigator_top_controller, void *) = controller;
+}
+
+static uint32_t guest_songs = 900;
+
+static uint32_t count_guest(void)
+{
+    return 5;
+}
+
+static void guest_song(uint32_t row, void *item)
+{
+    *(uint32_t *)item = guest_songs + row;
+}
+
+/* Up Next of Playback Queue: a list of another extension. */
+static void another_extension(void)
+{
+    static const struct song_covers_list list = {count_guest, guest_song};
+    static int queue, other;
+    uint32_t provider[SongArtworkProvider_bytes / 4] = {0};
+    uintptr_t p = (uintptr_t)provider;
+    const struct song_covers_service *covers = extension.service;
+
+    /* Apple's list object can be without a model and keeps the row above its songs. */
+    open_list(MediaListCategory_Artists);
+    selection[MediaListSelection_all_row] = 1;
+    int before = starts;
+    set_top(&queue);
+    covers->show(&list, NULL);
+    draw_row(2);
+    assert(!active());
+    covers->show(&list, &queue);
+    selection[MediaListSelection_row_artwork_enabled] = 0; /* as over Search */
+    draw_row(2);
+    draw_row(2);
+    assert(active() && starts == before + 1 && middle == 2);
+    assert(property_category == MediaListCategory_Albums && !property_all_row &&
+           property_model && property_enabled);
+    assert(!selection[MediaListSelection_row_artwork_enabled]);
+    assert(selection[MediaListSelection_all_row] == 1 &&
+           !RV_FIELD(selection, MediaListSelection_model, void *));
+    assert(song_count(p, song_count) == 5 && song_cover(p, 3, song_cover) == 903);
+
+    /* Every drawing shows the list again. The songs move when the next one plays. */
+    before = selects;
+    covers->show(&list, &queue);
+    draw_row(2);
+    assert(selects == before);
+    guest_songs++;
+    draw_row(2);
+    assert(selects == before + 1);
+
+    /* Now Playing covers it. The covers stay until the slide has ended. */
+    leave_screen(1, leave_screen);
+    set_top(&other);
+    covers->show(&list, &queue);
+    draw_row(2);
+    assert(active());
+    end_transition(1, 0, 0, 0, end_transition);
+    assert(!active());
+
+    /* A menu opens and closes over Now Playing. A redraw out of view starts nothing. */
+    leave_screen(1, leave_screen);
+    leave_screen(1, leave_screen);
+    end_transition(1, 0, 0, 0, end_transition);
+    covers->show(&list, &queue);
+    draw_row(2);
+    assert(!active());
+
+    /* Now Playing closes. */
+    leave_screen(1, leave_screen);
+    set_top(&queue);
+    draw_row(2);
+    end_transition(1, 0, 0, 0, end_transition);
+    assert(active());
+
+    /* Menu in the middle of the slide to Now Playing. */
+    leave_screen(1, leave_screen);
+    set_top(&other);
+    leave_screen(1, leave_screen);
+    set_top(&queue);
+    end_transition(1, 0, 0, 0, end_transition);
+    draw_row(2);
+    end_transition(1, 0, 0, 0, end_transition);
+    assert(active());
+
+    /* A list of Apple's takes over. The other one can still redraw. */
+    leave_screen(1, leave_screen);
+    set_top(&other);
+    open_list(MediaListCategory_Songs);
+    covers->show(&list, &queue);
+    selection[MediaListSelection_all_row] = 0;
+    draw_row(1);
+    assert(active() && song_count(p, song_count) != 5);
+    end_transition(1, 0, 0, 0, end_transition);
+    leave_screen(1, leave_screen);
+    end_transition(1, 0, 0, 0, end_transition);
+    assert(!active());
+}
+
 int main(void)
 {
     assert(rv_module_entry(NULL) == &extension);
@@ -484,5 +602,6 @@ int main(void)
     covers();
     moved_songs();
     scrolling();
+    another_extension();
     return 0;
 }

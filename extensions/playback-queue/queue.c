@@ -413,6 +413,14 @@ int queue_changed(void)
     return changed;
 }
 
+void queue_item(uint32_t row, void *item)
+{
+    void *player = rv_player_lock();
+    if (editable(player) && row < upcoming(player))
+        MediaPlayer_GetItemAtIndex(player, first_pending(player) + row, item);
+    rv_player_unlock(player);
+}
+
 void queue_text(uint32_t row, int artist, char *out, uint32_t capacity)
 {
     if (!capacity)

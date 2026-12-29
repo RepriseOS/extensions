@@ -10,6 +10,7 @@
  * row. The songs here use that one. */
 
 #include "osos-2.0.5.h"
+#include "service.h"
 #include "rv_api.h"
 #include "rv_libc.h"
 #include "rv_media.h"
@@ -169,6 +170,22 @@ static int lists_songs(int category)
  * the slide to the next screen has ended, so that the list leaves with its covers. */
 static int waiting, started, leaving;
 
+/* The list of another extension, until a list of Apple's opens. */
+static const struct song_covers_list *guest;
+static void *guest_controller;
+
+static int in_view(const void *controller)
+{
+    const void *navigator = Navigator_Get();
+    return controller && navigator &&
+           RV_FIELD(navigator, Navigator_top_controller, void *) == controller;
+}
+
+static int artwork_active(uint32_t selection)
+{
+    return RV_FIELD(selection, MediaListSelection_artwork_active, uint8_t);
+}
+
 static void stop_covers(void)
 {
     if (started)
@@ -187,6 +204,11 @@ static uint32_t genius_count(void)
 /* A song of the list on screen. The caller destroys the item. */
 static int get_song(uint32_t selection, uint32_t song, struct MediaItem *item)
 {
+    if (guest) {
+        MediaItem_InitFromRecord(item, NULL, 0);
+        guest->song(song, item);
+        return MediaItem_IsValid(item);
+    }
     void *model = LibraryModelRef_Get((uint8_t *)selection + MediaListSelection_model);
     if (category_of(selection) != MediaListCategory_Genius && model) {
         rv_model_item(model, (int32_t)song, item);
@@ -237,7 +259,7 @@ static int has_covers(uint32_t category)
 static void start_covers(uint32_t selection)
 {
     waiting = 0;
-    if (!RV_FIELD(selection, MediaListSelection_artwork_active, uint8_t)) {
+    if (!artwork_active(selection)) {
         MediaListSelection_StartArtwork((void *)selection);
         started = 1;
     }
@@ -290,6 +312,7 @@ static void move_covers(int32_t song)
 /* The list on screen changed. */
 static uint32_t select_source(uint32_t selection, uint32_t category, const void *next)
 {
+    guest = NULL;
     if (leaving && lists_songs(category))
         stop_covers();
     else if (started && has_covers(category)) {
@@ -305,6 +328,18 @@ static uint32_t select_source(uint32_t selection, uint32_t category, const void 
     return result;
 }
 
+/* A list out of view can still ask for its rows. */
+static void show_guest(const struct song_covers_list *list, void *controller)
+{
+    if (!in_view(controller))
+        return;
+    guest_controller = controller;
+    if (list == guest)
+        return;
+    stop_covers();
+    guest = list;
+}
+
 /* A screen goes out of view. Now Playing opens with a second screen under it. */
 static uint32_t leave_screen(uint32_t controller, const void *next)
 {
@@ -316,7 +351,9 @@ static uint32_t leave_screen(uint32_t controller, const void *next)
 static uint32_t end_transition(uint32_t a, uint32_t b, uint32_t c, uint32_t d,
                                const void *next)
 {
-    if (leaving)
+    if (leaving && guest && in_view(guest_controller))
+        leaving = 0; /* back before the slide away from it had ended */
+    else if (leaving)
         stop_covers();
     return rv_hook_next(next, a, b, c, d, 0, 0);
 }
@@ -354,13 +391,29 @@ static uint32_t row_property(uint32_t selection, uint32_t type, uint32_t propert
     int category = category_of(selection);
     if (icon_property(type, property, out))
         return 1;
-    if (property == Property_RowArtwork && (lists_songs(category) || leaving)) {
-        if (waiting)
+    if (property == Property_RowArtwork &&
+        (guest || lists_songs(category) || leaving)) {
+        if (guest ? in_view(guest_controller) && !artwork_active(selection) : waiting)
             start_covers(selection);
-        int32_t song =
-            (int32_t)row - RV_FIELD(selection, MediaListSelection_all_row, uint8_t);
-        if (!leaving && song >= 0 &&
-            RV_FIELD(selection, MediaListSelection_artwork_active, uint8_t)) {
+        uint8_t *all_row = &RV_FIELD(selection, MediaListSelection_all_row, uint8_t);
+        uint8_t stock_all_row = *all_row;
+        void **model = &RV_FIELD(selection, MediaListSelection_model, void *);
+        void *stock_model = *model;
+        uint8_t *enabled =
+            &RV_FIELD(selection, MediaListSelection_row_artwork_enabled, uint8_t);
+        uint8_t stock_enabled = *enabled;
+        if (guest) {
+            /* The firmware answers only with a model. It has none before the first list
+             * of Apple's opens. The cover comes from the session. */
+            static uint32_t block[LibraryModelRefBlock_bytes / 4];
+            block[LibraryModelRefBlock_count / 4] = 1;
+            if (!stock_model)
+                *model = block;
+            *all_row = 0;
+            *enabled = 1; /* Search turns it off, also for the screens over it */
+        }
+        int32_t song = (int32_t)row - *all_row;
+        if (!leaving && song >= 0 && artwork_active(selection)) {
             check_song(selection, (uint32_t)song);
             if (row) /* the list asks for its first row at any position */
                 move_covers(song);
@@ -371,6 +424,9 @@ static uint32_t row_property(uint32_t selection, uint32_t type, uint32_t propert
             MediaListCategory_Albums;
         uint32_t result = rv_hook_next(next, selection, type, property, row, out, 0);
         RV_FIELD(selection, MediaListSelection_category, uint8_t) = (uint8_t)category;
+        *all_row = stock_all_row;
+        *model = stock_model;
+        *enabled = stock_enabled;
         return result;
     }
     uint32_t result = rv_hook_next(next, selection, type, property, row, out, 0);
@@ -408,6 +464,8 @@ static uint32_t song_count(uint32_t provider, const void *next)
     uintptr_t selection = (uintptr_t)MediaListSelection_GetInstance();
     uint32_t own[SongArtworkProvider_bytes / 4];
     int category = category_of(selection);
+    if (guest)
+        return guest->count();
     if (category == MediaListCategory_Genius)
         return genius_count();
     if (lists_songs(category)) {
@@ -422,7 +480,7 @@ static uint32_t song_count(uint32_t provider, const void *next)
 static uint32_t song_cover(uint32_t provider, uint32_t song, const void *next)
 {
     uintptr_t selection = (uintptr_t)MediaListSelection_GetInstance();
-    if (!lists_songs(category_of(selection)))
+    if (!guest && !lists_songs(category_of(selection)))
         return rv_hook_next(next, provider, song, 0, 0, 0, 0);
     uint32_t storage[MediaItem_bytes / 4], cover = 0;
     struct MediaItem *item = (struct MediaItem *)storage;
@@ -453,10 +511,13 @@ static const struct rv_hook hooks[] = {
                    end_transition),
 };
 
+static const struct song_covers_service service = {.show = show_guest};
+
 static const struct rv_descriptor extension = {
     .size = sizeof extension,
     RV_HOOKS(hooks),
     .unload = unload,
+    .service = &service,
 };
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
