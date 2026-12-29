@@ -8,7 +8,7 @@ extensions := album-artists album-glow appearance balance bass-enhancement batte
               fatigue-reduction file-info firmware-fixes flac folder-sync hires-wav homebrew \
               iap-auth-bypass iap2 languages library-sorting \
               music-recap night-shift opus playback-log playback-queue progress-indicator \
-              scripts sleep-timer sound-menu surround usb-audio-in vorbis \
+              scripts sleep-timer song-covers sound-menu surround usb-audio-in vorbis \
               wavpack
 
 .PHONY: all $(extensions)
@@ -36,7 +36,7 @@ python_checks := album-artists album-glow appearance balance \
     cover-grid crossfeed dsp equalizer \
     fatigue-reduction file-info flac folder-sync \
     hires-wav iap2 library-sorting music-recap \
-    opus scripts surround progress-indicator
+    opus scripts song-covers surround progress-indicator
 check_targets := $(addprefix check-,$(python_checks))
 
 .PHONY: $(check_targets) check-native
