@@ -7,7 +7,7 @@
 #include <stddef.h>
 
 /* The length of `text` when it ends within `capacity` and holds a character
- * of a right-to-left script of the table, else 0. */
+ * of a right-to-left script of the table or the right-to-left mark, else 0. */
 size_t bidi_rtl_length(const char *text, size_t capacity);
 
 /* `text` in visual order in `output`, mirrored brackets included. Returns

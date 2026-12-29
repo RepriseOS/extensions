@@ -37,6 +37,10 @@ enum {
 #define RV_ARM
 
 #include "main.c"
+/* Included for its `wanted`, which reset() clears. */
+#define wanted order_wanted
+#include "bidi_link.c"
+#undef wanted
 
 static int allocs, kept, timers, opens, closes, module_loads, outline_loads;
 static int fail_open, fail_async, fail_module, fail_alloc, damaged, rtl_setting,
@@ -234,6 +238,7 @@ static void reset(void)
     held = timer_armed = unordered = 0;
     polls = 0;
     bidi_link(NULL);
+    order_wanted = 0;
 }
 
 static const char shalom[] = "\xd7\xa9\xd7\x9c\xd7\x95\xd7\x9d";
@@ -338,6 +343,15 @@ int main(void)
     assert(opens == 1 && module_loads == 1);
     finish_read(RV_OK);
     assert(!held && module_loads == 2 && kept == 1);
+
+    /* A right-to-left mark in Latin text needs the module that orders it. */
+    reset();
+    char visual[16];
+    static const char marked[] = "\xe2\x80\x8fHello!";
+    assert(!bidi_wanted());
+    assert(bidi_visual(marked, visual, sizeof visual) == marked && bidi_wanted());
+    load_order();
+    assert(timers == 1);
 
     /* Right-to-left text without a script of the table needs the module. The
      * views then set their text again in visual order. */

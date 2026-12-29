@@ -112,7 +112,7 @@ static struct {
     uint8_t unknown; /* the requested field has no value */
     uint8_t rows[FIELDS];
     uint8_t count;
-    char value[24]; /* the longest is "4294967295 kbps" */
+    char value[64]; /* the longest is a date and time */
 } info;
 
 
@@ -194,7 +194,8 @@ static void ordinal(uint32_t value, uint32_t total)
                   (unsigned long)value, (unsigned long)total);
 }
 
-/* A local date and time from one of the DateTime getters: "2024-03-05 14:07".
+/* A local date and time from one of the DateTime getters, in the format of the
+ * interface language and the 24-hour setting: "Mar 5 2024 2:07 PM".
  * The record's own word is checked first, since a getter turns an unset
  * date into 1904. Release dates have no word; their getter says whether
  * the record has one. */
@@ -203,7 +204,6 @@ static void date(const void *item, uint32_t slot, int present)
     typedef int (*getter)(void *, const void *);
     typedef int (*release_getter)(const void *, void *);
     uint16_t when[DateTime_bytes / 2];
-    const uint8_t *w = (const uint8_t *)when;
     if (present && slot == MediaItem_release_date_method)
         present = RV_METHOD(item, slot, release_getter)(item, when);
     else if (present)
@@ -212,9 +212,15 @@ static void date(const void *item, uint32_t slot, int present)
         info.unknown = 1;
         return;
     }
-    rv_format(info.value, sizeof info.value, "%u-%02u-%02u %02u:%02u",
-              RV_FIELD(w, DateTime_year, uint16_t), w[DateTime_month], w[DateTime_day],
-              w[DateTime_hour], w[DateTime_minute]);
+    void *service = UI_GetResourceService();
+    struct DateTime *moment = (struct DateTime *)when;
+    int length = LanguageResourceService_FormatDate(
+        service, info.value, sizeof info.value, DateFormatKind_MediumDate, moment);
+    if (length)
+        info.value[length++] = ' ';
+    LanguageResourceService_FormatDate(service, info.value + length,
+                                       sizeof info.value - (uint32_t)length,
+                                       DateFormatKind_ShortTime, moment);
 }
 
 /* Sound Check's per-track adjustment, -255..255 for -100%..+100%. */

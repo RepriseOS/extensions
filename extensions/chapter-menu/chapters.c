@@ -41,6 +41,29 @@ void chapters_release(void)
     chapters.title_live = 0;
 }
 
+/* The name of the chapter playing at `ms`, for an item that has chapters.
+ * MediaItem_GetChapterTitleAt swaps the bytes of a name over its full length in a
+ * stack buffer: a name over ChapterTitle_MaxLength ends in random characters, and one
+ * over ChapterTitle_MaxSafeLength overwrites the stack. */
+static const char *title_at(const void *item, uint32_t ms, struct NativeString *title)
+{
+    const uint8_t *record = RV_FIELD(item, MediaItem_record, const uint8_t *);
+    const uint8_t *extension = RV_FIELD(record, MediaRecord_extension, const uint8_t *);
+    struct ChapterData *data =
+        RV_FIELD(extension, SongRecordExtension_chapter_data, struct ChapterData *);
+    /* A character count, then the text, both big-endian. */
+    uint16_t name[1 + ChapterTitle_MaxSafeLength] = {0};
+    if (ChapterData_CopyName(data, (int)ms, 0, sizeof name, name))
+        return NULL;
+    uint32_t count = __builtin_bswap16(name[0]);
+    if (count > ChapterTitle_MaxSafeLength)
+        count = ChapterTitle_MaxSafeLength;
+    for (uint32_t i = 1; i <= count; i++)
+        name[i] = __builtin_bswap16(name[i]);
+    NativeString_AssignUtf16(title, name + 1, (int)count);
+    return NativeString_GetUtf8(title);
+}
+
 const char *chapters_row(const void *item, uint32_t index, const char **start)
 {
     chapters_release();
@@ -53,10 +76,7 @@ const char *chapters_row(const void *item, uint32_t index, const char **start)
     struct NativeString *title = (struct NativeString *)chapters.title;
     NativeString_InitEmpty(title);
     chapters.title_live = 1;
-    /* The title lookup takes a time and finds the chapter starting at or before it. */
-    const char *text = MediaItem_GetChapterTitleAt(media(item), (int)ms, title)
-                           ? NativeString_GetUtf8(title)
-                           : NULL;
+    const char *text = title_at(item, ms, title);
     if (text && *text)
         return text;
     rv_format(chapters.label, sizeof chapters.label, rv_text(self, RV_TEXT(chapter_n)),

@@ -26,6 +26,7 @@
 #include "rv_ui.h"
 #include "script_table.h"
 #include "scripts.h"
+#include "wrapped.h"
 
 enum {
     KEY_EMOJI = 1,
@@ -408,6 +409,13 @@ static int observe(const char *text)
     return candidate;
 }
 
+/* Loads the module that orders right-to-left text once a text needed it. */
+static void load_order(void)
+{
+    if (bidi_wanted() && !bidi_loaded() && may_read())
+        arm(1);
+}
+
 struct marquee_draw {
     uint32_t graphics;
     int32_t bounds[4];
@@ -504,19 +512,29 @@ static uint32_t draw_text(uint32_t view, uint32_t text, uint32_t style,
     char visual[LINE_BYTES + 3];
     struct emoji_line line;
     int emoji = candidate && emoji_prepare(&line, logical, visual + 3, labels);
+    uint8_t *native = (void *)(uintptr_t)view;
+    void *graphics = native + TextView_context;
+    int wraps = (RV_FIELD(native, View_flags, uint32_t) & LAYOUT_WRAP) != 0;
+    if (wraps && !emoji) {
+        /* The view keeps pointers into the text from one draw to the next. */
+        wrapped_begin(graphics, logical);
+        uint32_t drawn = rv_hook_next(next, view, text, style, 0, 0, 0);
+        wrapped_end();
+        load_order();
+        return drawn;
+    }
     const char *display =
         emoji ? line.text : label_visual(labels, logical, visual + 3, FIELD_BYTES);
-    if (display == logical)
+    if (display == logical) {
+        load_order();
         return rv_hook_next(next, view, text, style, 0, 0, 0);
+    }
 
     int rtl = bidi_starts_rtl(logical, FIELD_BYTES);
-    if (bidi_wanted() && !bidi_loaded() && may_read())
-        arm(1);
+    load_order();
     if (!emoji && !rtl)
         return rv_hook_next(next, view, (uintptr_t)display, style, 0, 0, 0);
 
-    uint8_t *native = (void *)(uintptr_t)view;
-    void *graphics = native + TextView_context;
     int32_t rect[4];
     View_GetLocalContentRect(native, rect);
     int width = rect[3] - rect[1];
@@ -542,7 +560,12 @@ static uint32_t draw_text(uint32_t view, uint32_t text, uint32_t style,
             }
         }
     }
+    /* `display` is on the stack: no draw may start from its line positions. */
+    if (wraps)
+        native[TextView_text_changed] = 1;
     uint32_t result = rv_hook_next(next, view, (uintptr_t)display, style, 0, 0, 0);
+    if (wraps)
+        native[TextView_text_changed] = 1;
     if (emoji && *display)
         emoji_paint(&line, graphics, rect, native[TextView_align],
                     text_baseline(native, graphics, rect), NULL);
@@ -562,6 +585,7 @@ static RV_ARM uint32_t set_marquee_text(uint32_t string, const void *next)
     const char *display = candidate && emoji_prepare(&line, logical, visual, labels)
                               ? line.text
                               : bidi_visual(logical, visual, FIELD_BYTES);
+    load_order();
     if (display == (const char *)(uintptr_t)original)
         return original;
     NativeString_AssignUtf8((void *)(uintptr_t)string, display);
@@ -728,6 +752,8 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_MediaListSelection_Destroy_slot, list_destroy),
     RV_HOOK_FILTER(RV_SITE_MediaListSelection_Destroy_call, list_destroy),
     RV_HOOK_FILTER(RV_SITE_TextView_DrawString_entry, draw_text),
+    RV_HOOK_FILTER(RV_SITE_Text_DrawLine_entry, wrapped_line),
+    RV_HOOK_FILTER(RV_SITE_GraphicsContext_DrawUtf8Truncated_entry, wrapped_shortened),
     RV_HOOK_FILTER(RV_SITE_MarqueeTextView_SetText_GetUtf8_call, set_marquee_text),
     RV_HOOK_FILTER(RV_SITE_MarqueeTextView_Draw_slot, draw_marquee),
     RV_HOOK_FILTER(RV_SITE_MarqueeTextView_Draw_CopyVisibleRect_call, blit_marquee),

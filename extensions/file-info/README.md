@@ -19,7 +19,7 @@ Rows without a value are left out. Album Artist shows while the Album Artists ex
 |---|---|
 | Kind | iTunes's file kind, such as "AAC audio file" |
 | Track, Disc | "3 of 12" when the total is known |
-| dates | local time, "2024-03-05 14:07" |
+| dates | local time in the format of the iPod's language, such as "Mar 5 2024 2:07 PM". The 24-Hour Clock setting applies |
 | Volume Adjustment | the Sound Check offset as a percentage |
 | Rating | stars out of five, or Unrated |
 | File Size | MiB with one decimal |

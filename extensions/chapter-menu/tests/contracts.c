@@ -57,7 +57,9 @@ static struct {
     int valid, video;
 } fake;
 
-static _Alignas(8) uint8_t track_record[16];
+static _Alignas(8) uint8_t track_record[MediaRecord_extension + sizeof(void *)];
+static _Alignas(8) uint8_t extension[SongRecordExtension_chapter_data + sizeof(void *)];
+static uint8_t chapter_data[4];
 static uintptr_t methods[MediaItem_duration_method / sizeof(void *) + 1];
 static _Alignas(8) uint8_t item[MediaItem_bytes];
 
@@ -99,19 +101,42 @@ uint32_t MediaItem_GetChapterStartMs(struct MediaItem *i, uint32_t index)
     return index < fake.count ? fake.starts[index] : 0;
 }
 
-/* As Apple's: the last chapter starting at or before the time. */
-int MediaItem_GetChapterTitleAt(struct MediaItem *i, int position_ms,
-                                struct NativeString *out)
+/* As Apple's: the last chapter starting at or before the time. The count is the
+ * one in the file, also when max_bytes cuts the text. */
+int ChapterData_CopyName(struct ChapterData *data, int position_ms, uint32_t flags,
+                         uint32_t max_bytes, void *out)
 {
-    (void)i;
+    assert((uint8_t *)data == chapter_data && !flags);
     for (uint32_t n = fake.count; n-- > 0;)
         if (fake.starts[n] <= (uint32_t)position_ms) {
             if (!fake.titles[n])
-                return 0;
-            RV_FIELD(out, 0, const char *) = fake.titles[n];
-            return 1;
+                return -50;
+            uint32_t length = (uint32_t)strlen(fake.titles[n]);
+            uint8_t file[2 + 2 * 1000];
+            assert(length <= 1000);
+            file[0] = (uint8_t)(length >> 8);
+            file[1] = (uint8_t)length;
+            for (uint32_t c = 0; c < length; c++) {
+                file[2 + 2 * c] = 0;
+                file[3 + 2 * c] = (uint8_t)fake.titles[n][c];
+            }
+            uint32_t bytes = 2 + 2 * length;
+            memcpy(out, file, bytes < max_bytes ? bytes : max_bytes);
+            return 0;
         }
-    return 0;
+    return -50;
+}
+
+static char assigned[256];
+
+void NativeString_AssignUtf16(struct NativeString *s, const uint16_t *text,
+                              int characters)
+{
+    assert(characters >= 0 && characters < (int)sizeof assigned);
+    for (int i = 0; i < characters; i++)
+        assigned[i] = (char)text[i];
+    assigned[characters] = 0;
+    RV_FIELD(s, 0, const char *) = assigned;
 }
 
 int MediaItem_GetChapterIndexAt(struct MediaItem *i, uint32_t position_ms)
@@ -256,6 +281,8 @@ static void reset(void)
     methods[MediaItem_duration_method / sizeof(void *)] = (uintptr_t)get_duration;
     model_methods[SongModel_get_item_method / sizeof(void *)] = (uintptr_t)get_item;
     RV_FIELD(list, MediaListController_model, void *) = model;
+    RV_FIELD(track_record, MediaRecord_extension, void *) = extension;
+    RV_FIELD(extension, SongRecordExtension_chapter_data, void *) = chapter_data;
     view(item);
     playing = 1;
     position = 0;
@@ -287,6 +314,24 @@ int main(void)
     expect(3, "", NULL);
     chapters_release();
     assert(strings_live == 0);
+
+    /* A long title is cut to ChapterTitle_MaxSafeLength characters; an empty one
+     * gives the number. */
+    char title[1001];
+    memset(title, 'a', sizeof title);
+    static const uint32_t lengths[] = {126, 127, 255, 256, 264, 1000};
+    for (uint32_t i = 0; i < sizeof lengths / sizeof *lengths; i++) {
+        reset();
+        title[lengths[i]] = 0;
+        fake.titles[0] = title;
+        const char *start;
+        const char *text = chapters_row(item, 0, &start);
+        uint32_t want = lengths[i] < 255 ? lengths[i] : 255;
+        assert(strlen(text) == want && !strncmp(text, title, want));
+        title[lengths[i]] = 'a';
+    }
+    fake.titles[0] = "";
+    expect(0, "Chapter 1", "0:00");
 
     /* No rows for no item, a stale item, a video or an absurd count. */
     assert(chapters_count(NULL) == 0);
