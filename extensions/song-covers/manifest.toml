@@ -1,0 +1,14 @@
+id = "song-covers"
+name = "Song Covers"
+description = "Shows the album cover beside every song in Songs, playlists and Genius lists."
+version = "0.1.0"
+author = "RepriseOS contributors"
+license = "GPL-3.0-only"
+repository = "https://github.com/RepriseOS/extensions"
+api = "2.71"
+stability = "beta"
+category = "media"
+
+[[module]]
+name = "main"
+trigger = "always"
