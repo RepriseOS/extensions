@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "revision": 32,
-  "generated_at": "2026-12-29T08:20:55+00:00",
+  "revision": 33,
+  "generated_at": "2026-12-29T08:21:11+00:00",
   "extensions": [
     {
       "id": "album-artists",
@@ -5921,6 +5921,73 @@
       },
       "screenshots": [],
       "releases": [
+        {
+          "version": "0.1.6",
+          "api": "2.54",
+          "firmware_id": "660eb6ff",
+          "requires": [
+            "codec"
+          ],
+          "rvx": {
+            "sdk": "2.70",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 1176
+              },
+              {
+                "name": "decoder",
+                "preload": "optional",
+                "image_bytes": 60056
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "060ef388",
+                "11a89d4c",
+                "1ee6e913",
+                "426a7783",
+                "4c4f8a81",
+                "c4a58768",
+                "e47db768",
+                "e98e2626",
+                "f6572723",
+                "fde7ac98"
+              ],
+              "dfcdf1b5": [
+                "3c4c6a55",
+                "967dbc36",
+                "b15e1cf6",
+                "f664bc9c"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/flac/377c42c5f2435f5e378784da808f9af1024105d42e8b65750d4bb71b0481eb78/flac.rvx",
+            "sha256": "377c42c5f2435f5e378784da808f9af1024105d42e8b65750d4bb71b0481eb78",
+            "size": 96124
+          },
+          "release": {
+            "tag": "flac/v0.1.6",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/flac%2Fv0.1.6",
+            "commit": "89cc1928c4e02efc614f782ae7ecb00b0493ffc6",
+            "published_at": "2026-12-29T08:20:55Z"
+          },
+          "stability": "beta",
+          "note": "Ported from Rockbox",
+          "license": "GPL-3.0-only",
+          "category": "codecs",
+          "prerelease": true,
+          "changelog": "",
+          "channel": "beta",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
         {
           "version": "0.1.0",
           "api": "2.12",
