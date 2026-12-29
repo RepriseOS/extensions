@@ -63,6 +63,14 @@ int queue_changed(void)
     return changed;
 }
 
+void queue_item(uint32_t row, void *item)
+{
+    struct rv_player_state state;
+    uint32_t place;
+    if (place_of(row, &state, &place))
+        (void)!rv_player_item((int32_t)place, item);
+}
+
 void queue_text(uint32_t row, int artist, char *out, uint32_t capacity)
 {
     struct rv_player_state state;

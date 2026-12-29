@@ -167,7 +167,7 @@ static void draw_performance(int x)
     draw_figure(x + PERFORMANCE_COLUMN, LINE_1, "MAX", longest / 1000, "MS");
     draw_figure(x, LINE_2, "CPU", load_count ? load_sum / load_count : 0, "%");
     draw_figure(x + PERFORMANCE_COLUMN, LINE_2, "MHZ",
-                divider ? CpuSpeed_FullMHz / divider : 0, "");
+                divider ? SocClock_source_mhz[2] / divider : 0, "");
 }
 
 static uint32_t largest_free_block(void)

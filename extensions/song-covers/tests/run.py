@@ -24,6 +24,7 @@ with tempfile.TemporaryDirectory(prefix="song-covers-tests-") as name:
         "{ return (struct MediaItem *)item; }\n"
         "void rv_media_model_item(void *, int32_t, struct rv_media_item *);\n"
     )
+    (work / "service.h").write_text((root.parent / "service.h").read_text())
     source = (root.parent / "main.c").read_text()
     pointers = "selection|controller|provider|list|data|metadata|out|a|b|c|d"
     source = re.sub(rf"uint32_t ({pointers})([,)])", r"uintptr_t \1\2", source)

@@ -8,6 +8,7 @@
 
 #include "queue.h"
 #include "../file-info/service.h"
+#include "../song-covers/service.h"
 #include "osos-2.0.5.h"
 #include "rv_api.h"
 #include "rv_events.h"
@@ -107,9 +108,14 @@ static void queue_closed(const struct rv_context *ctx)
     watch(0);
 }
 
+static const struct song_covers_list covers = {queue_rows, queue_item};
+
 static uint32_t song_count(const struct rv_context *ctx)
 {
-    (void)ctx;
+    const struct song_covers_service *song_covers =
+        rv_extension_service(SONG_COVERS_ID);
+    if (song_covers)
+        song_covers->show(&covers, ctx->controller);
     return queue_rows();
 }
 
@@ -333,7 +339,7 @@ static int clear_chosen(const struct rv_context *ctx, uint32_t index)
 
 static const rv_text_id clear_buttons[] = {RV_TEXT(clear, label), RV_TEXT_CORE(cancel)};
 
-static const struct rv_screen screens[] = {
+static struct rv_screen screens[] = {
     RV_SCREEN_DYNAMIC_LIST(
         "queue", RV_TEXT(up_next), song_count, song_row, .dynamic.select = song_select,
         .layout = RV_LAYOUT_FULL, .dynamic.detail = RV_DETAIL_BELOW,
@@ -376,8 +382,16 @@ static const struct rv_setting settings[] = {
     RV_SETTING_BOOL(KEY_IN_MAIN, 0, 0),
 };
 
+/* Song Covers can load after this extension. */
+static void ready(void)
+{
+    if (rv_extension_service(SONG_COVERS_ID))
+        screens[0].dynamic.detail = RV_DETAIL_BELOW_COVER;
+}
+
 RV_DESCRIPTOR(extension, RV_SETTINGS(settings), RV_SCREENS(screens),
-              RV_ENTRIES(entries), .setting_changed = setting_changed, .event = event);
+              RV_ENTRIES(entries), .setting_changed = setting_changed, .event = event,
+              .ready = ready);
 
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {

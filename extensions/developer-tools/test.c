@@ -20,6 +20,7 @@ void *MainHeap = heap;
 uint32_t Lcd_powered_off, CpuSpeed_level;
 uint32_t CpuSpeed_state[6];
 uint32_t CpuSpeed_dividers[4][4] = {{1}, {2}, {6}, {12}};
+const uint16_t SocClock_source_mhz[3] = {0, 0, 216};
 
 uint32_t Clock_GetMicroseconds(void)
 {
@@ -286,7 +287,7 @@ int main(void)
     check(MARGIN, 0, "FPS 60");
     check(MARGIN + PERFORMANCE_COLUMN, 0, "MAX 138MS");
     check(MARGIN, 1, "CPU 30%");
-    check(MARGIN + PERFORMANCE_COLUMN, 1, "MHZ 96");
+    check(MARGIN + PERFORMANCE_COLUMN, 1, "MHZ 108");
     display();
     display();
     assert(!locked && enabled && references == 3);
@@ -312,7 +313,7 @@ int main(void)
     check(MARGIN, 0, "FPS 0");
     check(MARGIN + PERFORMANCE_COLUMN, 0, "MAX 138MS");
     check(MARGIN, 1, "CPU 30%");
-    check(MARGIN + PERFORMANCE_COLUMN, 1, "MHZ 96");
+    check(MARGIN + PERFORMANCE_COLUMN, 1, "MHZ 108");
     for (int i = 0; i < 3; i++) {
         now += 500000;
         tick(NULL);
@@ -320,7 +321,7 @@ int main(void)
     check(MARGIN, 0, "FPS 0");
     check(MARGIN + PERFORMANCE_COLUMN, 0, "MAX 0MS");
     check(MARGIN, 1, "CPU 30%");
-    check(MARGIN + PERFORMANCE_COLUMN, 1, "MHZ 96");
+    check(MARGIN + PERFORMANCE_COLUMN, 1, "MHZ 108");
 
     /* The panel is off: nothing is drawn. */
     int before = presented;
