@@ -1,7 +1,7 @@
 [package]
 copyright = ["RepriseOS contributors"]
 contributors = ["lgreitis (Maintainer)", "paviro (Maintainer)"]
-notice = "Reading the encoder padding of MP3 and AAC files is based on RenewOS by Gabe Chantayan (github.com/gabrielchantayan/RenewOS, payload/rvx/shared_gapless.h at 7612d69)."
+notice = "Reading the encoder padding of MP3 and AAC files is based on RenewOS by Gabe Chantayan (github.com/gabrielchantayan/RenewOS, payload/rvx/shared_gapless.h at 7612d69). Signing the iTunesDB is based on libgpod by Christophe Fergeau (github.com/fadingred/libgpod, src/itdb_hash58.c at d9cfac8), which is based on code by wtbw."
 
 [[part]]
 name = "TJpgDec R0.03"
