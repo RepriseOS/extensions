@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "revision": 22,
-  "generated_at": "2026-12-29T08:11:36+00:00",
+  "revision": 23,
+  "generated_at": "2026-12-29T08:12:02+00:00",
   "extensions": [
     {
       "id": "album-artists",
@@ -1856,6 +1856,52 @@
       ],
       "releases": [
         {
+          "version": "0.2.2",
+          "api": "2.28",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.70",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 488
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "2f25af58",
+                "b11785c4",
+                "c7748e4b"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/clicker-modes/2c19191ac3c43820bc5d2e43a6df5b43be4ecc2307a49203fb2a0dff054d8be2/clicker-modes.rvx",
+            "sha256": "2c19191ac3c43820bc5d2e43a6df5b43be4ecc2307a49203fb2a0dff054d8be2",
+            "size": 16476
+          },
+          "release": {
+            "tag": "clicker-modes/v0.2.2",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/clicker-modes%2Fv0.2.2",
+            "commit": "89cc1928c4e02efc614f782ae7ecb00b0493ffc6",
+            "published_at": "2026-12-29T08:11:32Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "system",
+          "prerelease": true,
+          "changelog": "",
+          "channel": "beta",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
+        {
           "version": "0.2.0",
           "api": "2.12",
           "firmware_id": "660eb6ff",
@@ -3437,6 +3483,46 @@
       },
       "screenshots": [],
       "releases": [
+        {
+          "version": "0.2.1",
+          "api": "2.12",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.70",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 148
+              }
+            ],
+            "imports": {},
+            "exports": []
+          },
+          "package": {
+            "url": "assets/eu-volume-limit/58f7b9cf2028c6b49949a879638d23d828cc8b613cb75160ffa6d4fb49664737/eu-volume-limit.rvx",
+            "sha256": "58f7b9cf2028c6b49949a879638d23d828cc8b613cb75160ffa6d4fb49664737",
+            "size": 16148
+          },
+          "release": {
+            "tag": "eu-volume-limit/v0.2.1",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/eu-volume-limit%2Fv0.2.1",
+            "commit": "89cc1928c4e02efc614f782ae7ecb00b0493ffc6",
+            "published_at": "2026-12-29T08:11:56Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "media",
+          "prerelease": true,
+          "changelog": "",
+          "channel": "beta",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
         {
           "version": "0.2.0",
           "api": "2.12",
