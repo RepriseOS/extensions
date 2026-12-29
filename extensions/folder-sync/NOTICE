@@ -14,6 +14,4 @@ TJpgDec R0.03 by ChaN. Source: elm-chan.org/fsw/tjpgd/. Used for decoding JPEG a
 
 ipod-things Folder Sync by aurelian-th. Source: github.com/aurelian-th/ipod-things, source/firmware/extensions/foldersync at d6ef4e4. Used for the folder import, the tag readers, the iTunesDB writer and the file system bridge. GPL-3.0-only.
 
-Unicode Character Database by Unicode, Inc. Source: unicode.org/ucd, through Python's unicodedata. Used for the composition table in tables.h. Unicode-3.0.
-
 The licence texts are in the LICENSE file.

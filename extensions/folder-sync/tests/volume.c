@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+#define _DEFAULT_SOURCE /* timegm */
 #include "../port.h"
 #include "osos-2.0.5.h"
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 rv_extension_handle sync_self;
 _Static_assert(FatSearch_bytes == 0x248, "FAT search record");
@@ -195,12 +197,41 @@ void Fat_CloseSearch(void *record)
     fat_closed++;
 }
 
+void DateTime_FromFat(uint32_t fat_date, uint32_t fat_time, void *out)
+{
+    uint32_t month = fat_date >> 5 & 15, day = fat_date & 31;
+    assert(month >= 1 && month <= 12 && day);
+    RV_FIELD(out, DateTime_year, uint16_t) = (uint16_t)(1980 + (fat_date >> 9));
+    RV_FIELD(out, DateTime_month, uint8_t) = (uint8_t)month;
+    RV_FIELD(out, DateTime_day, uint8_t) = (uint8_t)day;
+    RV_FIELD(out, DateTime_hour, uint8_t) = (uint8_t)(fat_time >> 11);
+    RV_FIELD(out, DateTime_minute, uint8_t) = (uint8_t)(fat_time >> 5 & 63);
+    RV_FIELD(out, DateTime_second, uint8_t) = (uint8_t)(2 * (fat_time & 31));
+}
+
+int DateTime_ToUnixSeconds(const void *date, int unused)
+{
+    assert(!unused);
+    struct tm fields = {
+        .tm_year = RV_FIELD(date, DateTime_year, uint16_t) - 1900,
+        .tm_mon = RV_FIELD(date, DateTime_month, uint8_t) - 1,
+        .tm_mday = RV_FIELD(date, DateTime_day, uint8_t),
+        .tm_hour = RV_FIELD(date, DateTime_hour, uint8_t),
+        .tm_min = RV_FIELD(date, DateTime_minute, uint8_t),
+        .tm_sec = RV_FIELD(date, DateTime_second, uint8_t),
+    };
+    return (int)timegm(&fields);
+}
+
 #include "../port.c"
 
 int main(void)
 {
     struct ls_dirent e;
     const char *path = "/Music/Album";
+    assert(fs_dos_mktime(0, 0) == 315532800);
+    assert(fs_dos_mktime(46 << 9 | 12 << 5 | 29, 13 << 11 | 5 << 5 | 7) == 1798549514);
+    assert(fs_dos_mktime(46 << 9 | 15 << 5 | 29, 0) == fs_dos_mktime(46 << 9 | 12 << 5 | 29, 0));
     assert(!sync_mount() && !ls_opendir(path) && sync_flush() && !flushes);
     RV_FIELD(volume, 0, uint32_t) = ADDR_HfsVolume_vtable;
     RV_FIELD(volume, 538, uint16_t) = 0x4244;

@@ -71,7 +71,6 @@ uint32_t lowercase(uint32_t c);
 uint32_t uppercase(uint32_t c);
 int is_digit(uint32_t c);
 int is_alnum(uint32_t c);
-uint32_t nfc_pair(uint32_t b, uint32_t m);
 int key_is(const uint8_t *k, int kn, const char *name);
 uint32_t tag_num(const uint8_t *s, int n, int part);
 int first_chars(const uint8_t *s, int n, int chars);

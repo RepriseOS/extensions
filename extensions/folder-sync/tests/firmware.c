@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The firmware's SHA-1 for the host tests. */
+/* The firmware's SHA-1 and character composition for the host tests. */
 #include "osos-2.0.5.h"
 #include <stdint.h>
 #include <string.h>
@@ -124,6 +124,19 @@ static void sha1_fin(struct sha1 *s, uint8_t out[20])
     for (i = 0; i < 20; ++i) {
         out[i] = (uint8_t)(s->h[i / 4] >> (24 - 8 * (i % 4)));
     }
+}
+
+/* Written by run.py: base, combining mark, composed. */
+static const uint16_t composed[][3] = {
+#include "composed.inc"
+};
+
+uint32_t Unicode_ComposePair(uint32_t base, uint32_t mark)
+{
+    for (size_t i = 0; i < sizeof composed / sizeof *composed; i++)
+        if (composed[i][0] == base && composed[i][1] == mark)
+            return composed[i][2];
+    return 0;
 }
 
 int Sha1_Init(void *context) { sha1_init(context); return 1; }
