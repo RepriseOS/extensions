@@ -336,6 +336,7 @@ static void session(void)
     open_list(MediaListCategory_Songs);
     draw_cover();
     draw_row(300);
+    draw_row(300);
     assert(middle == 300);
     leave_screen(1, leave_screen);
     end_transition(1, 0, 0, 0, end_transition);
@@ -430,15 +431,22 @@ static void scrolling(void)
 {
     open_list(MediaListCategory_Songs);
     draw_row(600);
-    assert(middle == 600);
-    int before = moves;
     draw_row(601);
-    draw_row(599);
+    assert(middle == 601);
+    int before = moves;
+    draw_row(608);
+    draw_row(594);
     assert(moves == before);
     for (uint32_t row = 602; row < 1200; row++) {
         draw_row(row);
-        assert(middle > (int)row - ROWS && middle <= (int)row);
+        assert(middle >= (int)row - ROWS && middle <= (int)row);
     }
+
+    /* Another song in one row starts the session over, around that row. */
+    own_list++;
+    middle = 0;
+    draw_row(1199);
+    assert(middle == 1199);
 
     /* Every drawing of the list asks for its first row too. */
     before = moves;
@@ -446,12 +454,23 @@ static void scrolling(void)
     draw_row(1199);
     assert(moves == before);
     draw_row(3);
-    assert(middle == 3);
+    assert(moves == before);
+    draw_row(4);
+    assert(middle == 4);
     leave_screen(1, leave_screen);
     end_transition(1, 0, 0, 0, end_transition);
     open_list(MediaListCategory_Songs);
     draw_row(40);
-    assert(middle == 40);
+    draw_row(41);
+    assert(middle == 41);
+    leave_screen(1, leave_screen);
+    end_transition(1, 0, 0, 0, end_transition);
+
+    /* A list that opens can ask for a row further down before its first ones. */
+    open_list(MediaListCategory_Songs);
+    draw_row(8);
+    draw_row(1);
+    assert(middle == 1);
     leave_screen(1, leave_screen);
     end_transition(1, 0, 0, 0, end_transition);
 }

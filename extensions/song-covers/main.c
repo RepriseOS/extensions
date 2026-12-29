@@ -198,21 +198,21 @@ static int get_song(uint32_t selection, uint32_t song, struct MediaItem *item)
     return MediaItem_IsValid(item);
 }
 
-/* The songs drawn since the session started over, and the song in the middle of the
- * covers it loads. */
+/* The songs drawn since the session started over, the song in the middle of the covers
+ * it loads, and a song asked for in another place. */
 static struct {
     uint32_t song_plus_1;
     uint64_t dbid;
 } drawn[ROWS];
 
-static int32_t centre;
+static int32_t centre, asked;
 
 /* The songs of another list can come from the same source, so the session has to start
  * over even where the source stays. */
 static void select_song_covers(uint32_t selection)
 {
     memset(drawn, 0, sizeof drawn);
-    centre = -1;
+    centre = asked = -1;
     RV_FIELD(selection, MediaListSelection_artwork_category, uint8_t) = 0;
     MediaListSelection_SelectArtworkSource((void *)selection,
                                            MediaListCategory_MusicVideos);
@@ -254,22 +254,37 @@ static void check_song(uint32_t selection, uint32_t song)
     MediaItem_Destroy(item);
     if (!dbid)
         return;
-    if (drawn[song % ROWS].song_plus_1 == song + 1 && drawn[song % ROWS].dbid != dbid)
+    if (drawn[song % ROWS].song_plus_1 == song + 1 && drawn[song % ROWS].dbid != dbid) {
         select_song_covers(selection);
+        asked = (int32_t)song; /* it can be the only row that is drawn */
+    }
     drawn[song % ROWS].song_plus_1 = song + 1;
     drawn[song % ROWS].dbid = dbid;
 }
 
+static int near(int32_t song, int32_t other)
+{
+    return other >= 0 && song - other > -ROWS && song - other < ROWS;
+}
+
 /* The session loads the covers around one song. Apple's lists with covers move it with
- * the cursor, the lists of songs do not. */
+ * the cursor, the lists of songs do not. A move during the loading can leave out songs
+ * between the two places, and a list that opens can ask once for a row further down.
+ * Two songs in a row from another place move the session. */
 static void move_covers(int32_t song)
 {
-    int32_t distance = song - centre;
-    if (centre >= 0 && distance > -ROWS && distance < ROWS)
+    if (near(song, centre)) {
+        asked = -1;
         return;
+    }
+    if (!near(song, asked)) {
+        asked = song;
+        return;
+    }
     ArtworkSession_Center(ListArtworkSession_Get(), centre < 0,
-                          centre < 0 ? song : distance);
+                          centre < 0 ? song : song - centre);
     centre = song;
+    asked = -1;
 }
 
 /* The list on screen changed. */
