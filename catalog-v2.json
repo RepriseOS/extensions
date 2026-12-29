@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "revision": 21,
-  "generated_at": "2026-12-29T08:07:28+00:00",
+  "revision": 22,
+  "generated_at": "2026-12-29T08:11:36+00:00",
   "extensions": [
     {
       "id": "album-artists",
@@ -204,13 +204,13 @@
     {
       "id": "appearance",
       "name": "Appearance",
-      "description": "Dark Mode, Accent and themes that recolour the screens and replace the artwork.",
+      "description": "Dark Mode, Accent, fonts and themes that recolour the screens and replace the artwork.",
       "author": "RepriseOS contributors",
       "repository": "https://github.com/RepriseOS/extensions",
       "repo": "RepriseOS/repriseos-extensions",
       "source_path": "extensions/appearance",
       "tag_prefix": "appearance/v",
-      "details": "Settings > Appearance, after Brightness, holds Theme, Accent, Dark Mode (Auto, On or Off), Menu Covers and Now Playing Cover. Classic's dark look is derived from the stock artwork on the iPod; other themes are .rvt files in /Reprise/Themes, built with the compiler in the extensions repository. The first load imports the core's former Dark Mode switch.",
+      "details": "Settings > Appearance, after Brightness, holds Theme, Font, Accent, Bar Corners (Square, Rounded or Pill), Dark Mode (Auto, On or Off), Menu Layout, Menu Covers, Now Playing Cover (Tilted or Flat) and Cover Corners (Square or Rounded). Font offers the theme's font, Helvetica, Inter, Roboto, Open Sans, Figtree, Lexend, Atkinson, Nunito, Varela Round, Comfortaa, Baloo 2, Orbitron, Literata, Gelasio and Comic Neue. To add your own font, copy its regular and bold .ttf or .otf files to /Reprise/Fonts. The files can have any name. Classic's dark look is derived from the stock artwork on the iPod; other themes are .rvt files in /Reprise/Themes, built with the compiler in the extensions repository. The first load imports the core's former Dark Mode switch.",
       "icon": {
         "url": "assets/appearance/bc957af2ead22fa7a94e262e3dce30ac58b7d6de99d9a4b8ec6087be7f72d4fe/settings-appearance.png",
         "sha256": "bc957af2ead22fa7a94e262e3dce30ac58b7d6de99d9a4b8ec6087be7f72d4fe",
@@ -220,12 +220,12 @@
       },
       "screenshots": [
         {
-          "url": "assets/appearance/295e9723e52ac4ff41653b6a558a3a5873d1d2ddedbd68ec6b846a3228e2f61e/appearance.png",
-          "sha256": "295e9723e52ac4ff41653b6a558a3a5873d1d2ddedbd68ec6b846a3228e2f61e",
-          "size": 27400,
+          "url": "assets/appearance/281f41dd83f5aa90c8c9fab755fc39b85e8b3826ecc63ed96c11105389bb010d/appearance.png",
+          "sha256": "281f41dd83f5aa90c8c9fab755fc39b85e8b3826ecc63ed96c11105389bb010d",
+          "size": 27872,
           "width": 320,
           "height": 240,
-          "alt": "Settings > Appearance with the Theme, Accent, Dark Mode, Menu Covers and Now Playing Cover rows."
+          "alt": "Settings > Appearance with the Theme, Font, Accent, Dark Mode, Menu Covers and Now Playing Cover rows."
         },
         {
           "url": "assets/appearance/2a90f0018ea9a4a910281533c85ab91f75e87c329e963b68b707f0e1293133c0/dark-mode.png",
@@ -237,6 +237,136 @@
         }
       ],
       "releases": [
+        {
+          "version": "0.15.2",
+          "api": "2.63",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.70",
+            "manifest_version": 5,
+            "optional": [
+              "reprise"
+            ],
+            "content": [
+              "Themes",
+              "Fonts"
+            ],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 19632
+              },
+              {
+                "name": "switch",
+                "preload": "optional",
+                "image_bytes": 16680
+              },
+              {
+                "name": "themed",
+                "preload": "optional",
+                "image_bytes": 15548
+              },
+              {
+                "name": "corners",
+                "preload": "optional",
+                "image_bytes": 15184
+              },
+              {
+                "name": "rows",
+                "preload": "optional",
+                "image_bytes": 8804
+              },
+              {
+                "name": "glass",
+                "preload": "optional",
+                "image_bytes": 26712
+              },
+              {
+                "name": "layout",
+                "preload": "optional",
+                "image_bytes": 1632
+              },
+              {
+                "name": "fonts",
+                "preload": "optional",
+                "image_bytes": 4776
+              },
+              {
+                "name": "folder",
+                "preload": "optional",
+                "image_bytes": 5700
+              }
+            ],
+            "imports": {
+              "b3f4a34d": [
+                "0ddaee5f"
+              ],
+              "dd5e607e": [
+                "0032da13",
+                "00c610bf",
+                "04f16e0f",
+                "060ef388",
+                "0a4d3a6f",
+                "0a900fff",
+                "11a89d4c",
+                "12a8c776",
+                "16855ba6",
+                "174f491c",
+                "19eade07",
+                "1ee6e913",
+                "38658267",
+                "3a61cfc7",
+                "426a7783",
+                "526b1e3e",
+                "55c81404",
+                "56a35cb1",
+                "58db8ba4",
+                "5af36f4f",
+                "5d110650",
+                "5ebc3f97",
+                "76275515",
+                "8308e5fc",
+                "9663bf40",
+                "a932662d",
+                "afb788cb",
+                "be53b797",
+                "c4a58768",
+                "c57b468e",
+                "c7748e4b",
+                "ccc5cc46",
+                "d103e5f9",
+                "d860cb91",
+                "e47db768",
+                "e98e2626",
+                "ed3a4864",
+                "ed88d7c4",
+                "f6572723"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/appearance/3fc4c0978a5099abd662dd32ff22bac69f11a6576cf8a9c6ea123afc63ace2cc/appearance.rvx",
+            "sha256": "3fc4c0978a5099abd662dd32ff22bac69f11a6576cf8a9c6ea123afc63ace2cc",
+            "size": 1520016
+          },
+          "release": {
+            "tag": "appearance/v0.15.2",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/appearance%2Fv0.15.2",
+            "commit": "89cc1928c4e02efc614f782ae7ecb00b0493ffc6",
+            "published_at": "2026-12-29T08:11:09Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "display",
+          "prerelease": true,
+          "changelog": "",
+          "channel": "beta",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
         {
           "version": "0.2.0",
           "api": "2.12",
