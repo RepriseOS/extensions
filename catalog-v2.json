@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "revision": 20,
-  "generated_at": "2026-12-25T23:21:26+00:00",
+  "revision": 21,
+  "generated_at": "2026-12-29T08:07:28+00:00",
   "extensions": [
     {
       "id": "album-artists",
@@ -2724,6 +2724,73 @@
       "details": "Provides the filters and signal processing functions used by Crossfeed and other audio extensions.",
       "screenshots": [],
       "releases": [
+        {
+          "version": "0.2.4",
+          "api": "2.38",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.70",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 10856
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "060ef388",
+                "11a89d4c",
+                "1ee6e913",
+                "4c4f8a81",
+                "c4a58768",
+                "f6572723",
+                "fde7ac98"
+              ]
+            },
+            "exports": [
+              "1d0dfc19",
+              "322131ca",
+              "57af3036",
+              "670d2291",
+              "6bf4d524",
+              "6e3658e0",
+              "75590839",
+              "78a626c0",
+              "95aa05e8",
+              "a1a9aa83",
+              "a5734bf6",
+              "a8a1dc5f",
+              "b5001187",
+              "daa80b92",
+              "e4e4d4fa",
+              "fd496374"
+            ]
+          },
+          "package": {
+            "url": "assets/dsp/243d1d38c51068879e8973b5e78584f496261e7f2c08ce470de0f5080c2a003f/dsp.rvx",
+            "sha256": "243d1d38c51068879e8973b5e78584f496261e7f2c08ce470de0f5080c2a003f",
+            "size": 26188
+          },
+          "release": {
+            "tag": "dsp/v0.2.4",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/dsp%2Fv0.2.4",
+            "commit": "89cc1928c4e02efc614f782ae7ecb00b0493ffc6",
+            "published_at": "2026-12-29T08:07:07Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "library",
+          "prerelease": true,
+          "changelog": "",
+          "channel": "beta",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
         {
           "version": "0.2.0",
           "api": "2.12",
