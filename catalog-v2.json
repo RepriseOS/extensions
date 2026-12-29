@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "revision": 29,
-  "generated_at": "2026-12-29T08:19:13+00:00",
+  "revision": 30,
+  "generated_at": "2026-12-29T08:19:41+00:00",
   "extensions": [
     {
       "id": "album-artists",
@@ -10132,6 +10132,46 @@
       ],
       "releases": [
         {
+          "version": "0.2.1",
+          "api": "2.12",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.70",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 400
+              }
+            ],
+            "imports": {},
+            "exports": []
+          },
+          "package": {
+            "url": "assets/sound-menu/f156854a73210d16d5aa9e8efbe841663471885c12910a838a05463e8b5b9342/sound-menu.rvx",
+            "sha256": "f156854a73210d16d5aa9e8efbe841663471885c12910a838a05463e8b5b9342",
+            "size": 19132
+          },
+          "release": {
+            "tag": "sound-menu/v0.2.1",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/sound-menu%2Fv0.2.1",
+            "commit": "89cc1928c4e02efc614f782ae7ecb00b0493ffc6",
+            "published_at": "2026-12-29T08:19:24Z"
+          },
+          "stability": "alpha",
+          "license": "GPL-3.0-only",
+          "category": "system",
+          "prerelease": true,
+          "changelog": "",
+          "channel": "beta",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
+        {
           "version": "0.2.0",
           "api": "2.12",
           "firmware_id": "660eb6ff",
@@ -10510,6 +10550,71 @@
       },
       "screenshots": [],
       "releases": [
+        {
+          "version": "0.3.1",
+          "api": "2.41",
+          "firmware_id": "660eb6ff",
+          "requires": [],
+          "rvx": {
+            "sdk": "2.70",
+            "manifest_version": 5,
+            "optional": [],
+            "content": [],
+            "modules": [
+              {
+                "name": "main",
+                "preload": "always",
+                "image_bytes": 7816
+              }
+            ],
+            "imports": {
+              "dd5e607e": [
+                "0032da13",
+                "060ef388",
+                "11a89d4c",
+                "16855ba6",
+                "19eade07",
+                "2eaac160",
+                "38658267",
+                "3a61cfc7",
+                "4c4f8a81",
+                "526b1e3e",
+                "5d110650",
+                "6f81125e",
+                "76275515",
+                "a9f2115c",
+                "b7f873cf",
+                "c4a58768",
+                "c7748e4b",
+                "d103e5f9",
+                "d381b9c8",
+                "f19099e7",
+                "f6572723",
+                "fde7ac98"
+              ]
+            },
+            "exports": []
+          },
+          "package": {
+            "url": "assets/usb-debug/fe33e85ea873caa54ef9ce50fa44dcbfde29f0fbe96f3c79c48f026b2bedd042/usb-debug.rvx",
+            "sha256": "fe33e85ea873caa54ef9ce50fa44dcbfde29f0fbe96f3c79c48f026b2bedd042",
+            "size": 26604
+          },
+          "release": {
+            "tag": "usb-debug/v0.3.1",
+            "url": "https://github.com/RepriseOS/repriseos-extensions/releases/tag/usb-debug%2Fv0.3.1",
+            "commit": "89cc1928c4e02efc614f782ae7ecb00b0493ffc6",
+            "published_at": "2026-12-29T08:19:04Z"
+          },
+          "stability": "beta",
+          "license": "GPL-3.0-only",
+          "category": "system",
+          "prerelease": true,
+          "changelog": "",
+          "channel": "beta",
+          "unavailable_libraries": [],
+          "status": "available"
+        },
         {
           "version": "0.2.0",
           "api": "2.12",
