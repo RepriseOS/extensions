@@ -13,6 +13,9 @@ void *AnimationManager_Instance = lists;
 uint8_t Backlight_state = Backlight_On;
 uint32_t Lcd_powered_off;
 uint32_t CpuSpeed_state[6] = {CpuSpeedRequest_Backlight};
+uint32_t CpuSpeed_level = 3;
+uint32_t CpuSpeed_dividers[4][4] = {
+    {1, 2, 4, 2}, {2, 4, 8, 1}, {6, 12, 24, 1}, {12, 24, 24, 1}};
 #define requests CpuSpeed_state[CpuSpeedState_requests / 4]
 static uint8_t power[PowerController_game_running + 1];
 static uint8_t showcase[BitmapShowcaseView_stopped + 1];
@@ -81,6 +84,16 @@ uint32_t CpuSpeed_Apply_thunk(void)
 void CpuSpeed_SetRequest_thunk(int set, uint32_t bits)
 {
     requests = set ? requests | bits : requests & ~bits;
+}
+
+/* SetLevel needs the row of the level the clock runs at. */
+static uint32_t row_in_use = 12;
+
+void CpuSpeed_StepFaster(void)
+{
+    assert(CpuSpeed_dividers[CpuSpeed_level][0] == row_in_use);
+    row_in_use = CpuSpeed_dividers[CpuSpeed_level - 1][0];
+    CpuSpeed_level--;
 }
 
 void Timer_SetPeriod(void *t, uint32_t ms)
@@ -380,6 +393,20 @@ int main(void)
     assert(drawn_ticks >= 90 && drawn_ticks <= 104);
     assert(pass(1, 1000) == SHOWCASE_MS);
     on_showcase(client, &showcase_site);
+    /* Meanwhile the slower levels run at half the full speed. The change is made at a
+     * faster level. It ends with the backlight. */
+    assert(clock_floor == 1 && CpuSpeed_dividers[3][0] == 2 &&
+           CpuSpeed_dividers[2][0] == 2 && CpuSpeed_level == 1);
+    CpuSpeed_level = 3;
+    row_in_use = CpuSpeed_dividers[3][0];
+    Backlight_state = 0;
+    pass(1, 1000);
+    on_showcase(client, &showcase_site);
+    assert(clock_floor == 3 && CpuSpeed_dividers[3][0] == 12 && CpuSpeed_level == 1);
+    Backlight_state = Backlight_On;
+    pass(1, 1000);
+    on_showcase(client, &showcase_site);
+    assert(clock_floor == 1);
     /* The loading picture turns at Apple's pace next to it. */
     on_daisy(&other, &showcase_site);
     on_showcase(client, &showcase_site);
@@ -390,6 +417,10 @@ int main(void)
     pass(1, 1000);
     on_showcase(client, &showcase_site);
     assert(drawn_ticks <= 2);
+
+    raise_cpu();
+    assert(clock_floor == 3 && CpuSpeed_dividers[2][0] == 6 &&
+           CpuSpeed_dividers[3][0] == 12 && CpuSpeed_dividers[3][1] == 24);
 
     /* A game keeps the full speed. */
     message_kind = EventMessage_KeyDown;
