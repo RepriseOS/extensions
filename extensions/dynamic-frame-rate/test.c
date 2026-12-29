@@ -51,6 +51,18 @@ void *PowerController_Get(void)
     return power;
 }
 
+static char strip;
+
+void *GraniteLayerManager_Get(uint32_t output)
+{
+    return NULL;
+}
+
+void *GraniteLayerManager_GetLayer(void *manager, uint32_t index)
+{
+    return index == STRIP_LAYER ? &strip : NULL;
+}
+
 void *GamesService_Get(void)
 {
     return NULL;
@@ -208,6 +220,18 @@ int main(void)
         pass(0, 100);
         assert(!(requests & CpuSpeedRequest_Backlight));
     }
+
+    /* A strip that updates by itself leaves the loop at rest. */
+    rest();
+    for (int i = 0; i < 20; i++) {
+        on_commit(&strip, NULL);
+        assert(pass(0, 100) == IDLE_MS);
+        assert(!(requests & CpuSpeedRequest_Backlight));
+    }
+    task = 8;
+    on_commit(&strip, NULL);
+    assert(!foreign);
+    task = 7;
 
     /* A picture of another task ends the wait and raises the CPU speed. */
     assert(!(requests & CpuSpeedRequest_Backlight));

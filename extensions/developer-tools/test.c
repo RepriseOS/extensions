@@ -1,0 +1,384 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "overlay.c"
+
+static uint32_t now, ticks_ms, free_bytes = 17935 * 1024;
+static int values[KEY_MEMORY + 1] = {[KEY_PERFORMANCE] = 1, [KEY_MEMORY] = 1};
+static int running, configured, enabled, presented, no_memory, no_pixels, locked;
+/* References to the surface: the layer's, the extension's and the display's. */
+static int references, on_display, freed;
+static uint32_t strip_y, strip_height;
+static uint32_t plane[LCD_WIDTH * 25];
+static char surface, strip[128], menu[128], tv[128];
+static uint8_t heap[MainHeap_free_list + 16], blocks[3][16];
+static void (*tick)(void *);
+
+void *MainHeap = heap;
+uint32_t Lcd_powered_off, CpuSpeed_level;
+uint32_t CpuSpeed_state[6];
+uint32_t CpuSpeed_dividers[4][4] = {{1}, {2}, {6}, {12}};
+
+uint32_t Clock_GetMicroseconds(void)
+{
+    return now;
+}
+
+void *GraniteLayerManager_Get(uint32_t output)
+{
+    return heap;
+}
+
+void *GraniteLayerManager_GetLayer(void *manager, uint32_t index)
+{
+    assert(index == LAYER);
+    return strip;
+}
+
+void DisplayLayerConfig_Init(void *config)
+{
+}
+
+int DisplayLayer_Configure(void *which, void *config)
+{
+    assert(!configured);
+    configured = 1;
+    strip_y = RV_FIELD(config, DisplayLayerConfig_y, uint32_t);
+    strip_height = RV_FIELD(config, DisplayLayerConfig_height, uint32_t);
+    return 0;
+}
+
+int DisplayLayer_AllocateSurfaces(void *which, int clear)
+{
+    RV_FIELD(strip, DisplayLayer_draw_surface, void *) = no_memory ? NULL : &surface;
+    if (no_memory) {
+        configured = 0;
+        return 2;
+    }
+    assert(!references);
+    references = 1;
+    return 0;
+}
+
+void *DisplaySurface_GetPlane(void *of, uint32_t index)
+{
+    assert(of == &surface && index == DisplaySurfacePlane_ARGB8888);
+    return no_pixels ? NULL : plane;
+}
+
+int DisplayLayer_SetSurface(void *which, void *what)
+{
+    assert(what == &surface);
+    enabled = 1;
+    presented++;
+    return 0;
+}
+
+static void drop(void)
+{
+    assert(references > 0);
+    if (!--references)
+        freed++;
+}
+
+void *DisplayLayer_GetDrawSurface(void *which)
+{
+    references++;
+    return &surface;
+}
+
+/* Apple's DisplayLayer_Commit: the display lets go of its surface and takes
+ * the layer's. */
+static void display(void)
+{
+    if (on_display)
+        drop();
+    on_display = RV_FIELD(strip, DisplayLayer_draw_surface, void *) != NULL;
+    references += on_display;
+}
+
+void DisplayLayer_Disable(void *which)
+{
+    enabled = 0;
+}
+
+int DisplayLayer_ReleaseSurfaces(void *which)
+{
+    assert(!enabled);
+    configured = 0;
+    drop();
+    drop();
+    RV_FIELD(strip, DisplayLayer_draw_surface, void *) = NULL;
+    return 0;
+}
+
+void Heap_Lock(void *which)
+{
+    locked++;
+}
+
+void Heap_Unlock(void *which)
+{
+    locked--;
+}
+
+uint32_t(rv_heap_free_bytes)(void)
+{
+    return free_bytes;
+}
+
+int(rv_setting_get_int)(rv_extension_handle of, uint16_t key)
+{
+    return values[key];
+}
+
+struct rv_timer *(rv_timer_start)(rv_extension_handle of, uint32_t ms, int repeat,
+                                  void (*callback)(void *), void *arg)
+{
+    assert(!running && repeat);
+    running = 1;
+    ticks_ms = ms;
+    tick = callback;
+    return (struct rv_timer *)&running;
+}
+
+void(rv_timer_stop)(rv_extension_handle of, struct rv_timer *which)
+{
+    assert(running && which == (struct rv_timer *)&running);
+    running = 0;
+}
+
+void(rv_log)(const char *text)
+{
+}
+
+static struct {
+    void *next;
+    uint32_t live;
+} records[2] = {{&records[1], 300 * 1024}, {NULL, 112 * 1024}};
+
+static const void *first_record = records;
+static struct rv_debug_info info;
+
+const struct rv_debug_info *(rv_debug_info)(void)
+{
+    return &info;
+}
+
+uint32_t rv_hook_next(const void *next, uint32_t a, uint32_t b, uint32_t c, uint32_t d,
+                      uint32_t e, uint32_t f)
+{
+    return 1;
+}
+
+static void set(int key, int value)
+{
+    values[key] = value;
+    changed(0);
+}
+
+/* The character whose left edge is `x`, read back from the pixels. */
+static char read(int x, int line)
+{
+    uint8_t rows[5] = {0};
+    for (int i = 0; i < 15; i++) {
+        uint32_t pixel =
+            plane[(1 + line * LINE + i / 3 * SCALE) * LCD_WIDTH + x + i % 3 * SCALE];
+        if (pixel == VALUE || pixel == LABEL)
+            rows[i / 3] |= (uint8_t)(4 >> i % 3);
+    }
+    for (unsigned i = 0; i < RV_COUNT(font); i++)
+        if (!memcmp(font[i].rows, rows, 5))
+            return font[i].character;
+    return ' ';
+}
+
+/* The figure that starts at `x`. A blank cell ends its value. */
+static const char *figure(int x, int index)
+{
+    static char text[16];
+    int length = 0, cells = 3;
+    if (read(x + ADVANCE, index) == 'R')
+        cells = 4; /* FREE */
+    if (read(x + ADVANCE, index) == 'L')
+        cells = 5; /* BLOCK */
+    for (; cells; cells--, x += ADVANCE)
+        text[length++] = read(x, index);
+    text[length++] = ' ';
+    for (x += GAP; x + ADVANCE <= LCD_WIDTH && read(x, index) != ' '; x += ADVANCE)
+        text[length++] = read(x, index);
+    text[length] = 0;
+    return text;
+}
+
+static void check(int x, int index, const char *want)
+{
+    char got[16];
+    strcpy(got, figure(x, index));
+    /* O and 0 share a shape. */
+    for (char *c = got; *c; c++)
+        if (*c == '0')
+            *c = 'O';
+    char expected[16];
+    strcpy(expected, want);
+    for (char *c = expected; *c; c++)
+        if (*c == '0')
+            *c = 'O';
+    if (strcmp(got, expected)) {
+        printf("got  '%s'\nwant '%s'\n", got, expected);
+        assert(0);
+    }
+}
+
+/* A pass of `us` that commits `layers` layers, then a wait up to `every`. */
+static void pass(void *committed, int layers, uint32_t us, uint32_t every)
+{
+    uint32_t from = now;
+    on_pass(NULL, NULL);
+    now += us;
+    while (layers--)
+        on_commit(committed, NULL);
+    on_wait(NULL, NULL, NULL, NULL);
+    now = from + every;
+}
+
+int main(void)
+{
+    info.extensions = &first_record;
+    info.next = (uint16_t)((char *)&records[0].next - (char *)&records[0]);
+    info.live = (uint16_t)((char *)&records[0].live - (char *)&records[0]);
+    now = 5000000;
+
+    /* Off by default: no timer, no layer, no counting. */
+    changed(1);
+    assert(!running);
+    pass(menu, 1, 1000, 16000);
+    assert(!pictures && !configured);
+
+    /* 60 pictures a second of two layers each, one pass of 138 ms. */
+    set(KEY_OVERLAY, 1);
+    assert(running && ticks_ms == UPDATE_MS && !configured);
+    CpuSpeed_state[CpuSpeedState_busy_ticks / 4] = 30;
+    CpuSpeed_state[CpuSpeedState_idle_ticks / 4] = 70;
+    CpuSpeed_level = 1;
+    for (int half = 0; half < 2; half++) {
+        for (int i = 0; i < 30; i++)
+            pass(menu, 2, 2000, 16667);
+        if (!half)
+            tick(NULL);
+    }
+    assert(configured && strip_height == 25 && strip_y == 215);
+    on_pass(NULL, NULL);
+    now += 138000;
+    on_wait(NULL, NULL, NULL, NULL);
+    now -= 138000;
+    /* The strip and the TV's layers are no pictures. */
+    tv[DisplayLayer_tv_out] = 1;
+    now += 10000;
+    on_commit(strip, NULL);
+    on_commit(tv, NULL);
+    now -= 10000;
+    tick(NULL);
+    check(MARGIN, 0, "FPS 60");
+    check(MARGIN + PERFORMANCE_COLUMN, 0, "MAX 138MS");
+    check(MARGIN, 1, "CPU 30%");
+    check(MARGIN + PERFORMANCE_COLUMN, 1, "MHZ 96");
+    display();
+    display();
+    assert(!locked && enabled && references == 3);
+
+    /* The memory group. The free list is in ascending order. */
+    for (int i = 0; i < 3; i++)
+        RV_FIELD(blocks[i], HeapBlock_header, uint32_t) =
+            (uint32_t)(i + 1) * 1000 * 1024;
+    RV_FIELD(heap, MainHeap_free_list + HeapBlock_next, void *) = blocks[0];
+    RV_FIELD(blocks[0], HeapBlock_next, void *) = blocks[1];
+    RV_FIELD(blocks[1], HeapBlock_next, void *) = blocks[2];
+    now += 500000;
+    tick(NULL);
+    check(MARGIN + PERFORMANCE_WIDTH, 0, "FREE 17935K");
+    check(MARGIN + PERFORMANCE_WIDTH, 1, "BLOCK 3000K");
+    check(MARGIN + PERFORMANCE_WIDTH + MEMORY_COLUMN, 0, "EXT 412K");
+
+    /* At rest the rate falls to 0. The longest pass stays for two seconds. */
+    for (int i = 0; i < 2; i++) {
+        now += 500000;
+        tick(NULL);
+    }
+    check(MARGIN, 0, "FPS 0");
+    check(MARGIN + PERFORMANCE_COLUMN, 0, "MAX 138MS");
+    check(MARGIN, 1, "CPU 30%");
+    check(MARGIN + PERFORMANCE_COLUMN, 1, "MHZ 96");
+    for (int i = 0; i < 3; i++) {
+        now += 500000;
+        tick(NULL);
+    }
+    check(MARGIN, 0, "FPS 0");
+    check(MARGIN + PERFORMANCE_COLUMN, 0, "MAX 0MS");
+    check(MARGIN, 1, "CPU 30%");
+    check(MARGIN + PERFORMANCE_COLUMN, 1, "MHZ 96");
+
+    /* The panel is off: nothing is drawn. */
+    int before = presented;
+    Lcd_powered_off = 1;
+    tick(NULL);
+    assert(presented == before);
+    Lcd_powered_off = 0;
+
+    /* One group alone starts at the left. */
+    set(KEY_PERFORMANCE, 0);
+    assert(enabled && running);
+    tick(NULL);
+    display();
+    assert(!freed && enabled);
+    check(MARGIN, 0, "FREE 17935K");
+    check(MARGIN, 1, "BLOCK 3000K");
+    check(MARGIN + MEMORY_COLUMN, 0, "EXT 412K");
+
+    /* Off: the memory goes back and the timer ends. */
+    set(KEY_OVERLAY, 0);
+    assert(!enabled && running);
+    display();
+    tick(NULL);
+    display();
+    assert(freed == 1 && !running && !configured);
+
+    /* Off and on again between two updates. */
+    set(KEY_OVERLAY, 1);
+    tick(NULL);
+    display();
+    set(KEY_OVERLAY, 0);
+    display();
+    set(KEY_OVERLAY, 1);
+    tick(NULL);
+    display();
+    assert(freed == 2 && enabled);
+
+    /* No group left ends it as well. */
+    set(KEY_MEMORY, 0);
+    display();
+    assert(freed == 3 && !references);
+    tick(NULL);
+    display();
+    assert(!running && !enabled);
+
+    /* Without memory for the strip it stays off. */
+    no_memory = 1;
+    set(KEY_MEMORY, 1);
+    before = presented;
+    tick(NULL);
+    display();
+    assert(!running && presented == before);
+
+    /* A surface without pixels stays out of the display's reach. */
+    no_memory = 0;
+    no_pixels = 1;
+    set(KEY_MEMORY, 1);
+    tick(NULL);
+    assert(!running && presented == before);
+    assert(!RV_FIELD(strip, DisplayLayer_draw_surface, void *));
+    assert(!RV_FIELD(strip, DisplayLayer_pending_surface, void *));
+    puts("developer tools: ok");
+}

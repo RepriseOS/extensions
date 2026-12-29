@@ -3,11 +3,12 @@ SDK ?= ../repriseos/rvx-sdk
 OUT ?= build
 extensions := album-artists album-glow appearance balance bass-enhancement battery-percentage \
               channels chapter-marks chapter-menu clicker-modes codec compressor \
-              cover-flow-antialiasing cover-flow-quick-scroll cover-grid crossfeed dsp dynamic-frame-rate equalizer eu-volume-limit extension-management \
+              cover-flow-antialiasing cover-flow-quick-scroll cover-grid crossfeed \
+              developer-tools dsp dynamic-frame-rate equalizer eu-volume-limit extension-management \
               fatigue-reduction file-info firmware-fixes flac folder-sync hires-wav homebrew \
               iap-auth-bypass iap2 languages library-sorting \
               music-recap night-shift opus playback-log playback-queue progress-indicator \
-              scripts sleep-timer sound-menu surround usb-audio-in usb-debug vorbis \
+              scripts sleep-timer sound-menu surround usb-audio-in vorbis \
               wavpack
 
 .PHONY: all $(extensions)
@@ -70,6 +71,9 @@ check-native:
 	"$(OUT)/test-clock-format"
 	$(CC) $(TEST_FLAGS) extensions/dynamic-frame-rate/test.c -o "$(OUT)/test-frame-rate"
 	"$(OUT)/test-frame-rate"
+	$(CC) $(TEST_FLAGS) $(call text_flags,developer-tools) \
+	    extensions/developer-tools/test.c -o "$(OUT)/test-developer-tools"
+	"$(OUT)/test-developer-tools"
 	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_cover_arrival.c \
 	    -o "$(OUT)/test-cover-arrival"
 	"$(OUT)/test-cover-arrival"
