@@ -18,6 +18,7 @@
 
 #include "../fix.h"
 #include "osos-2.0.5.h"
+#include "rv_system.h"
 
 enum {
     WAIT_STEP_MS = 20,
@@ -41,9 +42,7 @@ static int file_open(void)
 
 static int must_wait(void)
 {
-    return App &&
-           RV_FIELD(App, App_disk_mode_state, volatile uint8_t) != DiskModeState_Idle &&
-           !file_open();
+    return rv_disk_mode_active() && !file_open();
 }
 
 static void release_buttons(const void *body)
@@ -71,7 +70,7 @@ static uint32_t on_message(void *thread, void *message, const void *next)
 {
     if (must_wait()) {
         do
-            Scheduler_YieldOrDelay(WAIT_STEP_MS);
+            rv_task_sleep(WAIT_STEP_MS);
         while (must_wait());
         /* A packet keeps its place until it is handled, so this counts the one
          * that waited here. Timers take no place. */

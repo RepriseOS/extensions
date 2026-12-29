@@ -15,6 +15,7 @@
 #include <stddef.h>
 
 #include "osos-2.0.5.h"
+#include "rv_system.h"
 #include "../fix.h"
 
 struct action {
@@ -217,7 +218,7 @@ static uint8_t *loaded, *skipped;
 
 static int is_held(const uint8_t *layout)
 {
-    return held.to && Clock_GetMicroseconds() - held.time < HOLD_MICROSECONDS &&
+    return held.to && rv_clock_us() - held.time < HOLD_MICROSECONDS &&
            held.layout == layout && held.to->head == held.head &&
            held.to->count == held.count &&
            held.id == RV_FIELD(layout, Layout_id, uint32_t) &&
@@ -264,7 +265,7 @@ static struct map *assign(struct map *to, struct map *from)
         held.to = to;
         held.head = to->head;
         held.count = to->count;
-        held.time = Clock_GetMicroseconds();
+        held.time = rv_clock_us();
         held.layout = layout;
         held.id = RV_FIELD(layout, Layout_id, uint32_t);
         held.screen = RV_FIELD(layout, Layout_screen, void *);
