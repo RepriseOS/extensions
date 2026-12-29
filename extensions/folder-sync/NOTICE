@@ -8,7 +8,7 @@ Contributors:
 lgreitis (Maintainer)
 paviro (Maintainer)
 
-Reading the encoder padding of MP3 and AAC files is based on RenewOS by Gabe Chantayan (github.com/gabrielchantayan/RenewOS, payload/rvx/shared_gapless.h at 7612d69).
+Reading the encoder padding of MP3 and AAC files is based on RenewOS by Gabe Chantayan (github.com/gabrielchantayan/RenewOS, payload/rvx/shared_gapless.h at 7612d69). The importer of ipod-things Folder Sync is based on IpodOS-Research by BlackAndBlue95 (github.com/BlackAndBlue95/IpodOS-Research, libsync at 54f3fa9).
 
 TJpgDec R0.03 by ChaN. Source: elm-chan.org/fsw/tjpgd/. Used for decoding JPEG artwork. TJpgDec.
 
