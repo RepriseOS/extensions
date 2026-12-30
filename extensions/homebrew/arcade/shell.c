@@ -13,6 +13,9 @@
 
 #include "eapp_draw.h"
 #include "wheel.h"
+#if __has_include("eapp_profile.h")
+#include "eapp_profile.h"
+#endif
 
 /* What a cart gets on every player is 512 KB. The host gives out no larger
  * block, and the SDK's header takes 8 bytes of it. */
@@ -301,10 +304,43 @@ static void on_print(void *ctx, const char *text, int length)
     eapp_logf("%.*s", length, text);
 }
 
+#ifdef EAPP_PROFILE_H
+/* No engine changes. Only the frame callback asks whether to sample. */
+static int profiling, sample_yield;
+static char section[24];
+static uint32_t section_start;
+
+static void on_prof(void *ctx, const char *name)
+{
+    (void)ctx;
+    if (!vm || !profiling)
+        return;
+    if (name) {
+        eapp_format(section, sizeof section, "%s", name);
+        section_start = arcade_units_now(vm);
+    } else if (section[0]) {
+        uint32_t end = arcade_units_now(vm);
+        if (end >= section_start)
+            eapp_profile_section(section, end - section_start);
+        section[0] = 0;
+    }
+}
+#endif
+
 static void on_yield(void *ctx)
 {
     (void)ctx;
     fill_sound();
+#ifdef EAPP_PROFILE_H
+    if (sample_yield && vm) {
+        uint32_t function, offset;
+        int32_t native;
+        if (arcade_where(vm, &function, 1, &offset, &native) > 0) {
+            eapp_profile_location(function, offset, native);
+            sample_yield = 0;
+        }
+    }
+#endif
 }
 
 /* The weekday by Sakamoto's method, 0 for Sunday. */
@@ -362,7 +398,7 @@ static int on_frame(void *ctx, unsigned *held, int *wheel)
     return 1;
 }
 
-static const struct arcade_host host = {
+static struct arcade_host host = {
     .print = on_print,
     .yield = on_yield,
     .date = on_date,
@@ -395,6 +431,9 @@ static int tick(int draw, unsigned tapped_menu)
     arcade_input(vm, held, take_wheel(), wheel_position());
     music_tick();
     beat_tick();
+#ifdef EAPP_PROFILE_H
+    section[0] = 0;
+#endif
     return arcade_tick(vm, draw);
 }
 
@@ -633,6 +672,10 @@ static void start(void)
 static void on_host_frame(const struct eapp_frame *drawn)
 {
     window_keep();
+#ifdef EAPP_PROFILE_H
+    profiling = sample_yield = eapp_profile_active();
+    host.prof = profiling ? on_prof : NULL;
+#endif
     if (!finished) {
         frame = drawn;
         arcade_switch(&host_stack, &cart_stack);
