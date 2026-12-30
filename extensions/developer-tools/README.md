@@ -31,12 +31,14 @@ The audio bar shows how much of the output ring is ready to play. More fill give
 
 ## Record
 
-Open Settings > Developer > Record. Choose a duration from 15 seconds to five minutes, a delay, and CPU, audio or both. Select Start. For a battery test, disconnect USB first. Timer shows the countdown and time remaining at the top left. Turn off Timer and Show Overlay to measure without drawing. Cancel during the delay or select Stop to finish early.
+Open Settings > Developer > Record. Duration and Delay open lists. Select a value or press Menu to keep the current one. Choose CPU, audio or both, then select Start. CPU includes frame timing. For a battery test, disconnect USB first. Timer shows the countdown and time remaining at the top left. Turn off Timer and Show Overlay to measure without drawing. Cancel during the delay or select Stop to finish early.
 
-Last Recording shows the share of samples at 216 MHz, boost activity, minimum buffer fill and underruns for the selected metrics. Audio measures the output queue. It saves no sound. The UI task samples these counters and can miss stalls.
+Last Recording shows the clock distribution, boost activity, slow frames, peak frame time, minimum buffer fill and underruns for the selected metrics. The clock bars use sample counts. Boost can overlap any level. An underrun is one whole output buffer filled with silence when the queue was empty. Several can occur together. The counter alone cannot tell you whether there was an audible interruption.
 
-- **Memory** keeps the latest summary until the next recording or restart. Reconnect USB and run `reprise debug recording` for the full summary.
-- **Disk** also writes one JSON file per completed recording under `/Reprise/Data/Extensions/developer-tools/Recordings/`. Wait for Saved to Disk before connecting the iPod in Disk Mode. Send that file to a developer or run `reprise debug recording --file PATH` on a computer. If saving fails, the summary stays in memory.
+- **Memory** keeps the latest result until the next recording or restart. Reconnect USB and run `reprise debug recording --json` for the full recording.
+- **Disk** also writes one JSON file per completed recording under `/Reprise/Data/Extensions/developer-tools/Recordings/`. Wait for Saved to Disk before connecting the iPod in Disk Mode. Send that file to a developer or run `reprise debug recording --file PATH` on a computer. If saving fails, the recording stays in memory.
+
+Both exports include configuration, firmware and core identifiers, summary counts and a timeline. Each row covers the interval since the preceding sample. The UI task can miss ticks, so use the elapsed timestamps. FPS is a rolling estimate. Peak frame time measures work on passes with a picture update, and slow frames exceed 33.3 ms. CPU and audio state are sampled at the end of the interval. The screen name is a known layout or Other with a numeric ID. Buttons, wheel motion and screen changes provide context for a spike. Brief inputs can be missed. The recording includes no menu contents or sound.
 
 `reprise debug metrics --watch` reads all the figures without turning on the overlay. It loads the overlay module on demand. The timer stops within one update of the three-second timeout when no other tool needs it.
 

@@ -30,6 +30,7 @@
 #define MAX_TRANSFER 4096
 #define INFO_BYTES 64
 /* INFO flags. */
+#define INFO_TIMELINE 16
 #define INFO_DISK_MODE 1  /* A computer may mount the iPod. */
 #define INFO_DISK_ONCE 2  /* A one-time mount is open. */
 #define INFO_DISK_TAKEN 4 /* Apple's disk mode runs. */
@@ -299,7 +300,7 @@ static void *info(void)
     b->display = DISPLAY_PIPE_BASE;
     b->clock_hz = CLOCK_HZ;
     b->extension_name = (uint32_t)extension_name;
-    b->flags = INFO_DISK_FLAGS | (disk_mode ? INFO_DISK_MODE : 0) |
+    b->flags = INFO_TIMELINE | INFO_DISK_FLAGS | (disk_mode ? INFO_DISK_MODE : 0) |
                (once ? INFO_DISK_ONCE : 0) | (disk_idle() ? 0 : INFO_DISK_TAKEN);
     const struct rv_debug_info *d = rv_debug_info(); /* NULL on a core without one */
     if (d) {
@@ -1284,6 +1285,20 @@ static int handle_request(const struct setup *s, void **data, uint32_t *length,
         break;
     }
     case RECORDING: {
+        if(value){
+            const struct tool_service *tool=rv_module_service(self,MODULE_OVERLAY);
+            if(!tool || bytes!=RECORD_PAGE_BYTES || value>0xffff) return 0;
+            uint32_t *page=new_reply(bytes);
+            if(!page) return 0;
+            int last=0;
+            unsigned size=tool->page(value-1,(char *)(page+3),bytes-12,page,&last);
+            if(!size) return 0;
+            page[1]=size;
+            page[2]=last;
+            bytes=size+12;
+            b=(uint8_t *)page;
+            break;
+        }
         if (bytes != sizeof(struct capture))
             return 0;
         struct capture *c = new_reply(bytes);

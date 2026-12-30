@@ -9,6 +9,7 @@
 
 #include "osos-2.0.5.h"
 #include "rv_api.h"
+#include "rv_canvas.h"
 #include "rv_libc.h"
 #include "rv_debug.h"
 #include "rv_firmware.h"
@@ -198,6 +199,7 @@ static void performance(struct metrics *m)
     uint32_t ms = us / 1000;
     uint32_t level = CpuSpeed_level & 3;
     uint32_t divider = CpuSpeed_dividers[level][0];
+    m->boost = CpuSpeed_state[CpuSpeedState_boost / 4];
     m->fps = ms ? (recent * 1000 + ms / 2) / ms : 0;
     m->max_us = longest;
     m->cpu = load_count ? load_sum / load_count : 0;
@@ -252,7 +254,6 @@ static void audio(struct metrics *m)
     m->underruns =
         RV_FIELD(AudioOutputQueue, AudioOutputQueue_underruns, volatile uint32_t);
     m->requests = CpuSpeed_state[CpuSpeedState_requests / 4];
-    m->boost = CpuSpeed_state[CpuSpeedState_boost / 4];
     m->governor = CpuSpeed_state[CpuSpeedState_governor_level / 4];
     m->rate = RV_FIELD(AudioMixer, AudioMixer_output_rate, volatile uint32_t);
 }
@@ -472,17 +473,20 @@ static void update(void *arg)
     if ((groups & AUDIO) || watching || (recording && options.data != CPU_ONLY))
         audio(&m);
     uint32_t elapsed = start - capture_at;
-    if (recording && elapsed >= (options.delay + options.duration) * 1000000) {
+    if (recording && (elapsed >= (options.delay + options.duration) * 1000000 ||
+                      capture.samples >= MAX_SAMPLES)) {
         finish_capture();
         own_us += Clock_GetMicroseconds() - start;
         return;
     }
     if (recording && elapsed >= options.delay * 1000000) {
         if (capture.state == CAP_WAIT) {
-            baseline = m.underruns;
+            baseline = previous_count = m.underruns;
+            observe_pass(start, 0, 0);
             capture.state = CAP_RUNNING;
             rv_ui_refresh(self, NULL);
         }
+        sample_interval(&m, elapsed);
         capture.samples++;
         if (options.data != AUDIO_ONLY) {
             capture.levels[CpuSpeed_level & 3]++;
@@ -618,6 +622,8 @@ static uint32_t on_wait(void *queue, void *out, void **node, const void *next)
             if (height > peaks[column])
                 peaks[column] = height;
         }
+        if (capture.state == CAP_RUNNING)
+            observe_pass(now, us, pictures != pass_pictures);
         if (us > longest_us)
             longest_us = us;
         in_pass = 0;
@@ -648,6 +654,19 @@ static void start_capture(const struct record_options *requested)
         finish_capture();
         return;
     }
+    if (!timeline)
+        timeline = rv_alloc(self, MAX_SAMPLES * sizeof *timeline);
+    if (!timeline) {
+        rv_log("developer-tools: no memory for recording");
+        return;
+    }
+    capture.state = CAP_IDLE;
+    window = (struct interval){0};
+    previous_layout = previous_touch = slow_frames = worst_us = 0;
+    recording_overlays = wanted_groups();
+    recording_layout = active_layout();
+    const struct rv_debug_info *info = rv_debug_info();
+    recording_core = info ? info->core_build : 0;
     options = *requested;
     save_status = IN_MEMORY;
     capture_at = Clock_GetMicroseconds();
@@ -660,8 +679,111 @@ static void start_capture(const struct record_options *requested)
         capture.state = CAP_IDLE;
 }
 
-static const struct tool_service service = {changed, watch,    start_capture,
-                                            &latest, &capture, &save_status};
+/* Each bar is a share of all samples. Boost can overlap any clock level. */
+static void report_bar(const struct rv_canvas *canvas, int y, int height,
+                       const char *label, uint32_t count)
+{
+    char text[20];
+    int width = canvas->width;
+    int track = width - 180;
+    int fill = (count * track + capture.samples / 2) / capture.samples;
+    int top = y + (height - 8) / 2;
+    rv_canvas_text(canvas, 12, y, 72, height, label, 0, RV_ALIGN_LEFT, RV_CANVAS_TEXT);
+    rv_canvas_rect(canvas, 86, top, track, 8, RV_CANVAS_FILL);
+    if (count)
+        rv_canvas_rect(canvas, 86, top, fill ? fill : 1, 8, RV_CANVAS_ACCENT);
+    rv_format(text, sizeof text, "%u", (unsigned)count);
+    rv_canvas_text(canvas, width - 90, y, 32, height, text, 0, RV_ALIGN_RIGHT,
+                   RV_CANVAS_TEXT);
+    rv_format(text, sizeof text, "%u%%",
+              (unsigned)((count * 100 + capture.samples / 2) / capture.samples));
+    rv_canvas_text(canvas, width - 56, y, 44, height, text, 0, RV_ALIGN_RIGHT,
+                   RV_CANVAS_ACCENT);
+}
+
+static void report(int width, int height)
+{
+    if (capture.state != CAP_DONE || !capture.samples)
+        return;
+    struct rv_canvas canvas;
+    rv_canvas_begin(&canvas, width, height);
+    int cpu = capture.boosted != UINT32_MAX;
+    int sound = capture.drops != UINT32_MAX;
+    int bottom = height - strip_height_for(wanted_groups());
+    char text[40];
+    if (capture.samples == 1)
+        rv_format(text, sizeof text, "%s", rv_text(self, RV_TEXT(caption, sample)));
+    else
+        rv_format(text, sizeof text, rv_text(self, RV_TEXT(caption, samples)),
+                  (unsigned)capture.samples);
+    rv_canvas_text(&canvas, 12, 0, width - 24, 28, text, 0, RV_ALIGN_LEFT,
+                   RV_CANVAS_TEXT);
+    rv_text_id status = save_status == SAVED         ? RV_TEXT(caption, saved)
+                        : save_status == SAVE_FAILED ? RV_TEXT(caption, failed)
+                                                     : RV_TEXT(memory);
+    rv_canvas_text(&canvas, 12, 0, width - 24, 28, rv_text(self, status), 0,
+                   RV_ALIGN_RIGHT, RV_CANVAS_PARAGRAPH);
+    rv_canvas_rect(&canvas, 12, 28, width - 24, 1, RV_CANVAS_SEPARATOR);
+    int y = 31;
+    if (cpu) {
+        static const unsigned clocks[] = {216, 108, 36, 18};
+        int row = (bottom - y - (sound ? 48 : 25)) / 5;
+        for (unsigned i = 0; i < RV_COUNT(clocks); i++) {
+            rv_format(text, sizeof text, rv_text(self, RV_TEXT(caption, clock)),
+                      clocks[i]);
+            report_bar(&canvas, y, row, text, capture.levels[i]);
+            y += row;
+        }
+        rv_canvas_rect(&canvas, 12, y, width - 24, 1, RV_CANVAS_SEPARATOR);
+        report_bar(&canvas, y, row, rv_text(self, RV_TEXT(caption, boost)),
+                   capture.boosted);
+        y += row;
+        rv_canvas_rect(&canvas, 12, y, width - 24, 1, RV_CANVAS_SEPARATOR);
+        rv_format(text, sizeof text, rv_text(self, RV_TEXT(caption, slow)),
+                  slow_frames);
+        rv_canvas_text(&canvas, 12, y, width / 2 - 16, 24, text, 0, RV_ALIGN_LEFT,
+                       RV_CANVAS_TEXT);
+        rv_format(text, sizeof text, rv_text(self, RV_TEXT(caption, peak)),
+                  (worst_us + 500) / 1000);
+        rv_canvas_text(&canvas, width / 2, y, width / 2 - 12, 24, text, 0,
+                       RV_ALIGN_RIGHT, RV_CANVAS_TEXT);
+        y += 24;
+    }
+    if (sound) {
+        if (cpu)
+            rv_canvas_rect(&canvas, 12, y, width - 24, 1, RV_CANVAS_SEPARATOR);
+        int half = width / 2;
+        int line = bottom - y;
+        if (capture.minimum <= 100)
+            rv_format(text, sizeof text, "%u%%", (unsigned)capture.minimum);
+        else
+            rv_format(text, sizeof text, "%s",
+                      rv_text(self, RV_TEXT(caption, unavailable)));
+        rv_canvas_text(&canvas, 12, y, half - 24, line,
+                       rv_text(self, RV_TEXT(caption, minimum)), 0, RV_ALIGN_LEFT,
+                       RV_CANVAS_TEXT);
+        rv_canvas_text(&canvas, 12, y, half - 24, line, text, 0, RV_ALIGN_RIGHT,
+                       RV_CANVAS_ACCENT);
+        rv_canvas_rect(&canvas, half, y + 6, 1, line - 12, RV_CANVAS_SEPARATOR);
+        rv_format(text, sizeof text, "%u", (unsigned)capture.drops);
+        rv_canvas_text(&canvas, half + 12, y, half - 24, line,
+                       rv_text(self, RV_TEXT(caption, drops)), 0, RV_ALIGN_LEFT,
+                       RV_CANVAS_TEXT);
+        rv_canvas_text(&canvas, half + 12, y, half - 24, line, text, 0, RV_ALIGN_RIGHT,
+                       RV_CANVAS_ACCENT);
+    }
+}
+
+static const struct tool_service service = {
+    .changed = changed,
+    .watch = watch,
+    .record = start_capture,
+    .metrics = &latest,
+    .capture = &capture,
+    .save_status = &save_status,
+    .report = report,
+    .page = recording_page,
+};
 
 static const struct rv_descriptor module = {
     .size = sizeof module,

@@ -56,8 +56,8 @@ static const struct rv_setting settings[] = {
     RV_SETTING_BOOL(KEY_MEMORY, RV_TEXT(memory), 1),
     RV_SETTING_BOOL(KEY_AUDIO, RV_TEXT(audio), 0),
     RV_SETTING_BOOL(KEY_FRAME_TIME, RV_TEXT(frame_time), 0),
-    RV_SETTING_LABELLED(KEY_DELAY, RV_TEXT(delay), 1, delays),
-    RV_SETTING_LABELLED(KEY_DURATION, RV_TEXT(duration), 2, durations),
+    RV_SETTING_CHOICE(KEY_DELAY, RV_TEXT(delay), 1, delays),
+    RV_SETTING_CHOICE(KEY_DURATION, RV_TEXT(duration), 2, durations),
     RV_SETTING_LABELLED(KEY_DATA, RV_TEXT(data), BOTH, sources),
     RV_SETTING_LABELLED(KEY_LOCATION, RV_TEXT(location), 0, locations),
     RV_SETTING_BOOL(KEY_COUNTDOWN, RV_TEXT(countdown), 1),
@@ -210,53 +210,19 @@ static int record_available(const struct rv_context *ctx, uint32_t row)
     return row == START || !c || c->state == CAP_IDLE || c->state == CAP_DONE;
 }
 
-static const char *result_value(rv_text_id label, uint32_t value)
-{
-    static char line[40];
-    rv_format(line, sizeof line, rv_text(self, label), value);
-    return line;
-}
-
-static const char *fastest_text(const struct rv_context *ctx)
+static void report_draw(const struct rv_context *ctx, int width, int height)
 {
     (void)ctx;
-    const volatile struct capture *c = result();
-    return result_value(RV_TEXT(caption, fastest), c->levels[0] * 100 / c->samples);
+    const struct tool_service *tool = rv_module_service(self, MODULE_OVERLAY);
+    if (tool)
+        tool->report(width, height);
 }
 
-static const char *boost_text(const struct rv_context *ctx)
+static int report_input(const struct rv_context *ctx, const struct rv_input *input)
 {
     (void)ctx;
-    const volatile struct capture *c = result();
-    return result_value(RV_TEXT(caption, boost), c->boosted * 100 / c->samples);
-}
-
-static const char *minimum_text(const struct rv_context *ctx)
-{
-    (void)ctx;
-    uint32_t minimum = result()->minimum;
-    return minimum <= 100 ? result_value(RV_TEXT(caption, minimum), minimum)
-                          : rv_text(self, RV_TEXT(caption, unavailable));
-}
-
-static const char *drops_text(const struct rv_context *ctx)
-{
-    (void)ctx;
-    return result_value(RV_TEXT(caption, drops), result()->drops);
-}
-
-static const struct rv_row result_rows[] = {
-    RV_ROW_INFO(RV_TEXT(cpu), fastest_text),
-    RV_ROW_INFO(RV_TEXT(cpu), boost_text),
-    RV_ROW_INFO(RV_TEXT(sound), minimum_text),
-    RV_ROW_INFO(RV_TEXT(sound), drops_text),
-};
-
-static int result_available(const struct rv_context *ctx, uint32_t row)
-{
-    (void)ctx;
-    const volatile struct capture *c = result();
-    return c && c->samples && (row < 2 ? c->boosted : c->drops) != UINT32_MAX;
+    return input->button == RV_BUTTON_CENTER &&
+           (input->kind == RV_INPUT_PRESS || input->kind == RV_INPUT_RELEASE);
 }
 
 static const struct rv_row overlay_rows[] = {
@@ -302,10 +268,13 @@ static int usb_row_available(const struct rv_context *ctx, uint32_t row)
 }
 
 static const struct rv_screen screens[] = {
+    RV_SCREEN_CHOICE("duration", RV_TEXT(duration), KEY_DURATION, durations,
+                     .bitmap = RV_BITMAP("record")),
+    RV_SCREEN_CHOICE("delay", RV_TEXT(delay), KEY_DELAY, delays,
+                     .bitmap = RV_BITMAP("record")),
     RV_SCREEN_LIST_PANES("record", RV_TEXT(record), record_rows, record_panes,
                          .list.available = record_available),
-    RV_SCREEN_LIST("results", RV_TEXT(caption, last), result_rows,
-                   .list.available = result_available),
+    RV_SCREEN_CANVAS("results", RV_TEXT(caption, last), report_draw, report_input),
     RV_SCREEN_LIST_PANES("developer", RV_TEXT(developer), tool_rows, tool_panes),
     RV_SCREEN_LIST_PANES("overlay", RV_TEXT(overlay), overlay_rows, overlay_panes),
     RV_SCREEN_LIST_PANES("usb-debugging", RV_TEXT(usb_debugging), usb_rows, usb_panes,

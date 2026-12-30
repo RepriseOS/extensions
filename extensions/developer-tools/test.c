@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "overlay.c"
@@ -11,8 +12,54 @@ uint8_t AudioOutputQueue[AudioOutputQueue_underruns + 4];
 uint8_t AudioMixer[AudioMixer_output_rate + 4];
 static int active;
 
-static char saved[320];
+static char saved[RECORD_PAGE_BYTES * 4];
 static int write_failed, removed;
+
+uint8_t WheelState[WheelState_touch + 4];
+static uint8_t layout[LayoutManager_layout + 4];
+
+void *UI_GetLayoutManager(void)
+{
+    return layout;
+}
+
+void *(rv_alloc)(rv_extension_handle of, uint32_t size)
+{
+    return calloc(1, size);
+}
+
+void(rv_free)(rv_extension_handle of, void *block)
+{
+    free(block);
+}
+
+static unsigned bars, labels;
+static int report_height;
+
+void rv_canvas_begin(struct rv_canvas *canvas, int width, int height)
+{
+    canvas->width = width;
+    canvas->height = height;
+    bars = labels = 0;
+    report_height = height - strip_height_for(wanted_groups());
+}
+
+void rv_canvas_rect(const struct rv_canvas *canvas, int x, int y, int width, int height,
+                    uint8_t color)
+{
+    assert(x >= 0 && y >= 0 && x + width <= canvas->width &&
+           y + height <= report_height && height > 0 && width > 0);
+    if (color == RV_CANVAS_FILL)
+        bars++;
+}
+
+void rv_canvas_text(const struct rv_canvas *canvas, int x, int y, int width, int height,
+                    const char *text, int large, int8_t align, uint8_t color)
+{
+    assert(x >= 0 && y >= 0 && x + width <= canvas->width &&
+           y + height <= report_height && height > 0 && *text);
+    labels++;
+}
 
 uint32_t rv_format(char *out, uint32_t capacity, const char *format, ...)
 {
@@ -36,6 +83,7 @@ int(rv_file_open)(rv_extension_handle of, const char *name, enum rv_file_mode mo
     assert(!strncmp(name, "Recordings/", 11));
     if (mode == RV_FILE_READ)
         return RV_NOT_FOUND;
+    saved[0] = 0;
     *file = (struct rv_file *)saved;
     return RV_OK;
 }
@@ -45,9 +93,10 @@ int(rv_file_write)(rv_extension_handle of, struct rv_file *file, const void *dat
 {
     if (write_failed)
         return RV_NOT_FOUND;
-    assert(size < sizeof saved);
-    memcpy(saved, data, size);
-    saved[size] = 0;
+    size_t off = strlen(saved);
+    assert(size + off < sizeof saved);
+    memcpy(saved + off, data, size);
+    saved[off + size] = 0;
     return RV_OK;
 }
 
@@ -451,6 +500,9 @@ int main(void)
     tick(NULL);
     assert(capture.state == CAP_DONE && capture.levels[1] == 1);
     assert(!saved[0]);
+    report(320, 218);
+    assert(bars == 5 && labels == 23);
+    CpuSpeed_state[CpuSpeedState_boost / 4] = 1;
     struct record_options plan = {
         .delay = 10, .duration = 15, .data = CPU_ONLY, .disk = 1, .countdown = 1};
     start_capture(&plan);
@@ -461,12 +513,23 @@ int main(void)
     assert(!saved[0] && !capture.samples);
     now += 9500000;
     tick(NULL);
-    assert(capture.state == CAP_RUNNING && capture.drops == UINT32_MAX);
+    assert(capture.state == CAP_RUNNING && capture.drops == UINT32_MAX &&
+           capture.boosted == 1);
+    RV_FIELD(layout, LayoutManager_layout, uint32_t) = RES_SettingsMenu_Main_Layout;
+    RV_FIELD(WheelState, WheelState_buttons, uint32_t) = WheelButton_Menu;
+    pass(menu, 0, 50000, 50000);
+    pass(menu, 1, 40000, 40000);
+    assert(window.slow == 1 && window.peak_us == 40000 && window.frames == 1);
+    tick(NULL);
     now += 15000000;
     tick(NULL);
     display();
     assert(!configured && save_status == SAVED);
-    assert(strstr(saved, "\"underruns\":null") && strstr(saved, "[0,1,0,0]"));
+    assert(strstr(saved, "\"underruns\":null") && strstr(saved, "[0,2,0,0]"));
+    assert(strstr(saved, "\"max_frame_us\":40000") && strstr(saved, "\"menu\"") &&
+           strstr(saved, "\"Settings\""));
+    report(320, 218);
+    assert(bars == 5 && labels == 19);
     plan.data = AUDIO_ONLY;
     plan.delay = 0;
     plan.countdown = 0;
@@ -475,6 +538,33 @@ int main(void)
     assert(capture.boosted == UINT32_MAX && capture.minimum == 50);
     start_capture(&plan);
     assert(save_status == SAVED && strstr(saved, "\"levels\":null"));
+    assert(!strstr(saved, "\"mhz\""));
+    report(320, 218);
+    assert(!bars && labels == 6);
+    start_capture(&plan);
+    tick(NULL);
+    start_capture(&plan);
+    plan.data = BOTH;
+    start_capture(&plan);
+    for (unsigned i = 0; i < 14; i++) {
+        now += 500000;
+        RV_FIELD(AudioOutputQueue, AudioOutputQueue_underruns, uint32_t)++;
+        pass(menu, 1, 38000, 38000);
+        tick(NULL);
+    }
+    start_capture(&plan);
+    assert(save_status == SAVED && capture.samples == 14 && capture.drops == 13);
+    char page[RECORD_PAGE_BYTES];
+    unsigned offset = 0;
+    for (unsigned i = 0; i < 3; i++) {
+        uint32_t generation;
+        int last;
+        unsigned n = recording_page(i, page, sizeof page, &generation, &last);
+        assert(n > 0 && generation == capture_at && last == (i == 2));
+        assert(!memcmp(saved + offset, page, n));
+        offset += n;
+    }
+    assert(offset == strlen(saved));
     start_capture(&plan);
     tick(NULL);
     write_failed = 1;

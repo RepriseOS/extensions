@@ -47,6 +47,8 @@ struct capture {
     uint32_t state, samples, levels[4], minimum, drops, boosted;
 };
 
+enum { RECORD_PAGE_BYTES = 4096 };
+
 struct tool_service {
     /* UI task after module load and setting changes. */
     void (*changed)(int booting);
@@ -55,6 +57,9 @@ struct tool_service {
     const volatile struct metrics *metrics;
     const volatile struct capture *capture;
     const int *save_status;
+    void (*report)(int width, int height);
+    unsigned (*page)(unsigned page, char *out, unsigned capacity, uint32_t *generation,
+                     int *last);
 };
 
 #endif
