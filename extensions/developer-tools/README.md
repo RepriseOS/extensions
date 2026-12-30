@@ -23,15 +23,20 @@ In Settings > Developer > Overlay, turn on **Show Overlay**. The four switches b
 
 `FPS` and `MAX` leave out the strip's own work.
 
-**Frame Time** shows eight seconds of UI work, newest at the right. Each column shows the slowest completed UI pass in 100 ms, excluding the wait for the next tick. The two guides mark 16.7 and 33.3 ms. Green fits the 60 FPS budget, amber exceeds it and red exceeds the 30 FPS budget. The graph tops out at 50 ms. Check MAX for longer stalls. A spike can explain a hitch during motion. It does not prove that the display dropped a frame.
+**Frame Time** shows eight seconds of UI work, newest at the right. Each column shows the slowest UI pass that produced a new picture in 100 ms, excluding the wait for the next tick. Idle intervals stay blank. MAX also includes passes without a new picture. The two guides mark 16.7 and 33.3 ms. Green fits the 60 FPS budget, amber exceeds it and red exceeds the 30 FPS budget. The graph tops out at 50 ms. Check MAX for longer stalls. A spike can explain a hitch during motion. It does not prove that the display dropped a frame.
 
 With one group of figures the graph sits alongside it and combines pairs of columns. With both groups the graph sits above them. It can also appear alone.
 
 The audio bar shows how much of the output ring is ready to play. More fill gives the decoder longer to catch up. Green means the mixer is reading music, grey means inactive. A red mark at the bottom signals a new underrun. A low bar alone does not mean a dropout.
 
-## Record 60s
+## Record
 
-Select Settings > Developer > Record 60s on battery power. After five seconds the UI timer samples CPU speed, boost and audio for one minute. Leave Show Overlay off to avoid drawing during the test. The preview shows the share of samples at the fastest level and the underrun count. Connect USB and run `reprise debug recording` for the level counts and minimum sampled buffer fill. A new recording replaces the previous one. Restarting clears it.
+Open Settings > Developer > Record. Choose a duration from 15 seconds to five minutes, a delay, and CPU, audio or both. Select Start. For a battery test, disconnect USB first. Timer shows the countdown and time remaining at the top left. Turn off Timer and Show Overlay to measure without drawing. Cancel during the delay or select Stop to finish early.
+
+Last Recording shows the share of samples at 216 MHz, boost activity, minimum buffer fill and underruns for the selected metrics. Audio measures the output queue. It saves no sound. The UI task samples these counters and can miss stalls.
+
+- **Memory** keeps the latest summary until the next recording or restart. Reconnect USB and run `reprise debug recording` for the full summary.
+- **Disk** also writes one JSON file per completed recording under `/Reprise/Data/Extensions/developer-tools/Recordings/`. Wait for Saved to Disk before connecting the iPod in Disk Mode. Send that file to a developer or run `reprise debug recording --file PATH` on a computer. If saving fails, the summary stays in memory.
 
 `reprise debug metrics --watch` reads all the figures without turning on the overlay. It loads the overlay module on demand. The timer stops within one update of the three-second timeout when no other tool needs it.
 

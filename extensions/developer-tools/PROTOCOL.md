@@ -39,7 +39,7 @@ INFO: "RVUD", protocol version u16 (2), pad, firmware id, core build, maximum tr
 Both IN requests require the exact byte count. Fields are little-endian u32 values.
 
 * 0xE9 METRICS (60 bytes) returns sample time in µs, FPS, longest UI pass in µs, CPU percent, MHz, heap free bytes, largest block bytes, extension bytes, committed audio bytes, ring capacity, cumulative underruns, CPU request mask, boost, governor level and output Hz. Time zero means pending. Each read asks the UI task to keep sampling every 500 ms for three seconds. No display layer is needed.
-* 0xEA RECORDING (36 bytes) returns state (0 idle, 1 waiting, 2 sampling, 3 complete), sample count, four CPU level counts, minimum buffer percent (101 if unavailable during a capture), underrun delta and count of boosted samples. Reads leave the recording intact.
+* 0xEA RECORDING (36 bytes) returns state (0 idle, 1 waiting, 2 sampling, 3 complete), sample count, four CPU level counts, minimum buffer percent (101 if unavailable during a capture), underrun delta and count of boosted samples. A boosted count of UINT32_MAX means CPU sampling was off. An underrun delta of UINT32_MAX means audio sampling was off. Reads leave the recording intact.
 
 ## Host sequencing
 

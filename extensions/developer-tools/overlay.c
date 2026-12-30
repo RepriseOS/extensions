@@ -9,13 +9,14 @@
 
 #include "osos-2.0.5.h"
 #include "rv_api.h"
+#include "rv_libc.h"
 #include "rv_debug.h"
 #include "rv_firmware.h"
 #include "rv_sites.h"
 #include "rv_ui.h"
 #include "tools.h"
 
-enum { PERFORMANCE = 1, MEMORY = 2, AUDIO = 4, FRAME_TIME = 8 };
+enum { PERFORMANCE = 1, MEMORY = 2, AUDIO = 4, FRAME_TIME = 8, COUNTDOWN = 16 };
 
 enum {
     LCD_WIDTH = 320,
@@ -42,6 +43,7 @@ enum {
     PERFORMANCE_COLUMN = 66,
     MEMORY_COLUMN = 98,
     PERFORMANCE_WIDTH = 146,
+    TIMER_HEIGHT = 18,
     BAR_WIDTH = 4,
     BAR_HEIGHT = 80,
     BAR_LEFT = LCD_WIDTH - BAR_WIDTH,
@@ -72,7 +74,15 @@ static uint32_t *surface_pixels;
 static volatile struct metrics latest;
 static volatile struct capture capture;
 static uint32_t watch_at, capture_at, baseline;
-static int watching;
+static int watching, save_status;
+static struct record_options options;
+#include "recording.h"
+
+static int capturing(void)
+{
+    return capture.state == CAP_WAIT || capture.state == CAP_RUNNING;
+}
+
 static uint32_t column_at;
 static unsigned column;
 static uint8_t peaks[COLUMNS];
@@ -84,7 +94,7 @@ static int have_drops;
 static volatile uint32_t pictures, picture_at;
 
 /* `own_us` is the strip's share of the current pass. */
-static uint32_t pass_at, own_us, longest_us;
+static uint32_t pass_at, pass_pictures, own_us, longest_us;
 static uint8_t in_pass;
 
 static uint32_t load_at, load_sum, load_count;
@@ -111,6 +121,7 @@ static const struct {
     {'L', {4, 4, 4, 4, 7}}, {'M', {5, 7, 7, 5, 5}}, {'O', {7, 5, 5, 5, 7}},
     {'P', {7, 5, 7, 4, 4}}, {'R', {6, 5, 6, 5, 5}}, {'S', {3, 4, 2, 1, 6}},
     {'T', {7, 2, 2, 2, 2}}, {'U', {5, 5, 5, 5, 7}}, {'X', {5, 5, 2, 5, 5}},
+    {'I', {7, 2, 2, 2, 7}}, {'N', {5, 7, 7, 7, 5}}, {':', {0, 2, 0, 2, 0}},
     {'Z', {7, 1, 2, 4, 7}},
 };
 
@@ -332,8 +343,10 @@ static unsigned strip_height_for(int groups)
 static int open_strip(int groups)
 {
     unsigned width = groups == AUDIO ? BAR_WIDTH : LCD_WIDTH;
-    unsigned top = groups & AUDIO ? 0 : LCD_HEIGHT - strip_height_for(groups);
-    unsigned height = groups == AUDIO ? BAR_HEIGHT : LCD_HEIGHT - top;
+    unsigned rows = strip_height_for(groups);
+    unsigned top = groups & (AUDIO | COUNTDOWN) ? 0 : LCD_HEIGHT - rows;
+    unsigned height =
+        rows ? LCD_HEIGHT - top : (groups & AUDIO ? BAR_HEIGHT : TIMER_HEIGHT);
     uint32_t config[(DisplayLayerConfig_aspect_height + 4) / 4] = {0};
     layer = GraniteLayerManager_GetLayer(GraniteLayerManager_Get(LCD_OUTPUT), LAYER);
     /* Leaves has_aspect and the words behind it alone. */
@@ -365,16 +378,18 @@ static int open_strip(int groups)
     if (groups != AUDIO) {
         for (unsigned i = 0; i < (height - strip_height_for(groups)) * width; i++)
             pixels[i] = CLEAR;
-        pixels += (height - (groups & (PERFORMANCE | MEMORY) ? HEIGHT : 0)) * width;
+        if (groups & (PERFORMANCE | MEMORY))
+            pixels += (height - HEIGHT) * width;
     }
     return 1;
 }
 
 static int wanted_groups(void)
 {
+    int counter = capturing() && options.countdown ? COUNTDOWN : 0;
     if (!rv_setting_get_int(self, KEY_OVERLAY))
-        return 0;
-    return (rv_setting_get_int(self, KEY_PERFORMANCE) ? PERFORMANCE : 0) |
+        return counter;
+    return counter | (rv_setting_get_int(self, KEY_PERFORMANCE) ? PERFORMANCE : 0) |
            (rv_setting_get_int(self, KEY_MEMORY) ? MEMORY : 0) |
            (rv_setting_get_int(self, KEY_AUDIO) ? AUDIO : 0) |
            (rv_setting_get_int(self, KEY_FRAME_TIME) ? FRAME_TIME : 0);
@@ -408,6 +423,34 @@ static void stop(void)
     rv_timer_stop(self, old);
 }
 
+static void finish_capture(void)
+{
+    capture.state = capture.samples ? CAP_DONE : CAP_IDLE;
+    if (shown & COUNTDOWN)
+        close_strip();
+    if (options.disk && capture.samples)
+        save_status = save_recording();
+    rv_ui_refresh(self, NULL);
+}
+
+static void draw_countdown(uint32_t now)
+{
+    uint32_t end =
+        options.delay + (capture.state == CAP_RUNNING ? options.duration : 0);
+    unsigned seconds = end - (now - capture_at) / 1000000;
+    char text[16];
+    rv_format(text, sizeof text, "%s %u:%02u", capture.state == CAP_WAIT ? "IN" : "REC",
+              seconds / 60, seconds % 60);
+    uint32_t *bottom = pixels;
+    pixels = surface_pixels;
+    unsigned width = (capture.state == CAP_WAIT ? 7 : 8) * ADVANCE + 2;
+    for (unsigned y = 0; y < TIMER_HEIGHT; y++)
+        for (unsigned x = 0; x < 8 * ADVANCE + 2; x++)
+            pixels[y * LCD_WIDTH + x] = x < width ? DARK : CLEAR;
+    draw_text(2, 4, text, capture.state == CAP_WAIT ? LABEL : VALUE);
+    pixels = bottom;
+}
+
 static void update(void *arg)
 {
     (void)arg;
@@ -415,7 +458,7 @@ static void update(void *arg)
     int groups = wanted_groups();
     if (watching && start - watch_at >= 3000000)
         watching = 0;
-    int recording = capture.state == CAP_WAIT || capture.state == CAP_RUNNING;
+    int recording = capturing();
     if (!groups && !watching && !recording) {
         latest.time = 0;
         stop();
@@ -426,24 +469,32 @@ static void update(void *arg)
     struct metrics m = {.time = start};
     performance(&m);
     load_sum = load_count = 0;
-    if ((groups & AUDIO) || watching || recording)
+    if ((groups & AUDIO) || watching || (recording && options.data != CPU_ONLY))
         audio(&m);
-    if (recording && start - capture_at >= 65000000) {
-        capture.state = CAP_DONE;
-        rv_ui_refresh(self, NULL);
-    } else if (recording && start - capture_at >= 5000000) {
+    uint32_t elapsed = start - capture_at;
+    if (recording && elapsed >= (options.delay + options.duration) * 1000000) {
+        finish_capture();
+        own_us += Clock_GetMicroseconds() - start;
+        return;
+    }
+    if (recording && elapsed >= options.delay * 1000000) {
         if (capture.state == CAP_WAIT) {
             baseline = m.underruns;
             capture.state = CAP_RUNNING;
+            rv_ui_refresh(self, NULL);
         }
         capture.samples++;
-        capture.levels[CpuSpeed_level & 3]++;
-        capture.boosted += m.boost != 0;
-        capture.drops = m.underruns - baseline;
-        if (m.capacity) {
-            uint32_t percent = m.fill * 100 / m.capacity;
-            if (percent < capture.minimum)
-                capture.minimum = percent;
+        if (options.data != AUDIO_ONLY) {
+            capture.levels[CpuSpeed_level & 3]++;
+            capture.boosted += m.boost != 0;
+        }
+        if (options.data != CPU_ONLY) {
+            capture.drops = m.underruns - baseline;
+            if (m.capacity) {
+                uint32_t percent = m.fill * 100 / m.capacity;
+                if (percent < capture.minimum)
+                    capture.minimum = percent;
+            }
         }
     }
     if ((groups & MEMORY) || watching) {
@@ -468,12 +519,15 @@ static void update(void *arg)
         }
         shown = groups;
     }
+    if (groups & COUNTDOWN)
+        draw_countdown(start);
     if (groups & AUDIO)
         draw_bar(&m);
     /* Every second pixel, so the screen below looks darker. */
     unsigned rows = strip_height_for(groups);
-    uint32_t *bottom = surface_pixels +
-                       ((groups & AUDIO) && rows ? (LCD_HEIGHT - rows) * LCD_WIDTH : 0);
+    uint32_t *bottom =
+        surface_pixels +
+        ((groups & (AUDIO | COUNTDOWN)) && rows ? (LCD_HEIGHT - rows) * LCD_WIDTH : 0);
     for (unsigned row = 0; row < rows; row++)
         for (int column = 0; column < LCD_WIDTH; column++)
             bottom[row * LCD_WIDTH + column] = (row ^ column) & 1 ? DARK : CLEAR;
@@ -508,7 +562,7 @@ static void changed(int booting)
     graphing = groups & FRAME_TIME;
     if (!(groups & AUDIO))
         have_drops = 0;
-    if (shown && (!groups || ((shown ^ groups) & AUDIO) ||
+    if (shown && (!groups || ((shown ^ groups) & (AUDIO | COUNTDOWN)) ||
                   strip_height_for(shown) != strip_height_for(groups)))
         close_strip();
     if ((groups || watching || capture.state == CAP_WAIT ||
@@ -541,6 +595,7 @@ static void *on_commit(void *committed, const void *next)
 static uint32_t on_pass(void *loop_timer, const void *next)
 {
     pass_at = Clock_GetMicroseconds();
+    pass_pictures = pictures;
     own_us = 0;
     in_pass = 1;
     if (timer)
@@ -554,7 +609,8 @@ static uint32_t on_wait(void *queue, void *out, void **node, const void *next)
     if (in_pass) {
         uint32_t now = Clock_GetMicroseconds();
         uint32_t us = now - pass_at - own_us;
-        if (graphing && timer) {
+        /* Idle work still counts toward MAX, but has no frame budget. */
+        if (graphing && timer && pictures != pass_pictures) {
             advance_graph(now);
             /* Clip at 50 ms. */
             unsigned height =
@@ -586,19 +642,26 @@ static void watch(void)
     changed(0);
 }
 
-static void start_capture(void)
+static void start_capture(const struct record_options *requested)
 {
-    if (capture.state == CAP_WAIT || capture.state == CAP_RUNNING)
+    if (capturing()) {
+        finish_capture();
         return;
+    }
+    options = *requested;
+    save_status = IN_MEMORY;
     capture_at = Clock_GetMicroseconds();
-    capture = (struct capture){.state = CAP_WAIT, .minimum = 101};
+    capture = (struct capture){.state = CAP_WAIT,
+                               .minimum = 101,
+                               .drops = options.data == CPU_ONLY ? UINT32_MAX : 0,
+                               .boosted = options.data == AUDIO_ONLY ? UINT32_MAX : 0};
     changed(0);
     if (!timer)
         capture.state = CAP_IDLE;
 }
 
-static const struct tool_service service = {changed, watch, start_capture, &latest,
-                                            &capture};
+static const struct tool_service service = {changed, watch,    start_capture,
+                                            &latest, &capture, &save_status};
 
 static const struct rv_descriptor module = {
     .size = sizeof module,
