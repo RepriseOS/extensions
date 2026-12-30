@@ -411,7 +411,7 @@ int main(void)
     changed(1);
     assert(!running);
     pass(menu, 1, 1000, 16000);
-    assert(!pictures && !configured);
+    assert(!pictures && !configured && !longest_us && !in_pass);
 
     /* 60 pictures a second of two layers each, one pass of 138 ms. */
     set(KEY_OVERLAY, 1);
@@ -495,9 +495,7 @@ int main(void)
 
     /* Off: the memory goes back and the timer ends. */
     set(KEY_OVERLAY, 0);
-    assert(!enabled && running);
-    display();
-    tick(NULL);
+    assert(!enabled && !running);
     display();
     assert(freed == 1 && !running && !configured);
 
@@ -515,10 +513,7 @@ int main(void)
     /* No group left ends it as well. */
     set(KEY_MEMORY, 0);
     display();
-    assert(freed == 3 && !references);
-    tick(NULL);
-    display();
-    assert(!running && !enabled);
+    assert(freed == 3 && !references && !running && !enabled);
 
     /* A USB reader sees all groups without opening a display surface. */
     RV_FIELD(AudioOutputQueue, AudioOutputQueue_ring_start, uint32_t) = 100;
@@ -538,9 +533,17 @@ int main(void)
     now += 5000000;
     tick(NULL);
     assert(capture.minimum == 50 && !configured);
-    now += 60000000;
+    now += 59900000;
+    RV_FIELD(AudioOutputQueue, AudioOutputQueue_underruns, uint32_t)++;
+    pass(menu, 1, 40000, 100000);
     tick(NULL);
-    assert(capture.state == CAP_DONE && capture.levels[1] == 1);
+    assert(capture.state == CAP_DONE && capture.levels[1] == 2);
+    assert(capture.drops == 1 && slow_frames == 1 && worst_us == 40000);
+    assert(timeline[1].ms == 60000 && timeline[1].drops == 1 &&
+           timeline[1].peak_us == 40000);
+    assert(!running && !in_pass);
+    pass(menu, 1, 200000, 200000);
+    assert(!longest_us);
     assert(!saved[0]);
     report(320, 218);
     assert(bars == 5 && labels == 23);
@@ -552,6 +555,9 @@ int main(void)
     tick(NULL);
     display();
     assert(strip_y == 0 && strip_height == TIMER_HEIGHT && capture.state == CAP_WAIT);
+#ifdef RV_HAS_GAME_PROBE
+    assert(probe && probe(NULL, 0, UINT32_MAX, 0, -1));
+#endif
     assert(!saved[0] && !capture.samples);
     now += 9500000;
     tick(NULL);
@@ -567,7 +573,7 @@ int main(void)
     tick(NULL);
     display();
     assert(!configured && save_status == SAVED);
-    assert(strstr(saved, "\"underruns\":null") && strstr(saved, "[0,2,0,0]"));
+    assert(strstr(saved, "\"underruns\":null") && strstr(saved, "[0,3,0,0]"));
     assert(strstr(saved, "\"max_frame_us\":40000") && strstr(saved, "\"menu\"") &&
            strstr(saved, "\"peak_layout_id\":") && !strstr(saved, "screen"));
     report(320, 218);
@@ -579,7 +585,7 @@ int main(void)
     tick(NULL);
     assert(capture.boosted == UINT32_MAX && capture.minimum == 50);
     start_capture(&plan);
-    assert(save_status == SAVED && strstr(saved, "\"levels\":null"));
+    assert(capture.samples == 1 && save_status == SAVED && strstr(saved, "\"levels\":null"));
     assert(!strstr(saved, "\"mhz\""));
     report(320, 218);
     assert(!bars && labels == 6);
@@ -594,8 +600,12 @@ int main(void)
         pass(menu, 1, 38000, 38000);
         tick(NULL);
     }
+    RV_FIELD(AudioOutputQueue, AudioOutputQueue_underruns, uint32_t)++;
+    pass(menu, 1, 42000, 42000);
     start_capture(&plan);
-    assert(save_status == SAVED && capture.samples == 14 && capture.drops == 13);
+    assert(save_status == SAVED && capture.samples == 15 && capture.drops == 14);
+    assert(timeline[14].peak_us == 42000 && timeline[14].drops == 1);
+    assert(worst_us == 42000 && !running);
     char page[RECORD_PAGE_BYTES];
     unsigned offset = 0;
     for (unsigned i = 0; i < 4; i++) {
@@ -656,7 +666,7 @@ int main(void)
     write_failed = 1;
     now += 15000000;
     tick(NULL);
-    assert(save_status == SAVE_FAILED && removed == 1 && capture.samples == 1);
+    assert(save_status == SAVE_FAILED && removed == 1 && capture.samples == 2);
     start_capture(&plan);
     start_capture(&plan);
     assert(capture.state == CAP_IDLE && removed == 1);

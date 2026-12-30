@@ -74,7 +74,7 @@ static int shown;
 static uint32_t *surface_pixels;
 static volatile struct metrics latest;
 static volatile struct capture capture;
-static uint32_t watch_at, capture_at, baseline;
+static uint32_t watch_at, capture_at, sampled_at, baseline;
 static int watching, save_status;
 static struct record_options options;
 #include "recording.h"
@@ -421,15 +421,50 @@ static void stop(void)
 {
     struct rv_timer *old = timer;
     timer = NULL;
-    rv_timer_stop(self, old);
+    in_pass = 0;
+    if (old)
+        rv_timer_stop(self, old);
 }
+
+static void collect_metrics(struct metrics *m, int sound)
+{
+    record(m->time);
+    sample_load(m->time);
+    performance(m);
+    load_sum = load_count = 0;
+    if (sound)
+        audio(m);
+}
+
+static void capture_interval(const struct metrics *m)
+{
+    if (capture.samples >= MAX_SAMPLES || (capture.samples && m->time == sampled_at))
+        return;
+
+    sample_interval(m, m->time - capture_at);
+    sampled_at = m->time;
+    capture.samples++;
+    if (options.data != AUDIO_ONLY) {
+        capture.levels[CpuSpeed_level & 3]++;
+        capture.boosted += m->boost != 0;
+    }
+    if (options.data != CPU_ONLY) {
+        capture.drops = m->underruns - baseline;
+        if (m->capacity) {
+            uint32_t percent = m->fill * 100 / m->capacity;
+            if (percent < capture.minimum)
+                capture.minimum = percent;
+        }
+    }
+}
+
+static void changed(int booting);
 
 static void finish_capture(void)
 {
     profile_enable(0);
     capture.state = capture.samples ? CAP_DONE : CAP_IDLE;
-    if (shown & COUNTDOWN)
-        close_strip();
+    changed(0);
     if (options.disk && capture.samples)
         save_status = save_recording();
     rv_ui_refresh(self, NULL);
@@ -466,43 +501,26 @@ static void update(void *arg)
         stop();
         return;
     }
-    record(start);
-    sample_load(start);
     struct metrics m = {.time = start};
-    performance(&m);
-    load_sum = load_count = 0;
-    if ((groups & AUDIO) || watching || (recording && options.data != CPU_ONLY))
-        audio(&m);
+    collect_metrics(&m, (groups & AUDIO) || watching ||
+                            (recording && options.data != CPU_ONLY));
     uint32_t elapsed = start - capture_at;
-    if (recording && (elapsed >= (options.delay + options.duration) * 1000000 ||
-                      capture.samples >= MAX_SAMPLES)) {
+    int expired = recording && elapsed >= (options.delay + options.duration) * 1000000;
+    if (recording && !expired && capture.state == CAP_WAIT &&
+        elapsed >= options.delay * 1000000) {
+        baseline = previous_count = m.underruns;
+        observe_pass(start, 0, 0);
+        capture.state = CAP_RUNNING;
+        if (options.data != AUDIO_ONLY)
+            profile_enable(1);
+        rv_ui_refresh(self, NULL);
+    }
+    if (capture.state == CAP_RUNNING)
+        capture_interval(&m);
+    if (recording && (expired || capture.samples >= MAX_SAMPLES)) {
         finish_capture();
         own_us += Clock_GetMicroseconds() - start;
         return;
-    }
-    if (recording && elapsed >= options.delay * 1000000) {
-        if (capture.state == CAP_WAIT) {
-            baseline = previous_count = m.underruns;
-            observe_pass(start, 0, 0);
-            capture.state = CAP_RUNNING;
-            if (options.data != AUDIO_ONLY)
-                profile_enable(1);
-            rv_ui_refresh(self, NULL);
-        }
-        sample_interval(&m, elapsed);
-        capture.samples++;
-        if (options.data != AUDIO_ONLY) {
-            capture.levels[CpuSpeed_level & 3]++;
-            capture.boosted += m.boost != 0;
-        }
-        if (options.data != CPU_ONLY) {
-            capture.drops = m.underruns - baseline;
-            if (m.capacity) {
-                uint32_t percent = m.fill * 100 / m.capacity;
-                if (percent < capture.minimum)
-                    capture.minimum = percent;
-            }
-        }
     }
     if ((groups & MEMORY) || watching) {
         m.free = rv_heap_free_bytes();
@@ -572,9 +590,10 @@ static void changed(int booting)
     if (shown && (!groups || ((shown ^ groups) & (AUDIO | COUNTDOWN)) ||
                   strip_height_for(shown) != strip_height_for(groups)))
         close_strip();
-    if ((groups || watching || capture.state == CAP_WAIT ||
-         capture.state == CAP_RUNNING) &&
-        !timer) {
+    if (!groups && !watching && !capturing()) {
+        latest.time = 0;
+        stop();
+    } else if (!timer) {
         load_count = load_sum = 0;
         updated_at = Clock_GetMicroseconds();
         updated_pictures = pictures;
@@ -601,12 +620,13 @@ static void *on_commit(void *committed, const void *next)
 /* The start of a pass of the UI loop. */
 static uint32_t on_pass(void *loop_timer, const void *next)
 {
-    pass_at = Clock_GetMicroseconds();
-    pass_pictures = pictures;
-    own_us = 0;
-    in_pass = 1;
-    if (timer)
+    if (timer) {
+        pass_at = Clock_GetMicroseconds();
+        pass_pictures = pictures;
+        own_us = 0;
+        in_pass = 1;
         sample_load(pass_at);
+    }
     return rv_hook_next(next, (uint32_t)loop_timer, 0, 0, 0, 0, 0);
 }
 
@@ -654,6 +674,13 @@ static void watch(void)
 static void start_capture(const struct record_options *requested)
 {
     if (capturing()) {
+        if (capture.state == CAP_RUNNING) {
+            struct metrics m = {.time = Clock_GetMicroseconds()};
+            if (!capture.samples || m.time != sampled_at) {
+                collect_metrics(&m, options.data != CPU_ONLY);
+                capture_interval(&m);
+            }
+        }
         finish_capture();
         return;
     }
@@ -679,8 +706,12 @@ static void start_capture(const struct record_options *requested)
                                .drops = options.data == CPU_ONLY ? UINT32_MAX : 0,
                                .boosted = options.data == AUDIO_ONLY ? UINT32_MAX : 0};
     changed(0);
-    if (!timer)
+    if (!timer) {
         capture.state = CAP_IDLE;
+    } else if (options.data != AUDIO_ONLY) {
+        /* Let Arcade choose its host callbacks if it launches during the delay. */
+        profile_enable(1);
+    }
 }
 
 /* Each bar is a share of all samples. Boost can overlap any clock level. */
