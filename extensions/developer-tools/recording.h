@@ -5,13 +5,15 @@
 enum { MAX_SAMPLES = 640, PAGE_ROWS = 6 };
 
 struct interval {
-    uint32_t ms, layout, buttons, wheel, transitions;
-    uint32_t fps, frames, slow, peak_us, peak_ms, peak_layout;
-    uint32_t cpu, mhz, boosted, buffer, drops, rate, music;
+    uint32_t ms, layout, peak_us, peak_ms, peak_layout, drops, rate;
+    uint16_t transitions, frames, slow, fps, mhz;
+    uint8_t buttons, wheel, cpu, boosted, buffer, music;
 };
+
+_Static_assert(sizeof(struct interval) == 44, "recording sample size");
 static struct interval *timeline, window;
 static uint32_t previous_layout, previous_touch, previous_count;
-static uint32_t recording_core, recording_overlays, recording_layout;
+static uint32_t recording_core, recording_overlays;
 
 static uint32_t active_layout(void)
 {
@@ -21,44 +23,11 @@ static uint32_t active_layout(void)
 
 static unsigned slow_frames, worst_us;
 
-static const char *layout_name(uint32_t layout)
-{
-    if (layout && layout == recording_layout)
-        return "Record";
-    switch (layout) {
-    case RES_MediaLists_Albums_WithArtistName_Layout:
-    case RES_MediaLists_Albums_WithTrackCount_Layout:
-        return "Albums";
-    case RES_MediaLists_Podcasts_WithEpisodeCount_Layout:
-        return "Podcasts";
-    case RES_VideosMenu_Layout:
-        return "Videos";
-    case RES_ExtrasMenu_Layout:
-        return "Extras";
-    case RES_MainMenus_Main_Radio_Layout:
-    case RES_MainMenus_Main_Layout:
-        return "Main Menu";
-    case RES_MusicMenu_Layout:
-        return "Music";
-    case RES_SettingsMenu_Main_Layout:
-        return "Settings";
-    case RES_MusicMenu_Songs_Layout:
-    case RES_MediaLists_Songs_Plain_Layout:
-    case RES_MediaLists_Songs_WithArtistAndArtwork_Layout:
-    case RES_MediaLists_Songs_WithArtist_Layout:
-        return "Songs";
-    case RES_NowPlaying_Idle_Layout:
-        return "Now Playing";
-    default:
-        return "Other";
-    }
-}
-
 /* Only observe input. A button can be held across several samples. */
 static void observe_pass(uint32_t now, uint32_t us, int picture)
 {
     uint32_t layout = active_layout();
-    if (previous_layout && layout != previous_layout)
+    if (previous_layout && layout != previous_layout && window.transitions < UINT16_MAX)
         window.transitions++;
     window.layout = previous_layout = layout;
     window.buttons |= RV_FIELD(WheelState, WheelState_buttons, volatile uint32_t);
@@ -69,8 +38,9 @@ static void observe_pass(uint32_t now, uint32_t us, int picture)
     previous_touch = touch;
     if (!picture)
         return;
-    window.frames++;
-    if (us > 33333)
+    if (window.frames < UINT16_MAX)
+        window.frames++;
+    if (us > 33333 && window.slow < UINT16_MAX)
         window.slow++;
     if (us > window.peak_us) {
         window.peak_us = us;
@@ -110,12 +80,11 @@ static const char *boolean(unsigned value)
 
 static unsigned format_interval(char *out, unsigned capacity, const struct interval *s)
 {
-    unsigned n = rv_format(
-        out, capacity,
-        "{\"time_ms\":%u,\"screen\":\"%s\",\"layout_id\":%u,\"layout_changes\":%u,"
-        "\"wheel_motion\":%s,\"buttons\":[",
-        (unsigned)s->ms, layout_name(s->layout), (unsigned)s->layout,
-        (unsigned)s->transitions, boolean(s->wheel));
+    unsigned n = rv_format(out, capacity,
+                           "{\"time_ms\":%u,\"layout_id\":%u,\"layout_changes\":%u,"
+                           "\"wheel_motion\":%s,\"buttons\":[",
+                           (unsigned)s->ms, (unsigned)s->layout,
+                           (unsigned)s->transitions, boolean(s->wheel));
 
     static const struct {
         unsigned mask;
@@ -144,11 +113,9 @@ static unsigned format_interval(char *out, unsigned capacity, const struct inter
             (unsigned)s->peak_us, (unsigned)s->cpu, (unsigned)s->mhz,
             boolean(s->boosted));
         if (s->peak_us)
-            n += rv_format(
-                out + n, capacity - n,
-                ",\"peak_at_ms\":%u,\"peak_screen\":\"%s\",\"peak_layout_id\":%u",
-                (unsigned)s->peak_ms, layout_name(s->peak_layout),
-                (unsigned)s->peak_layout);
+            n += rv_format(out + n, capacity - n,
+                           ",\"peak_at_ms\":%u,\"peak_layout_id\":%u",
+                           (unsigned)s->peak_ms, (unsigned)s->peak_layout);
     }
     if (options.data != CPU_ONLY) {
         n += rv_format(out + n, capacity - n,

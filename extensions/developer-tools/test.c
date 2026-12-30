@@ -527,7 +527,7 @@ int main(void)
     assert(!configured && save_status == SAVED);
     assert(strstr(saved, "\"underruns\":null") && strstr(saved, "[0,2,0,0]"));
     assert(strstr(saved, "\"max_frame_us\":40000") && strstr(saved, "\"menu\"") &&
-           strstr(saved, "\"Settings\""));
+           strstr(saved, "\"peak_layout_id\":") && !strstr(saved, "screen"));
     report(320, 218);
     assert(bars == 5 && labels == 19);
     plan.data = AUDIO_ONLY;

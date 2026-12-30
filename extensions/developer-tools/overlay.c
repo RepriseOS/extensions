@@ -664,7 +664,6 @@ static void start_capture(const struct record_options *requested)
     window = (struct interval){0};
     previous_layout = previous_touch = slow_frames = worst_us = 0;
     recording_overlays = wanted_groups();
-    recording_layout = active_layout();
     const struct rv_debug_info *info = rv_debug_info();
     recording_core = info ? info->core_build : 0;
     options = *requested;
