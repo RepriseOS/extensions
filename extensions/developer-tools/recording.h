@@ -2,18 +2,69 @@
 
 /* Format the same bounded pages for disk and USB. Keep binary samples until
  * the measurement ends so JSON formatting and disk writes cannot affect it. */
-enum { MAX_SAMPLES = 640, PAGE_ROWS = 6 };
+enum { MAX_SAMPLES = 640, PAGE_ROWS = 4 };
+
+#include "game_profile.h"
 
 struct interval {
     uint32_t ms, layout, peak_us, peak_ms, peak_layout, drops, rate;
     uint16_t transitions, frames, slow, fps, mhz;
-    uint8_t buttons, wheel, cpu, boosted, buffer, music;
+    uint16_t callback_tenths;
+    uint8_t buttons, cpu, buffer;
+    uint8_t wheel : 1, boosted : 1, music : 1, game : 5;
 };
 
 _Static_assert(sizeof(struct interval) == 44, "recording sample size");
 static struct interval *timeline, window;
 static uint32_t previous_layout, previous_touch, previous_count;
 static uint32_t recording_core, recording_overlays;
+
+/* Keep titles in the recorder, independent of the game's heap and lifetime.
+ * Slot zero means the title was unavailable. */
+enum { GAME_TITLES = 8, TITLE_BYTES = 48 };
+
+static char (*titles)[TITLE_BYTES];
+static unsigned title_count;
+
+static unsigned game_title(void)
+{
+    char name[TITLE_BYTES];
+    if (GameSystem_GetGameName(name, sizeof name, 1) <= 0)
+        return 0;
+    for (unsigned i = 0; i < title_count; i++)
+        if (!strcmp(titles[i], name))
+            return i + 1;
+    if (title_count == GAME_TITLES)
+        return 0;
+    if (!titles)
+        titles = rv_alloc(self, GAME_TITLES * sizeof *titles);
+    if (!titles)
+        return 0;
+    rv_format(titles[title_count], TITLE_BYTES, "%s", name);
+    return ++title_count;
+}
+
+static void sample_game(void)
+{
+    if (window.layout != RES_Game_Running_Layout &&
+        window.layout != RES_Game_Screen_Layout)
+        return;
+    void *service = GamesService_Get();
+    if (!service || RV_FIELD(service, GamesService_selected_index, int32_t) < 0)
+        return;
+    window.game = game_title();
+    if (window.layout != RES_Game_Running_Layout || options.data == AUDIO_ONLY ||
+        !GamesService_IsGameActive(service))
+        return;
+    profile_sample(capture.samples);
+    void *runtime = GameRuntime_Get();
+    if (runtime) {
+        /* A snapshot of the last callback, distinct from UI pass timing. */
+        unsigned us = RV_FIELD(runtime, GameRuntime_frame_time, volatile uint32_t);
+        if (us && us < UINT16_MAX * 100u)
+            window.callback_tenths = (us + 99) / 100;
+    }
+}
 
 static uint32_t active_layout(void)
 {
@@ -66,6 +117,7 @@ static void sample_interval(const struct metrics *m, uint32_t elapsed)
         window.music = RV_FIELD(AudioMixer, AudioMixer_effects, uint32_t) &&
                        AudioMixer_IsMusicActive(AudioMixer);
     }
+    sample_game();
     slow_frames += window.slow;
     if (window.peak_us > worst_us)
         worst_us = window.peak_us;
@@ -78,7 +130,31 @@ static const char *boolean(unsigned value)
     return value ? "true" : "false";
 }
 
-static unsigned format_interval(char *out, unsigned capacity, const struct interval *s)
+/* Resolve only at export. Keep the numeric id even with a name. */
+static unsigned screen_field(char *out, unsigned capacity, const char *key, uint32_t id)
+{
+#ifdef RV_HAS_DEBUG_SCREEN
+    const char *owner = NULL;
+    const char *screen = RV_OPTIONAL(rv_debug_screen, NULL, id, &owner);
+    if (screen && owner && strlen(owner) + strlen(screen) <= 64) {
+        const char *parts[] = {owner, screen};
+        for (unsigned i = 0; i < 2; i++)
+            for (const unsigned char *p = (const unsigned char *)parts[i]; *p; p++)
+                if (*p < 32 || *p > 126 || *p == '"' || *p == '\\')
+                    return 0;
+        return rv_format(out, capacity, ",\"%s\":\"%s/%s\"", key, owner, screen);
+    }
+#else
+    (void)out;
+    (void)capacity;
+    (void)key;
+    (void)id;
+#endif
+    return 0;
+}
+
+static unsigned format_interval(char *out, unsigned capacity, const struct interval *s,
+                                unsigned index)
 {
     unsigned n = rv_format(out, capacity,
                            "{\"time_ms\":%u,\"layout_id\":%u,\"layout_changes\":%u,"
@@ -117,6 +193,24 @@ static unsigned format_interval(char *out, unsigned capacity, const struct inter
                            ",\"peak_at_ms\":%u,\"peak_layout_id\":%u",
                            (unsigned)s->peak_ms, (unsigned)s->peak_layout);
     }
+    n += screen_field(out + n, capacity - n, "screen", s->layout);
+    if (s->peak_us)
+        n += screen_field(out + n, capacity - n, "peak_screen", s->peak_layout);
+    if (s->game) {
+        char escaped[TITLE_BYTES * 2];
+        unsigned len = 0;
+        for (const char *p = titles[s->game - 1]; *p; p++) {
+            if (*p == '"' || *p == '\\')
+                escaped[len++] = '\\';
+            escaped[len++] = (unsigned char)*p < 32 ? ' ' : *p;
+        }
+        escaped[len] = 0;
+        n += rv_format(out + n, capacity - n, ",\"game\":\"%s\"", escaped);
+    }
+    n += profile_json(out + n, capacity - n, index);
+    if (s->callback_tenths)
+        n += rv_format(out + n, capacity - n, ",\"game_callback_us\":%u",
+                       s->callback_tenths * 100u);
     if (options.data != CPU_ONLY) {
         n += rv_format(out + n, capacity - n,
                        ",\"music_active\":%s,\"sample_rate\":%u,\"underruns\":%u,"
@@ -173,7 +267,7 @@ static unsigned recording_page(unsigned page, char *out, unsigned capacity,
     for (unsigned i = first; i < count && i < first + PAGE_ROWS; i++) {
         if (i)
             n += rv_format(out + n, capacity - n, ",\n");
-        n += format_interval(out + n, capacity - n, &timeline[i]);
+        n += format_interval(out + n, capacity - n, &timeline[i], i);
     }
     *last = first + PAGE_ROWS >= count;
     if (*last)

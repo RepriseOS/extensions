@@ -12,6 +12,48 @@ uint8_t AudioOutputQueue[AudioOutputQueue_underruns + 4];
 uint8_t AudioMixer[AudioMixer_output_rate + 4];
 static int active;
 
+#ifdef RV_HAS_GAME_PROBE
+static rv_game_probe volatile probe;
+
+rv_game_probe volatile *(rv_debug_game_slot)(void)
+{
+    return &probe;
+}
+#endif
+static uint8_t game_service[GamesService_selected_index + 4];
+static uint8_t runtime[GameRuntime_frame_time + 4];
+
+void *GamesService_Get(void)
+{
+    return game_service;
+}
+
+void *GameRuntime_Get(void)
+{
+    return runtime;
+}
+
+uint8_t GamesService_IsGameActive(void *p)
+{
+    return p == game_service;
+}
+
+int GameSystem_GetGameName(char *out, int capacity, int localized)
+{
+    assert(localized);
+    return snprintf(out, capacity, "Test \"Game\"");
+}
+
+#ifdef RV_HAS_DEBUG_SCREEN
+const char *(rv_debug_screen)(uint32_t id, const char **owner)
+{
+    if (id != 42)
+        return NULL;
+    *owner = "sample";
+    return "settings";
+}
+#endif
+
 static char saved[RECORD_PAGE_BYTES * 4];
 static int write_failed, removed;
 
@@ -556,15 +598,59 @@ int main(void)
     assert(save_status == SAVED && capture.samples == 14 && capture.drops == 13);
     char page[RECORD_PAGE_BYTES];
     unsigned offset = 0;
-    for (unsigned i = 0; i < 3; i++) {
+    for (unsigned i = 0; i < 4; i++) {
         uint32_t generation;
         int last;
         unsigned n = recording_page(i, page, sizeof page, &generation, &last);
-        assert(n > 0 && generation == capture_at && last == (i == 2));
+        assert(n > 0 && generation == capture_at && last == (i == 3));
         assert(!memcmp(saved + offset, page, n));
         offset += n;
     }
+#ifdef RV_HAS_GAME_PROBE
+    assert(!probe);
+    profile_reset();
+    profile_enable(1);
+    assert(probe && probe(NULL, 0, UINT32_MAX, 0, -1));
+    probe("physics", 400, UINT32_MAX, 0, -1);
+    probe(NULL, 0, 7, 42, -1);
+    profile_sample(0);
+    profile_sample(1);
+    char fields[256];
+    assert(profile_json(fields, sizeof fields, 0));
+    assert(strstr(fields, "\"game_section\":\"physics\",\"game_units\":400"));
+    assert(strstr(fields, "\"vm_function\":7,\"vm_offset\":42,\"vm_native\":-1"));
+    assert(!profile_json(fields, sizeof fields, 1));
+    probe("discard", 3, UINT32_MAX, 0, -1);
+    probe("", 0, UINT32_MAX, 0, -1);
+    profile_sample(2);
+    assert(!profile_json(fields, sizeof fields, 2));
+    probe("end", 12, UINT32_MAX, 0, -1);
+    profile_sample(MAX_SAMPLES - 1);
+    assert(profile_json(fields, sizeof fields, MAX_SAMPLES - 1));
+    profile_enable(0);
+    assert(!probe);
+    profile_reset();
+    assert(!profile_json(fields, sizeof fields, MAX_SAMPLES - 1));
+#endif
     assert(offset == strlen(saved));
+    window.layout = RES_Game_Running_Layout;
+    RV_FIELD(runtime, GameRuntime_frame_time, uint32_t) = 12345;
+    sample_game();
+    sample_game();
+    assert(title_count == 1 && window.game == 1);
+    format_interval(page, sizeof page, &window, 0);
+    assert(strstr(page, "\"game\":\"Test \\\"Game\\\"\""));
+    assert(strstr(page, "\"game_callback_us\":12400"));
+    RV_FIELD(game_service, GamesService_selected_index, int32_t) = -1;
+    window = (struct interval){.layout = RES_Game_Running_Layout};
+    sample_game();
+    assert(!window.game && !window.callback_tenths);
+#ifdef RV_HAS_DEBUG_SCREEN
+    window = (struct interval){.layout = 42, .peak_layout = 42, .peak_us = 1};
+    format_interval(page, sizeof page, &window, 0);
+    assert(strstr(page, "\"screen\":\"sample/settings\""));
+    assert(strstr(page, "\"peak_screen\":\"sample/settings\""));
+#endif
     start_capture(&plan);
     tick(NULL);
     write_failed = 1;

@@ -38,7 +38,7 @@ Last Recording shows the clock distribution, boost activity, slow frames, peak f
 - **Memory** keeps the latest result until the next recording or restart. Reconnect USB and run `reprise debug recording --json` for the full recording.
 - **Disk** also writes one JSON file per completed recording under `/Reprise/Data/Extensions/developer-tools/Recordings/`. Wait for Saved to Disk before connecting the iPod in Disk Mode. Send that file to a developer or run `reprise debug recording --file PATH` on a computer. If saving fails, the recording stays in memory.
 
-Both exports include configuration, firmware and core identifiers, summary counts and a timeline. Each row covers the interval since the preceding sample. The UI task can miss ticks, so use the elapsed timestamps. FPS is a rolling estimate. Peak frame time measures work on passes with a picture update, and slow frames exceed 33.3 ms. CPU and audio state are sampled at the end of the interval. The iPod stores numeric layout IDs. The host resolves known IDs from the matching firmware header and keeps unknown IDs available for lookup. Buttons, wheel motion and screen changes provide context for a spike. Brief inputs can be missed. The recording includes no menu contents or sound.
+Both exports include configuration, firmware and core identifiers, summary counts and a timeline. Each row covers the interval since the preceding sample. The UI task can miss ticks, so use the elapsed timestamps. FPS is a rolling estimate. Peak frame time measures work on passes with a picture update, and slow frames exceed 33.3 ms. CPU and audio state are sampled at the end of the interval. The iPod stores numeric layout IDs. When the SDK and core provide the optional screen lookup, exports include declared extension IDs as `package/screen`. Game samples can include the Games list title (up to eight distinct titles of 47 bytes each per recording) and, with CPU metrics, the latest game callback duration rounded up to 100 microseconds. The UI frame counters cannot measure game rendering. The host resolves known IDs from the matching firmware header and keeps unknown IDs available for lookup. Buttons, wheel motion and screen changes provide context for a spike. Brief inputs can be missed. The recording includes no menu contents or sound.
 
 `reprise debug metrics --watch` reads all the figures without turning on the overlay. It loads the overlay module on demand. The timer stops within one update of the three-second timeout when no other tool needs it.
 
@@ -59,3 +59,12 @@ The host side is `reprise debug`, described in the RepriseOS repository's [host 
 ## Memory
 
 A tool's code loads when you turn the tool on. It stays in memory until the next restart. The profiler ring, the event log and the capture buffers exist only while in use.
+
+With CPU recording on, an instrumented eApp can provide a named section and
+a work count. Arcade samples the first VM yield of each host frame and reports
+the innermost function number, the bytecode offset within it, and the native
+API slot (-1 outside a native call). Short calls can finish without yielding.
+The last location and section reported during the interval appear in JSON.
+They may come from different frames and do not identify the cause of a spike.
+Use the same cart build to look up function numbers. Each recording retains
+up to 16 distinct section names.

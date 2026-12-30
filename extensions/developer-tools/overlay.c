@@ -426,6 +426,7 @@ static void stop(void)
 
 static void finish_capture(void)
 {
+    profile_enable(0);
     capture.state = capture.samples ? CAP_DONE : CAP_IDLE;
     if (shown & COUNTDOWN)
         close_strip();
@@ -484,6 +485,8 @@ static void update(void *arg)
             baseline = previous_count = m.underruns;
             observe_pass(start, 0, 0);
             capture.state = CAP_RUNNING;
+            if (options.data != AUDIO_ONLY)
+                profile_enable(1);
             rv_ui_refresh(self, NULL);
         }
         sample_interval(&m, elapsed);
@@ -661,6 +664,8 @@ static void start_capture(const struct record_options *requested)
         return;
     }
     capture.state = CAP_IDLE;
+    profile_reset();
+    title_count = 0;
     window = (struct interval){0};
     previous_layout = previous_touch = slow_frames = worst_us = 0;
     recording_overlays = wanted_groups();
