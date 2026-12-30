@@ -45,6 +45,10 @@ Quit keeps the game as it is. A USB connection does the same, and closes a quest
 
 Music keeps playing during a game. A game can follow the beat, control playback, and pick songs from the library. Your own list comes back when the game ends. A game can also turn the music down for its own sounds and take its colours from the album cover.
 
+To profile a cart, arm a CPU recording in Developer Tools and launch it during
+the delay or while the recording is running. A cart launched without an armed
+recorder uses the regular player callbacks.
+
 The pause menu and the questions are in the language of the iPod where `arcade/text/` has a file for it: English and German so far. Other languages show English. The game's own texts stay as its author wrote them.
 
 Saves, scores and settings are in `/Reprise/Data/Games/gamedata_RW/pbg-<number>/`, or under `Apps/appdata_RW/`. The number is the game's own, so renaming the file keeps them. A kept game is `resume.bin` in the same folder. It takes 512 KB per game. Homebrew keeps the pictures for the lists in `/Reprise/Cache/Extensions/homebrew/icons/`. It makes a missing picture again when the list opens.

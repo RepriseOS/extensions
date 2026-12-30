@@ -304,43 +304,10 @@ static void on_print(void *ctx, const char *text, int length)
     eapp_logf("%.*s", length, text);
 }
 
-#ifdef EAPP_PROFILE_H
-/* No engine changes. Only the frame callback asks whether to sample. */
-static int profiling, sample_yield;
-static char section[24];
-static uint32_t section_start;
-
-static void on_prof(void *ctx, const char *name)
-{
-    (void)ctx;
-    if (!vm || !profiling)
-        return;
-    if (name) {
-        eapp_format(section, sizeof section, "%s", name);
-        section_start = arcade_units_now(vm);
-    } else if (section[0]) {
-        uint32_t end = arcade_units_now(vm);
-        if (end >= section_start)
-            eapp_profile_section(section, end - section_start);
-        section[0] = 0;
-    }
-}
-#endif
-
 static void on_yield(void *ctx)
 {
     (void)ctx;
     fill_sound();
-#ifdef EAPP_PROFILE_H
-    if (sample_yield && vm) {
-        uint32_t function, offset;
-        int32_t native;
-        if (arcade_where(vm, &function, 1, &offset, &native) > 0) {
-            eapp_profile_location(function, offset, native);
-            sample_yield = 0;
-        }
-    }
-#endif
 }
 
 /* The weekday by Sakamoto's method, 0 for Sunday. */
@@ -398,7 +365,11 @@ static int on_frame(void *ctx, unsigned *held, int *wheel)
     return 1;
 }
 
+#ifdef EAPP_PROFILE_H
 static struct arcade_host host = {
+#else
+static const struct arcade_host host = {
+#endif
     .print = on_print,
     .yield = on_yield,
     .date = on_date,
@@ -418,6 +389,54 @@ static struct arcade_host host = {
 static uint32_t tick_start; /* when tick 0 of the count was due */
 static uint32_t ticks_run;
 
+#ifdef EAPP_PROFILE_H
+static char profile_section[24];
+static uint32_t section_units, section_clock, section_tick;
+static unsigned profile_yields;
+
+static void on_profile_section(void *ctx, const char *name)
+{
+    (void)ctx;
+    if (!vm || !eapp_profile_active()) {
+        profile_section[0] = 0;
+        return;
+    }
+    if (name) {
+        eapp_format(profile_section, sizeof profile_section, "%s", name);
+        section_units = arcade_units_now(vm);
+        section_clock = tick_start;
+        section_tick = ticks_run;
+    } else {
+        if (profile_section[0] && section_clock == tick_start &&
+            section_tick == ticks_run) {
+            uint32_t units = arcade_units_now(vm);
+            if (units >= section_units)
+                eapp_profile_section(profile_section, units - section_units);
+        }
+        profile_section[0] = 0;
+    }
+}
+
+static void on_profile_yield(void *ctx)
+{
+    on_yield(ctx);
+    /* The engine varies its yield positions between ticks. Space out reports
+     * so profiling does not publish on every yield in a busy cart. */
+    if (profile_yields++ % 8)
+        return;
+    if (!eapp_profile_active()) {
+        host.yield = on_yield;
+        host.prof = NULL;
+        profile_section[0] = 0;
+        return;
+    }
+    uint32_t function, offset;
+    int32_t native;
+    if (vm && arcade_where(vm, &function, 1, &offset, &native) > 0)
+        eapp_profile_location(function, offset, native);
+}
+#endif
+
 /* The count of due ticks starts over, so a pause is not caught up. */
 static void restart_clock(void)
 {
@@ -431,9 +450,6 @@ static int tick(int draw, unsigned tapped_menu)
     arcade_input(vm, held, take_wheel(), wheel_position());
     music_tick();
     beat_tick();
-#ifdef EAPP_PROFILE_H
-    section[0] = 0;
-#endif
     return arcade_tick(vm, draw);
 }
 
@@ -656,6 +672,16 @@ static void cart_entry(void)
 
 static void start(void)
 {
+#ifdef EAPP_PROFILE_H
+    /* Select the debug callbacks once. A normal cart keeps the same frame
+     * handler and yield callback as the player without profiling support. */
+    if (eapp_profile_active()) {
+        host.yield = on_profile_yield;
+        host.prof = on_profile_section;
+        profile_yields = 0;
+        profile_section[0] = 0;
+    }
+#endif
     stack = eapp_alloc(STACK_BYTES);
     if (!stack) {
         finished = 1;
@@ -672,10 +698,6 @@ static void start(void)
 static void on_host_frame(const struct eapp_frame *drawn)
 {
     window_keep();
-#ifdef EAPP_PROFILE_H
-    profiling = sample_yield = eapp_profile_active();
-    host.prof = profiling ? on_prof : NULL;
-#endif
     if (!finished) {
         frame = drawn;
         arcade_switch(&host_stack, &cart_stack);
