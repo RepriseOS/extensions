@@ -12,6 +12,7 @@ import unicodedata
 from pathlib import Path
 
 HERE = Path(__file__).parent
+STEPS = int(os.getenv("STEPS", "40"))
 NAMES = [
     "Player\u2019s Ball.flac",
     "Beyonc\u00e9.mp3",
@@ -78,35 +79,41 @@ def create(root, image, cluster):
     return source, before
 
 
+def change(image, work, step, entries):
+    """Make one random change below Music, as a computer would."""
+    folders = [path for path, value in entries.items() if value[0] == "d" and path.startswith("/Music")]
+    files = [path for path, value in entries.items() if value[0] == "f" and path.startswith("/Music")]
+    target = random.choice(folders)
+    action = random.choice(["add", "add", "many", "delete", "rename", "folder", "rewrite", "move"])
+    item = work / "item"
+    item.write_bytes(bytes(random.randrange(9000)))
+    if action == "add":
+        fat(image, "mcopy", item, f"::{target}/New song number {step}.mp3")
+    elif action == "many":
+        for i in range(60):
+            fat(image, "mcopy", item, f"::{target}/Batch {step} of a longer name {i}.mp3")
+    elif action == "delete":
+        fat(image, "mdel", f"::{random.choice(files)}")
+    elif action == "rename":
+        path = random.choice(files)
+        fat(image, "mren", f"::{path}", f"::{path.rpartition('/')[0]}/Renamed {step}.mp3")
+    elif action == "folder":
+        fat(image, "mmd", f"::{target}/Folder {step}")
+    elif action == "rewrite":
+        fat(image, "mcopy", "-o", item, f"::{random.choice(files)}")
+    else:
+        fat(image, "mmove", f"::{random.choice(files)}", f"::{target}/Moved {step}.mp3")
+    return action
+
+
 def changes(exe, image, work, seed):
     """Every folder that lists differently has to own a sector that changed."""
     random.seed(seed)
     grown = 0
-    for step in range(int(os.getenv("STEPS", "40"))):
+    for step in range(STEPS):
         old, extents = scan(exe, image)
         before = image.read_bytes()
-        folders = [path for path, value in old.items() if value[0] == "d"]
-        files = [path for path, value in old.items() if value[0] == "f"]
-        target = random.choice(folders)
-        action = random.choice(["add", "add", "many", "delete", "rename", "folder", "rewrite", "move"])
-        item = work / "item"
-        item.write_bytes(bytes(random.randrange(9000)))
-        if action == "add":
-            fat(image, "mcopy", item, f"::{target}/New song number {step}.mp3")
-        elif action == "many":
-            for i in range(60):
-                fat(image, "mcopy", item, f"::{target}/Batch {step} of a longer name {i}.mp3")
-        elif action == "delete":
-            fat(image, "mdel", f"::{random.choice(files)}")
-        elif action == "rename":
-            path = random.choice(files)
-            fat(image, "mren", f"::{path}", f"::{path.rpartition('/')[0]}/Renamed {step}.mp3")
-        elif action == "folder":
-            fat(image, "mmd", f"::{target}/Folder {step}")
-        elif action == "rewrite":
-            fat(image, "mcopy", "-o", item, f"::{random.choice(files)}")
-        else:
-            fat(image, "mmove", f"::{random.choice(files)}", f"::{target}/Moved {step}.mp3")
+        action = change(image, work, step, old)
         after = image.read_bytes()
         changed = {
             i
@@ -150,7 +157,7 @@ def main(root):
         assert set(extents) == {"", *(path for path, value in entries.items() if value[0] == "d")}
         grown = changes(exe, image, root, cluster)
         assert grown
-        print(f"{cluster} sectors per cluster: {len(entries)} entries, {os.getenv("STEPS", "40")} changes, {grown} grown folders")
+        print(f"{cluster} sectors per cluster: {len(entries)} entries, {STEPS} changes, {grown} grown folders")
         print(subprocess.check_output([exe, image, "1"], text=True).strip())
 
 

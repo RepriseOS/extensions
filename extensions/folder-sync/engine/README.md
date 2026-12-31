@@ -37,13 +37,20 @@ changes one of them. A folder with an end mark in its last cluster owns its
 clusters. A folder without one also owns the table sector of its last cluster,
 since the next entry needs a new cluster.
 
+`tree.c` keeps the folders that a sync depends on in one block of words. The
+block is also its saved form. It holds each folder's place in the tree, the
+sectors it owns and a hash of its entries. An update copies every folder
+without a written block and lists the others. A folder that cannot be read
+stays marked until a later listing works.
+
 `writes.c` records the blocks a computer wrote. A full record joins ranges, so
 it can name blocks nobody wrote. It never leaves out a written block.
 
 ## Host checks
 
 `python3 check_fat.py` compares the folder reader with volumes that mtools
-wrote. It needs mtools and Python 3.10. `STEPS=300` makes more random changes.
+wrote. `python3 check_tree.py` updates a tree across random changes and compares
+it with a new one. Both need mtools and Python 3.10. `STEPS=300` makes more changes.
 
 Run `python3 check.py` for AddressSanitizer and UndefinedBehaviorSanitizer.
 Pass the pinned RVX SDK directory as `python3 check.py "$SDK"` to include
