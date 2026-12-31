@@ -181,6 +181,20 @@ void (codec_bind_sm1)(const struct codec *codec, const struct codec_sm1_decoder 
  * With no output, only check whether a framer claims the path. */
 int (codec_probe)(const char *path, struct codec_format *out);
 
+/* A file the caller has open. read returns the bytes it got. */
+struct codec_input {
+    void *context;
+    uint32_t (*read)(void *context, uint64_t offset, void *buffer, uint32_t bytes);
+    uint64_t size;
+};
+/* What the player would do with the file: codec_probe on the caller's own
+ * reads, so that a caller that reads the header too reads it once. The path
+ * only picks the codec. *out is set on CODEC_OPEN_STARTED, and nothing stays
+ * open. CODEC_OPEN_APPLE when no codec takes the file, CODEC_OPEN_RETRY when
+ * a read came up short. */
+enum codec_open_result (codec_inspect)(const char *path, const struct codec_input *input,
+                                       struct codec_format *out);
+
 /* Puts a codec in play, from the extension's entry. The library reads the
  * codec until codec_unbind. */
 void (codec_bind)(const struct codec *codec);

@@ -1,7 +1,7 @@
 id = "codec"
 name = "Codec"
 description = "Plays the files of the format extensions through its own parser and decoder in Apple's player, the way Apple plays its own compressed formats."
-version = "0.2.9"
+version = "0.2.10"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
@@ -15,6 +15,7 @@ exports = [
     "codec_unbind",
     "codec_read",
     "codec_probe",
+    "codec_inspect",
     "codec_file_size",
     "codec_sm1_pcm24",
 ]

@@ -176,7 +176,8 @@ static uint8_t *upcoming_record(void)
 
 /* Runs the open of each codec that claims `path` until one answers for it.
  * CODEC_OPEN_APPLE also when memory runs out. */
-static enum codec_open_result open_codec(const char *path, struct codec_stream **parser)
+static enum codec_open_result open_codec(const char *path, const struct codec_input *from,
+                                         struct codec_stream **parser)
 {
     struct codec_stream *stream = 0;
     enum codec_open_result result = CODEC_OPEN_APPLE;
@@ -184,12 +185,12 @@ static enum codec_open_result open_codec(const char *path, struct codec_stream *
         const struct codec *codec = bound[i];
         if (!codec || !codec->claims(path))
             continue;
-        if (!stream && !(stream = stream_create(path)))
+        if (!stream && !(stream = stream_create(path, from)))
             break;
         result = stream_start(stream, codec, 0);
-        if (result == CODEC_OPEN_RETRY) {
+        if (result == CODEC_OPEN_RETRY && !from) {
             stream_free(stream);
-            stream = stream_create(path);
+            stream = stream_create(path, 0);
             if (stream)
                 result = stream_start(stream, codec, 1);
         }
@@ -201,18 +202,24 @@ static enum codec_open_result open_codec(const char *path, struct codec_stream *
     return result;
 }
 
+enum codec_open_result codec_inspect(const char *path, const struct codec_input *input,
+                                     struct codec_format *out)
+{
+    struct codec_stream *stream;
+    use();
+    enum codec_open_result result = open_codec(path, input, &stream);
+    if (result == CODEC_OPEN_STARTED)
+        stream_finish_probe(stream, out);
+    done();
+    return result;
+}
+
 int codec_probe(const char *path, struct codec_format *out)
 {
     if (!out)
         return claimed(path);
 
-    struct codec_stream *stream;
-    use();
-    enum codec_open_result result = open_codec(path, &stream);
-    if (result == CODEC_OPEN_STARTED)
-        stream_finish_probe(stream, out);
-    done();
-    return result == CODEC_OPEN_STARTED;
+    return codec_inspect(path, 0, out) == CODEC_OPEN_STARTED;
 }
 
 /* (factory, path, out_parser): hands over the parser the OpenStream filter
@@ -254,7 +261,7 @@ static uint32_t on_upcoming(uint32_t engine, uint32_t path, uint32_t out_id, uin
     struct codec_stream *parser = 0;
     int unplayable = record && record[MediaRecord_flags_8f] & MediaRecordFlags8F_Unplayable;
     use();
-    int status = unplayable ? -1 : (int)open_codec((const char *)path, &parser);
+    int status = unplayable ? -1 : (int)open_codec((const char *)path, 0, &parser);
     if (parser && !stream_prepare(parser)) {
         stream_discard(parser);
         parser = 0;
