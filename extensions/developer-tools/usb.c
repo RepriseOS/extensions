@@ -30,6 +30,7 @@
 #define MAX_TRANSFER 4096
 #define INFO_BYTES 64
 /* INFO flags. */
+#define INFO_TIMELINE 16
 #define INFO_DISK_MODE 1  /* A computer may mount the iPod. */
 #define INFO_DISK_ONCE 2  /* A one-time mount is open. */
 #define INFO_DISK_TAKEN 4 /* Apple's disk mode runs. */
@@ -77,7 +78,9 @@ enum {
     EXTENSION,
     EXTENSION_RESULT,
     DISK_MODE,
-    LAST_REQUEST = DISK_MODE
+    METRICS,
+    RECORDING,
+    LAST_REQUEST = RECORDING
 };
 
 enum { INPUT_BUTTONS = 1, INPUT_TOUCH, INPUT_LIFT };
@@ -138,6 +141,8 @@ static uint32_t timer[EventTimer_bytes / 4];
  * flag is set by the USB task and cleared by the UI task before the work. */
 static volatile uint8_t pending_stack, pending_fault, pending_reset, pending_flush,
     pending_time, pending_hold, pending_extension, pending_events, pending_disk_mode;
+static volatile uint8_t pending_watch;
+static const struct tool_service *volatile monitor;
 static uint8_t fault_kind;
 static uint8_t disk_mode_request;
 static volatile uint8_t disk_mode; /* a computer may mount the iPod: nothing is held */
@@ -295,7 +300,7 @@ static void *info(void)
     b->display = DISPLAY_PIPE_BASE;
     b->clock_hz = CLOCK_HZ;
     b->extension_name = (uint32_t)extension_name;
-    b->flags = INFO_DISK_FLAGS | (disk_mode ? INFO_DISK_MODE : 0) |
+    b->flags = INFO_TIMELINE | INFO_DISK_FLAGS | (disk_mode ? INFO_DISK_MODE : 0) |
                (once ? INFO_DISK_ONCE : 0) | (disk_idle() ? 0 : INFO_DISK_TAKEN);
     const struct rv_debug_info *d = rv_debug_info(); /* NULL on a core without one */
     if (d) {
@@ -813,10 +818,15 @@ static uint32_t time_call(struct timed *t, const uint32_t *p)
     }
 TIMED(0)
 TIMED(1)
-TIMED(2) TIMED(3) TIMED(4) TIMED(5) TIMED(6) TIMED(7)
+TIMED(2)
+TIMED(3)
+TIMED(4)
+TIMED(5)
+TIMED(6)
+TIMED(7)
 #undef TIMED
-    static void *const timed_handlers[TIMED_SLOTS] = {
-        timed_0, timed_1, timed_2, timed_3, timed_4, timed_5, timed_6, timed_7};
+static void *const timed_handlers[TIMED_SLOTS] = {timed_0, timed_1, timed_2, timed_3,
+                                                  timed_4, timed_5, timed_6, timed_7};
 
 static void time_stop_all(void)
 {
@@ -1115,6 +1125,13 @@ static int queue(volatile uint8_t *flag)
 /* UI task, at a tick of `timer`. */
 static void do_work(void)
 {
+    if (pending_watch) {
+        pending_watch = 0;
+        if (rv_module_load(self, MODULE_OVERLAY) == RV_OK) {
+            monitor = rv_module_service(self, MODULE_OVERLAY);
+            monitor->watch();
+        }
+    }
     if (pending_stack) {
         pending_stack = 0;
         stack_fill();
@@ -1251,6 +1268,47 @@ static int handle_request(const struct setup *s, void **data, uint32_t *length,
         b = clock_now();
         bytes = bytes < 4 ? bytes : 4;
         break;
+    case METRICS: {
+        if (bytes != sizeof(struct metrics))
+            return 0;
+        struct metrics *m = new_reply(bytes);
+        if (!m)
+            return 0;
+        *m = (struct metrics){0};
+        if (monitor) {
+            *m = *monitor->metrics;
+            if (Clock_GetMicroseconds() - m->time > 1500000)
+                m->time = 0;
+        }
+        queue(&pending_watch);
+        b = (uint8_t *)m;
+        break;
+    }
+    case RECORDING: {
+        if(value){
+            const struct tool_service *tool=rv_module_service(self,MODULE_OVERLAY);
+            if(!tool || bytes!=RECORD_PAGE_BYTES || value>0xffff) return 0;
+            uint32_t *page=new_reply(bytes);
+            if(!page) return 0;
+            int last=0;
+            unsigned size=tool->page(value-1,(char *)(page+3),bytes-12,page,&last);
+            if(!size) return 0;
+            page[1]=size;
+            page[2]=last;
+            bytes=size+12;
+            b=(uint8_t *)page;
+            break;
+        }
+        if (bytes != sizeof(struct capture))
+            return 0;
+        struct capture *c = new_reply(bytes);
+        if (!c)
+            return 0;
+        const struct tool_service *tool = rv_module_service(self, MODULE_OVERLAY);
+        *c = tool ? *tool->capture : (struct capture){0};
+        b = (uint8_t *)c;
+        break;
+    }
     case BOOT:
         b = boot_times();
         bytes = bytes < sizeof boot ? bytes : sizeof boot;
@@ -1414,6 +1472,8 @@ static void disk_apply(void)
  * armed reset. */
 static void debug_stop(void)
 {
+    pending_watch = 0;
+    monitor = NULL;
     Timer_Stop(timer);
     pending_stack = pending_fault = pending_reset = pending_flush = pending_time =
         pending_hold = pending_extension = pending_events = pending_disk_mode = 0;
@@ -1476,7 +1536,7 @@ static void changed(int booting)
     usb_apply();
 }
 
-static const struct tool_service service = {changed};
+static const struct tool_service service = {.changed = changed};
 
 #ifdef USB_DEBUG_MAILBOX
 /* Emulator test build: the emulator has no USB controller. An agent writes a

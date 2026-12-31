@@ -16,6 +16,7 @@
 {"asset": "settings-channels", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "channels", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-compressor", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "compressor", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-crossfeed", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "crossfeed", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
+{"asset": "record", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "developer-tools", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-developer", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "developer-tools", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "settings-overlay", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "developer-tools", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}
 {"asset": "usb-debugging", "bytes": 9708, "depth": 8, "format": 8, "height": 121, "id": "developer-tools", "menu": true, "palette_colors": 0, "preload": "optional", "stride": 80, "width": 78}

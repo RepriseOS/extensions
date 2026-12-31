@@ -19,12 +19,47 @@ enum {
     KEY_OVERLAY,
     KEY_PERFORMANCE,
     KEY_MEMORY,
+    KEY_AUDIO,
+    KEY_FRAME_TIME,
+    KEY_DELAY,
+    KEY_DURATION,
+    KEY_DATA,
+    KEY_LOCATION,
+    KEY_COUNTDOWN,
 };
 
-/* A tool module's service. UI task, after its module has loaded and after a
- * change of its settings. `booting` is 1 while the extensions start. */
+struct metrics {
+    uint32_t time, fps, max_us, cpu, mhz, free, block, extensions;
+    uint32_t fill, capacity, underruns, requests, boost, governor, rate;
+};
+
+enum { CAP_IDLE, CAP_WAIT, CAP_RUNNING, CAP_DONE };
+
+enum { BOTH, CPU_ONLY, AUDIO_ONLY };
+
+enum { IN_MEMORY, SAVED, SAVE_FAILED };
+
+struct record_options {
+    uint32_t delay, duration, data, disk, countdown;
+};
+
+struct capture {
+    uint32_t state, samples, levels[4], minimum, drops, boosted;
+};
+
+enum { RECORD_PAGE_BYTES = 4096 };
+
 struct tool_service {
+    /* UI task after module load and setting changes. */
     void (*changed)(int booting);
+    void (*watch)(void);
+    void (*record)(const struct record_options *options);
+    const volatile struct metrics *metrics;
+    const volatile struct capture *capture;
+    const int *save_status;
+    void (*report)(int width, int height);
+    unsigned (*page)(unsigned page, char *out, unsigned capacity, uint32_t *generation,
+                     int *last);
 };
 
 #endif

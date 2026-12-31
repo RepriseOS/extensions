@@ -31,6 +31,7 @@ Regenerate this page with `python3 tools/extension_bitmaps_doc.py`.
 | `channels` | `settings-channels` | 78x121 | mask8 | - | yes |
 | `compressor` | `settings-compressor` | 78x121 | mask8 | - | yes |
 | `crossfeed` | `settings-crossfeed` | 78x121 | mask8 | - | yes |
+| `developer-tools` | `record` | 78x121 | mask8 | - | yes |
 | `developer-tools` | `settings-developer` | 78x121 | mask8 | - | yes |
 | `developer-tools` | `settings-overlay` | 78x121 | mask8 | - | yes |
 | `developer-tools` | `usb-debugging` | 78x121 | mask8 | - | yes |
