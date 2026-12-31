@@ -223,6 +223,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
         else extension.parents[2] / "repriseos/rvx-sdk"
     )
     subprocess.run([sys.executable, extension / "engine/check.py", sdk], check=True)
+    subprocess.run([sys.executable, extension / "engine/check_tags.py"], check=True)
     if shutil.which("mformat"):
         for check in ("check_fat.py", "check_tree.py"):
             subprocess.run([sys.executable, extension / "engine" / check, sdk], check=True)

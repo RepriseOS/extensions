@@ -140,10 +140,8 @@ def own(data):
             if found[name] and struct.unpack_from("<I", data, pos + 0x258 + 8)[0] == found[name]}
 
 
-def tags(root, run):
-    music = root / "Music"
-    music.mkdir(parents=True)
-    db = root / "iPod_Control/iTunes/iTunesDB"
+def cases():
+    """Files by name with their Sound Check value."""
     gain = f"{GAIN}=-7.03 dB"
     picture = b"METADATA_BLOCK_PICTURE=" + b"A" * 300000
     norm = 1000
@@ -211,7 +209,14 @@ def tags(root, run):
         files[f"Cut {cut:02}.mp3"] = (mp3(id3=id3(whole[:-cut])), 0)
     unnamed = b"TXXX" + struct.pack(">IH", 6, 0) + b"\3REPLA"
     files["No text.mp3"] = (song(unnamed, whole), level(-7.03))
+    return files
 
+
+def tags(root, run):
+    music = root / "Music"
+    music.mkdir(parents=True)
+    db = root / "iPod_Control/iTunes/iTunesDB"
+    files = cases()
     for name, (data, _) in files.items():
         (music / name).write_bytes(data)
     run(f"added={len(files)}", "skipped=0", "verified=1")

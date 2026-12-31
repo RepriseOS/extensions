@@ -87,10 +87,8 @@ def padding(data, pos):
     )
 
 
-def headers(root, run):
-    music = root / "Music"
-    music.mkdir(parents=True)
-    db = root / "iPod_Control/iTunes/iTunesDB"
+def cases():
+    """Files by name with their padding, as `padding` gives it."""
     whole = 12 * 1152
     song = (576, whole - 576 - 901, 901, 5 * len(FRAME))
     plain = (0, whole, 0, 0)
@@ -99,7 +97,7 @@ def headers(root, run):
     ticks = 20 * 1024
     itunes = (2112, ticks - 2112 - 517, 517, 0)
     unpadded = (0, ticks, 0, 0)
-    files = {
+    return {
         "LAME.mp3": (mp3(), song),
         "Lavc.mp3": (mp3(encoder=b"Lavc63.1."), song),
         "Lavf.mp3": (mp3(encoder=b"Lavf58.29"), song),
@@ -130,6 +128,13 @@ def headers(root, run):
         "Empty text.m4a": (aac(text=b""), unpadded),
         "Other name.m4a": (aac(name=b"iTunNORM"), unpadded),
     }
+
+
+def headers(root, run):
+    music = root / "Music"
+    music.mkdir(parents=True)
+    db = root / "iPod_Control/iTunes/iTunesDB"
+    files = cases()
     for name, (data, _) in files.items():
         (music / name).write_bytes(data)
     run(f"added={len(files)}", "skipped=0", "verified=1")

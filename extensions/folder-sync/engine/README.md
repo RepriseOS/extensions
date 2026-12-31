@@ -46,6 +46,16 @@ stays marked until a later listing works.
 `writes.c` records the blocks a computer wrote. A full record joins ranges, so
 it can name blocks nobody wrote. It never leaves out a written block.
 
+## Song tags
+
+`tags_read` reads the tags of a song, the place of its cover and its Sound Check
+value. It reads the start and the end of the file through one 16 KB window. For
+MP3 it also sets the length and the padding for gapless playback.
+
+FLAC, Vorbis, Opus and WavPack get their length from the Codec library.
+`codec_inspect` asks the format extension that plays the file and uses the same
+window. A song it refuses would not play, so it is not imported.
+
 ## After an eject
 
 `folders.c` answers whether an import has work. The main module passes it every
@@ -60,6 +70,7 @@ so the next one finds the same changes.
 
 ## Host checks
 
+`python3 check_tags.py` reads the test files of the importer and damaged copies.
 `python3 check_fat.py` compares the folder reader with volumes that mtools
 wrote. `python3 check_tree.py` updates a tree across random changes and compares
 it with a new one. Both need mtools and Python 3.10.
