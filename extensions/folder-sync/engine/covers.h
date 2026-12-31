@@ -44,8 +44,10 @@ struct covers {
     uint32_t count, most, old; /* old: how many ArtworkDB had */
     uint32_t next, first;      /* first: the first new ID */
     uint32_t in_file, waiting, room;
-    uint32_t added; /* by covers_finish */
-    uint32_t rows;  /* the next row of the cover that is being made */
+    /* The last cover inside a song. The next song of an album has the same. */
+    uint32_t last, last_print, last_bytes; /* last: its place in images */
+    uint32_t added;                        /* by covers_finish */
+    uint32_t rows;                         /* the next row of the cover that is being made */
     struct cover_size sizes[COVER_SIZES];
     unsigned char *batch, *scratch;
     struct scale scale[COVER_SIZES + 1];

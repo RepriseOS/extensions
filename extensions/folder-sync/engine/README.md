@@ -30,7 +30,7 @@ the pixels and before the library, so a stop at any point leaves a pair that
 fits.
 
 `jpeg.c` decodes each block to the size that is needed. A cover of 1400 x 1400
-pixels takes 22 KB of memory and one that was saved in several passes 760 KB.
+pixels takes 76 KB of memory and one that was saved in several passes 820 KB.
 `png.c` uses the zlib of the firmware. `scale.c` makes all sizes in one pass.
 
 `art.c` decides which song needs which cover. A song without a cover yet is

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-/* JPEG after ITU T.81: baseline and progressive, with 8 bits. Each block of
- * 8 x 8 becomes a block of the size the picture is wanted in, from 1 x 1 to
- * 16 x 16, so large covers are never held in full. */
+/* JPEG after ITU T.81: baseline and progressive, with 8 bits. A block holds the
+ * strengths of waves. They are added up at the places of the pixels that are
+ * wanted, so a large cover is never there in full and needs no scaling. */
 #include "picture.h"
 #ifdef __arm__
 #include "rv_libc.h"
@@ -9,7 +9,14 @@
 #include <string.h>
 #endif
 
-enum { PARTS = 4, LOOK = 9, BLOCK_MOST = 16, MATRIX_BITS = 13 };
+enum { PARTS = 4, LOOK = 9, BLOCK_MOST = 20, MATRIX_BITS = 13 };
+
+/* Where the pixels of one direction lie. */
+struct axis {
+    uint32_t count;
+    uint16_t *first; /* for each block its first pixel, and the end */
+    int16_t *waves;  /* for each pixel what each of 8 waves gives */
+};
 
 struct huffman {
     uint16_t look[1 << LOOK]; /* length << 8 | value, 0 for a longer code */
@@ -21,17 +28,15 @@ struct huffman {
 
 struct part {
     uint8_t id, across, down, quant, dc, ac;
-    uint32_t width, height; /* one block in pixels */
-    uint32_t line;          /* of the pixels */
+    struct axis x, y;
+    uint32_t held; /* rows of pixels, used in turn */
     int last;
     unsigned char *pixels;
     /* Only for pictures in several scans. */
     uint32_t blocks_across, blocks_down; /* with those that fill up the last unit */
     uint32_t scan_across, scan_down;     /* without */
-    uint32_t keep_across, keep_down;     /* of the 8 x 8 values */
     int16_t *values;
     uint32_t *set; /* two words for a block: which values are not zero */
-    int16_t matrix[2][BLOCK_MOST * 8];
 };
 
 struct jpeg {
@@ -42,7 +47,8 @@ struct jpeg {
     uint32_t missing; /* bytes the data lacks */
     int marker;       /* the marker that ended the data, 0 for none */
     uint32_t width, height, across, down, units_across, units_down;
-    uint32_t out_width, out_height, scale;
+    uint32_t out_width, out_height;
+    uint32_t keep; /* how many waves of a direction the pixels can show */
     uint32_t restart, skip;
     uint32_t count, row;
     int several, progressive, adobe;
@@ -133,26 +139,41 @@ static inline uint32_t decode(struct jpeg *j, const struct huffman *h)
 
 /* ---- Blocks ---- */
 
-/* cos(pi / 2n) with 30 bits. */
-static const int32_t cosines[BLOCK_MOST + 1] = {0,          0,          759250125,  929887697,  992008094,
-                                                1021189159, 1037154959, 1046820875, 1053110176, 1057429273,
-                                                1060522280, 1062812680, 1064555814, 1065913037, 1066990361,
-                                                1067859754, 1068571464};
-
-/* matrix[x * 8 + u]: how much the frequency u gives to the pixel x of n. */
-static void make_matrix(int16_t *matrix, uint32_t n)
+/* cos(pi * at / 8) with 30 bits. at: 0 to 8 with 16 bits below the point. */
+static int32_t cosine(uint32_t at)
 {
-    int32_t cosine[4 * BLOCK_MOST];
-    cosine[0] = 1 << 30;
-    cosine[1] = cosines[n];
-    for (uint32_t i = 2; i < 4 * n; i++) {
-        cosine[i] = (int32_t)(((int64_t)cosine[1] * cosine[i - 1] >> 29) - cosine[i - 2]);
+    int negative = at > 4 << 16;
+    int64_t x = (int64_t)(negative ? (8 << 16) - at : at) * 843314857 >> 19; /* 28 bits */
+    int64_t square = x * x >> 28, term = 1 << 30, sum = term;
+    for (int i = 1; i < 13; i += 2) {
+        term = -(term * square >> 28) / (i * (i + 1));
+        sum += term;
     }
-    for (uint32_t x = 0; x < n; x++) {
-        for (uint32_t u = 0; u < 8; u++) {
-            int32_t v = u ? cosine[(2 * x + 1) * u % (4 * n)] : cosines[2];
-            matrix[x * 8 + u] = u < n ? (int16_t)((v + (1 << (30 - MATRIX_BITS))) >> (31 - MATRIX_BITS)) : 0;
+    return (int32_t)(negative ? -sum : sum);
+}
+
+/* step: from one pixel to the next in the picture, with 16 bits below the point. */
+static void make_axis(struct axis *a, uint32_t blocks, uint32_t step, uint32_t keep)
+{
+    uint32_t block = 0;
+    for (uint32_t i = 0; i < a->count; i++) {
+        uint32_t at = (uint32_t)(((uint64_t)step * (2 * i + 1)) >> 1);
+        at = at < blocks << 19 ? at : (blocks << 19) - 1;
+        while (block <= at >> 19) {
+            a->first[block++] = (uint16_t)i;
         }
+        int32_t one = cosine(at & 0x7ffff), before = 1 << 30, now = one;
+        int16_t *waves = a->waves + 8 * i;
+        waves[0] = 2896; /* half the root of a half */
+        for (uint32_t u = 1; u < 8; u++) {
+            waves[u] = u < keep ? (int16_t)((now + (1 << (30 - MATRIX_BITS))) >> (31 - MATRIX_BITS)) : 0;
+            int32_t next = (int32_t)(((int64_t)one * now >> 29) - before);
+            before = now;
+            now = next;
+        }
+    }
+    while (block <= blocks) {
+        a->first[block++] = (uint16_t)a->count;
     }
 }
 
@@ -163,35 +184,36 @@ static inline unsigned char pixel(int32_t v)
 
 /* columns, rows: how many of the values can be other than zero. */
 static void transform(const struct part *p, const int16_t *block, uint32_t columns, uint32_t rows,
-                      unsigned char *out)
+                      uint32_t across, uint32_t down)
 {
     enum { FIRST = 10, SECOND = 2 * MATRIX_BITS - FIRST };
 
-    int32_t middle[8 * BLOCK_MOST];
-    if (columns == 1 && rows == 1) {
-        unsigned char v = pixel(((block[0] + 4) >> 3) + 128);
-        for (uint32_t y = 0; y < p->height; y++) {
-            memset(out + y * p->line, v, p->width);
+    int32_t middle[8];
+    uint32_t left = p->x.first[across], width = p->x.first[across + 1] - left;
+    uint32_t row = p->y.first[down], end = p->y.first[down + 1];
+    int flat = columns == 1 && rows == 1;
+    int32_t value = pixel(((block[0] + 4) >> 3) + 128);
+    for (; row < end; row++) {
+        unsigned char *out = p->pixels + row % p->held * p->x.count + left;
+        if (flat) {
+            for (uint32_t x = 0; x < width; x++) {
+                out[x] = (unsigned char)value;
+            }
+            continue;
         }
-        return;
-    }
-    for (uint32_t u = 0; u < columns; u++) {
-        const int16_t *m = p->matrix[1];
-        for (uint32_t y = 0; y < p->height; y++, m += 8) {
+        const int16_t *m = p->y.waves + 8 * row;
+        for (uint32_t u = 0; u < columns; u++) {
             int32_t sum = 1 << (FIRST - 1);
             for (uint32_t v = 0; v < rows; v++) {
                 sum += block[v * 8 + u] * m[v];
             }
-            middle[y * 8 + u] = sum >> FIRST;
+            middle[u] = sum >> FIRST;
         }
-    }
-    for (uint32_t y = 0; y < p->height; y++, out += p->line) {
-        const int16_t *m = p->matrix[0];
-        const int32_t *from = middle + y * 8;
-        for (uint32_t x = 0; x < p->width; x++, m += 8) {
+        m = p->x.waves + 8 * left;
+        for (uint32_t x = 0; x < width; x++, m += 8) {
             int32_t sum = (128 << SECOND) + (1 << (SECOND - 1));
             for (uint32_t u = 0; u < columns; u++) {
-                sum += from[u] * m[u];
+                sum += middle[u] * m[u];
             }
             out[x] = pixel(sum >> SECOND);
         }
@@ -203,11 +225,11 @@ static inline int16_t limited(int32_t v)
     return (int16_t)(v > 2047 ? 2047 : v < -2048 ? -2048 : v);
 }
 
-static void read_block(struct jpeg *j, struct part *p, unsigned char *out)
+static void read_block(struct jpeg *j, struct part *p, uint32_t across, uint32_t down)
 {
     const struct huffman *ac = &j->tables[1][p->ac];
     const uint16_t *quant = j->quants[p->quant];
-    uint32_t columns = 1, rows = 1, keep_across = p->keep_across, keep_down = p->keep_down;
+    uint32_t columns = 1, rows = 1, keep = j->keep;
     p->last += extended(j, decode(j, &j->tables[0][p->dc]) & 15);
     j->block[0] = limited(p->last * quant[0]);
     for (uint32_t k = 1; k < 64; k++) {
@@ -220,14 +242,14 @@ static void read_block(struct jpeg *j, struct part *p, unsigned char *out)
             continue;
         }
         int v = extended(j, n);
-        uint32_t at = zigzag[k & 63], u = at & 7, down = at >> 3;
-        if (u < keep_across && down < keep_down) {
+        uint32_t at = zigzag[k & 63], u = at & 7, v_at = at >> 3;
+        if (u < keep && v_at < keep) {
             j->block[at] = limited(v * quant[at]);
             columns = u >= columns ? u + 1 : columns;
-            rows = down >= rows ? down + 1 : rows;
+            rows = v_at >= rows ? v_at + 1 : rows;
         }
     }
-    transform(p, j->block, columns, rows, out);
+    transform(p, j->block, columns, rows, across, down);
     for (uint32_t y = 0; y < rows; y++) {
         memset(j->block + 8 * y, 0, 8 * sizeof *j->block);
     }
@@ -241,8 +263,7 @@ static void colors(struct jpeg *j, uint32_t y)
     unsigned char *out = j->line;
     for (uint32_t i = 0; i < j->count; i++) {
         const struct part *p = &j->parts[i];
-        uint32_t row = y * (p->down * p->height) / (j->down * j->scale);
-        in[i] = p->pixels + row * p->line;
+        in[i] = p->pixels + y * p->y.count / j->out_height % p->held * p->x.count;
     }
     if (j->count == 1) {
         for (uint32_t x = 0; x < j->out_width; x++, out += 3) {
@@ -276,11 +297,17 @@ static void colors(struct jpeg *j, uint32_t y)
     }
 }
 
-static void give_rows(struct jpeg *j)
+/* The rows that the units up to `unit` complete. */
+static void give_rows(struct jpeg *j, uint32_t unit)
 {
-    uint32_t n = j->down * j->scale;
-    for (uint32_t y = 0; y < n && j->row < j->out_height; y++, j->row++) {
-        colors(j, y);
+    for (; j->row < j->out_height; j->row++) {
+        for (uint32_t i = 0; i < j->count; i++) {
+            const struct part *p = &j->parts[i];
+            if (j->row * p->y.count / j->out_height >= p->y.first[(unit + 1) * p->down]) {
+                return;
+            }
+        }
+        colors(j, j->row);
         j->rows->row(j->rows->handle, j->line);
     }
 }
@@ -348,21 +375,21 @@ static void first_values(struct jpeg *j, struct part *p, int16_t *values, uint32
             int v = extended(j, n);
             uint32_t at = zigzag[k & 63], u = at & 7, down = at >> 3;
             set[at >> 5] |= 1u << (at & 31);
-            if (u < p->keep_across && down < p->keep_down) {
-                values[down * p->keep_across + u] = limited(v * (1 << j->low));
+            if (u < j->keep && down < j->keep) {
+                values[down * j->keep + u] = limited(v * (1 << j->low));
             }
         }
     }
 }
 
-static void refine(struct jpeg *j, const struct part *p, int16_t *values, uint32_t at)
+static void refine(struct jpeg *j, int16_t *values, uint32_t at)
 {
     if (!take(j, 1)) {
         return;
     }
     uint32_t u = at & 7, down = at >> 3;
-    if (u < p->keep_across && down < p->keep_down) {
-        int16_t *v = values + down * p->keep_across + u;
+    if (u < j->keep && down < j->keep) {
+        int16_t *v = values + down * j->keep + u;
         *v = limited(*v + (*v < 0 ? -(1 << j->low) : 1 << j->low));
     }
 }
@@ -386,7 +413,7 @@ static void more_values(struct jpeg *j, struct part *p, int16_t *values, uint32_
         for (; k <= j->to; k++) {
             uint32_t at = zigzag[k], bit = 1u << (at & 31);
             if (set[at >> 5] & bit) {
-                refine(j, p, values, at);
+                refine(j, values, at);
             } else if (zeros) {
                 zeros--;
             } else {
@@ -394,8 +421,8 @@ static void more_values(struct jpeg *j, struct part *p, int16_t *values, uint32_
                 if (v) {
                     set[at >> 5] |= bit;
                 }
-                if (v && u < p->keep_across && down < p->keep_down) {
-                    values[down * p->keep_across + u] = (int16_t)v;
+                if (v && u < j->keep && down < j->keep) {
+                    values[down * j->keep + u] = (int16_t)v;
                 }
                 k++;
                 break;
@@ -406,7 +433,7 @@ static void more_values(struct jpeg *j, struct part *p, int16_t *values, uint32_
         for (; k <= j->to; k++) {
             uint32_t at = zigzag[k];
             if (set[at >> 5] >> (at & 31) & 1) {
-                refine(j, p, values, at);
+                refine(j, values, at);
             }
         }
         j->skip--;
@@ -416,7 +443,7 @@ static void more_values(struct jpeg *j, struct part *p, int16_t *values, uint32_
 static void keep_block(struct jpeg *j, struct part *p, uint32_t x, uint32_t y)
 {
     uint32_t i = y * p->blocks_across + x;
-    int16_t *values = p->values + i * p->keep_across * p->keep_down;
+    int16_t *values = p->values + i * j->keep * j->keep;
     if (j->high) {
         more_values(j, p, values, p->set + 2 * i);
     } else {
@@ -459,7 +486,7 @@ static enum picture_result read_scan(struct jpeg *j)
                     if (j->several) {
                         keep_block(j, p, bx, y * p->down + by);
                     } else {
-                        read_block(j, p, p->pixels + by * p->height * p->line + bx * p->width);
+                        read_block(j, p, bx, y * p->down + by);
                     }
                 }
             }
@@ -468,7 +495,7 @@ static enum picture_result read_scan(struct jpeg *j)
             return PICTURE_BAD;
         }
         if (!j->several) {
-            give_rows(j);
+            give_rows(j, y);
         }
     }
     return PICTURE_OK;
@@ -483,9 +510,9 @@ static void give_kept(struct jpeg *j)
             for (uint32_t b = 0; b < p->down * p->blocks_across; b++) {
                 uint32_t row = b / p->blocks_across, x = b % p->blocks_across, columns = 1, rows = 1;
                 const int16_t *v =
-                    p->values + ((y * p->down + row) * p->blocks_across + x) * p->keep_across * p->keep_down;
-                for (uint32_t at = 0; at < p->keep_down; at++) {
-                    for (uint32_t u = 0; u < p->keep_across; u++, v++) {
+                    p->values + ((y * p->down + row) * p->blocks_across + x) * j->keep * j->keep;
+                for (uint32_t at = 0; at < j->keep; at++) {
+                    for (uint32_t u = 0; u < j->keep; u++, v++) {
                         j->block[at * 8 + u] = *v ? limited(*v * quant[at * 8 + u]) : 0;
                         if (*v) {
                             columns = u >= columns ? u + 1 : columns;
@@ -493,10 +520,10 @@ static void give_kept(struct jpeg *j)
                         }
                     }
                 }
-                transform(p, j->block, columns, rows, p->pixels + row * p->height * p->line + x * p->width);
+                transform(p, j->block, columns, rows, x, y * p->down + row);
             }
         }
-        give_rows(j);
+        give_rows(j, y);
     }
 }
 
@@ -607,50 +634,48 @@ static enum picture_result read_frame(struct segment *s, int kind)
     return s->short_of ? PICTURE_BAD : PICTURE_OK;
 }
 
-/* A part with fewer samples gets larger blocks instead of repeated pixels. */
-static uint32_t block_size(uint32_t scale, uint32_t most, uint32_t own)
+static unsigned char *carve(unsigned char **at, uint32_t bytes)
 {
-    uint32_t n = scale * most / own;
-    return n * own == scale * most && n <= 8 ? n : scale;
+    unsigned char *p = *at;
+    *at += (bytes + 3) & ~3u;
+    return p;
 }
 
 static enum picture_result prepare(struct jpeg *j)
 {
-    uint32_t longest = j->width > j->height ? j->width : j->height, bytes = 0, line = 0;
-    j->scale = rounded(j->rows->side * 8, longest);
-    j->scale = j->scale > BLOCK_MOST ? BLOCK_MOST : j->scale;
+    uint32_t longest = j->width > j->height ? j->width : j->height, side = j->rows->side, bytes = 64;
     if (j->count == 1) {
         j->across = j->down = 1;
         j->parts[0].across = j->parts[0].down = 1;
     }
-    j->out_width = rounded(j->width * j->scale, 8);
-    j->out_height = rounded(j->height * j->scale, 8);
+    /* A small picture becomes at most twice as large here. */
+    side = side < 2 * longest ? side : 2 * longest;
+    j->out_width = (j->width * side + longest / 2) / longest;
+    j->out_height = (j->height * side + longest / 2) / longest;
+    j->out_width += !j->out_width;
+    j->out_height += !j->out_height;
+    j->keep = rounded(8 * side, longest);
+    j->keep = j->keep < 8 ? j->keep : 8;
     j->units_across = rounded(j->width, 8 * j->across);
     j->units_down = rounded(j->height, 8 * j->down);
     for (uint32_t i = 0; i < j->count; i++) {
         struct part *p = &j->parts[i];
-        p->width = block_size(j->scale, j->across, p->across);
-        p->height = block_size(j->scale, j->down, p->down);
-        if (j->several) {
-            p->width = p->height = j->scale; /* fewer values to keep */
-        }
-        p->keep_across = p->width < 8 ? p->width : 8;
-        p->keep_down = p->height < 8 ? p->height : 8;
+        p->x.count = rounded(j->out_width * p->across, j->across);
+        p->y.count = rounded(j->out_height * p->down, j->down);
+        /* Two units: the next one can need a row of the last. */
+        p->held = 2 * p->down * BLOCK_MOST;
+        p->held = p->held < p->y.count ? p->held : p->y.count;
         p->blocks_across = j->units_across * p->across;
         p->blocks_down = j->units_down * p->down;
         p->scan_across = rounded(rounded(j->width * p->across, j->across), 8);
         p->scan_down = rounded(rounded(j->height * p->down, j->down), 8);
-        p->line = p->blocks_across * p->width;
-        make_matrix(p->matrix[0], p->width);
-        make_matrix(p->matrix[1], p->height);
-        line += p->line * p->down * p->height;
+        bytes += (p->x.count + p->y.count) * 16 + (p->blocks_across + p->blocks_down + 6) * 2;
+        bytes += j->out_width * 2 + p->held * p->x.count + 16;
         if (j->several) {
-            uint32_t blocks = p->blocks_across * p->blocks_down;
-            bytes += blocks * (8 + 2 * p->keep_across * p->keep_down);
+            bytes += p->blocks_across * p->blocks_down * (8 + 2 * j->keep * j->keep) + 8;
         }
     }
-    uint32_t columns = j->out_width * 2 * j->count;
-    bytes += columns + line + j->out_width * 3 + 32;
+    bytes += j->out_width * 3;
     if (bytes > PICTURE_BYTES_MOST) {
         return PICTURE_BAD;
     }
@@ -659,30 +684,26 @@ static enum picture_result prepare(struct jpeg *j)
         return PICTURE_MEMORY;
     }
     memset(j->memory, 0, bytes);
-    /* From words down to bytes, so that each lies on its own size. */
     unsigned char *at = j->memory;
-    for (uint32_t i = 0; i < j->count && j->several; i++) {
-        struct part *p = &j->parts[i];
-        p->set = (uint32_t *)at;
-        at += p->blocks_across * p->blocks_down * 8;
-    }
-    for (uint32_t i = 0; i < j->count && j->several; i++) {
-        struct part *p = &j->parts[i];
-        p->values = (int16_t *)at;
-        at += p->blocks_across * p->blocks_down * p->keep_across * p->keep_down * 2;
-    }
+    uint32_t step_x = (j->width << 16) / j->out_width, step_y = (j->height << 16) / j->out_height;
     for (uint32_t i = 0; i < j->count; i++) {
         struct part *p = &j->parts[i];
-        j->places[i] = (uint16_t *)at;
-        at += j->out_width * 2;
-        for (uint32_t x = 0; x < j->out_width; x++) {
-            j->places[i][x] = (uint16_t)(x * (p->across * p->width) / (j->across * j->scale));
+        uint32_t blocks = p->blocks_across * p->blocks_down;
+        if (j->several) {
+            p->set = (uint32_t *)carve(&at, blocks * 8);
+            p->values = (int16_t *)carve(&at, blocks * j->keep * j->keep * 2);
         }
-    }
-    for (uint32_t i = 0; i < j->count; i++) {
-        struct part *p = &j->parts[i];
-        p->pixels = at;
-        at += p->line * p->down * p->height;
+        p->x.waves = (int16_t *)carve(&at, p->x.count * 16);
+        p->y.waves = (int16_t *)carve(&at, p->y.count * 16);
+        p->x.first = (uint16_t *)carve(&at, (p->blocks_across + 1) * 2);
+        p->y.first = (uint16_t *)carve(&at, (p->blocks_down + 1) * 2);
+        make_axis(&p->x, p->blocks_across, step_x, j->keep);
+        make_axis(&p->y, p->blocks_down, step_y, j->keep);
+        j->places[i] = (uint16_t *)carve(&at, j->out_width * 2);
+        for (uint32_t x = 0; x < j->out_width; x++) {
+            j->places[i][x] = (uint16_t)(x * p->x.count / j->out_width);
+        }
+        p->pixels = carve(&at, p->held * p->x.count);
     }
     j->line = at;
     return j->rows->size(j->rows->handle, j->out_width, j->out_height) ? PICTURE_BAD : PICTURE_OK;

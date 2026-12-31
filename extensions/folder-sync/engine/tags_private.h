@@ -8,6 +8,8 @@
 #include <string.h>
 #endif
 
+enum { COVER_SAMPLE = 1024 };
+
 enum { SECTOR = 512, TAGS_PEEK = TAGS_WINDOW - SECTOR };
 
 struct song {

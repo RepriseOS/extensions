@@ -23,6 +23,8 @@ static const char index_path[] = ARTWORK "ArtworkDB";
 static const char new_path[] = ARTWORK "ArtworkDB.rfs-new";
 static const char old_path[] = ARTWORK "ArtworkDB.rfs-old";
 
+enum { SIZE_1055, SIZE_1060, SIZE_1061, SIZE_1068 };
+
 static const struct {
     uint16_t id, width, height;
 } known_sizes[COVER_SIZES] = {{1055, 128, 128}, {1060, 320, 320}, {1061, 56, 56}, {1068, 128, 128}};
@@ -297,23 +299,37 @@ static void small_row(void *handle, uint32_t y, const unsigned char *rgb)
     struct cover_size *s = handle;
     uint16_t *out = (uint16_t *)s->pixels + y * s->width;
     for (uint32_t x = 0; x < s->width; x++, rgb += 3) {
-        out[x] = (uint16_t)((rgb[0] * 31 + 127) / 255 << 11 | (rgb[1] * 63 + 127) / 255 << 5 |
-                            (rgb[2] * 31 + 127) / 255);
+        /* Rounded to 5, 6 and 5 bits. */
+        out[x] = (uint16_t)((rgb[0] * 249u + 1014) >> 11 << 11 | (rgb[1] * 253u + 505) >> 10 << 5 |
+                            (rgb[2] * 249u + 1014) >> 11);
+    }
+}
+
+/* The size that has the pixels of both 1055 and 1068, or COVER_SIZES. */
+static int middle_size(const struct covers *c)
+{
+    return c->sizes[SIZE_1055].there ? SIZE_1055 : c->sizes[SIZE_1068].there ? SIZE_1068 : COVER_SIZES;
+}
+
+static void middle_row(void *handle, uint32_t y, const unsigned char *rgb)
+{
+    struct covers *c = handle;
+    small_row(&c->sizes[middle_size(c)], y, rgb);
+    if (c->sizes[SIZE_1061].there) {
+        scale_row(&c->scale[SIZE_1061], rgb);
     }
 }
 
 static void every_size(struct covers *c, const unsigned char *rgb)
 {
-    for (int i = 0; i < COVER_SIZES; i++) {
-        struct cover_size *s = &c->sizes[i];
-        if (!s->there || (i && s->id == 1068 && c->sizes[0].there)) {
-            continue; /* 1068 has the pixels of 1055 */
-        }
-        if (s->width == SIDE && s->height == SIDE) {
-            small_row(s, c->rows, rgb);
-        } else {
-            scale_row(&c->scale[i], rgb);
-        }
+    int middle = middle_size(c);
+    if (c->sizes[SIZE_1060].there) {
+        small_row(&c->sizes[SIZE_1060], c->rows, rgb);
+    }
+    if (middle < COVER_SIZES) {
+        scale_row(&c->scale[middle], rgb);
+    } else if (c->sizes[SIZE_1061].there) {
+        scale_row(&c->scale[SIZE_1061], rgb);
     }
     c->rows++;
 }
@@ -347,9 +363,12 @@ static int sized(void *handle, uint32_t width, uint32_t height)
             s->pixels += c->sizes[j].there ? c->sizes[j].bytes * c->room : 0;
         }
         s->pixels += s->pixels ? c->waiting * s->bytes : 0;
-        scale_begin(&c->scale[i], memory, SIDE, SIDE, s->width, s->height, 1);
-        c->scale[i].handle = s;
-        c->scale[i].row = small_row;
+        /* The smallest one comes out of the middle one. */
+        int middle = middle_size(c), first = i != SIZE_1061 || middle == COVER_SIZES;
+        const struct cover_size *from = first ? &c->sizes[SIZE_1060] : &c->sizes[middle];
+        scale_begin(&c->scale[i], memory, from->width, from->height, s->width, s->height, 1);
+        c->scale[i].handle = i == middle ? (void *)c : s;
+        c->scale[i].row = i == middle ? middle_row : small_row;
         memory += scale_bytes(s->width);
     }
     return 0;
@@ -591,9 +610,13 @@ static uint32_t print_of(struct cover_in *in, uint32_t *bytes)
 enum cover_result covers_take(struct covers *c, const struct source *file, struct tags_work *work,
                               const struct tags *t, uint32_t modified, struct image **out)
 {
-    struct cover_in *in = get(c, sizeof *in);
     uint32_t bytes;
     *out = NULL;
+    if (t && t->cover_print && t->cover_print == c->last_print && t->cover_size == c->last_bytes) {
+        *out = &c->images[c->last];
+        return (*out)->id ? COVER_SET : COVER_BAD;
+    }
+    struct cover_in *in = get(c, sizeof *in);
     if (!in) {
         return COVER_LATER;
     }
@@ -639,8 +662,8 @@ enum cover_result covers_take(struct covers *c, const struct source *file, struc
     result = COVER_BAD;
     if (r == PICTURE_OK) {
         large_row(c, SIDE, NULL); /* the black below */
-        if (c->sizes[0].there && c->sizes[3].there) {
-            memcpy(c->sizes[3].pixels, c->sizes[0].pixels, c->sizes[0].bytes);
+        if (c->sizes[SIZE_1055].there && c->sizes[SIZE_1068].there) {
+            memcpy(c->sizes[SIZE_1068].pixels, c->sizes[SIZE_1055].pixels, c->sizes[SIZE_1055].bytes);
         }
         image->id = c->next++;
         result = COVER_SET;
@@ -651,6 +674,11 @@ enum cover_result covers_take(struct covers *c, const struct source *file, struc
     }
 done:
     drop(c, in);
+    if (t && *out) {
+        c->last = (uint32_t)(*out - c->images);
+        c->last_print = t->cover_print;
+        c->last_bytes = t->cover_size;
+    }
     return result;
 }
 

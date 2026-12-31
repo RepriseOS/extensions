@@ -44,7 +44,8 @@ struct tags {
     uint32_t season, episode, kind; /* kind: the iTunes media kind, 0 for none */
     uint8_t cover;                  /* enum cover_form */
     uint32_t cover_at, cover_size, cover_skip;
-    const char *why; /* for the log, when the result is not TAGS_OK */
+    uint32_t cover_print; /* a hash of its first bytes, 0 for none */
+    const char *why;      /* for the log, when the result is not TAGS_OK */
 };
 
 /* Apple's player picks its parser by the name of the file, so these are the

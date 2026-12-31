@@ -437,6 +437,16 @@ void take_cover(struct song *s, enum cover_form form, uint32_t type, uint32_t at
     t->cover_at = at;
     t->cover_size = size;
     t->cover_skip = skip;
+    t->cover_print = 0;
+    if (form != COVER_OGG) {
+        /* The reader is here now. Later it would be a read of its own. */
+        uint32_t n = size < COVER_SAMPLE ? size : COVER_SAMPLE, hash = 0x811c9dc5;
+        const unsigned char *p = song_peek(s, at, n);
+        while (p && n--) {
+            hash = (hash ^ *p++) * 16777619;
+        }
+        t->cover_print = p ? hash | 1 : 0;
+    }
 }
 
 enum tags_result refuse(struct song *s, enum tags_result result, const char *why)

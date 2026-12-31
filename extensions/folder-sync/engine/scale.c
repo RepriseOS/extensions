@@ -81,6 +81,11 @@ static void give(struct scale *s)
 
 void scale_row(struct scale *s, const unsigned char *rgb)
 {
+    if (s->from_width == s->to_width && s->from_height == s->to_height) {
+        memcpy(s->out + s->left * 3, rgb, s->to_width * 3);
+        s->row(s->handle, s->top + s->done++, s->out);
+        return;
+    }
     const uint16_t *line = (const uint16_t *)s->line;
     uint32_t part = s->to_height, n = s->to_width * 3;
     squeeze(s, rgb);
