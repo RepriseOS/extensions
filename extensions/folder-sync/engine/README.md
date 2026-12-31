@@ -63,6 +63,17 @@ APE or ID3v1 at the end, FLAC, Ogg, WAV or AIFF. A format with other tags
 registers a reader with `codec_bind_tags`. Codec before 0.2.10 has neither call.
 Its `codec_probe` still gives the length.
 
+## Writing the library
+
+`writer.c` makes the new iTunesDB in one pass. Songs that stay go straight from
+the old file to the new one. A new song is read, built by `row.c` and written at
+once. Memory holds the ID, the numbers and the sort keys of each song, about
+200 bytes with all lists. Songs, playlists and sections of other programs are
+copied as they are. A deleted song leaves their playlists too.
+
+`order.c` makes the ten sorted lists. It keeps each text once, sorts all texts
+once and builds every list from that in linear time.
+
 ## After an eject
 
 `folders.c` answers whether an import has work. The main module passes it every
@@ -78,6 +89,8 @@ so the next one finds the same changes.
 ## Host checks
 
 `python3 check_tags.py` reads the test files of the importer and damaged copies.
+`python3 check_writer.py` writes libraries, reads them back with its own parser
+and fails each read and write once.
 `python3 check_fat.py` compares the folder reader with volumes that mtools
 wrote. `python3 check_tree.py` updates a tree across random changes and compares
 it with a new one. Both need mtools and Python 3.10.

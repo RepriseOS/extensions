@@ -160,6 +160,7 @@ static void read_samples(struct movie *m, uint32_t at, uint32_t end)
     struct media *now = &m->now;
     const unsigned char *p = end - at >= 8 ? song_peek(s, at, 8) : NULL;
     uint32_t count = p ? be(p + 4, 4) : 0;
+    count += !count; /* some writers leave the count at zero */
     m->tables = 1;
     for (at += 8; count-- && at < end && end - at >= 16;) {
         p = song_peek(s, at, 16);
@@ -477,6 +478,9 @@ static void set_audio(struct movie *m, const struct media *a)
         t->start_padding = m->start;
         t->end_padding = m->end;
         t->samples = m->samples;
+    }
+    if (exact && a->edits <= 1 && t->rate) {
+        t->duration = (uint32_t)(t->samples * 1000 / t->rate);
     }
 }
 

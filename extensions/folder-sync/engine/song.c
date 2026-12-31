@@ -148,7 +148,7 @@ uint32_t song_file_type(const char *path)
     uint32_t type = 0;
     for (int i = 0; i < 4; i++) {
         uint32_t c = *end ? (unsigned char)*end++ : ' ';
-        type |= (c >= 'a' && c <= 'z' ? c - 32 : c) << (8 * i);
+        type |= (c >= 'a' && c <= 'z' ? c - 32 : c) << (24 - 8 * i);
     }
     return type;
 }

@@ -40,6 +40,7 @@ struct tags {
     uint32_t sound_check;                   /* 1000 is no change, 0 for none */
     uint8_t compilation;
     uint8_t video;
+    uint8_t variable;               /* an MP3 with a changing bitrate */
     uint32_t season, episode, kind; /* kind: the iTunes media kind, 0 for none */
     uint8_t cover;                  /* enum cover_form */
     uint32_t cover_at, cover_size, cover_skip;

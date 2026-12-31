@@ -1,62 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "catalog.h"
+#include "records.h"
 #ifdef __arm__
 #include "rv_libc.h"
 #else
 #include <string.h>
 #endif
-
-struct cursor {
-    struct source file;
-    struct workspace *work;
-    uint32_t base, available;
-    enum result error;
-};
-
-/* All requests fit one window. Reload at the requested position on a straddle. */
-static const unsigned char *view(struct cursor *c, uint32_t pos, uint32_t n, uint32_t limit)
-{
-    if (pos > limit || n > limit - pos || n > BLOCK_BYTES) {
-        return NULL;
-    }
-    if (pos < c->base || pos - c->base > c->available || n > c->available - (pos - c->base)) {
-        uint32_t count = c->file.size - pos;
-        if (count > BLOCK_BYTES) {
-            count = BLOCK_BYTES;
-        }
-        if (c->file.read(c->file.handle, pos, c->work->block, count)) {
-            c->error = IO_ERROR;
-            return NULL;
-        }
-        c->base = pos;
-        c->available = count;
-    }
-    return c->work->block + (pos - c->base);
-}
-
-static uint32_t word(const unsigned char *p)
-{
-    return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24;
-}
-
-struct chunk {
-    uint32_t body, end, kind;
-};
-
-static const unsigned char *chunk(struct cursor *c, uint32_t at, uint32_t limit, const char *tag,
-                                  uint32_t minimum, struct chunk *out)
-{
-    const unsigned char *p = view(c, at, minimum, limit);
-    if (!p || memcmp(p, tag, 4)) {
-        return NULL;
-    }
-    uint32_t header = word(p + 4), total = word(p + 8);
-    if (header < minimum || header > total || total > limit - at) {
-        return NULL;
-    }
-    *out = (struct chunk){at + header, at + total, word(p + 12)};
-    return p;
-}
 
 static int location(char *out, const unsigned char *p, uint32_t bytes)
 {
@@ -103,10 +52,10 @@ static int location(char *out, const unsigned char *p, uint32_t bytes)
     return used != start && strcmp(out + start, ".") && strcmp(out + start, "..");
 }
 
-static int tracks(struct cursor *c, struct chunk section, visit_track visit, void *ctx)
+static int tracks(struct cursor *c, struct track *row, struct record section, visit_track visit, void *ctx)
 {
     uint32_t at = section.body;
-    const unsigned char *p = view(c, at, 12, section.end);
+    const unsigned char *p = record_view(c, at, 12, section.end);
     if (!p || memcmp(p, "mhlt", 4)) {
         return 0;
     }
@@ -115,10 +64,9 @@ static int tracks(struct cursor *c, struct chunk section, visit_track visit, voi
         return 0;
     }
     at += header;
-    struct track *row = &c->work->row;
     while (count--) {
-        struct chunk item;
-        p = chunk(c, at, section.end, "mhit", 40, &item);
+        struct record item;
+        p = record_open(c, at, section.end, "mhit", 40, &item);
         if (!p) {
             return 0;
         }
@@ -130,17 +78,17 @@ static int tracks(struct cursor *c, struct chunk section, visit_track visit, voi
         row->path[0] = 0;
         at = item.body;
         for (uint32_t i = 0; i < item.kind; ++i) {
-            struct chunk field;
-            if (!chunk(c, at, item.end, "mhod", 16, &field)) {
+            struct record field;
+            if (!record_open(c, at, item.end, "mhod", 16, &field)) {
                 return 0;
             }
             if (field.kind == 2) {
-                p = view(c, field.body, 16, field.end);
+                p = record_view(c, field.body, 16, field.end);
                 if (!p || word(p) != 1 || row->path[0]) {
                     return 0;
                 }
                 uint32_t bytes = word(p + 4);
-                p = view(c, field.body + 16, bytes, field.end);
+                p = record_view(c, field.body + 16, bytes, field.end);
                 if (!p || !location(row->path, p, bytes)) {
                     return 0;
                 }
@@ -160,21 +108,21 @@ static int tracks(struct cursor *c, struct chunk section, visit_track visit, voi
 
 enum result catalog_read(struct source input, struct workspace *work, visit_track visit, void *ctx)
 {
-    struct cursor c = {input, work, 0, 0, INVALID};
-    struct chunk root;
-    const unsigned char *p = chunk(&c, 0, input.size, "mhbd", 24, &root);
+    struct cursor c = {input, work->block, BLOCK_BYTES, 0, 0, INVALID};
+    struct record root;
+    const unsigned char *p = record_open(&c, 0, input.size, "mhbd", 24, &root);
     if (!p || root.end != input.size) {
         return c.error;
     }
     uint32_t count = word(p + 20), at = root.body;
     int seen = 0;
     while (count--) {
-        struct chunk section;
-        if (!chunk(&c, at, root.end, "mhsd", 16, &section)) {
+        struct record section;
+        if (!record_open(&c, at, root.end, "mhsd", 16, &section)) {
             return c.error;
         }
         if (section.kind == 1) {
-            if (seen || !tracks(&c, section, visit, ctx)) {
+            if (seen || !tracks(&c, &work->row, section, visit, ctx)) {
                 return c.error;
             }
             seen = 1;
@@ -184,35 +132,11 @@ enum result catalog_read(struct source input, struct workspace *work, visit_trac
     return seen && at == root.end ? COMPLETE : INVALID;
 }
 
-/* Adler-32 over the byte stream. Limit the second accumulator before overflow. */
-static uint32_t checksum(uint32_t sum, const unsigned char *p, uint32_t bytes)
-{
-    uint32_t a = sum & 65535, b = sum >> 16;
-    while (bytes) {
-        uint32_t n = bytes > 5552 ? 5552 : bytes;
-        bytes -= n;
-        while (n--) {
-            a += *p++;
-            b += a;
-        }
-        a %= 65521;
-        b %= 65521;
-    }
-    return a | (b << 16);
-}
-
-static void put(unsigned char *p, uint32_t value)
-{
-    for (unsigned i = 0; i < 4; i++) {
-        p[i] = (unsigned char)(value >> (8 * i));
-    }
-}
-
 static void emit(struct cache_writer *w, const void *p, uint32_t n)
 {
     if (!w->failed) {
         w->failed = w->append(w->handle, p, n);
-        w->sum = checksum(w->sum, p, n);
+        w->sum = record_sum(w->sum, p, n);
     }
 }
 
@@ -221,7 +145,7 @@ void cache_begin(struct cache_writer *w, struct snapshot db, void *handle,
 {
     *w = (struct cache_writer){handle, append, 1, 0, 0};
     unsigned char header[8] = {'F', 'S', 'I', 1};
-    put(header + 4, db.size);
+    put_word(header + 4, db.size);
     emit(w, header, sizeof header);
     emit(w, db.generation, sizeof db.generation);
 }
@@ -231,12 +155,12 @@ int cache_record(void *ctx, const struct track *row)
     struct cache_writer *w = ctx;
     unsigned char data[24];
     uint32_t length = strlen(row->path);
-    put(data, row->offset);
-    put(data + 4, row->length);
-    put(data + 8, row->id);
-    put(data + 12, row->modified);
-    put(data + 16, row->size);
-    put(data + 20, length);
+    put_word(data, row->offset);
+    put_word(data + 4, row->length);
+    put_word(data + 8, row->id);
+    put_word(data + 12, row->modified);
+    put_word(data + 16, row->size);
+    put_word(data + 20, length);
     emit(w, data, sizeof data);
     if (length) {
         emit(w, row->path, length);
@@ -249,8 +173,8 @@ int cache_record(void *ctx, const struct track *row)
 int cache_finish(struct cache_writer *w)
 {
     unsigned char footer[8];
-    put(footer, w->count);
-    put(footer + 4, w->sum);
+    put_word(footer, w->count);
+    put_word(footer + 4, w->sum);
     emit(w, footer, sizeof footer);
     return w->failed;
 }
@@ -281,15 +205,15 @@ enum result cache_read(struct source file, struct workspace *work, struct snapsh
     if (file.size < 48) {
         return INVALID;
     }
-    struct cursor c = {file, work, 0, 0, INVALID};
+    struct cursor c = {file, work->block, BLOCK_BYTES, 0, 0, INVALID};
     uint32_t end = file.size - 8, at = 40, count = 0, previous = 0;
-    const unsigned char *p = view(&c, 0, 40, end);
+    const unsigned char *p = record_view(&c, 0, 40, end);
     if (!p || memcmp(p, "FSI\1", 4) || word(p + 4) != db.size || memcmp(p + 8, db.generation, 32)) {
         return c.error;
     }
-    uint32_t sum = checksum(1, p, 40);
+    uint32_t sum = record_sum(1, p, 40);
     while (at < end) {
-        p = view(&c, at, 24, end);
+        p = record_view(&c, at, 24, end);
         if (!p) {
             return c.error;
         }
@@ -305,13 +229,13 @@ enum result cache_read(struct source file, struct workspace *work, struct snapsh
             return INVALID;
         }
         previous = row->offset + row->length;
-        sum = checksum(sum, p, 24);
+        sum = record_sum(sum, p, 24);
         at += 24;
-        p = view(&c, at, n, end);
+        p = record_view(&c, at, n, end);
         if (!p || !safe_path(p, n)) {
             return c.error;
         }
-        sum = checksum(sum, p, n);
+        sum = record_sum(sum, p, n);
         memcpy(row->path, p, n);
         row->path[n] = 0;
         if (visit(ctx, row)) {
@@ -320,6 +244,6 @@ enum result cache_read(struct source file, struct workspace *work, struct snapsh
         at += n;
         ++count;
     }
-    p = view(&c, end, 8, file.size);
+    p = record_view(&c, end, 8, file.size);
     return p && word(p) == count && word(p + 4) == sum ? COMPLETE : c.error;
 }

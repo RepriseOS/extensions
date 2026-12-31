@@ -96,7 +96,7 @@ static uint32_t last_frames(struct song *s, uint32_t first, uint32_t end, const 
 struct info {
     uint32_t frames, bytes; /* 0 for unknown */
     uint32_t start, end;    /* padding */
-    int padded;
+    int padded, variable;
 };
 
 static void read_info(struct song *s, uint32_t at, const struct frame *f, struct info *i)
@@ -104,6 +104,7 @@ static void read_info(struct song *s, uint32_t at, const struct frame *f, struct
     memset(i, 0, sizeof *i);
     const unsigned char *p = f->bytes >= 4 + 32 + 26 ? song_peek(s, at, f->bytes) : NULL;
     if (p && !memcmp(p + 36, "VBRI", 4)) {
+        i->variable = 1;
         i->bytes = be(p + 46, 4);
         i->frames = be(p + 50, 4);
         return;
@@ -112,6 +113,7 @@ static void read_info(struct song *s, uint32_t at, const struct frame *f, struct
     if (!p || f->bytes < tag + 8 || (memcmp(p + tag, "Xing", 4) && memcmp(p + tag, "Info", 4))) {
         return;
     }
+    i->variable = p[tag] == 'X';
     uint32_t fields = be(p + tag + 4, 4), next = tag + 8;
     uint32_t need =
         (fields & 1) * 4 + (fields >> 1 & 1) * 4 + (fields >> 2 & 1) * 100 + (fields >> 3 & 1) * 4;
@@ -169,6 +171,7 @@ enum tags_result read_mp3(struct song *s)
     read_info(s, at, &f, &i);
     t->rate = f.rate;
     t->channels = f.channels;
+    t->variable = (uint8_t)i.variable;
     /* While the start is in the window. */
     uint32_t guess = i.frames ? 0 : sample_bitrate(s, at, file, head);
     uint32_t end = read_tail_tags(s, file), bytes = end > at ? end - at : 0;
