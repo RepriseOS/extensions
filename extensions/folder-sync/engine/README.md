@@ -103,7 +103,8 @@ was interrupted at any of these steps. The file names are those of Folder Sync
 0.1. It changes nothing when play counts have lost their library.
 
 `files.c` does this with the firmware's file calls. It never takes a failed
-open for a missing file.
+open for a missing file. It has the firmware write what it holds back before a
+file is read again.
 
 ## After an eject
 
@@ -121,35 +122,12 @@ catalog has every folder listed, and none otherwise.
 An import commits the tree once the library is saved. A failed import does not,
 so the next one finds the same changes.
 
-## Host checks
-
-`python3 check_tags.py` reads the test files of the importer and damaged copies.
-`python3 check_writer.py` writes libraries, reads them back with its own parser
-and fails each read and write once. `python3 check_order.py` compares the sorted
-lists with Python's sort. `python3 check_install.py "$SDK"` stops and fails each
-step of putting a library in place.
-`python3 check_fat.py` compares the folder reader with volumes that mtools
-wrote. `python3 check_tree.py` updates a tree across random changes and compares
-it with a new one. Both need mtools and Python 3.10.
-With the RVX SDK directory as an argument it also fails every allocation, read
-and cache write once. `STEPS=300` makes more changes.
-
-`python3 check_picture.py "$SDK"` compares pictures of many kinds with
-ImageMagick and reads damaged ones.
-
-`python3 check_sync.py "$SDK"` imports real folders with the whole importer. It
-fails each call once and ends the import at each step, and checks that no play
-count is lost. After each import a second one that lists every folder has to
-find nothing. `SCENARIOS=8 CYCLES=20` makes more random edits.
-
-`python3 check_history.py "$SDK"` updates libraries of older releases and of
-other programs. It also checks Sound Check, gapless playback, TV episodes,
-little memory and the limits: 32,768 songs and 4,096 playlists.
+Tests are described in [`../tests/README.md`](../tests/README.md).
 
 ## References
 
-The implementation is original GPL-3.0-only code. No upstream source is
-vendored in this directory.
+The code is GPL-3.0-only and contains no source of other projects. These
+describe the file format:
 
 - [iOpenPod chunk definitions](https://github.com/TheRealSavi/iOpenPod/tree/a03fa8d44f1d90c7281723aa54321c08608937fe/src/iPodDB/iTunesDB/shared/chunk_defs)
   document the on-disk fields for mhbd, mhsd, mhit and mhod (GPL v3).

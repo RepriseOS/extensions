@@ -86,6 +86,11 @@ static int read_file(void *handle, uint32_t at, void *out, uint32_t bytes)
 {
     struct disk_file *f = handle;
     uint32_t got = 0;
+    /* A long read comes from the disk, past the sector the handle holds back. */
+    if (f->unsaved && FileHandle_Flush(f->handle)) {
+        return 1;
+    }
+    f->unsaved = 0;
     if (seek(f, at) || File_ReadLegacyHandle(f->handle, out, bytes, 0, &got) || got != bytes) {
         f->at = UINT32_MAX;
         return 1;
@@ -98,6 +103,7 @@ static int write_file(void *handle, uint32_t at, const void *data, uint32_t byte
 {
     struct disk_file *f = handle;
     uint32_t put = 0;
+    f->unsaved = 1;
     if (seek(f, at) || File_WriteLegacyHandle(f->handle, data, bytes, 0, &put) || put != bytes) {
         f->at = UINT32_MAX;
         return 1;

@@ -12,24 +12,24 @@ import sys
 import tempfile
 from pathlib import Path
 
-from check_fat import HERE, STEPS, change, create, fat, scan
+from check_fat import ENGINE, STEPS, change, create, fat, scan
 
 
 def compile(root, name, *sources):
-    flags = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g"]
+    flags = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-I."]
     flags += ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
-    subprocess.run([os.environ.get("CC", "cc"), *flags, *sources, "-o", root / name], cwd=HERE, check=True)
+    subprocess.run([os.environ.get("CC", "cc"), *flags, *sources, "-o", root / name], cwd=ENGINE, check=True)
     return root / name
 
 
 def main(root):
     device = None
     if len(sys.argv) > 1:
-        sources = ("folders.c", "tree.c", "fat.c", "hfs.c", "writes.c", "test_folders.c")
+        sources = ("folders.c", "tree.c", "fat.c", "hfs.c", "writes.c", "../tests/test_folders.c")
         device = compile(root, "folders", f"-I{Path(sys.argv[1]).resolve()}", *sources)
-    lister = compile(root, "fat", "fat.c", "test_fat.c")
-    subprocess.run([compile(root, "writes", "writes.c", "test_writes.c")], check=True)
-    exe = compile(root, "tree", "tree.c", "fat.c", "writes.c", "test_tree.c")
+    lister = compile(root, "fat", "fat.c", "../tests/test_fat.c")
+    subprocess.run([compile(root, "writes", "writes.c", "../tests/test_writes.c")], check=True)
+    exe = compile(root, "tree", "tree.c", "fat.c", "writes.c", "../tests/test_tree.c")
     random.seed(1)
     image, old = root / "volume-8.img", root / "old.img"
     create(root, image, 8)

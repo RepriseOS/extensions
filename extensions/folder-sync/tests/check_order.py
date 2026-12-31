@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+ENGINE = HERE.parent / "engine"
 TITLE, ALBUM, ARTIST, SHOW = 1, 3, 4, 19
 TEXTS = (TITLE, ALBUM, ARTIST, 22, 5, 12, SHOW)
 LISTS = (3, 5, 4, 7, 18, 35, 36, 29, 30, 31)
@@ -31,10 +32,10 @@ def lists(exe, songs, *room):
 
 def main(root):
     exe = root / "order"
-    flags = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-fsanitize=address,undefined"]
-    sources = ["order.c", "records.c", "test_order.c"]
+    flags = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-I.", "-fsanitize=address,undefined"]
+    sources = ["order.c", "records.c", "../tests/test_order.c"]
     command = [os.environ.get("CC", "cc"), *flags, "-fno-sanitize-recover=all", *sources, "-o", exe]
-    subprocess.run(command, cwd=HERE, check=True)
+    subprocess.run(command, cwd=ENGINE, check=True)
     random.seed(9)
     for count in (0, 1, 2, 13, 500, 4000):
         songs = []

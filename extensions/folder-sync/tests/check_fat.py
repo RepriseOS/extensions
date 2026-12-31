@@ -11,6 +11,7 @@ import unicodedata
 from pathlib import Path
 
 HERE = Path(__file__).parent
+ENGINE = HERE.parent / "engine"
 STEPS = int(os.getenv("STEPS", "40"))
 NAMES = [
     "Player\u2019s Ball.flac",
@@ -137,9 +138,9 @@ def changes(exe, image, work, seed):
 def main(root):
     exe = root / "fat"
     subprocess.run(
-        [os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g"]
-        + ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "fat.c", "test_fat.c", "-o", exe],
-        cwd=HERE,
+        [os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-I."]
+        + ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "fat.c", "../tests/test_fat.c", "-o", exe],
+        cwd=ENGINE,
         check=True,
     )
     for sector, cluster in ((512, 1), (512, 8), (4096, 1)):

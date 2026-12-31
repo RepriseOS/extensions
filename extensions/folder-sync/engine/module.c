@@ -67,6 +67,12 @@ static int step(void *handle, uint32_t done, uint32_t songs)
     return rv_media_library_step_stop();
 }
 
+static void saving(void *handle)
+{
+    (void)handle;
+    ui->status(rv_text(self, RV_TEXT(progress, writing_library)));
+}
+
 static void note(void *handle, enum sync_note kind, const char *path, const char *why)
 {
     (void)handle;
@@ -93,17 +99,37 @@ static void two(char *out, uint32_t capacity, const char *text, uint32_t a, uint
     put_number(out, capacity, first, b);
 }
 
+static const char *problem(uint32_t kind)
+{
+    switch (kind) {
+    case PROBLEM_MEMORY:
+        return rv_text(self, RV_TEXT(error, no_memory));
+    case PROBLEM_NO_MUSIC:
+        return rv_text(self, RV_TEXT(error, no_music));
+    case PROBLEM_OTHER_IPOD:
+        return rv_text(self, RV_TEXT(error, other_ipod));
+    case PROBLEM_NOT_SAVED:
+        return rv_text(self, RV_TEXT(error, library_not_saved));
+    default:
+        return rv_text(self, RV_TEXT(error, failed));
+    }
+}
+
 static void result(const struct sync_counts *c, enum sync_result r)
 {
     char line[96];
     if (r != SYNC_DONE) {
-        ui->status(rv_text(self, r == SYNC_STOPPED ? RV_TEXT(error, stopped) : RV_TEXT(error, failed)));
+        ui->status(r == SYNC_STOPPED ? rv_text(self, RV_TEXT(error, stopped)) : problem(c->problem));
         return;
     }
     if (c->added && c->skipped) {
         two(line, sizeof line, rv_text(self, RV_TEXT(result, added_skipped)), c->added, c->skipped);
     } else if (c->added) {
-        put_number(line, sizeof line, rv_text(self, RV_TEXT(result, added)), c->added);
+        put_number(line, sizeof line,
+                   rv_text(self, c->again ? RV_TEXT(result, added_see_log) : RV_TEXT(result, added)),
+                   c->added);
+    } else if (c->bare) {
+        rv_copy_utf8(line, sizeof line, rv_text(self, RV_TEXT(result, artwork_incomplete)));
     } else if (c->moved || c->removed) {
         two(line, sizeof line, rv_text(self, RV_TEXT(result, moved_removed)), c->moved, c->removed);
     } else {
@@ -124,6 +150,7 @@ static void run(enum rv_library_load reason)
         ui->status(rv_text(self, RV_TEXT(result, up_to_date)));
         return;
     }
+    ui->status(rv_text(self, RV_TEXT(progress, scanning_music)));
     uint32_t start = rv_clock_us();
     struct sync_counts c = {.why = "the disk cannot be read"};
     enum sync_result r = SYNC_FAILED;
@@ -133,7 +160,7 @@ static void run(enum rv_library_load reason)
     if (volume) {
         _Alignas(8) unsigned char now[32];
         RTC_ReadDateTime((struct DateTime *)now);
-        struct sync_host host = {NULL, get, release, song, picture, step, note};
+        struct sync_host host = {NULL, get, release, song, picture, step, saving, note};
         struct sync_input in = {&ui->folders->tree, &reader, Platform_GetFireWireGuidBytes(),
                                 DateTime_ToHfsSeconds(now, 0), start};
         r = sync_run(&host, &in, &c);

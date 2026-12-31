@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+ENGINE = HERE.parent / "engine"
 
 
 def pixels(path):
@@ -25,10 +26,10 @@ def difference(a, b):
 
 def main(root, sdk):
     exe = root / "picture"
-    flags = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-fsanitize=address,undefined"]
+    flags = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-I.", "-fsanitize=address,undefined"]
     command = [os.environ.get("CC", "cc"), *flags, "-fno-sanitize-recover=all", f"-I{Path(sdk).resolve()}"]
-    command += ["scale.c", "jpeg.c", "png.c", "test_picture.c", "-lz", "-o", exe]
-    subprocess.run(command, cwd=HERE, check=True)
+    command += ["scale.c", "jpeg.c", "png.c", "../tests/test_picture.c", "-lz", "-o", exe]
+    subprocess.run(command, cwd=ENGINE, check=True)
     if not shutil.which("magick"):
         print("Pictures: ImageMagick is missing, nothing compared")
         return

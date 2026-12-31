@@ -5,18 +5,18 @@ import os
 import random
 import struct
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
+import gapless
+import sound_check
+
 HERE = Path(__file__).parent
-sys.path.insert(0, str(HERE.parent / "tests"))
-import gapless  # noqa: E402
-import sound_check  # noqa: E402
+ENGINE = HERE.parent / "engine"
 
 FORMATS = {".mp3": "0", ".m4a": "1", ".m4b": "1", ".m4v": "1", ".mp4": "1", ".wav": "2", ".aiff": "3"}
 FORMATS |= {".flac": "4", ".ogg": "4", ".opus": "4", ".wv": "4", ".ape": "4"}
-SOURCES = ("tags.c", "id3.c", "comments.c", "genres.c", "mp3.c", "mp4.c", "pcm.c", "test_tags.c")
+SOURCES = ("tags.c", "id3.c", "comments.c", "genres.c", "mp3.c", "mp4.c", "pcm.c", "../tests/test_tags.c")
 TEXTS = ("title", "artist", "album", "album_artist", "genre", "composer")
 TEXTS += tuple(f"sort_{name}" for name in ("title", "artist", "album", "album_artist", "composer"))
 TEXTS += ("show", "episode")
@@ -26,9 +26,9 @@ NUMBERS += ("start", "end", "gapless", "sound", "compilation", "cover", "tv", "w
 
 def build(root):
     exe = root / "tags"
-    flags = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g"]
+    flags = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-I."]
     flags += ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
-    subprocess.run([os.environ.get("CC", "cc"), *flags, *SOURCES, "-o", exe], cwd=HERE, check=True)
+    subprocess.run([os.environ.get("CC", "cc"), *flags, *SOURCES, "-o", exe], cwd=ENGINE, check=True)
     return exe
 
 

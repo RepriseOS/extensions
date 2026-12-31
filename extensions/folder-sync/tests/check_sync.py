@@ -13,12 +13,12 @@ import zlib
 from pathlib import Path
 
 import check_writer
+import rescans
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "tests"))
-import rescans  # noqa: E402
+ENGINE = HERE.parent / "engine"
 
-SOURCES = """test_sync.c sync.c lists.c match.c tree.c fat.c writes.c catalog.c records.c order.c row.c
+SOURCES = """../tests/test_sync.c sync.c lists.c match.c tree.c fat.c writes.c catalog.c records.c order.c row.c
 writer.c install.c song.c tags.c id3.c comments.c genres.c mp3.c mp4.c pcm.c art.c covers.c scale.c jpeg.c png.c ../tests/firmware.c""".split()
 
 
@@ -44,6 +44,7 @@ def compile_host(root, sdk):
         "-Werror",
         "-O1",
         "-g",
+        "-I.",
         "-fsanitize=address,undefined",
     ]
     flags += [
@@ -58,7 +59,7 @@ def compile_host(root, sdk):
         *include,
         *SOURCES,
     ]
-    subprocess.run([*command, "-lz", "-o", root / "sync"], cwd=HERE, check=True)
+    subprocess.run([*command, "-lz", "-o", root / "sync"], cwd=ENGINE, check=True)
     return root / "sync"
 
 
@@ -621,7 +622,7 @@ def covers(new):
     covered(mix / "A.mp3", png(8), "Another title")
     other = v.root / "Music/Other"
     other.mkdir()
-    (other / "front.jpg").write_bytes((HERE.parent / "tests/cover.jpg").read_bytes())
+    (other / "front.jpg").write_bytes((HERE / "cover.jpg").read_bytes())
     (mix / "D.wav").rename(other / "D.wav")
     v.run("updated=1", "moved=1", "covers=1")
     songs = art.songs()

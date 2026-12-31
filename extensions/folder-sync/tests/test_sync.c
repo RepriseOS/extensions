@@ -432,6 +432,11 @@ static int step(void *handle, uint32_t done, uint32_t songs)
     return at && ++step_calls >= (uint32_t)atoi(at);
 }
 
+static void saving(void *handle)
+{
+    (void)handle;
+}
+
 static void note(void *handle, enum sync_note kind, const char *path, const char *why)
 {
     static const char *const kinds[] = {"ignored", "skipped", "later", "list", "entry", "kept", "changed"};
@@ -466,7 +471,7 @@ int main(int argc, char **argv)
     struct tree_reader reader = {NULL, number_of("/"), list_folder};
     enum tree_result built = tree_build(&tree, &reader, known ? &old_tree : NULL, NULL);
     FILE *notes = fopen(on_disk("notes.txt"), "w");
-    struct sync_host host = {notes, get, release, read_song, read_picture, step, note};
+    struct sync_host host = {notes, get, release, read_song, read_picture, step, saving, note};
     static const unsigned char id[8] = {1, 2, 3, 4, 5, 6, 7, 8};
     struct sync_input in = {&tree, &reader, id, 1700000000, (uint32_t)getpid()};
     struct sync_counts c = {.why = "the disk cannot be read"};

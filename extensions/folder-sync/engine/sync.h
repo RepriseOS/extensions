@@ -18,6 +18,9 @@ enum sync_note {
     NOTE_CHANGED, /* added, moved, updated or removed */
 };
 
+/* What the screen says about a failed import. The log has why. */
+enum sync_problem { PROBLEM_OTHER, PROBLEM_MEMORY, PROBLEM_NO_MUSIC, PROBLEM_OTHER_IPOD, PROBLEM_NOT_SAVED };
+
 struct sync_host {
     void *handle;
     void *(*alloc)(void *, uint32_t bytes); /* aligned to 32, NULL without memory */
@@ -28,6 +31,7 @@ struct sync_host {
     int (*picture)(void *, const char *path, song_visit visit, void *context);
     /* Nonzero ends the import. The old library stays. */
     int (*step)(void *, uint32_t done, uint32_t songs);
+    void (*saving)(void *); /* all songs are read */
     void (*note)(void *, enum sync_note, const char *path, const char *why);
 };
 
@@ -51,6 +55,8 @@ struct sync_counts {
     uint8_t wrote;
     uint8_t ended;   /* it was stopped, and saved what it had */
     uint8_t again;   /* something could not be read: do not commit the folders */
+    uint8_t bare;    /* the covers could not be saved */
+    uint8_t problem; /* for SYNC_FAILED, enum sync_problem */
     const char *why; /* for SYNC_FAILED */
 };
 

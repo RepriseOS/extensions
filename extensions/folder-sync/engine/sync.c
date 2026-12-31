@@ -44,15 +44,26 @@ static void drop(struct run *r, void *memory)
     }
 }
 
+static const char no_memory[] = "not enough memory";
+
 static enum sync_result fail(struct run *r, const char *why)
 {
     if (r->songs.stopped) {
         return SYNC_STOPPED;
     }
     if (!r->counts->why) {
-        r->counts->why = r->songs.failed ? "not enough memory" : why;
+        r->counts->why = r->songs.failed ? no_memory : why;
+        if (r->counts->why == no_memory) {
+            r->counts->problem = PROBLEM_MEMORY;
+        }
     }
     return SYNC_FAILED;
+}
+
+static enum sync_result not_saved(struct run *r, const char *why)
+{
+    r->counts->problem = PROBLEM_NOT_SAVED;
+    return fail(r, why);
 }
 
 /* The library and Play Counts. A failed open never counts as a missing file. */
@@ -71,6 +82,7 @@ static const char *open_library(struct run *r)
             return result == IO_ERROR ? "the library cannot be read" : "the library is damaged";
         }
         if (word(head + 0x30) > 1) {
+            r->counts->problem = PROBLEM_OTHER_IPOD;
             return "the library is of another iPod model";
         }
     }
@@ -112,9 +124,14 @@ static const char *doubt(const struct run *r)
         return "too many files";
     }
     if (music && s->missing & 1) {
+        r->counts->problem = PROBLEM_NO_MUSIC;
         return "there is no Music folder";
     }
-    return gone && !stays ? "the Music folder has no songs" : NULL;
+    if (gone && !stays) {
+        r->counts->problem = PROBLEM_NO_MUSIC;
+        return "the Music folder has no songs";
+    }
+    return NULL;
 }
 
 static uint32_t to_read(const struct songs *s)
@@ -357,6 +374,7 @@ static int put_all(struct run *r)
         return 1;
     }
     r->counts->songs = r->order.count;
+    s->host->saving(s->host->handle);
     if (songs_index(s, 1) || playlists_resolve(&r->lists)) {
         return 1;
     }
@@ -384,10 +402,10 @@ static enum sync_result write_library(struct run *r, uint32_t new_albums)
         room = buffer ? room : room / 2;
     }
     if (!memory || !buffer) {
-        result = fail(r, "not enough memory");
+        result = fail(r, no_memory);
     } else if (disk_create(&r->new_file, library_paths[FILE_NEW]) != OPENED ||
                disk_create(&r->albums_file, library_paths[FILE_ROWS]) != OPENED) {
-        result = fail(r, "the new library cannot be created");
+        result = not_saved(r, "the new library cannot be created");
     } else {
         struct file_out out = disk_out(&r->new_file);
         struct writer_setup setup = {.old = &r->old,
@@ -407,12 +425,12 @@ static enum sync_result write_library(struct run *r, uint32_t new_albums)
                                      .seed = r->in->seed};
         writer_begin(&r->writer, &setup);
         if (put_all(r)) {
-            result = fail(r, "the new library cannot be written");
+            result = not_saved(r, "the new library cannot be written");
         } else {
             struct source in = disk_source(&r->new_file);
             enum result sign =
                 library_sign(&out, &in, writer_sum(&r->writer), r->in->device_id, buffer, room);
-            result = sign == COMPLETE ? SYNC_DONE : fail(r, "the new library reads back wrong");
+            result = sign == COMPLETE ? SYNC_DONE : not_saved(r, "the new library reads back wrong");
         }
     }
     disk_close(&r->new_file);
@@ -479,6 +497,7 @@ static enum sync_result write_and_install(struct run *r)
             uint8_t later = r->art.off;
             start_again(r, &before);
             r->counts->again |= later;
+            r->counts->bare = later;
         }
     }
     disk_close(&r->old_file);
@@ -487,7 +506,7 @@ static enum sync_result write_and_install(struct run *r)
         struct library_folder f = disk_library();
         disk_settle();
         if (library_install(&f)) {
-            result = fail(r, "the new library cannot be put in place");
+            result = not_saved(r, "the new library cannot be put in place");
         } else {
             r->counts->wrote = 1;
             r->counts->covers = r->art.covers.added;
@@ -524,7 +543,7 @@ static enum sync_result compare(struct run *r)
     }
     art_plan(&r->art);
     if (s->stopped || s->failed) {
-        return fail(r, "not enough memory");
+        return fail(r, no_memory);
     }
     r->reads = to_read(s);
     r->counts->songs = s->known.count;
@@ -549,7 +568,7 @@ static enum sync_result compare(struct run *r)
     }
     if (songs_index(s, 1) || playlists_resolve(&r->lists)) {
         drop(r, lists.items);
-        return fail(r, "not enough memory");
+        return fail(r, no_memory);
     }
     if (!r->lists.changed) {
         drop(r, lists.items);
@@ -573,7 +592,8 @@ enum sync_result sync_run(const struct sync_host *host, const struct sync_input 
     memset(counts, 0, sizeof *counts);
     struct run *r = host->alloc(host->handle, sizeof *r);
     if (!r) {
-        counts->why = "not enough memory";
+        counts->why = no_memory;
+        counts->problem = PROBLEM_MEMORY;
         return SYNC_FAILED;
     }
     memset(r, 0, sizeof *r);
@@ -592,7 +612,7 @@ enum sync_result sync_run(const struct sync_host *host, const struct sync_input 
     r->songs.row = get(r, ROW_BYTES);
     enum sync_result result;
     if (!r->old.block || !r->plays.file.block || !r->songs.tags || !r->songs.row) {
-        result = fail(r, "not enough memory");
+        result = fail(r, no_memory);
     } else {
         struct library_folder f = disk_library();
         enum recovery state = library_recover(&f);

@@ -9,8 +9,9 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).parent
+ENGINE = HERE.parent / "engine"
 SOURCES = ("writer.c", "row.c", "records.c", "order.c", "tags.c", "id3.c", "comments.c", "genres.c")
-SOURCES += ("mp3.c", "mp4.c", "pcm.c", "test_writer.c")
+SOURCES += ("mp3.c", "mp4.c", "pcm.c", "../tests/test_writer.c")
 OURS, OUR_LIST = b"RFS1", b"1SFR"
 LISTS = (3, 5, 4, 7, 18, 35, 36, 29, 30, 31)
 
@@ -21,9 +22,9 @@ def word(data, at):
 
 def build(root):
     exe = root / "writer"
-    flags = ["-std=gnu11", "-Wall", "-Wextra", "-Werror", "-O1", "-g"]
+    flags = ["-std=gnu11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-I."]
     flags += ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
-    subprocess.run([os.environ.get("CC", "cc"), *flags, *SOURCES, "-o", exe], cwd=HERE, check=True)
+    subprocess.run([os.environ.get("CC", "cc"), *flags, *SOURCES, "-o", exe], cwd=ENGINE, check=True)
     return exe
 
 

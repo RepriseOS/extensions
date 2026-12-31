@@ -7,6 +7,7 @@
 struct disk_file {
     void *handle;
     uint32_t at, size;
+    int unsaved; /* the handle can hold back a sector */
 };
 
 enum opened { OPENED, OPEN_MISSING, OPEN_FAILED };

@@ -11,14 +11,12 @@ import traceback
 from pathlib import Path
 
 import check_sync
+import gapless
+import regressions
+import sound_check
 from check_sync import HERE, Volume, covered, png, wav
 
 from fixtures import desktop_library, episode, library
-
-sys.path.insert(0, str(HERE.parent / "tests"))
-import gapless  # noqa: E402
-import regressions  # noqa: E402
-import sound_check  # noqa: E402
 
 
 def adapter(volume):
@@ -37,7 +35,7 @@ def adapter(volume):
 
 def main(root, sdk, wanted):
     exe = check_sync.compile_host(root, sdk)
-    jpeg = (HERE.parent / "tests/cover.jpg").read_bytes()
+    jpeg = (HERE / "cover.jpg").read_bytes()
     sample = root / "tagged.mp3"
     covered(sample, png(8))
     cases = {

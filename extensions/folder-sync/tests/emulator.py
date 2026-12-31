@@ -1,156 +1,120 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Replay production reports on a clean, synthetic Classic FAT32 test image."""
+"""Times Folder Sync in the emulator at iPod speed, see README.md."""
 
 import argparse
+import json
+import os
+import re
+import subprocess
+import sys
 import tempfile
-import wave
 from pathlib import Path
 
-from benchmark import benchmark
-from eject import check_audio, tone
-from regressions import identities
-from rescans import locations, playlists
-from vm_driver import DATABASE, WORKSPACE, clone, fat, replay
+NAME = "folder-sync-test"
+RUNS = Path("/tmp/ipodvm")
+VOLUME = 95768576  # where the FAT32 volume starts in the image
+TICKS = "0x2200adbc"  # milliseconds since the start
+LOGS = "::/Reprise/Logs/folder-sync/"
 
 
-def insert(image, path, data):
-    source = image.parent / "insert"
-    source.write_bytes(data)
-    fat(image, "mcopy", "-o", source, path)
-
-
-def seed_image(image):
-    assert not fat(image, "mdir", "-b", "::/Music", "::/Playlists")
-    assert b"/itunes" not in fat(image, "mdir", "-b", "::/iPod_Control").lower()
-    album = "::/Music/1. Reference Library"
-    fat(image, "mmd", album)
-    for index in (1, 2):
-        sample = image.parent / f"Song {index}.wav"
-        with wave.open(str(sample), "wb") as stream:
-            stream.setparams((2, 2, 44100, 0, "NONE", ""))
-            stream.writeframes(bytes(44100 * 4 * index))
-        fat(image, "mcopy", sample, album + "/")
-    insert(
-        image, "::/Playlists/Original.m3u", b"/Music/1. Reference Library/Song 1.wav\n"
+def vm(*args, check=True):
+    done = subprocess.run(
+        [sys.executable, os.environ["IPODVM"], "--json", *map(str, args)], capture_output=True, text=True
     )
-    insert(image, album + "/Disc.m3u", b"Song 2.wav\n")
-    insert(image, album + "/Disc.cue", b"ignored")
+    if check and done.returncode:
+        raise SystemExit(f"{args}: {done.stdout[-600:]}{done.stderr[-600:]}")
+    try:
+        return json.loads(done.stdout)
+    except ValueError:
+        return {}
 
 
-def fixtures(args, temp, output):
-    image = clone(args.base, temp / "base.img")
-    seed_image(image)
-    seed, log = replay(image, args.baseline or args.rvx, output, "seed")
-    assert "tracks=2 playlists=2" in log and "verified=1" in log
-    original = fat(seed, "mtype", DATABASE)
-    assert original.count(b"RFS1") == 2
-
-    moved = clone(seed, temp / "moved.img")
-    fat(moved, "mren", "::/Playlists", "::/Offline")
-    fat(moved, "mmd", "::/Music/Playlists")
-    fat(moved, "mren", "::/Music/1. Reference Library", "::/Music/Playlists/Chill Rap")
-    fat(moved, "mdel", "::/Music/Playlists/Chill Rap/Disc.m3u")
-    if args.baseline:
-        # 0.1.12 used only the M3U timestamp. The first upgrade also records its size.
-        upgraded, report = replay(seed, args.rvx, output, "upgrade")
-        assert "to_parse=0 " in report and "kept=2 added=0" in report
-        updated = fat(upgraded, "mtype", DATABASE)
-        assert identities(updated) == identities(original)
-        assert locations(updated) == locations(original)
-        assert list(playlists(updated, locations(updated))) == list(playlists(original, locations(original)))
-        previous, report = replay(moved, args.baseline, output, "blocked", 1)
-        assert "cannot open /Playlists" in report and "wrote=0" in report
-        assert fat(previous, "mtype", DATABASE) == original
-    nested, report = replay(moved, args.rvx, output, "nested")
-    assert (
-        "folder_playlists=1" in report
-        and "moved=2" in report
-        and "deferred_playlists=1" in report
-    )
-    assert identities(fat(nested, "mtype", DATABASE)) == identities(original)
-    root = clone(nested, temp / "root.img")
-    fat(root, "mren", "::/Music/Playlists", "::/Playlists")
-    # Simulate power loss between renaming the old database and installing the new one.
-    fat(root, "mdel", DATABASE + ".rfs-old")
-    fat(root, "mren", DATABASE, DATABASE + ".rfs-old")
-    insert(root, DATABASE + ".rfs-new", b"interrupted")
-    final, report = replay(root, args.rvx, output, "restored")
-    assert "tracks=2 playlists=1" in report and "moved=2" in report
-    data = fat(final, "mtype", DATABASE)
-    assert identities(data) == identities(original)
-    songs = [f"/Playlists/Chill Rap/Song {i}.wav" for i in (1, 2)]
-    assert list(playlists(data, locations(data))) == [("Chill Rap", songs)]
-    assert "folder playlist /Playlists/Chill Rap tracks=2/2" in report
-
-    lost = clone(seed, temp / "missing-markers.img")
-    fat(lost, "mren", "::/Music/1. Reference Library", "::/Music/Reference Library")
-    insert(lost, DATABASE + ".rfs-old", original)
-    # This fixture uses RepriseVM's unsigned database mode after editing the marker.
-    changed = bytearray(original.replace(b"RFS1", bytes(4)))
-    changed[88:108] = bytes(20)
-    insert(lost, DATABASE, changed)
-    if args.baseline:
-        _, report = replay(lost, args.baseline, output, "duplicated", 1, unsigned=True)
-        assert "tracks=4" in report and "unmarked_absent=2" in report
-    repaired, report = replay(lost, args.rvx, output, "relinked", unsigned=True)
-    assert "unmarked_absent=0" in report and "moved=2" in report
-    fixed = fat(repaired, "mtype", DATABASE)
-    assert identities(fixed) == identities(original)
-    before = locations(original)
-    after = locations(fixed)
-    assert {
-        key: path.replace("1. Reference Library", "Reference Library")
-        for key, path in before.items()
-    } == after
-    assert dict(playlists(fixed, after)) == {
-        "Disc": ["/Music/Reference Library/Song 2.wav"],
-        "Original": ["/Music/Reference Library/Song 1.wav"],
-    }
+def fat(image, tool, *args):
+    return subprocess.run([tool, "-i", f"{image}@@{VOLUME}", *args], capture_output=True, check=True).stdout
 
 
-def playback(args, temp, output):
-    image = clone(args.base, temp / "tone.img")
-    fat(image, "mrd", "::/Music")
-    fat(image, "mmd", "::/Playlists/Chill Rap")
-    for title, frequency in (("Zen", 330), ("Alpha", 440)):
-        song = temp / (title + ".wav")
-        tone(song, frequency)
-        fat(image, "mcopy", song, "::/Playlists/Chill Rap/")
-    _, report = replay(image, args.rvx, output, "tone", playback=True)
-    assert "tracks=2 playlists=1" in report
-    check_audio(output / "tone/audio.wav")
+def ticks():
+    return int.from_bytes(bytes.fromhex(vm("peek", "-n", NAME, TICKS, 4)["hex"].replace(" ", "")), "little")
+
+
+def read_bytes():
+    stats = json.dumps(vm("hmp", "-n", NAME, "info blockstats"))
+    return max(map(int, re.findall(r"rd_bytes=(\d+)", stats)), default=0)
+
+
+def selected():
+    rows = vm("screen", "-n", NAME, check=False).get("rows", [])
+    return "".join(str(row["label"]) for row in rows if row.get("selected"))
+
+
+def sync(label):
+    vm("goto", "-n", NAME, "Settings")
+    for _ in range(40):
+        if "Folder Sync" in selected():
+            break
+        vm("key", "-n", NAME, "e")
+    else:
+        raise SystemExit("Settings has no Folder Sync")
+    vm("pause", "-n", NAME)
+    start, before, seen = ticks(), read_bytes(), False
+    vm("select", "-n", NAME, check=False)
+    while True:
+        vm("run", "-n", NAME, 1.5)
+        screen = vm("screen", "-n", NAME, check=False)
+        if "panic" in json.dumps(screen):
+            raise SystemExit(f"{label}: {screen}")
+        seen |= screen.get("title") == "Folder Sync"
+        if seen and screen.get("title") in ("iPod", "Settings") and screen.get("rows"):
+            break
+    print(f"  {label}: {(ticks() - start) / 1000:.1f} s, {(read_bytes() - before) / 1e6:.0f} MB read", flush=True)
+
+
+def boot(args, image):
+    launch = ["launch", "-n", NAME, "--firmware", args.firmware, "--layout", args.layout, "--disk", image]
+    vm(*launch, "--persist", "--cpu", "ipod", "--drive", "hdd", "--title", "Folder Sync test")
+
+
+def measure(args, rvx, folder):
+    print(rvx, flush=True)
+    image = folder / "disk.img"
+    copy = ["cp", "-c"] if sys.platform == "darwin" else ["cp", "--reflink=auto"]
+    subprocess.run([*copy, args.image, image], check=True)
+    fat(image, "mcopy", "-o", args.firmware, "::/Reprise/Firmware/reprise.bin")
+    fat(image, "mcopy", "-o", rvx, "::/Reprise/Extensions/folder-sync.rvx")
+    try:
+        boot(args, image)
+        sync("First import")
+        sync("No changes")
+        disk = RUNS / NAME / "disk.img"
+        vm("quit", "-n", NAME)
+        subprocess.run([*copy, disk, image], check=True)
+        song = next(x for x in fat(image, "mdir", "-/", "-b", "::/Music").decode().splitlines() if x[-4:-3] == ".")
+        fat(image, "mmd", "::/Music/Folder Sync test")
+        fat(image, "mcopy", "-o", song, folder / "song")
+        for name in ("One", "Two", "Three"):
+            fat(image, "mcopy", folder / "song", f"::/Music/Folder Sync test/{name}{song[-4:]}")
+        fat(image, "mdel", song)
+        boot(args, image)
+        sync("Small edit")
+        for log in fat(disk, "mdir", "-b", LOGS).decode().splitlines():
+            lines = fat(disk, "mtype", log).decode(errors="replace").splitlines()
+            result = [line for line in lines if " peak=" in line or "result=" in line]
+            print(*(f"  {line}" for line in result), sep="\n")
+            if result and "wrote=1" not in result[-1]:
+                raise SystemExit("The library was not saved")
+    finally:
+        vm("quit", "-n", NAME, check=False)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--base", required=True, type=Path, help="Clean FAT32 test image"
-    )
-    parser.add_argument("--rvx", type=Path, required=True)
-    parser.add_argument("--baseline", type=Path, help="Optional 0.1.12 release RVX")
-    parser.add_argument("--out", type=Path, default=WORKSPACE / "output/folder-sync")
-    parser.add_argument(
-        "--playback", action="store_true", help="Run just the eject and playback case"
-    )
-    parser.add_argument(
-        "--benchmark",
-        type=int,
-        help="Run the FLAC timing comparison instead, e.g. 15000",
-    )
+    for name in ("image", "firmware", "layout", "rvx"):
+        parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--baseline", type=Path)
     args = parser.parse_args()
-    if args.benchmark is not None and not 1 <= args.benchmark <= 32768:
-        parser.error("Use 1 to 32768 tracks")
-    args.out.mkdir(exist_ok=True, parents=True)
-    output = Path(tempfile.mkdtemp(prefix="replay-", dir=args.out))
-    print("Evidence", output, flush=True)
-    with tempfile.TemporaryDirectory(prefix="fs-", dir="/tmp") as tmp:
-        if args.benchmark:
-            benchmark(args, Path(tmp), output)
-        else:
-            if not args.playback:
-                fixtures(args, Path(tmp), output)
-            playback(args, Path(tmp), output)
-    print("Folder Sync VM checks passed", output)
+    with tempfile.TemporaryDirectory() as folder:
+        for rvx in filter(None, (args.baseline, args.rvx)):
+            measure(args, rvx, Path(folder))
 
 
 if __name__ == "__main__":
