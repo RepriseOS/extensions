@@ -355,3 +355,11 @@ uint32_t row_build(unsigned char *out, const struct row_file *f, const struct ta
     put_word(h + 12, fields + 2);
     return one ? n + one : 0;
 }
+
+void row_cover(unsigned char *head, uint32_t id, uint32_t bytes)
+{
+    head[0x7c] = head[0xa4] = id != 0;
+    head[0x7d] = 0;
+    put_word(head + 0x80, bytes);
+    put_word(head + 0x160, id);
+}

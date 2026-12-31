@@ -22,7 +22,10 @@ struct sync_host {
     void *handle;
     void *(*alloc)(void *, uint32_t bytes); /* aligned to 32, NULL without memory */
     void (*release)(void *, void *);
-    enum tags_result (*song)(void *, const char *path, struct tags *);
+    /* visit gets a song with a cover while it is open, or is NULL. */
+    enum tags_result (*song)(void *, const char *path, struct tags *, song_visit visit, void *context);
+    /* Opens a picture for visit. Nonzero when that failed. */
+    int (*picture)(void *, const char *path, song_visit visit, void *context);
     /* Nonzero ends the import. The old library stays. */
     int (*step)(void *, uint32_t done, uint32_t songs);
     void (*note)(void *, enum sync_note, const char *path, const char *why);
@@ -44,7 +47,9 @@ enum sync_result {
 
 struct sync_counts {
     uint32_t songs, added, updated, moved, removed, skipped, lists, foreign;
+    uint32_t covers; /* new images */
     uint8_t wrote;
+    uint8_t ended;   /* it was stopped, and saved what it had */
     uint8_t again;   /* something could not be read: do not commit the folders */
     const char *why; /* for SYNC_FAILED */
 };

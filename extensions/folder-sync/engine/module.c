@@ -41,12 +41,21 @@ static void release(void *handle, void *memory)
     rv_free(self, (void *)p[-1]);
 }
 
-static enum tags_result song(void *handle, const char *path, struct tags *out)
+static enum tags_result song(void *handle, const char *path, struct tags *out, song_visit visit,
+                             void *context)
 {
     (void)handle;
     char full[257] = "/";
     rv_copy_utf8(full + 1, sizeof full - 1, path);
-    return song_read(self, full, &work, out);
+    return song_read(self, full, &work, out, visit, context);
+}
+
+static int picture(void *handle, const char *path, song_visit visit, void *context)
+{
+    (void)handle;
+    char full[257] = "/";
+    rv_copy_utf8(full + 1, sizeof full - 1, path);
+    return song_picture(self, full, &work, visit, context);
 }
 
 static int step(void *handle, uint32_t done, uint32_t songs)
@@ -124,7 +133,7 @@ static void run(enum rv_library_load reason)
     if (volume) {
         _Alignas(8) unsigned char now[32];
         RTC_ReadDateTime((struct DateTime *)now);
-        struct sync_host host = {NULL, get, release, song, step, note};
+        struct sync_host host = {NULL, get, release, song, picture, step, note};
         struct sync_input in = {&ui->folders->tree, &reader, Platform_GetFireWireGuidBytes(),
                                 DateTime_ToHfsSeconds(now, 0), start};
         r = sync_run(&host, &in, &c);
@@ -136,10 +145,11 @@ static void run(enum rv_library_load reason)
     folders_free(self, ui->folders);
     result(&c, r);
     rv_log_info(self,
-                "songs=%lu added=%lu updated=%lu moved=%lu removed=%lu skipped=%lu playlists=%lu other=%lu "
+                "songs=%lu added=%lu updated=%lu moved=%lu removed=%lu skipped=%lu covers=%lu playlists=%lu "
+                "other=%lu "
                 "wrote=%d ms=%lu peak=%lu %s",
-                c.songs, c.added, c.updated, c.moved, c.removed, c.skipped, c.lists, c.foreign, c.wrote,
-                (rv_clock_us() - start) / 1000, peak, r == SYNC_FAILED ? c.why : "");
+                c.songs, c.added, c.updated, c.moved, c.removed, c.skipped, c.covers, c.lists, c.foreign,
+                c.wrote, (rv_clock_us() - start) / 1000, peak, r == SYNC_FAILED ? c.why : "");
     rv_log_flush(self);
 }
 

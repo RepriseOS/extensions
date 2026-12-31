@@ -40,10 +40,13 @@ enum known_state {
 struct known {
     uint64_t key;
     uint32_t at, id, size, modified, exact, name, parent;
-    uint32_t persistent[2], mark, file, place;
+    uint32_t persistent[2], mark, file, place, art;
+    uint32_t folder; /* NONE for one that is gone */
+    uint32_t cover;  /* with new_art: the ID, 0 for none */
+    uint8_t new_art;
     uint8_t state, ours, root;
     uint8_t hidden; /* its folder could not be read */
-    uint8_t lent; /* its mark came from the last backup: it may move, not go */
+    uint8_t lent;   /* its mark came from the last backup: it may move, not go */
 };
 
 enum found_state { FOUND_NEW, FOUND_TAKEN, FOUND_UNREAD, FOUND_BAD };
@@ -52,7 +55,7 @@ enum found_state { FOUND_NEW, FOUND_TAKEN, FOUND_UNREAD, FOUND_BAD };
 struct found {
     uint64_t key;
     uint32_t path; /* in texts */
-    uint32_t size, modified, name, parent, place;
+    uint32_t size, modified, name, parent, place, folder;
     uint32_t content; /* of its tags, 0 for not read */
     uint8_t state, root;
 };
@@ -76,11 +79,22 @@ struct sync_list {
     uint32_t folder; /* in the tree */
 };
 
+/* A folder of the disk. */
+struct folder {
+    uint64_t key;
+    uint32_t at;                                  /* in the tree */
+    uint32_t picture, picture_size, picture_time; /* picture: its path in texts, 0 for none */
+    uint32_t image;                               /* the ID of the picture */
+    uint8_t flags, kind, lists;
+    uint8_t rank;           /* of the picture's name, the least first */
+    uint8_t looked, result; /* looked: result says how reading the picture went */
+};
+
 struct songs {
     const struct sync_host *host;
     const struct sync_input *in;
     struct sync_counts *counts;
-    struct vector known, found, texts, members, lists;
+    struct vector known, found, texts, members, lists, folders;
     uint32_t *table, mask;
     uint32_t files[4]; /* the songs in the listed folders of each root */
     uint8_t missing;   /* a bit for each root that is not there */
@@ -88,6 +102,7 @@ struct songs {
     uint8_t replaced;  /* the library is not the one of the last import */
     int failed;        /* out of memory */
     int stopped;
+    int ended; /* the import saves what it has */
     struct tags *tags;
     unsigned char *row;
 };
@@ -121,6 +136,7 @@ uint32_t songs_find(const struct songs *, uint64_t key);
 
 /* Reads the old library, then the folders that changed, and pairs them. */
 enum result songs_match(struct songs *, struct cursor *, const struct section *);
-/* The tags and the row of a file. */
-enum tags_result song_build(struct songs *, const char *path, struct row_file *, uint32_t *bytes);
+/* The tags and the row of a file. visit gets a song with a cover, or is NULL. */
+enum tags_result song_build(struct songs *, const char *path, struct row_file *, uint32_t *bytes, song_visit,
+                            void *context);
 #endif

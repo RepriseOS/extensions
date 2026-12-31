@@ -134,13 +134,22 @@ static int list(void *handle, uint32_t *present)
     return 0;
 }
 
-static int move(void *handle, enum library_file from, enum library_file to)
+enum opened disk_there(const char *path)
 {
-    (void)handle;
+    struct legacy_path legacy;
+    return stat_file(path, &legacy);
+}
+
+int disk_rename(const char *from, const char *to)
+{
     _Alignas(8) unsigned char names[2][NativePath_bytes];
     /* The new name comes without its folder. */
-    struct NativePath *a = NativePath_InitUtf8((void *)names[0], library_paths[from]);
-    struct NativePath *b = NativePath_InitUtf8((void *)names[1], library_paths[to] + sizeof ITUNES - 1);
+    const char *name = to;
+    for (const char *p = to; *p; p++) {
+        name = *p == '/' ? p + 1 : name;
+    }
+    struct NativePath *a = NativePath_InitUtf8((void *)names[0], from);
+    struct NativePath *b = NativePath_InitUtf8((void *)names[1], name);
     int error = File_RenameNativePaths(a, b, FileVolume_Disk);
     NativePath_Destroy(b);
     NativePath_Destroy(a);
@@ -148,12 +157,34 @@ static int move(void *handle, enum library_file from, enum library_file to)
     return error;
 }
 
+int disk_delete(const char *path)
+{
+    struct legacy_path legacy;
+    return LegacyPath_InitUtf8(FileVolume_Disk, path, legacy.bytes) || File_DeleteLegacyPath(legacy.bytes);
+}
+
+int disk_folder(const char *path)
+{
+    _Alignas(8) unsigned char stat[FileStat_bytes];
+    struct legacy_path legacy;
+    if (LegacyPath_InitUtf8(FileVolume_Disk, path, legacy.bytes)) {
+        return 1;
+    }
+    return File_GetStat(legacy.bytes, stat, NULL) || !stat[FileStat_is_folder]
+               ? Directory_CreateWithParents(path, FileVolume_Disk)
+               : 0;
+}
+
+static int move(void *handle, enum library_file from, enum library_file to)
+{
+    (void)handle;
+    return disk_rename(library_paths[from], library_paths[to]);
+}
+
 static int delete(void *handle, enum library_file file)
 {
     (void)handle;
-    struct legacy_path path;
-    return LegacyPath_InitUtf8(FileVolume_Disk, library_paths[file], path.bytes) ||
-           File_DeleteLegacyPath(path.bytes);
+    return disk_delete(library_paths[file]);
 }
 
 struct library_folder disk_library(void)

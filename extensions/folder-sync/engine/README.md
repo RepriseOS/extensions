@@ -20,6 +20,22 @@ ends with an error when the Music folder is missing or has no songs left.
 Songs without the mark of Folder Sync belong to another program and stay. When
 that program dropped the marks, the last backup can prove which songs were ours.
 
+## Covers
+
+`covers.c` keeps ArtworkDB and the files with the pixels. A song shows the
+picture inside it, or else `cover`, `folder`, `front` or `albumart` as JPEG or
+PNG in its folder. A picture gets its ID when it is decoded, so the row of its
+song is written once. Equal pictures share one ID. ArtworkDB is replaced after
+the pixels and before the library, so a stop at any point leaves a pair that
+fits.
+
+`jpeg.c` decodes each block to the size that is needed. A cover of 1400 x 1400
+pixels takes 22 KB of memory and one that was saved in several passes 760 KB.
+`png.c` uses the zlib of the firmware. `scale.c` makes all sizes in one pass.
+
+`art.c` decides which song needs which cover. A song without a cover yet is
+read again when that failed before.
+
 ## Playlists
 
 `lists.c` reads M3U files and makes a playlist from each folder below
@@ -113,6 +129,9 @@ wrote. `python3 check_tree.py` updates a tree across random changes and compares
 it with a new one. Both need mtools and Python 3.10.
 With the RVX SDK directory as an argument it also fails every allocation, read
 and cache write once. `STEPS=300` makes more changes.
+
+`python3 check_picture.py "$SDK"` compares pictures of many kinds with
+ImageMagick and reads damaged ones.
 
 `python3 check_sync.py "$SDK"` imports real folders with the whole importer. It
 fails each call once and ends the import at each step, and checks that no play

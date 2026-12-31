@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unicodedata
 import wave
+import zlib
 from pathlib import Path
 
 import check_writer
@@ -18,7 +19,7 @@ sys.path.insert(0, str(HERE.parent / "tests"))
 import rescans  # noqa: E402
 
 SOURCES = """test_sync.c sync.c lists.c match.c tree.c fat.c writes.c catalog.c records.c order.c row.c
-writer.c install.c song.c tags.c id3.c comments.c genres.c mp3.c mp4.c pcm.c ../tests/firmware.c""".split()
+writer.c install.c song.c tags.c id3.c comments.c genres.c mp3.c mp4.c pcm.c art.c covers.c scale.c jpeg.c png.c ../tests/firmware.c""".split()
 
 
 def composed_pairs():
@@ -57,7 +58,7 @@ def compile_host(root, sdk):
         *include,
         *SOURCES,
     ]
-    subprocess.run([*command, "-o", root / "sync"], cwd=HERE, check=True)
+    subprocess.run([*command, "-lz", "-o", root / "sync"], cwd=HERE, check=True)
     return root / "sync"
 
 
@@ -115,9 +116,9 @@ class Volume:
         )
         return result.stdout.strip()
 
-    def run(self, *expected, fail=False, settled=True, **env):
+    def run(self, *expected, fail=False, stopped=False, settled=True, **env):
         """expected: "added=2" as in the output."""
-        output = self.call(2 if fail else 0, {"TREE": str(self.tree), **env})
+        output = self.call(2 if fail else 1 if stopped else 0, {"TREE": str(self.tree), **env})
         fields = output.split()
         for field in expected:
             if field != "verified=1":
@@ -492,6 +493,248 @@ def updates(new):
     assert sorted(v.lists()) == sorted(lists)
 
 
+def png(side, color=(255, 0, 0), note=b""):
+    def chunk(name, data):
+        return (
+            struct.pack(">I", len(data))
+            + name
+            + data
+            + struct.pack(">I", zlib.crc32(name + data))
+        )
+
+    head = struct.pack(">IIBBBBB", side, side, 8, 2, 0, 0, 0)
+    pixels = zlib.compress((b"\0" + bytes(color) * side) * side)
+    text = chunk(b"tEXt", note) if note else b""
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", head)
+        + text
+        + chunk(b"IDAT", pixels)
+        + chunk(b"IEND", b"")
+    )
+
+
+def covered(path, image, title="", frames=4):
+    """An MP3 with a picture inside."""
+    body = b"\3image/png\0\3\0" + image
+    data = b"APIC" + struct.pack(">IH", len(body), 0) + body
+    if title:
+        text = b"\3" + title.encode()
+        data += b"TIT2" + struct.pack(">IH", len(text), 0) + text
+    size = bytes((len(data) >> shift) & 127 for shift in (21, 14, 7, 0))
+    path.write_bytes(b"ID3\3\0\0" + size + data + (b"\xff\xfb\x90\0" + bytes(413)) * frames)
+
+
+class Art:
+    """ArtworkDB and what each song shows."""
+
+    def __init__(self, volume):
+        self.folder = volume.root / "iPod_Control/Artwork"
+        self.index = self.folder / "ArtworkDB"
+        self.volume = volume
+
+    def images(self):
+        data = self.index.read_bytes()
+        u = lambda at: struct.unpack_from("<I", data, at)[0]  # noqa: E731
+        assert data[:4] == b"mhfd" and u(8) == len(data), (data[:12], len(data))
+        at, found, last = u(4), {}, 0
+        for _ in range(u(20)):
+            assert data[at : at + 4] == b"mhsd"
+            each, end = at + u(at + 4), at + u(at + 8)
+            if u(at + 12) == 1:
+                count = u(each + 8)
+                each += u(each + 4)
+                for _ in range(count):
+                    assert data[each : each + 4] == b"mhii" and u(each + 16) > last
+                    last = u(each + 16)
+                    thumb, thumbs = each + u(each + 4), {}
+                    for _ in range(u(each + 12)):
+                        if u(thumb + 12) == 2:
+                            info = thumb + 24
+                            name = info + u(info + 4)
+                            text = data[name + 36 : name + 36 + u(name + 24)].decode("utf-16le")
+                            height, width = struct.unpack_from("<HH", data, info + 32)
+                            assert u(info + 24) == u(info + 40) == width * height * 2
+                            thumbs[u(info + 16)] = (text[1:], u(info + 20), width, height)
+                        thumb += u(thumb + 8)
+                    each += u(each + 8)
+                    assert thumb == each
+                    found[last] = thumbs
+                assert each == end and last < u(0x1C)
+            at = end
+        return found
+
+    def songs(self):
+        """The ID of each song's cover by its path, with the color in its middle."""
+        images, result = self.images() if self.index.exists() else {}, {}
+        for row in self.volume.library[1]:
+            head = row["head"]
+            number = struct.unpack_from("<I", head, 0x160)[0]
+            assert (head[0x7C], head[0xA4]) == ((1, 1) if number else (0, 0))
+            color = None
+            if number:
+                for name, at, width, height in images[number].values():
+                    pixels = (self.folder / name).read_bytes()[at:][: width * height * 2]
+                    middle = struct.unpack_from("<H", pixels, (height // 2 * width + width // 2) * 2)[0]
+                    now = (middle >> 11, middle >> 5 & 63, middle & 31)
+                    assert color in (None, now)
+                    color = now
+            path = row["text"][2]
+            path = path if isinstance(path, str) else path.decode("utf-16le")
+            result[path[1:].replace(":", "/")] = (number, color)
+        return result
+
+
+RED, GREEN, BLUE = (31, 0, 0), (0, 63, 0), (0, 0, 31)
+
+
+def covers(new):
+    v = new("covers")
+    art = Art(v)
+    mix = v.root / "Music/Mix"
+    mix.mkdir(parents=True)
+    # Two songs of one picture, one of another, and one with that of the folder.
+    covered(mix / "A.mp3", png(8), "A")
+    covered(mix / "B.mp3", png(8), "B")
+    covered(mix / "C.mp3", png(16), "C")
+    wav(mix / "D.wav")
+    (mix / "folder.png").write_bytes(png(20, (0, 255, 0)))
+    (mix / "albumart.png").write_bytes(png(20, (0, 0, 255)))
+    v.run("added=4", "covers=3")
+    a, b, c, d = art.songs().values()
+    assert a == b and a[1] == c[1] == RED and a[0] != c[0] and d[1] == GREEN
+    assert (art.folder / "F1060_100.ithmb").stat().st_size == 3 * 320 * 320 * 2
+    # Another picture in the folder, then a better name for one, then none.
+    (mix / "folder.png").write_bytes(png(21, (0, 0, 255), b"second"))
+    v.run("wrote=1", "updated=0", "covers=1", "reads=0")
+    assert list(art.songs().values())[:3] == [a, b, c] and art.songs()["Music/Mix/D.wav"][1] == BLUE
+    (mix / "Cover.PNG").write_bytes(png(20, (0, 255, 0)))
+    v.run("wrote=1", "covers=0", "reads=0")
+    assert list(art.songs().values()) == [a, b, c, d]
+    (mix / "Cover.PNG").write_bytes(b"\xff\xd8 damaged")
+    v.run("wrote=0", "covers=0")
+    for name in ("Cover.PNG", "folder.png", "albumart.png"):
+        (mix / name).unlink()
+    v.run("wrote=1", "reads=0")
+    assert list(art.songs().values()) == [a, b, c, (0, None)]
+    # A song that is changed keeps its cover, and a moved one takes that of its folder.
+    covered(mix / "A.mp3", png(8), "Another title")
+    other = v.root / "Music/Other"
+    other.mkdir()
+    (other / "front.jpg").write_bytes((HERE.parent / "tests/cover.jpg").read_bytes())
+    (mix / "D.wav").rename(other / "D.wav")
+    v.run("updated=1", "moved=1", "covers=1")
+    songs = art.songs()
+    assert songs["Music/Mix/A.mp3"] == a and songs["Music/Other/D.wav"][1] == RED
+    # A damaged picture inside a song: that of the folder stands in.
+    covered(other / "E.mp3", b"\xff\xd8" + bytes(50), "E")
+    covered(mix / "F.mp3", b"\xff\xd8" + bytes(50), "F")
+    v.run("added=2", "covers=0")
+    assert art.songs()["Music/Other/E.mp3"] == songs["Music/Other/D.wav"]
+    assert art.songs()["Music/Mix/F.mp3"][0] == 0
+
+    # An older release left songs without a word about their covers.
+    data = bytearray(v.db.read_bytes())
+    at = data.index(b"mhit")
+    struct.pack_into("<I", data, at + 0x160, 0)
+    data[at + 0x7C] = data[at + 0xA4] = 0
+    struct.pack_into("<H", data, at + 0x258 + 6, 8)
+    v.db.write_bytes(data)
+    v.run("updated=1", "covers=0", "added=0")
+    assert art.songs()["Music/Mix/A.mp3"] == a
+
+    # The backup stands in for a lost index.
+    index = art.index.read_bytes()
+    backup = art.index.with_name("ArtworkDB.rfs-old")
+    art.index.rename(backup)
+    covered(mix / "G.mp3", png(30), "G")
+    v.run("added=1", "covers=1")
+    assert len(art.images()) == index.count(b"mhii") + 1
+    # An index with a size of another iPod: the others get their pixels.
+    index = bytearray(art.index.read_bytes())
+    struct.pack_into("<I", index, index.index(b"mhif") + 16, 4999)
+    art.index.write_bytes(index)
+    covered(mix / "H.mp3", png(31), "H")
+    v.run("added=1", "covers=1")
+    assert list(art.images()[max(art.images())]) == [1060, 1061, 1068] and backup.read_bytes() == index
+    # One that cannot be used stays as it is, and the covers come later.
+    good = art.index.read_bytes()
+    bad = bytearray(good)
+    struct.pack_into("<I", bad, bad.index(b"mhif", bad.index(b"mhif") + 4) + 20, 1)
+    art.index.write_bytes(bad)
+    covered(mix / "I.mp3", png(32), "I")
+    v.run("added=1", "covers=0")
+    assert art.index.read_bytes() == bad
+    art.index.write_bytes(good)
+    v.run("updated=1", "covers=1", "wrote=1")
+    assert art.songs()["Music/Mix/I.mp3"][1] == RED
+    # A lost index: no new cover takes the ID of an old one.
+    top = max(number for number, _ in art.songs().values())
+    art.index.unlink()
+    backup.unlink()
+    covered(mix / "J.mp3", png(33), "J")
+    v.run("added=1", "covers=1", settled=False)
+    assert min(art.images()) > top
+    # A look at every folder finds that the pictures of folders are gone too.
+    v.tree.unlink()
+    v.run("covers=1", "updated=0", "added=0")
+
+    def files():
+        return {path: path.read_bytes() for path in art.folder.iterdir() if path != backup}
+
+    # Failed writes: the songs come without covers, those follow.
+    for i, fault in enumerate(({"FAIL_OPEN": "ithmb"}, {"FAIL_RENAME": "ArtworkDB"}, {"FAIL_OPEN": "ArtworkDB.rfs-new"})):
+        before = files()
+        covered(mix / f"K{i}.mp3", png(40 + i), f"K{i}")
+        v.run("added=1", "covers=0", "again=1", **fault)
+        assert files() == before
+        v.run("added=0", "updated=1", "covers=1")
+
+    # The smaller of the 1061 sizes, and more covers than fit a batch.
+    v = new("many covers")
+    art = Art(v)
+    folder = v.root / "Music/Album"
+    folder.mkdir(parents=True)
+    wav(folder / "A.wav")
+    (folder / "cover.png").write_bytes(png(9))
+    v.run("added=1", "covers=1")
+    data = bytearray(art.index.read_bytes())
+    for tag, place in ((b"mhif", 20), (b"mhni", 24)):
+        at = data.index(tag)
+        while struct.unpack_from("<I", data, at + 16)[0] != 1061:
+            at = data.index(tag, at + 4)
+        struct.pack_into("<I", data, at + place, 6160)
+        if tag == b"mhni":
+            struct.pack_into("<HH", data, at + 32, 55, 56)
+            struct.pack_into("<I", data, at + 40, 6160)
+    art.index.write_bytes(data)
+    for i in range(1021):
+        covered(folder / f"{i:04}.mp3", png(8, (255, 0, 0), b"%d" % i), f"Song {i}")
+    v.run("added=1021", "covers=1021")
+    images = art.images()
+    assert images[101][1061][2:] == (56, 55) and len({t[1060][:2] for t in images.values()}) == 1022
+    assert sorted(p.stat().st_size // 204800 for p in art.folder.glob("F1060*")) == [1, 21, 1000]
+    assert all(color == RED for _, color in list(art.songs().values())[::97])
+
+
+def stopped(new):
+    """A computer takes the disk during a long import."""
+    v = new("stopped")
+    for i in range(90):
+        folder = v.root / f"Music/{i // 10}"
+        folder.mkdir(parents=True, exist_ok=True)
+        covered(folder / f"{i:02}.mp3", png(8, RED, b"%d" % (i // 10)), f"Song {i}")
+    # Little work is dropped, more is kept.
+    v.run("wrote=0", stopped=True, STOP_AT="20")
+    assert not v.db.exists() and not list(v.root.rglob("*.ithmb"))
+    v.run("wrote=1", "ended=1", "again=1", "covers=6", STOP_AT="70")
+    count = len(v.library[1])
+    assert 50 <= count < 70
+    v.run(f"added={90 - count}", "ended=0", "covers=3")
+    numbers = [number for number, _ in Art(v).songs().values()]
+    assert len(set(numbers)) == 9 and 0 not in numbers
+
+
 def failures(exe, root):
     """Every call fails once, and the import ends at every step."""
     base = root / "failures"
@@ -502,12 +745,16 @@ def failures(exe, root):
         wav(base / f"Music/A/{i}.wav", frames=500 + i)
     mp3(base / "Music/B/Song.mp3", "Title", "Artist")
     (base / "Playlists/Some.m3u").write_text("../Music/A/1.wav\n../Music/A/2.wav\n")
-    v.run("added=5", "playlists=1")
+    (base / "Music/A/cover.png").write_bytes(png(9))
+    v.run("added=5", "playlists=1", "covers=1")
+    # Then a new picture for one folder, and the first one for another and a song.
+    (base / "Music/A/cover.png").write_bytes(png(9, (0, 255, 0), b"new"))
+    (base / "Music/B/front.png").write_bytes(png(9, (0, 0, 255), b"other"))
     (base / "Music/A/0.wav").rename(base / "Music/B/0.wav")
     (base / "Music/A/1.wav").unlink()
     (base / "Music/B/Song.mp3").rename(base / "Music/B/Other.mp3")
     wav(base / "Music/A/2.wav", rate=48000)
-    wav(base / "Playlists/Mix/New.wav")
+    covered(base / "Playlists/Mix/New.mp3", png(30), "New")
     (base / "Playlists/Some.m3u").write_text("../Music/A/3.wav\n../Music/B/0.wav\n\n")
     plays = base / "iPod_Control/iTunes/Play Counts"
     entry = struct.pack("<7I", 3, 123, 0, 80, 0, 0, 0)
@@ -557,7 +804,7 @@ def failures(exe, root):
                 print(first)
                 raise
             rows = {r["text"][2].rsplit(":", 1)[1]: r["head"] for r in one.library[1]}
-            assert sorted(rows) == ["0.wav", "2.wav", "3.wav", "New.wav", "Other.mp3"]
+            assert sorted(rows) == ["0.wav", "2.wav", "3.wav", "New.mp3", "Other.mp3"]
             for name in ("0.wav", "2.wav", "3.wav", "Other.mp3"):
                 assert rows[name][31] == 80, (
                     variable,
@@ -569,6 +816,10 @@ def failures(exe, root):
                 ("Mix", 1),
                 ("Some", 2),
             ], (first, one.lists(), one.notes())
+            print(first, end="", flush=True) if os.getenv("TRACE") else None
+            shown = {path[-7:]: color for path, (_, color) in Art(one).songs().items()}
+            want = {"B/0.wav": BLUE, "A/2.wav": GREEN, "A/3.wav": GREEN, "New.mp3": RED, "her.mp3": BLUE}
+            assert shown == want, (first, shown, one.notes())
     print(
         f"Imports: {counts['FAIL'] - 1} failed calls and {counts['STOP_AT'] - 1} stops, no history lost"
     )
@@ -587,6 +838,8 @@ def main(root, sdk):
         spellings,
         other_programs,
         updates,
+        covers,
+        stopped,
     ):
         case(new)
         print(f"Imports: {case.__name__.replace('_', ' ')} passed", flush=True)

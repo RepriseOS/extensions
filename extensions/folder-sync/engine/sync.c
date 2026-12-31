@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "sync.h"
-#include "files.h"
+#include "art.h"
 #include "lists.h"
 #include "row.h"
 #ifdef __arm__
@@ -10,6 +10,9 @@
 #endif
 
 enum { READS = 65536, WRITES = 524288, WRITES_LEAST = 16384 };
+
+/* From how many songs or covers on a stopped import saves what it has. */
+enum { WORTH_SONGS = 50, WORTH_COVERS = 8 };
 
 struct run {
     const struct sync_host *host;
@@ -23,6 +26,7 @@ struct run {
     struct disk_file old_file, plays_file, new_file, albums_file;
     struct writer writer;
     struct order order;
+    struct art art;
     unsigned char head[HEAD_BYTES];
     int has_plays;
     uint32_t done, reads;
@@ -142,7 +146,7 @@ static int has_work(struct run *r)
 {
     struct songs *s = &r->songs;
     for (uint32_t i = 0; i < s->known.count; i++) {
-        if (known_at(s, i)->state >= KNOWN_MOVED) {
+        if (known_at(s, i)->state >= KNOWN_MOVED || known_at(s, i)->new_art) {
             return 1;
         }
     }
@@ -152,7 +156,7 @@ static int has_work(struct run *r)
         if (k->state == KNOWN_UPDATE) {
             const struct found *f = found_at(s, k->file);
             struct row_file file = {.modified = f->modified, .size = f->size};
-            if (song_build(s, text_at(s, f->path), &file, &bytes) != TAGS_IO) {
+            if (song_build(s, text_at(s, f->path), &file, &bytes, NULL, NULL) != TAGS_IO) {
                 return 1;
             }
             skip(r, text_at(s, f->path), TAGS_IO);
@@ -164,7 +168,7 @@ static int has_work(struct run *r)
         struct found *f = found_at(s, i);
         if (f->state == FOUND_NEW) {
             struct row_file file = {.modified = f->modified, .size = f->size};
-            enum tags_result read = song_build(s, text_at(s, f->path), &file, &bytes);
+            enum tags_result read = song_build(s, text_at(s, f->path), &file, &bytes, NULL, NULL);
             if (read == TAGS_OK) {
                 return 1;
             }
@@ -173,6 +177,16 @@ static int has_work(struct run *r)
         }
         songs_step(s, 0, r->reads);
     }
+    return 0;
+}
+
+static int put_row(struct run *r, uint32_t bytes, uint32_t id)
+{
+    const unsigned char *row = r->songs.row;
+    if (writer_add(&r->writer, r->songs.row, bytes, id)) {
+        return 1;
+    }
+    art_own(&r->art, word(row + 0x160), (uint32_t[]){word(row + 0x70), word(row + 0x74)});
     return 0;
 }
 
@@ -191,6 +205,9 @@ static int put_known(struct run *r, uint32_t i)
         r->counts->removed++;
         return 0;
     }
+    if (k->state == KNOWN_UPDATE && s->ended) {
+        k->state = KNOWN_KEEP;
+    }
     if (k->state == KNOWN_UPDATE) {
         const struct found *f = found_at(s, k->file);
         const char *path = text_at(s, f->path);
@@ -207,10 +224,11 @@ static int put_known(struct run *r, uint32_t i)
             row_plays(r->head, held, edit.plays);
         }
         struct row_file file = {.modified = f->modified, .size = f->size, .old = r->head, .old_bytes = held};
-        enum tags_result read = song_build(s, path, &file, &bytes);
+        enum tags_result read = song_build(s, path, &file, &bytes, art_visit, &r->art);
         r->done++;
         if (read == TAGS_OK) {
-            if (writer_add(&r->writer, s->row, bytes, k->id)) {
+            art_apply(&r->art, f->folder, r->head, held);
+            if (put_row(r, bytes, k->id)) {
                 return 1;
             }
             struct path_key now;
@@ -237,7 +255,16 @@ static int put_known(struct run *r, uint32_t i)
         r->counts->moved++;
         changed(r, edit.path, "moved");
     }
-    if (writer_keep(&r->writer, k->at, edit.path || edit.plays ? &edit : NULL)) {
+    if (k->new_art && !r->art.off) {
+        const struct image *image = covers_find(&r->art.covers, k->cover);
+        edit.set_art = edit.set_mark = 1;
+        edit.art = k->cover;
+        edit.art_bytes = image ? image->bytes : 0;
+        edit.mark = k->cover ? k->mark & ~(uint32_t)MARK_NO_COVER : k->mark | MARK_NO_COVER;
+        art_own(&r->art, k->cover, k->persistent);
+        changed(r, "", k->cover ? "new cover" : "cover removed");
+    }
+    if (writer_keep(&r->writer, k->at, edit.path || edit.plays || edit.set_art ? &edit : NULL)) {
         return 1;
     }
     k->place = r->order.count - 1;
@@ -248,19 +275,20 @@ static int put_found(struct run *r, uint32_t i)
 {
     struct songs *s = &r->songs;
     struct found *f = found_at(s, i);
-    if (f->state != FOUND_NEW) {
+    if (f->state != FOUND_NEW || s->ended) {
         return 0;
     }
     const char *path = text_at(s, f->path);
     struct row_file file = {.modified = f->modified, .size = f->size, .added = r->in->now};
     uint32_t bytes;
-    enum tags_result read = song_build(s, path, &file, &bytes);
+    enum tags_result read = song_build(s, path, &file, &bytes, art_visit, &r->art);
     r->done++;
     if (read != TAGS_OK) {
         skip(r, path, read);
         return 0;
     }
-    if (writer_add(&r->writer, s->row, bytes, 0)) {
+    art_apply(&r->art, f->folder, NULL, 0);
+    if (put_row(r, bytes, 0)) {
         return 1;
     }
     f->place = r->order.count - 1;
@@ -269,12 +297,29 @@ static int put_found(struct run *r, uint32_t i)
     return 0;
 }
 
+/* A computer wants the disk. After minutes of work the songs so far are saved
+ * and the rest comes next time. */
+static int stops(struct run *r)
+{
+    struct songs *s = &r->songs;
+    if (!songs_step(s, r->done, r->reads)) {
+        return 0;
+    }
+    if (r->counts->added + r->counts->updated < WORTH_SONGS &&
+        r->art.covers.next - r->art.covers.first < WORTH_COVERS) {
+        return 1;
+    }
+    s->stopped = 0;
+    s->ended = r->counts->ended = r->counts->again = 1;
+    return 0;
+}
+
 static int put_all(struct run *r)
 {
     struct songs *s = &r->songs;
     uint32_t ours = 0, left = 0;
     for (uint32_t i = 0; i < s->known.count; i++) {
-        if (put_known(r, i) || songs_step(s, r->done, r->reads)) {
+        if (put_known(r, i) || stops(r)) {
             return 1;
         }
         const struct known *k = known_at(s, i);
@@ -282,7 +327,7 @@ static int put_all(struct run *r)
         left += (k->ours || k->lent) && k->place != NONE;
     }
     for (uint32_t i = 0; i < s->found.count; i++) {
-        if (put_found(r, i) || songs_step(s, r->done, r->reads)) {
+        if (put_found(r, i) || stops(r)) {
             return 1;
         }
     }
@@ -370,24 +415,50 @@ static int clear(void)
     return failed;
 }
 
+/* Before another try. */
+static void start_again(struct run *r, const struct sync_counts *before)
+{
+    struct songs *s = &r->songs;
+    clear();
+    *r->counts = *before;
+    r->done = 0;
+    r->writer.full = 0;
+    for (uint32_t i = 0; i < s->known.count; i++) {
+        known_at(s, i)->place = NONE;
+    }
+    for (uint32_t i = 0; i < s->found.count; i++) {
+        found_at(s, i)->place = NONE;
+    }
+}
+
 static enum sync_result write_and_install(struct run *r)
 {
     struct songs *s = &r->songs;
     struct sync_counts before = *r->counts;
     /* An album has several songs mostly. One entry for each is a lot of memory. */
     uint32_t most = r->reads + 1, albums = most < 64 ? most : most / 4 + 64;
-    enum sync_result result = write_library(r, albums);
-    if (result == SYNC_FAILED && r->writer.full && !s->failed) {
-        clear();
-        *r->counts = before;
-        r->done = 0;
-        for (uint32_t i = 0; i < s->known.count; i++) {
-            known_at(s, i)->place = NONE;
+    enum sync_result result = SYNC_FAILED;
+    for (int again = 1; again;) {
+        result = r->art.covers.failed ? SYNC_FAILED : write_library(r, albums);
+        again = 0;
+        if (result == SYNC_FAILED && r->writer.full && !s->failed) {
+            again = 1;
+            albums = r->library.songs + most;
+        } else if (result != SYNC_STOPPED && !s->failed && !r->art.off &&
+                   (r->art.covers.failed || (result == SYNC_DONE && covers_finish(&r->art.covers)))) {
+            /* The songs go in without covers. The next import adds those. */
+            s->host->note(s->host->handle, NOTE_LATER, "iPod_Control/Artwork", "the covers cannot be saved");
+            covers_close(&r->art.covers);
+            r->art.off = again = 1;
+            for (uint32_t i = 0; i < s->folders.count; i++) {
+                ((struct folder *)s->folders.items)[i].looked = 0;
+            }
         }
-        for (uint32_t i = 0; i < s->found.count; i++) {
-            found_at(s, i)->place = NONE;
+        if (again) {
+            uint8_t later = r->art.off;
+            start_again(r, &before);
+            r->counts->again |= later;
         }
-        result = write_library(r, r->library.songs + most);
     }
     disk_close(&r->old_file);
     disk_close(&r->plays_file);
@@ -398,6 +469,7 @@ static enum sync_result write_and_install(struct run *r)
             result = fail(r, "the new library cannot be put in place");
         } else {
             r->counts->wrote = 1;
+            r->counts->covers = r->art.covers.added;
         }
     }
     clear();
@@ -428,6 +500,10 @@ static enum sync_result compare(struct run *r)
     }
     if (playlists_read(&r->lists, &r->old, &r->library) != COMPLETE) {
         return fail(r, "the playlists of the library cannot be read");
+    }
+    art_plan(&r->art);
+    if (s->stopped || s->failed) {
+        return fail(r, "not enough memory");
     }
     r->reads = to_read(s);
     r->counts->songs = s->known.count;
@@ -485,6 +561,8 @@ enum sync_result sync_run(const struct sync_host *host, const struct sync_input 
     r->counts = counts;
     r->songs = (struct songs){.host = host, .in = in, .counts = counts};
     r->lists.s = &r->songs;
+    r->art = (struct art){.s = &r->songs, .library = &r->old};
+    r->art.covers.heap = (struct heap){host->handle, host->alloc, host->release};
     r->old.block = get(r, READS);
     r->old.room = READS;
     r->plays.file.block = get(r, BLOCK_BYTES);
@@ -504,9 +582,10 @@ enum sync_result sync_run(const struct sync_host *host, const struct sync_input 
     disk_close(&r->old_file);
     disk_close(&r->plays_file);
     playlists_free(&r->lists);
-    void *used[] = {r->old.block,           r->plays.file.block,  r->songs.tags,        r->songs.row,
-                    r->songs.table,         r->songs.known.items, r->songs.found.items, r->songs.texts.items,
-                    r->songs.members.items, r->songs.lists.items};
+    covers_close(&r->art.covers);
+    void *used[] = {r->old.block,           r->plays.file.block,  r->songs.tags,         r->songs.row,
+                    r->songs.table,         r->songs.known.items, r->songs.found.items,  r->songs.texts.items,
+                    r->songs.members.items, r->songs.lists.items, r->songs.folders.items};
     for (unsigned i = 0; i < sizeof used / sizeof *used; i++) {
         drop(r, used[i]);
     }

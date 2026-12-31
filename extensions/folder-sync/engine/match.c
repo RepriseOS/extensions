@@ -14,7 +14,7 @@ enum { MAC_TIME = 2082844800u, READS_MOST = 65536, PROOFS = 64 };
 
 int songs_step(struct songs *s, uint32_t done, uint32_t songs)
 {
-    s->stopped |= s->host->step(s->host->handle, done, songs) != 0;
+    s->stopped |= !s->ended && s->host->step(s->host->handle, done, songs) != 0;
     return s->stopped;
 }
 
@@ -196,15 +196,9 @@ int songs_index(struct songs *s, int all)
 
 /* ---- The folders ---- */
 
-struct folder {
-    uint64_t key;
-    uint32_t at;
-    uint8_t flags, kind, lists;
-};
-
 struct listing {
     struct songs *s;
-    const struct folder *folder;
+    struct folder *folder;
     char path[1024];
     uint32_t used;
     uint8_t root;
@@ -299,11 +293,43 @@ static void meet(struct listing *l, const struct fat_entry *e)
                         .name = k.name,
                         .parent = k.parent,
                         .place = NONE,
+                        .folder = (uint32_t)(l->folder - (struct folder *)s->folders.items),
                         .root = l->root};
     if (old) {
         old->state = old->size == e->size && old->modified == modified ? KNOWN_MOVED : KNOWN_UPDATE;
         old->file = at;
         f->state = FOUND_TAKEN;
+    }
+}
+
+/* The place of a name among those of a folder's picture, 0 for another. */
+static uint8_t picture_rank(const char *name)
+{
+    static const char names[][9] = {"cover", "folder", "front", "albumart"},
+                      ends[][6] = {".jpg", ".jpeg", ".png"};
+    for (uint8_t i = 0; i < 12; i++) {
+        const char *p = name;
+        for (int part = 0; p && part < 2; part++) {
+            const char *want = part ? ends[i % 3] : names[i / 3];
+            for (; *want && p; want++) {
+                p = order_lower((unsigned char)*p) == (unsigned char)*want ? p + 1 : NULL;
+            }
+        }
+        if (p && !*p) {
+            return i + 1;
+        }
+    }
+    return 0;
+}
+
+static void meet_picture(struct listing *l, const struct fat_entry *e, uint8_t rank)
+{
+    struct folder *f = l->folder;
+    if (!f->picture || rank < f->rank) {
+        f->picture = text_add(l->s, l->path);
+        f->picture_size = e->size;
+        f->picture_time = e->modified;
+        f->rank = rank;
     }
 }
 
@@ -317,7 +343,10 @@ static int visit_entry(void *ctx, const struct fat_entry *e)
     uint32_t length = (uint32_t)strlen(e->name);
     memcpy(l->path + l->used, e->name, length + 1);
     enum song_format format = e->foreign ? SONG_NONE : song_format(e->name);
-    if (e->foreign || (format == SONG_NONE && !tree_is_list(e->name))) {
+    uint8_t rank = format == SONG_NONE && !e->foreign ? picture_rank(e->name) : 0;
+    if (rank && l->used + length < NAME_MOST) {
+        meet_picture(l, e, rank);
+    } else if (e->foreign || (format == SONG_NONE && !tree_is_list(e->name))) {
         if (l->folder->flags & TREE_CHANGED) {
             s->host->note(s->host->handle, NOTE_IGNORED, l->path, e->foreign ? "file name" : "file type");
         }
@@ -332,9 +361,9 @@ static int visit_entry(void *ctx, const struct fat_entry *e)
     return s->failed;
 }
 
-static const struct folder *folder_of(const struct vector *folders, uint64_t key)
+static struct folder *folder_of(const struct vector *folders, uint64_t key)
 {
-    const struct folder *f = folders->items;
+    struct folder *f = folders->items;
     uint32_t low = 0, high = folders->count;
     while (low < high) {
         uint32_t mid = (low + high) / 2;
@@ -374,8 +403,9 @@ static void sort_folders(struct vector *v)
     }
 }
 
-static int collect_folders(struct songs *s, struct vector *folders, char *path, uint32_t size)
+static int collect_folders(struct songs *s, char *path, uint32_t size)
 {
+    struct vector *folders = &s->folders;
     struct tree_folder t;
     s->missing = 7;
     for (uint32_t at = 0; tree_folder(s->in->tree, at, &t); at = tree_next(s->in->tree, t.at)) {
@@ -401,7 +431,8 @@ static int collect_folders(struct songs *s, struct vector *folders, char *path, 
         uint8_t root = path_root(path);
         /* A folder below the one with the playlists. */
         int inside = root == 2 ? n > 9 : is_playlist(path) && n > 15;
-        *f = (struct folder){k.whole, t.at, t.flags, t.kind, (uint8_t)inside};
+        *f = (struct folder){
+            .key = k.whole, .at = t.at, .flags = t.flags, .kind = t.kind, .lists = (uint8_t)inside};
         if (root < 3) {
             s->missing &= (uint8_t)~(1 << root);
         }
@@ -418,7 +449,7 @@ static int collect_folders(struct songs *s, struct vector *folders, char *path, 
     return 0;
 }
 
-static int list_folders(struct songs *s, const struct vector *folders, struct listing *l)
+static int list_folders(struct songs *s, struct listing *l)
 {
     /* In the order of the tree, which is the order on the disk. */
     struct tree_folder t;
@@ -430,7 +461,7 @@ static int list_folders(struct songs *s, const struct vector *folders, struct li
             continue;
         }
         path_key(l->path, &k);
-        l->folder = folder_of(folders, k.whole);
+        l->folder = folder_of(&s->folders, k.whole);
         if (!l->folder->lists && !(l->folder->flags & (TREE_CHANGED | TREE_LISTS))) {
             continue;
         }
@@ -465,15 +496,9 @@ static int list_folders(struct songs *s, const struct vector *folders, struct li
 
 /* ---- The old library ---- */
 
-struct reading {
-    struct songs *s;
-    const struct vector *folders;
-};
-
 static int visit_row(void *ctx, const struct track *t)
 {
-    struct reading *r = ctx;
-    struct songs *s = r->s;
+    struct songs *s = ctx;
     struct path_key k;
     path_key(t->path, &k);
     struct known *old = vector_add(s, &s->known, sizeof *old, 1);
@@ -492,13 +517,16 @@ static int visit_row(void *ctx, const struct track *t)
                           .mark = t->mark,
                           .file = NONE,
                           .place = NONE,
+                          .folder = NONE,
+                          .art = t->art,
                           .ours = t->ours && *t->path,
                           .root = path_root(t->path)};
     if (old->root == 3) {
         old->ours = 0;
         return songs_step(s, 0, 0);
     }
-    const struct folder *f = folder_of(r->folders, k.folder);
+    const struct folder *f = folder_of(&s->folders, k.folder);
+    old->folder = f ? (uint32_t)(f - (struct folder *)s->folders.items) : NONE;
     if (f && f->flags & TREE_UNREAD) {
         old->state = KNOWN_KEEP;
         old->hidden = 1;
@@ -627,9 +655,10 @@ static uint32_t content_of(const unsigned char *row, uint32_t bytes)
     return known ? hash | 1 : 0;
 }
 
-enum tags_result song_build(struct songs *s, const char *path, struct row_file *f, uint32_t *bytes)
+enum tags_result song_build(struct songs *s, const char *path, struct row_file *f, uint32_t *bytes,
+                            song_visit visit, void *context)
 {
-    enum tags_result r = s->host->song(s->host->handle, path, s->tags);
+    enum tags_result r = s->host->song(s->host->handle, path, s->tags, visit, context);
     if (r != TAGS_OK) {
         return r;
     }
@@ -682,7 +711,7 @@ static int join_by_content(struct songs *s, struct cursor *c)
         }
         struct row_file file = {.modified = f->modified, .size = f->size};
         uint32_t bytes;
-        enum tags_result r = song_build(s, text_at(s, f->path), &file, &bytes);
+        enum tags_result r = song_build(s, text_at(s, f->path), &file, &bytes, NULL, NULL);
         if (r == TAGS_OK) {
             f->content = content_of(s->row, bytes);
             wanted = 1;
@@ -796,26 +825,25 @@ static void wait_for_unread(struct songs *s)
  * were read right. */
 static int prove(struct songs *s, struct cursor *c, struct track *row, uint32_t tries);
 
-static enum result match(struct songs *s, struct cursor *c, const struct section *part,
-                         struct vector *folders, struct listing *l, struct track *row)
+static enum result match(struct songs *s, struct cursor *c, const struct section *part, struct listing *l,
+                         struct track *row)
 {
     text_add(s, "");
-    if (collect_folders(s, folders, l->path, sizeof l->path - FAT_NAME - 1)) {
+    if (collect_folders(s, l->path, sizeof l->path - FAT_NAME - 1)) {
         return IO_ERROR;
     }
     if (part) {
-        struct reading r = {s, folders};
         const unsigned char *p = record_view(c, part->at, 8, part->end);
         if (!p) {
             return c->error;
         }
-        enum result result = catalog_read(c, part->at + word(p + 4), part->end, row, visit_row, &r);
+        enum result result = catalog_read(c, part->at + word(p + 4), part->end, row, visit_row, s);
         if (result != COMPLETE) {
             return result;
         }
     }
     l->s = s;
-    if (songs_index(s, 0) || list_folders(s, folders, l)) {
+    if (songs_index(s, 0) || list_folders(s, l)) {
         return IO_ERROR;
     }
     uint32_t strangers = 0;
@@ -906,18 +934,17 @@ static int prove(struct songs *s, struct cursor *c, struct track *row, uint32_t 
 
 enum result songs_match(struct songs *s, struct cursor *c, const struct section *part)
 {
-    struct vector folders = {0};
     struct listing *l = s->host->alloc(s->host->handle, sizeof *l);
     struct track *row = s->host->alloc(s->host->handle, sizeof *row);
     enum result r = IO_ERROR;
     if (l && row) {
         memset(l, 0, sizeof *l);
-        r = match(s, c, part, &folders, l, row);
+        r = match(s, c, part, l, row);
     } else {
         s->failed = 1;
     }
-    void *used[] = {l, row, folders.items};
-    for (int i = 0; i < 3; i++) {
+    void *used[] = {l, row};
+    for (int i = 0; i < 2; i++) {
         if (used[i]) {
             s->host->release(s->host->handle, used[i]);
         }

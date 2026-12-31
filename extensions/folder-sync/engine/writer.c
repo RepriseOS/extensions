@@ -533,10 +533,7 @@ int writer_keep(struct writer *w, uint32_t at, const struct edit *edit)
         put_word(w->head + 0x260, edit->sound);
     }
     if (edit && edit->set_art && held >= 0x164) {
-        w->head[0xa4] = edit->art != 0;
-        put_word(w->head + 0x7c, edit->art ? 1 : 0);
-        put_word(w->head + 0x80, edit->art_bytes);
-        put_word(w->head + 0x160, edit->art);
+        row_cover(w->head, edit->art, edit->art_bytes);
     }
     if (!edit || !edit->path) {
         put(w, w->head, held);

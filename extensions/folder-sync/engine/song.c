@@ -154,7 +154,7 @@ uint32_t song_file_type(const char *path)
 }
 
 enum tags_result song_read(rv_extension_handle owner, const char *path, struct tags_work *work,
-                           struct tags *out)
+                           struct tags *out, song_visit visit, void *context)
 {
     enum song_format format = song_format(path);
     struct shared s = {.f = {.owner = owner}, .path = path, .window = work->window};
@@ -206,6 +206,26 @@ enum tags_result song_read(rv_extension_handle owner, const char *path, struct t
         out->why = "the format extension cannot play it";
     }
 close:
+    if (result == TAGS_OK && visit && out->cover) {
+        struct source file = {&s.f, s.size, read_file};
+        visit(context, &file, work, out);
+    }
     rv_file_close(owner, s.f.file);
     return result;
+}
+
+int song_picture(rv_extension_handle owner, const char *path, struct tags_work *work, song_visit visit,
+                 void *context)
+{
+    struct file f = {.owner = owner};
+    struct source file = {&f, 0, read_file};
+    if (rv_file_open_path(owner, path, &f.file) != RV_OK) {
+        return 1;
+    }
+    int failed = rv_file_size(owner, f.file, &file.size) != RV_OK;
+    if (!failed) {
+        visit(context, &file, work, NULL);
+    }
+    rv_file_close(owner, f.file);
+    return failed;
 }

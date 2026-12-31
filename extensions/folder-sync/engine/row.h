@@ -33,6 +33,9 @@ void row_episode(const char *path, struct tags *);
  * not fit. */
 uint32_t row_build(unsigned char *out, const struct row_file *, const struct tags *);
 
+/* The cover of a row, id 0 for none. */
+void row_cover(unsigned char *head, uint32_t id, uint32_t bytes);
+
 /* One text or location record. Returns its size, 0 when it does not fit. */
 uint32_t text_record(unsigned char *out, uint32_t room, uint32_t kind, const char *text);
 uint32_t path_record(unsigned char *out, uint32_t room, const char *path);

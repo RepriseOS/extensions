@@ -12,11 +12,13 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <zlib.h>
 
 static const char *root;
 static uint32_t calls, fail_at, memory, peak, limit = 64u << 20;
@@ -148,6 +150,30 @@ struct source disk_source(struct disk_file *f)
 struct file_out disk_out(struct disk_file *f)
 {
     return (struct file_out){f, write_disk};
+}
+
+enum opened disk_there(const char *path)
+{
+    return fails() ? OPEN_FAILED : access(on_disk(path), F_OK) ? OPEN_MISSING : OPENED;
+}
+
+int disk_rename(const char *from, const char *to)
+{
+    if (fails() || named("FAIL_RENAME", from)) {
+        return 1;
+    }
+    assert(access(on_disk(to), F_OK));
+    return rename(on_disk(from), on_disk(to));
+}
+
+int disk_delete(const char *path)
+{
+    return fails() || unlink(on_disk(path));
+}
+
+int disk_folder(const char *path)
+{
+    return fails() || (mkdir(on_disk(path), 0700) && errno != EEXIST);
 }
 
 void disk_settle(void)
@@ -342,16 +368,48 @@ int Sha1HwStream_Finish(void *stream, uint8_t *digest)
     return 0;
 }
 
+int rv_format(char *out, unsigned size, const char *format, ...)
+{
+    va_list list;
+    va_start(list, format);
+    int n = vsnprintf(out, size, format, list);
+    va_end(list);
+    return n;
+}
+
+int Zlib_InflateInit(struct z_stream_s *z, const char *version, int bytes)
+{
+    return fails() ? -4 : inflateInit_((z_streamp)z, version, bytes);
+}
+
+int Zlib_Inflate(struct z_stream_s *z, int flush)
+{
+    return inflate((z_streamp)z, flush);
+}
+
+int Zlib_InflateEnd(struct z_stream_s *z)
+{
+    return inflateEnd((z_streamp)z);
+}
+
 /* ---- The import ---- */
 
 static uint32_t reads, step_calls;
 
-static enum tags_result read_song(void *handle, const char *path, struct tags *out)
+static struct tags_work work;
+
+static enum tags_result read_song(void *handle, const char *path, struct tags *out, song_visit visit,
+                                  void *context)
 {
-    static struct tags_work work;
     (void)handle;
     reads++;
-    return song_read(NULL, path, &work, out);
+    return song_read(NULL, path, &work, out, visit, context);
+}
+
+static int read_picture(void *handle, const char *path, song_visit visit, void *context)
+{
+    (void)handle;
+    return song_picture(NULL, path, &work, visit, context);
 }
 
 static int step(void *handle, uint32_t done, uint32_t songs)
@@ -396,7 +454,7 @@ int main(int argc, char **argv)
     struct tree_reader reader = {NULL, number_of("/"), list_folder};
     enum tree_result built = tree_build(&tree, &reader, known ? &old_tree : NULL, NULL);
     FILE *notes = fopen(on_disk("notes.txt"), "w");
-    struct sync_host host = {notes, get, release, read_song, step, note};
+    struct sync_host host = {notes, get, release, read_song, read_picture, step, note};
     static const unsigned char id[8] = {1, 2, 3, 4, 5, 6, 7, 8};
     struct sync_input in = {&tree, &reader, id, 1700000000, (uint32_t)getpid()};
     struct sync_counts c = {.why = "the disk cannot be read"};
@@ -416,9 +474,9 @@ int main(int argc, char **argv)
         }
     }
     printf("tracks=%u added=%u updated=%u moved=%u removed=%u skipped=%u playlists=%u foreign=%u wrote=%u "
-           "again=%u reads=%u peak=%u calls=%u steps=%u%s%s\n",
+           "again=%u covers=%u ended=%u reads=%u peak=%u calls=%u steps=%u%s%s\n",
            c.songs, c.added, c.updated, c.moved, c.removed, c.skipped, c.lists, c.foreign, c.wrote, c.again,
-           reads, peak, calls, step_calls,
+           c.covers, c.ended, reads, peak, calls, step_calls,
            r == SYNC_FAILED    ? " | "
            : r == SYNC_STOPPED ? " | stopped"
                                : "",

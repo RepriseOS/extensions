@@ -66,6 +66,10 @@ struct tags_work {
     char small[512];
 };
 
+/* A song or a picture while its file is open. The window can be used again.
+ * tags: NULL for a picture. */
+typedef void (*song_visit)(void *context, const struct source *, struct tags_work *, const struct tags *);
+
 /* A format's own tag reader. It reports to the song it is given: positive when
  * it knew the file, 0 when not, negative when a read failed. */
 struct song;

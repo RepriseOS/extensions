@@ -17,6 +17,13 @@ void disk_close(struct disk_file *);
 struct source disk_source(struct disk_file *);
 struct file_out disk_out(struct disk_file *);
 
+enum opened disk_there(const char *path);
+/* Nonzero on error. The new path is in the same folder and names no file. */
+int disk_rename(const char *from, const char *to);
+int disk_delete(const char *path);
+/* Makes the folder and those above it. It can be there already. */
+int disk_folder(const char *path);
+
 extern const char *const library_paths[LIBRARY_FILES];
 struct library_folder disk_library(void);
 /* Has the drive write what is in its own cache. */
