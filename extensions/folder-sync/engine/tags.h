@@ -16,6 +16,8 @@ enum tag_text {
     TAG_SORT_ALBUM,
     TAG_SORT_ALBUM_ARTIST,
     TAG_SORT_COMPOSER,
+    TAG_SHOW,
+    TAG_EPISODE,
     TAG_TEXTS
 };
 
@@ -37,15 +39,19 @@ struct tags {
     uint32_t gapless_bytes;                 /* from the first MP3 frame to the 8th before the end */
     uint32_t sound_check;                   /* 1000 is no change, 0 for none */
     uint8_t compilation;
-    uint8_t cover; /* enum cover_form */
+    uint8_t video;
+    uint32_t season, episode, kind; /* kind: the iTunes media kind, 0 for none */
+    uint8_t cover;                  /* enum cover_form */
     uint32_t cover_at, cover_size, cover_skip;
+    const char *why; /* for the log, when the result is not TAGS_OK */
 };
 
-enum tag_format { TAGS_MP3, TAGS_FLAC, TAGS_OGG, TAGS_WAVPACK };
+enum tag_format { TAGS_MP3, TAGS_FLAC, TAGS_OGG, TAGS_WAVPACK, TAGS_MP4, TAGS_WAV, TAGS_AIFF };
 
 enum tags_result {
     TAGS_OK,
     TAGS_NO_AUDIO, /* the file holds no audio of this format */
+    TAGS_REFUSED,  /* the iPod cannot play it. why says it */
     TAGS_IO,       /* a read failed: try again later */
 };
 

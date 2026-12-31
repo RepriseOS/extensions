@@ -15,11 +15,13 @@ import gapless  # noqa: E402
 import sound_check  # noqa: E402
 
 FORMATS = {".mp3": "0", ".flac": "1", ".ogg": "2", ".opus": "2", ".wv": "3"}
-SOURCES = ("tags.c", "id3.c", "comments.c", "genres.c", "mp3.c", "test_tags.c")
+FORMATS |= {".m4a": "4", ".m4b": "4", ".m4v": "4", ".mp4": "4", ".wav": "5", ".aiff": "6"}
+SOURCES = ("tags.c", "id3.c", "comments.c", "genres.c", "mp3.c", "mp4.c", "pcm.c", "test_tags.c")
 TEXTS = ("title", "artist", "album", "album_artist", "genre", "composer")
 TEXTS += tuple(f"sort_{name}" for name in ("title", "artist", "album", "album_artist", "composer"))
+TEXTS += ("show", "episode")
 NUMBERS = ("track", "disc", "year", "rate", "channels", "bitrate", "duration", "samples")
-NUMBERS += ("start", "end", "gapless", "sound", "compilation", "cover")
+NUMBERS += ("start", "end", "gapless", "sound", "compilation", "cover", "tv", "why")
 
 
 def build(root):

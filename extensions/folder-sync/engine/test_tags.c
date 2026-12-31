@@ -30,10 +30,11 @@ int main(int argc, char **argv)
         for (int k = 0; k < TAG_TEXTS; k++) {
             printf("%s\t", t.text[k]);
         }
-        printf("%u/%u\t%u/%u\t%u\t%u\t%u\t%u\t%u\t%llu\t%u\t%u\t%u\t%u\t%u\t%u:%u:%u:%u\n", t.track, t.tracks,
-               t.disc, t.discs, t.year, t.rate, t.channels, t.bitrate, t.duration,
+        printf("%u/%u\t%u/%u\t%u\t%u\t%u\t%u\t%u\t%llu\t%u\t%u\t%u\t%u\t%u\t%u:%u:%u:%u\t%u/%u/%u/%u\t%s\n",
+               t.track, t.tracks, t.disc, t.discs, t.year, t.rate, t.channels, t.bitrate, t.duration,
                (unsigned long long)t.samples, t.start_padding, t.end_padding, t.gapless_bytes, t.sound_check,
-               t.compilation, t.cover, t.cover_at, t.cover_size, t.cover_skip);
+               t.compilation, t.cover, t.cover_at, t.cover_size, t.cover_skip, t.video, t.kind, t.season,
+               t.episode, t.why ? t.why : "");
         /* A failed read is never a result. */
         for (fail = 1; fail <= count; fail++) {
             reads = 0;

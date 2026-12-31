@@ -69,6 +69,10 @@ enum tags_result read_mp3(struct song *);
 enum tags_result read_flac(struct song *);
 enum tags_result read_ogg(struct song *);
 enum tags_result read_wavpack(struct song *);
+enum tags_result read_mp4(struct song *);
+enum tags_result read_wav(struct song *);
+enum tags_result read_aiff(struct song *);
+enum tags_result refuse(struct song *, enum tags_result, const char *why);
 
 static inline uint32_t le(const unsigned char *p, unsigned n)
 {

@@ -128,7 +128,7 @@ enum tags_result read_flac(struct song *s)
     }
     const unsigned char *p = song_peek(s, at, 4);
     if (!p || memcmp(p, "fLaC", 4)) {
-        return TAGS_NO_AUDIO;
+        return refuse(s, TAGS_NO_AUDIO, "no stream header");
     }
     /* The comments of the format come before an ID3 tag's. */
     struct tags *t = s->out;
@@ -173,12 +173,12 @@ enum tags_result read_ogg(struct song *s)
     struct stream head = stream_ogg(s, 0, 0);
     unsigned char start[8];
     if (!stream_copy(&head, start, 7)) {
-        return TAGS_NO_AUDIO;
+        return refuse(s, TAGS_NO_AUDIO, "no stream header");
     }
     int vorbis = !memcmp(start, "\1vorbis", 7);
     s->opus = !memcmp(start, "OpusHea", 7);
     if (!vorbis && !s->opus) {
-        return TAGS_NO_AUDIO;
+        return refuse(s, TAGS_NO_AUDIO, "no stream header");
     }
     /* The comments are the second packet of the stream, on the page after. */
     uint32_t page = page_after(s, 0), bytes = vorbis ? 7 : 8;

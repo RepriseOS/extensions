@@ -162,7 +162,7 @@ enum tags_result read_mp3(struct song *s)
     while (read_id3(s, at, file, &at)) {
     }
     if (!first_frame(s, &at, file, head, &f)) {
-        return TAGS_NO_AUDIO;
+        return refuse(s, TAGS_NO_AUDIO, "no MPEG frame");
     }
     read_info(s, at, &f, &i);
     t->rate = f.rate;

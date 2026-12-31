@@ -436,10 +436,17 @@ void take_cover(struct song *s, enum cover_form form, uint32_t type, uint32_t at
     t->cover_skip = skip;
 }
 
+enum tags_result refuse(struct song *s, enum tags_result result, const char *why)
+{
+    s->out->why = why;
+    return result;
+}
+
 enum tags_result tags_read(struct source in, enum tag_format format, struct tags_work *work, struct tags *out)
 {
     static enum tags_result (*const readers[])(struct song *) = {
-        [TAGS_MP3] = read_mp3, [TAGS_FLAC] = read_flac, [TAGS_OGG] = read_ogg, [TAGS_WAVPACK] = read_wavpack};
+        [TAGS_MP3] = read_mp3, [TAGS_FLAC] = read_flac, [TAGS_OGG] = read_ogg,  [TAGS_WAVPACK] = read_wavpack,
+        [TAGS_MP4] = read_mp4, [TAGS_WAV] = read_wav,   [TAGS_AIFF] = read_aiff};
     struct song s = {.in = in, .window = work->window, .small = work->small, .out = out};
     memset(out, 0, sizeof *out);
     enum tags_result result = readers[format](&s);
