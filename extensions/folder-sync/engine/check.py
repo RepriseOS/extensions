@@ -189,6 +189,19 @@ def main(root):
             print(result, round(statistics.median(timings) * 1000, 2), "ms")
 
 
+def writes(root):
+    exe = root / "writes"
+    flags = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
+    subprocess.run(
+        [os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Wextra", "-Werror", *flags]
+        + ["writes.c", "test_writes.c", "-o", exe],
+        cwd=Path(__file__).parent,
+        check=True,
+    )
+    subprocess.run([exe], check=True)
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
+        writes(Path(tmp))
         main(Path(tmp))
