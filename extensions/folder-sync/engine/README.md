@@ -52,5 +52,3 @@ vendored in this directory.
   document the on-disk fields for mhbd, mhsd, mhit and mhod (GPL v3).
 - [PodBox tagcache](https://github.com/anthonyfletcher/podbox/blob/781a0dc75fce73542e9c727a2e1886151037d132/apps-ipod/database/tagcache.c)
   describes optional in-memory path indexing and disk lookup (GPL v2 or later).
-- [RepriseOS file services](https://github.com/RepriseOS/repriseos/blob/85dc7311492ccb8ce59f60b967b0458f5be93b64/rvx-sdk/docs/files.md)
-  define cache ownership and file operations.
