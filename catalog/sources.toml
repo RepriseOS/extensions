@@ -254,3 +254,8 @@ tag_prefix = "cover-flow-antialiasing/v"
 repo = "RepriseOS/repriseos-extensions"
 path = "extensions/cover-flow-quick-scroll"
 tag_prefix = "cover-flow-quick-scroll/v"
+
+[better-reboot]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/better-reboot"
+tag_prefix = "better-reboot/v"

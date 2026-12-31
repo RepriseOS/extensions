@@ -64,6 +64,7 @@ Every codec uses the included [Codec library](extensions/codec/).
 
 | Extension | What it does |
 | --- | --- |
+| [Better Reboot](extensions/better-reboot/) | Restarts the iPod without a pop, from the menu or with Menu and Center, and brings the song and its queue back, paused. Also after an empty battery. |
 | [Clicker Modes](extensions/clicker-modes/) | Lets Settings > Clicker choose the speaker, the headphones, both or off. |
 | [Developer Tools](extensions/developer-tools/) | Adds Settings > Developer. Overlay shows the frame rate, processor load and free memory on the screen. USB Debug lets a computer inspect and control the iPod with `reprise debug`. |
 | [Extensions](extensions/extension-management/) | Lists the installed extensions in Settings > Extensions with their state and memory. Turns them on or off for the next boot. It also shows how the iPod's memory is used. |

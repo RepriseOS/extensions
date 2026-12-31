@@ -2,7 +2,7 @@
 SDK ?= ../repriseos/rvx-sdk
 OUT ?= build
 extensions := album-artists album-glow appearance balance bass-enhancement battery-percentage \
-              channels chapter-marks chapter-menu clicker-modes codec compressor \
+              better-reboot channels chapter-marks chapter-menu clicker-modes codec compressor \
               cover-flow-antialiasing cover-flow-quick-scroll cover-grid crossfeed \
               developer-tools dsp dynamic-frame-rate equalizer eu-volume-limit extension-management \
               fatigue-reduction file-info firmware-fixes flac folder-sync hires-wav homebrew \
@@ -31,7 +31,7 @@ $(OUT)/assets.json: $(extensions)
 
 .PHONY: check check-credits
 python_checks := album-artists album-glow appearance balance \
-    bass-enhancement battery-percentage channels codec \
+    bass-enhancement battery-percentage better-reboot channels codec \
     compressor chapter-marks chapter-menu cover-flow-quick-scroll \
     cover-grid crossfeed dsp equalizer \
     fatigue-reduction file-info flac folder-sync \

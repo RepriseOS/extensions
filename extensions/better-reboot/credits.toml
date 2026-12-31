@@ -1,0 +1,11 @@
+[package]
+copyright = ["RepriseOS contributors"]
+contributors = ["mooseses"]
+
+[[part]]
+name = "Oxygen Icons"
+by = "the Oxygen Team"
+source = "invent.kde.org/frameworks/oxygen-icons, 128x128/actions/system-reboot.png"
+used_for = "the picture beside the Main Menu on an iPod without the icon of its sync screen"
+license = "LGPL-3.0-or-later"
+notice = "Scaled to 112 x 112 pixels."
