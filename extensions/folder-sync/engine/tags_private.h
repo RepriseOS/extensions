@@ -17,7 +17,6 @@ struct song {
     int failed;
     char *small; /* 512 bytes */
     struct tags *out;
-    int opus;
     uint32_t gain, norm, r128; /* Sound Check values by source, 0 for none */
 };
 
@@ -58,6 +57,7 @@ void take_pair(const char *, uint32_t *number, uint32_t *total);
 void take_year(struct song *, const char *);
 /* A named comment that every format can carry. 1 when the name was known. */
 int take_named(struct song *, const char *name, const char *value);
+void take_r128(struct song *, const char *); /* only Vorbis comments carry it */
 void take_cover(struct song *, enum cover_form, uint32_t type, uint32_t at, uint32_t size, uint32_t skip);
 extern const char genres[148][24];
 
@@ -66,9 +66,7 @@ int read_id3(struct song *, uint32_t at, uint32_t end, uint32_t *after); /* 1 if
 uint32_t read_tail_tags(struct song *, uint32_t end);
 
 enum tags_result read_mp3(struct song *);
-enum tags_result read_flac(struct song *);
-enum tags_result read_ogg(struct song *);
-enum tags_result read_wavpack(struct song *);
+enum tags_result read_other(struct song *);
 enum tags_result read_mp4(struct song *);
 enum tags_result read_wav(struct song *);
 enum tags_result read_aiff(struct song *);

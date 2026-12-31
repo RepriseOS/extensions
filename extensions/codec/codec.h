@@ -195,6 +195,33 @@ struct codec_input {
 enum codec_open_result (codec_inspect)(const char *path, const struct codec_input *input,
                                        struct codec_format *out);
 
+/* What a tag reader reports. field: one tag, its value in UTF-8, by the names
+ * of Vorbis comments: TITLE, ARTIST, ALBUM, ALBUMARTIST, TRACKNUMBER ("3/12"),
+ * DATE, METADATA... block: a tag or an image that lies in one piece in the
+ * file, for the caller to read. The first value of a field counts. */
+enum codec_tag_block {
+    CODEC_TAG_ID3,      /* an ID3v2 tag with its header */
+    CODEC_TAG_COMMENTS, /* Vorbis comments, from the length of the vendor text */
+    CODEC_TAG_PICTURE,  /* the front cover: a JPEG or PNG file */
+};
+struct codec_tag_sink {
+    void *context;
+    void (*field)(void *context, const char *name, const char *value);
+    void (*block)(void *context, enum codec_tag_block kind, uint64_t offset, uint32_t bytes);
+};
+/* Reads with codec_read and codec_file_size. 0 when a read failed. */
+typedef int (*codec_tag_reader)(struct codec_stream *stream, const struct codec_tag_sink *sink);
+
+/* A tag reader for a bound codec, until its codec_unbind. Only a format needs
+ * one that keeps its tags in a way of its own. Folder Sync finds these by
+ * itself: ID3v2 at the start, APE or ID3v1 at the end, FLAC, Ogg with Vorbis
+ * comments, WAV and AIFF. */
+void (codec_bind_tags)(const struct codec *codec, codec_tag_reader reader);
+/* Runs the tag reader of the codec that claims the path, on the caller's
+ * reads. 1 when it ran, 0 without one, negative when a read failed. */
+int (codec_read_tags)(const char *path, const struct codec_input *input,
+                      const struct codec_tag_sink *sink);
+
 /* Puts a codec in play, from the extension's entry. The library reads the
  * codec until codec_unbind. */
 void (codec_bind)(const struct codec *codec);

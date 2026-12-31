@@ -37,6 +37,10 @@ The iPod reads its rate from the float at +0x88 and falls back to +0x3c only whe
 
 Apple's own MP3 tracks play gapless when postgap holds the encoder's full padding, as LAME writes it in its header.
 
+### Adding a format
+
+Folder Sync imports every file that a codec claims. `codec_inspect` gives it the length and says whether the file plays. Folder Sync reads ID3, APE and Vorbis comment tags by itself. A format with tags of another kind registers a reader with `codec_bind_tags`.
+
 `AudioCodecs` in SysInfoExtended lists each format that plays, with `Mono`, `Stereo`, `Multichannel`, `MaximumSampleRate` and, for the lossless ones, `MaximumBitDepth`. A format that is off is absent from the list. On a stock iPod, or with the format off, a track in one of these formats appears in the library and stops at 0:00 until the listener skips it.
 
 | | |

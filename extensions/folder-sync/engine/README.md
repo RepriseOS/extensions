@@ -52,9 +52,16 @@ it can name blocks nobody wrote. It never leaves out a written block.
 value. It reads the start and the end of the file through one 16 KB window. For
 MP3 it also sets the length and the padding for gapless playback.
 
-FLAC, Vorbis, Opus and WavPack get their length from the Codec library.
-`codec_inspect` asks the format extension that plays the file and uses the same
-window. A song it refuses would not play, so it is not imported.
+`song.c` opens a file once for its tags and its length. MP3, M4A, WAV and AIFF
+are known by name. Every other file that a format extension claims is a song
+too, so a new extension needs no change here. `codec_inspect` gives its length
+and says whether it plays. It tells a song that cannot play from a failed read,
+and a failed read is tried again at the next sync.
+
+The content of such a file says what kind of tags it has: ID3v2 at the start,
+APE or ID3v1 at the end, FLAC, Ogg, WAV or AIFF. A format with other tags
+registers a reader with `codec_bind_tags`. Codec before 0.2.10 has neither call.
+Its `codec_probe` still gives the length.
 
 ## After an eject
 

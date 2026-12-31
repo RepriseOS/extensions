@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-/* FLAC, Ogg Vorbis, Opus and WavPack: files that carry Vorbis comments or an
- * APE tag. */
+/* The files of format extensions. Their first bytes say what kind of tags they
+ * have. */
 #include "tags_private.h"
 
 enum { PICTURE_HEAD = 32 };
@@ -41,7 +41,9 @@ static void take_comment(struct song *s, const char *key, const char *value)
             take_text(s, (enum tag_text)keys[i].kind, value);
         }
     }
-    if (same_text(key, "TRACKNUMBER")) {
+    if (same_text(key, "R128_TRACK_GAIN")) {
+        take_r128(s, value);
+    } else if (same_text(key, "TRACKNUMBER")) {
         take_pair(value, &t->track, &t->tracks);
     } else if (same_text(key, "DISCNUMBER")) {
         take_pair(value, &t->disc, &t->discs);
@@ -121,15 +123,9 @@ static void read_items(struct stream *body, uint32_t packet, uint32_t before)
     }
 }
 
-enum tags_result read_flac(struct song *s)
+static void read_flac(struct song *s, uint32_t at)
 {
-    uint32_t at = 0;
-    while (read_id3(s, at, s->in.size, &at)) {
-    }
-    const unsigned char *p = song_peek(s, at, 4);
-    if (!p || memcmp(p, "fLaC", 4)) {
-        return refuse(s, TAGS_NO_AUDIO, "no stream header");
-    }
+    const unsigned char *p;
     /* The comments of the format come before an ID3 tag's. */
     struct tags *t = s->out;
     int last = 0;
@@ -153,7 +149,6 @@ enum tags_result read_flac(struct song *s)
         }
         at += size;
     }
-    return TAGS_OK;
 }
 
 /* The page after this one, 0 at the end. */
@@ -168,17 +163,16 @@ static uint32_t page_after(struct song *s, uint32_t page)
     return p ? page + size : 0;
 }
 
-enum tags_result read_ogg(struct song *s)
+static void read_ogg(struct song *s)
 {
     struct stream head = stream_ogg(s, 0, 0);
     unsigned char start[8];
     if (!stream_copy(&head, start, 7)) {
-        return refuse(s, TAGS_NO_AUDIO, "no stream header");
+        return;
     }
     int vorbis = !memcmp(start, "\1vorbis", 7);
-    s->opus = !memcmp(start, "OpusHea", 7);
-    if (!vorbis && !s->opus) {
-        return refuse(s, TAGS_NO_AUDIO, "no stream header");
+    if (!vorbis && memcmp(start, "OpusHea", 7)) {
+        return;
     }
     /* The comments are the second packet of the stream, on the page after. */
     uint32_t page = page_after(s, 0), bytes = vorbis ? 7 : 8;
@@ -193,11 +187,47 @@ enum tags_result read_ogg(struct song *s)
         !memcmp(start, vorbis ? "\3vorbis" : "OpusTags", bytes)) {
         read_items(&body, page, bytes);
     }
-    return TAGS_OK;
 }
 
-enum tags_result read_wavpack(struct song *s)
+void tags_field(struct song *s, const char *name, const char *value)
 {
-    read_tail_tags(s, s->in.size);
+    take_comment(s, name, value);
+}
+
+void tags_block(struct song *s, enum tags_block kind, uint32_t at, uint32_t size)
+{
+    uint32_t after;
+    s->have = 0; /* the format's reader may have used the window */
+    if (at > s->in.size || size > s->in.size - at) {
+        return;
+    }
+    if (kind == TAGS_ID3) {
+        read_id3(s, at, at + size, &after);
+    } else if (kind == TAGS_COMMENTS) {
+        struct stream body = stream_plain(s, at, at + size);
+        read_items(&body, 0, 0);
+    } else if (kind == TAGS_PICTURE) {
+        take_cover(s, COVER_PLAIN, 3, at, size, 0);
+    }
+}
+
+enum tags_result read_other(struct song *s)
+{
+    uint32_t at = 0;
+    while (read_id3(s, at, s->in.size, &at)) {
+    }
+    const unsigned char *p = song_peek(s, at, 4);
+    if (p && !memcmp(p, "fLaC", 4)) {
+        read_flac(s, at);
+    } else if (p && !at && !memcmp(p, "OggS", 4)) {
+        read_ogg(s);
+    } else if (p && !at && !memcmp(p, "RIFF", 4)) {
+        read_wav(s);
+    } else if (p && !at && !memcmp(p, "FORM", 4)) {
+        read_aiff(s);
+    } else {
+        read_tail_tags(s, s->in.size);
+    }
+    s->out->why = NULL; /* the codec decides whether it plays */
     return TAGS_OK;
 }

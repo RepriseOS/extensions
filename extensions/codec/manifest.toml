@@ -16,6 +16,8 @@ exports = [
     "codec_read",
     "codec_probe",
     "codec_inspect",
+    "codec_bind_tags",
+    "codec_read_tags",
     "codec_file_size",
     "codec_sm1_pcm24",
 ]

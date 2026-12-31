@@ -33,6 +33,7 @@ static const struct codec *volatile bound[CODEC_BOUND_MAX];
 static codec_pcm16_decoder packed_decoders[CODEC_BOUND_MAX];
 static codec_interleaved_decoder wide_decoders[CODEC_BOUND_MAX];
 static const struct codec_sm1_decoder *native_decoders[CODEC_BOUND_MAX];
+static codec_tag_reader tag_readers[CODEC_BOUND_MAX];
 /* Hook calls running codec code, which codec_unbind waits out. */
 static volatile uint32_t users;
 /* The parser the OpenStream filter opened for `path`, until the factory
@@ -146,6 +147,7 @@ void codec_unbind(const struct codec *codec)
             packed_decoders[i] = 0;
             wide_decoders[i] = 0;
             native_decoders[i] = 0;
+            tag_readers[i] = 0;
         }
     rv_irq_restore(state);
     while (users)
@@ -210,6 +212,37 @@ enum codec_open_result codec_inspect(const char *path, const struct codec_input 
     enum codec_open_result result = open_codec(path, input, &stream);
     if (result == CODEC_OPEN_STARTED)
         stream_finish_probe(stream, out);
+    done();
+    return result;
+}
+
+void codec_bind_tags(const struct codec *codec, codec_tag_reader reader)
+{
+    uint32_t state = rv_irq_save();
+    for (int i = 0; i < CODEC_BOUND_MAX; i++)
+        if (bound[i] == codec)
+            tag_readers[i] = reader;
+    rv_irq_restore(state);
+}
+
+int codec_read_tags(const char *path, const struct codec_input *input,
+                    const struct codec_tag_sink *sink)
+{
+    int result = 0;
+    use();
+    for (int i = 0; i < CODEC_BOUND_MAX && !result; i++) {
+        const struct codec *codec = bound[i];
+        codec_tag_reader reader = tag_readers[i];
+        if (!codec || !reader || !codec->claims(path))
+            continue;
+        struct codec_stream *stream = stream_create(path, input);
+        if (!stream)
+            result = -1;
+        else {
+            result = reader(stream, sink) ? 1 : -1;
+            stream_free(stream);
+        }
+    }
     done();
     return result;
 }

@@ -24,7 +24,7 @@ int main(int argc, char **argv)
         assert(f && !fseek(f, 0, SEEK_END));
         struct source in = {f, (uint32_t)ftell(f), read_file};
         reads = bytes = fail = 0;
-        enum tags_result result = tags_read(in, format, &work, &t);
+        enum tags_result result = tags_read(in, format, NULL, &work, &t);
         uint32_t count = reads;
         printf("%d\t%u\t%u\t", result, reads, bytes);
         for (int k = 0; k < TAG_TEXTS; k++) {
@@ -38,7 +38,7 @@ int main(int argc, char **argv)
         /* A failed read is never a result. */
         for (fail = 1; fail <= count; fail++) {
             reads = 0;
-            assert(tags_read(in, format, &work, &again) == TAGS_IO);
+            assert(tags_read(in, format, NULL, &work, &again) == TAGS_IO);
         }
         fclose(f);
     }

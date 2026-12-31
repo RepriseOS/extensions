@@ -14,8 +14,8 @@ sys.path.insert(0, str(HERE.parent / "tests"))
 import gapless  # noqa: E402
 import sound_check  # noqa: E402
 
-FORMATS = {".mp3": "0", ".flac": "1", ".ogg": "2", ".opus": "2", ".wv": "3"}
-FORMATS |= {".m4a": "4", ".m4b": "4", ".m4v": "4", ".mp4": "4", ".wav": "5", ".aiff": "6"}
+FORMATS = {".mp3": "0", ".m4a": "1", ".m4b": "1", ".m4v": "1", ".mp4": "1", ".wav": "2", ".aiff": "3"}
+FORMATS |= {".flac": "4", ".ogg": "4", ".opus": "4", ".wv": "4", ".ape": "4"}
 SOURCES = ("tags.c", "id3.c", "comments.c", "genres.c", "mp3.c", "mp4.c", "pcm.c", "test_tags.c")
 TEXTS = ("title", "artist", "album", "album_artist", "genre", "composer")
 TEXTS += tuple(f"sort_{name}" for name in ("title", "artist", "album", "album_artist", "composer"))
@@ -110,6 +110,10 @@ def main(root):
         assert (tags["title"], tags["album"], tags["track"]) == ("Real title", "Real album", "3/12")
         assert int(tags["sound"]) == sound_check.level(3)
     pictures(root, exe)
+    # A format nobody listed, with the tags of another one.
+    tag = sound_check.wavpack(("Title", "Song"), ("Album Artist", "Band"), ("Track", "4/9"))
+    found = cases(root, exe, {"New.ape": tag})["New.ape"]
+    assert (found["title"], found["album_artist"], found["track"]) == ("Song", "Band", "4/9")
     files = {name: data for name, (data, _) in (padding | level).items() if Path(name).suffix in FORMATS}
     broken = damage(root, exe, files)
     print(f"Tags of {count + len(sizes) + 2} files matched, {broken} damaged files were read safely")

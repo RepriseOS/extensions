@@ -46,7 +46,10 @@ struct tags {
     const char *why; /* for the log, when the result is not TAGS_OK */
 };
 
-enum tag_format { TAGS_MP3, TAGS_FLAC, TAGS_OGG, TAGS_WAVPACK, TAGS_MP4, TAGS_WAV, TAGS_AIFF };
+/* Apple's player picks its parser by the name of the file, so these are the
+ * formats it plays itself. TAGS_OTHER is any file of a format extension: its
+ * content says what kind of tags it has. */
+enum tag_format { TAGS_MP3, TAGS_MP4, TAGS_WAV, TAGS_AIFF, TAGS_OTHER };
 
 enum tags_result {
     TAGS_OK,
@@ -62,7 +65,23 @@ struct tags_work {
     char small[512];
 };
 
-/* Reads the start and the end of a song and skips the rest. For MP3 it also
- * sets the length. The codec library knows it for the other formats. */
-enum tags_result tags_read(struct source, enum tag_format, struct tags_work *, struct tags *);
+/* A format's own tag reader. It reports to the song it is given: positive when
+ * it knew the file, 0 when not, negative when a read failed. */
+struct song;
+
+struct tags_own {
+    void *context;
+    int (*read)(void *context, struct song *);
+};
+
+enum tags_block { TAGS_ID3, TAGS_COMMENTS, TAGS_PICTURE };
+
+void tags_field(struct song *, const char *name, const char *value);
+void tags_block(struct song *, enum tags_block, uint32_t at, uint32_t size);
+
+/* Reads the start and the end of a song and skips the rest. Apple's formats
+ * also get their length. The codec library knows it for the others. own may be
+ * NULL and counts for TAGS_OTHER. */
+enum tags_result tags_read(struct source, enum tag_format, const struct tags_own *own, struct tags_work *,
+                           struct tags *);
 #endif

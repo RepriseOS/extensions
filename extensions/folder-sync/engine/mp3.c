@@ -52,14 +52,16 @@ static int first_frame(struct song *s, uint32_t *at, uint32_t end, unsigned char
         if (!p) {
             return 0;
         }
-        const unsigned char *found = memchr(p, 0xff, n - 3);
-        if (!found) {
-            *at += n - 3;
+        uint32_t skip = 0;
+        while (skip < n - 3 && p[skip] != 0xff) {
+            skip++;
+        }
+        *at += skip;
+        if (skip == n - 3) {
             continue;
         }
-        *at += (uint32_t)(found - p);
         struct frame next;
-        memcpy(head, found, 4);
+        memcpy(head, p + skip, 4);
         if (frame_at(head, f) && f->bytes <= end - *at) {
             uint32_t after = *at + f->bytes;
             if (after == end || (end - after >= 4 && (p = song_peek(s, after, 4)) && alike(p, head, &next))) {

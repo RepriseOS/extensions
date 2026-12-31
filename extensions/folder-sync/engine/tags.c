@@ -396,23 +396,26 @@ static uint32_t norm_text(const char *p)
     return most <= 1000000 ? most : 0;
 }
 
+void take_r128(struct song *s, const char *value)
+{
+    /* 1/256 dB towards -23 LUFS. ReplayGain aims 5 dB higher. */
+    int negative = *value == '-', any = 0;
+    int32_t v = 0;
+    for (value += negative || *value == '+'; *value >= '0' && *value <= '9'; value++, any = 1) {
+        v = v < 100000 ? v * 10 + (*value - '0') : v;
+    }
+    int32_t gain = ((negative ? -v : v) * 100 + (negative ? -128 : 128)) / 256 + 500;
+    if (any && !*value && gain >= -3000 && gain <= 6481) {
+        s->r128 = level(gain);
+    }
+}
+
 int take_named(struct song *s, const char *name, const char *value)
 {
     int32_t gain;
     if (same_text(name, "REPLAYGAIN_TRACK_GAIN")) {
         if (!s->gain && gain_text(value, &gain)) {
             s->gain = level(gain);
-        }
-    } else if (s->opus && same_text(name, "R128_TRACK_GAIN")) {
-        /* 1/256 dB towards -23 LUFS. ReplayGain aims 5 dB higher. */
-        int negative = *value == '-', any = 0;
-        int32_t v = 0;
-        for (value += negative || *value == '+'; *value >= '0' && *value <= '9'; value++, any = 1) {
-            v = v < 100000 ? v * 10 + (*value - '0') : v;
-        }
-        gain = ((negative ? -v : v) * 100 + (negative ? -128 : 128)) / 256 + 500;
-        if (any && !*value && gain >= -3000 && gain <= 6481) {
-            s->r128 = level(gain);
         }
     } else if (same_text(name, "iTunNORM")) {
         s->norm = s->norm ? s->norm : norm_text(value);
@@ -442,14 +445,19 @@ enum tags_result refuse(struct song *s, enum tags_result result, const char *why
     return result;
 }
 
-enum tags_result tags_read(struct source in, enum tag_format format, struct tags_work *work, struct tags *out)
+enum tags_result tags_read(struct source in, enum tag_format format, const struct tags_own *own,
+                           struct tags_work *work, struct tags *out)
 {
-    static enum tags_result (*const readers[])(struct song *) = {
-        [TAGS_MP3] = read_mp3, [TAGS_FLAC] = read_flac, [TAGS_OGG] = read_ogg,  [TAGS_WAVPACK] = read_wavpack,
-        [TAGS_MP4] = read_mp4, [TAGS_WAV] = read_wav,   [TAGS_AIFF] = read_aiff};
+    static enum tags_result (*const readers[])(struct song *) = {[TAGS_MP3] = read_mp3,
+                                                                 [TAGS_MP4] = read_mp4,
+                                                                 [TAGS_WAV] = read_wav,
+                                                                 [TAGS_AIFF] = read_aiff,
+                                                                 [TAGS_OTHER] = read_other};
     struct song s = {.in = in, .window = work->window, .small = work->small, .out = out};
     memset(out, 0, sizeof *out);
-    enum tags_result result = readers[format](&s);
+    int known = format == TAGS_OTHER && own ? own->read(own->context, &s) : 0;
+    s.have = 0;
+    enum tags_result result = known < 0 ? TAGS_IO : known ? TAGS_OK : readers[format](&s);
     out->sound_check = s.r128 ? s.r128 : s.gain ? s.gain : s.norm;
     return s.failed ? TAGS_IO : result;
 }
