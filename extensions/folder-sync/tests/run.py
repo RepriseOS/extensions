@@ -223,6 +223,10 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
         else extension.parents[2] / "repriseos/rvx-sdk"
     )
     subprocess.run([sys.executable, extension / "engine/check.py", sdk], check=True)
+    if shutil.which("mformat"):
+        subprocess.run([sys.executable, extension / "engine/check_fat.py"], check=True)
+    else:
+        print("The FAT32 folder reader needs mtools for its checks: skipped")
     flac_src = extension.parent / "flac"
     wav_src = extension.parent / "hires-wav"
     compiler = [

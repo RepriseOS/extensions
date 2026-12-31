@@ -27,7 +27,23 @@ adapter calls restart to discard provisional results before retrying from the
 database. On cancellation or database failure the caller discards the results.
 The cache may be deleted at any time. It holds no user settings or history.
 
+## Folder reader
+
+`fat.c` lists the folders of a FAT32 volume from its sectors. It gives each
+entry's name, size, time and first cluster in one read. It never writes.
+
+A listing also reports the sectors that own the folder. A change to an entry
+changes one of them. A folder with an end mark in its last cluster owns its
+clusters. A folder without one also owns the table sector of its last cluster,
+since the next entry needs a new cluster.
+
+`writes.c` records the blocks a computer wrote. A full record joins ranges, so
+it can name blocks nobody wrote. It never leaves out a written block.
+
 ## Host checks
+
+`python3 check_fat.py` compares the folder reader with volumes that mtools
+wrote. It needs mtools and Python 3.10. `STEPS=300` makes more random changes.
 
 Run `python3 check.py` for AddressSanitizer and UndefinedBehaviorSanitizer.
 Pass the pinned RVX SDK directory as `python3 check.py "$SDK"` to include
