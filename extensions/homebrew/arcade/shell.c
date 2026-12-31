@@ -13,6 +13,9 @@
 
 #include "eapp_draw.h"
 #include "wheel.h"
+#if __has_include("eapp_profile.h")
+#include "eapp_profile.h"
+#endif
 
 /* What a cart gets on every player is 512 KB. The host gives out no larger
  * block, and the SDK's header takes 8 bytes of it. */
@@ -362,7 +365,11 @@ static int on_frame(void *ctx, unsigned *held, int *wheel)
     return 1;
 }
 
+#ifdef EAPP_PROFILE_H
+static struct arcade_host host = {
+#else
 static const struct arcade_host host = {
+#endif
     .print = on_print,
     .yield = on_yield,
     .date = on_date,
@@ -381,6 +388,54 @@ static const struct arcade_host host = {
 
 static uint32_t tick_start; /* when tick 0 of the count was due */
 static uint32_t ticks_run;
+
+#ifdef EAPP_PROFILE_H
+static char profile_section[24];
+static uint32_t section_units, section_clock, section_tick;
+static unsigned profile_yields;
+
+static void on_profile_section(void *ctx, const char *name)
+{
+    (void)ctx;
+    if (!vm || !eapp_profile_active()) {
+        profile_section[0] = 0;
+        return;
+    }
+    if (name) {
+        eapp_format(profile_section, sizeof profile_section, "%s", name);
+        section_units = arcade_units_now(vm);
+        section_clock = tick_start;
+        section_tick = ticks_run;
+    } else {
+        if (profile_section[0] && section_clock == tick_start &&
+            section_tick == ticks_run) {
+            uint32_t units = arcade_units_now(vm);
+            if (units >= section_units)
+                eapp_profile_section(profile_section, units - section_units);
+        }
+        profile_section[0] = 0;
+    }
+}
+
+static void on_profile_yield(void *ctx)
+{
+    on_yield(ctx);
+    /* The engine varies its yield positions between ticks. Space out reports
+     * so profiling does not publish on every yield in a busy cart. */
+    if (profile_yields++ % 8)
+        return;
+    if (!eapp_profile_active()) {
+        host.yield = on_yield;
+        host.prof = NULL;
+        profile_section[0] = 0;
+        return;
+    }
+    uint32_t function, offset;
+    int32_t native;
+    if (vm && arcade_where(vm, &function, 1, &offset, &native) > 0)
+        eapp_profile_location(function, offset, native);
+}
+#endif
 
 /* The count of due ticks starts over, so a pause is not caught up. */
 static void restart_clock(void)
@@ -617,6 +672,16 @@ static void cart_entry(void)
 
 static void start(void)
 {
+#ifdef EAPP_PROFILE_H
+    /* Select the debug callbacks once. A normal cart keeps the same frame
+     * handler and yield callback as the player without profiling support. */
+    if (eapp_profile_active()) {
+        host.yield = on_profile_yield;
+        host.prof = on_profile_section;
+        profile_yields = 0;
+        profile_section[0] = 0;
+    }
+#endif
     stack = eapp_alloc(STACK_BYTES);
     if (!stack) {
         finished = 1;

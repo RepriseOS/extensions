@@ -20,6 +20,7 @@
 #include "osos-2.0.5.h"
 #include "packages.h"
 #include "rv_api.h"
+#include "rv_debug.h"
 #include "rv_libc.h"
 #include "rv_menus.h"
 #include "rv_sites.h"
@@ -148,31 +149,64 @@ static uint32_t on_list_folder(void *list, void *queued, const void *next)
     return rv_hook_next(next, (uint32_t)list, (uint32_t)queued, 0, 0, 0, 0);
 }
 
+#if __has_include("eapp_profile_abi.h") && defined(RV_HAS_GAME_PROBE)
+#include "eapp_profile_abi.h"
+
+static int game_profile(const char *name, uint32_t units, uint32_t function,
+                        uint32_t offset, int32_t native)
+{
+    rv_game_probe volatile *slot = RV_OPTIONAL(rv_debug_game_slot, NULL);
+    rv_game_probe probe = slot ? *slot : NULL;
+    return probe && probe(name, units, function, offset, native);
+}
+#endif
+
 /* An eApp built with REPRISE_ONLY finds the calls of eapp_reprise.h here. */
 static const struct eapp_reprise_host reprise_calls = {.version = EAPP_REPRISE_VERSION};
 
-static void offer_reprise_calls(uint8_t *image, uint32_t bytes)
+static void offer_reprise_calls(uint8_t *image, uint32_t bytes, int homebrew)
 {
     struct eapp_reprise_block *block =
         (struct eapp_reprise_block *)(image + GameImageHeader_bytes);
     if (bytes >= GameImageHeader_bytes + sizeof *block &&
-        memcmp(block->text, EAPP_REPRISE_TEXT, sizeof EAPP_REPRISE_TEXT) == 0)
+        memcmp(block->text, EAPP_REPRISE_TEXT, sizeof EAPP_REPRISE_TEXT) == 0) {
         block->host = (uint32_t)&reprise_calls;
+        bytes -= sizeof *block;
+        image += sizeof *block;
+    }
+#ifdef EAPP_PROFILE_ABI_H
+    if (homebrew &&
+        bytes >= GameImageHeader_bytes + sizeof(struct eapp_profile_block)) {
+        struct eapp_profile_block *profile = (void *)(image + GameImageHeader_bytes);
+        if (!memcmp(profile->tag, EAPP_PROFILE_TAG, sizeof profile->tag) &&
+            !profile->report)
+            profile->report = game_profile;
+    }
+#else
+    (void)homebrew;
+#endif
 }
 
 /* The program of a cart is the engine. */
-static uint32_t on_read_program(void *loader, const char *id, uint32_t capacity, void *buffer,
-                                const void *next, uint32_t *out_bytes)
+static uint32_t on_read_program(void *loader, const char *id, uint32_t capacity,
+                                void *buffer, const void *next, uint32_t *out_bytes)
 {
-    if (carts_file(listed_carts, id))
-        return arcade_read_program(self, buffer, capacity, out_bytes);
+#ifdef EAPP_PROFILE_ABI_H
+    game_profile("", 0, UINT32_MAX, 0, -1);
+#endif
+    if (carts_file(listed_carts, id)) {
+        uint32_t loaded = arcade_read_program(self, buffer, capacity, out_bytes);
+        if (loaded)
+            offer_reprise_calls(buffer, *out_bytes, 1);
+        return loaded;
+    }
+    int package = packages_has(listed_packages, id);
     const uint32_t read =
-        packages_has(listed_packages, id)
-            ? (uint32_t)packages_read_program(id, buffer, capacity, out_bytes)
-            : rv_hook_next(next, (uint32_t)loader, (uint32_t)id, capacity, (uint32_t)buffer,
-                           (uint32_t)out_bytes, 0);
+        package ? (uint32_t)packages_read_program(id, buffer, capacity, out_bytes)
+                : rv_hook_next(next, (uint32_t)loader, (uint32_t)id, capacity,
+                               (uint32_t)buffer, (uint32_t)out_bytes, 0);
     if (read)
-        offer_reprise_calls(buffer, *out_bytes);
+        offer_reprise_calls(buffer, *out_bytes, package);
     return read;
 }
 
