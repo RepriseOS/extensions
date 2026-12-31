@@ -251,6 +251,14 @@ static void test_baseline_and_clip(void)
     assert(battery_percent_intersect_rect(r, disjoint) == 0);
 }
 
+static void test_engraving(void)
+{
+    assert(battery_percent_engraved(RES_StatusBarWhite_Battery, 0xffffffffu));
+    assert(battery_percent_engraved(RES_StatusBarWhite_Battery, 0xff808080u));
+    assert(!battery_percent_engraved(RES_StatusBarWhite_Battery, 0xff7f7f7fu));
+    assert(!battery_percent_engraved(RES_NowPlaying_Battery_ImageView, 0xffffffffu));
+}
+
 static void test_dark_bar_color(void)
 {
     /* Null bitmap defaults to stock light grey. */
@@ -299,6 +307,7 @@ int main(void)
     test_format();
     test_glyph_mask();
     test_baseline_and_clip();
+    test_engraving();
     test_dark_bar_color();
     return 0;
 }

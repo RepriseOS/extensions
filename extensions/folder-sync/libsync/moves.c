@@ -85,8 +85,8 @@ static int read_candidate(const char *path, uint32_t size, struct audio_info *ai
     return 0;
 }
 
-/* A move keeps its format, byte count and samples. Never transfer history
- * to an arbitrary copy when multiple missing tracks match. */
+/* A move keeps its format, byte count and samples. Without a count it keeps its duration and sample rate.
+ * Never transfer history to an arbitrary copy when multiple missing tracks match. */
 int match_renames(void)
 {
     int nnew = 0, nrem = 0, *rem, i, f;
@@ -126,7 +126,6 @@ int match_renames(void)
     for (f = 0; f < ls_state.file_count; ++f) {
         struct tags tg;
         struct audio_info ai;
-        uint64_t ns = 0;
         const uint8_t *title;
         const char *base;
         int titlen, fromname, bn, kn;
@@ -164,7 +163,6 @@ int match_renames(void)
             continue;
         }
 
-        ns = ai.ns;
         pick_title(&ls_state.files[f], &tg, &title, &titlen, &fromname);
         for (base = ls_state.files[f].path, bn = 0; ls_state.files[f].path[bn]; ++bn) {
             if (ls_state.files[f].path[bn] == '/') {
@@ -185,7 +183,8 @@ int match_renames(void)
             if (t->info->bytes != ls_state.files[f].size) {
                 break;
             }
-            if (t->used || t->info->samples != ns || t->info->type != ai.filetype) {
+            if (t->used || t->info->type != ai.filetype ||
+                (t->info->samples && !same_samples(&ai, t->info->samples))) {
                 continue;
             }
             candidate = *t;
@@ -194,6 +193,10 @@ int match_renames(void)
                 return -1;
             }
             t = &candidate;
+            if (!t->info->samples && !same_length(&ai, t->h)) {
+                ls_state.scratch_used = saved;
+                continue;
+            }
             if (same_basename(t, kb, kn, kb2)) {
                 hit = 2;
             }

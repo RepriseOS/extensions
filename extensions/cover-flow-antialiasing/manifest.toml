@@ -1,0 +1,14 @@
+id = "cover-flow-antialiasing"
+name = "Cover Flow Antialiasing"
+description = "Smooths the edges and the pictures of the covers while Cover Flow moves."
+version = "0.1.3"
+author = "RepriseOS contributors"
+license = "GPL-3.0-only"
+repository = "https://github.com/RepriseOS/extensions"
+api = "2.63"
+stability = "beta"
+category = "display"
+
+[[module]]
+name = "main"
+trigger = "always"

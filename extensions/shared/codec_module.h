@@ -20,6 +20,7 @@ struct codec_module {
     struct codec_decoder decoder;
     codec_pcm16_decoder pcm16;
     const struct codec_sm1_decoder *sm1;
+    codec_interleaved_decoder interleaved;
 };
 
 /* The framer and decoder of the struct codec. */
@@ -32,6 +33,9 @@ struct codec_module {
  * NULL when the name settles it. */
 void codec_module_init(rv_extension_handle self,
                        int (*sniff)(struct codec_stream *stream));
+
+/* Loads the module and keeps it. With CODEC_MODULE_STAY defined. UI task. */
+void codec_module_stay(void);
 
 /* 1 when the first packet of an Ogg file begins with `magic`. */
 int codec_module_ogg_begins(struct codec_stream *stream, const char *magic,
@@ -53,6 +57,9 @@ void codec_module_stop(void *state);
 
 int codec_module_pcm16(void *state, const uint8_t *chunk, uint32_t bytes,
                        const int16_t **pcm, int *more);
+
+int codec_module_interleaved(void *state, const uint8_t *chunk, uint32_t bytes,
+                             const int32_t **pcm, int *more);
 
 /* For codec_bind_sm1: its image is the module's while that is loaded. */
 extern struct codec_sm1_decoder codec_module_sm1;

@@ -2,8 +2,8 @@
 
 /* The switch module: loaded by main for one switch, accent change, font
  * change or unload, it streams a pack into the resident bitmaps and restores
- * stock artwork from the firmware file. Its files reach main's catalog,
- * checksum, style and tint code through main's service table.
+ * stock artwork from the firmware file. Its files reach the themed module's
+ * catalog, style and tint code through that module's service table.
  *
  * A switch streams the pack's artwork straight into the firmware's resident
  * bitmaps and restores what the previous look changed from the firmware
@@ -19,10 +19,14 @@
 #define SWITCH_H
 #include "services.h"
 
-/* main's table, fetched by the module's entry. */
-extern const struct main_service *main_module;
+/* The themed module's table, fetched by the module's entry. NULL while no look has
+ * been on: main loads this module for a font alone then. */
+extern const struct themed_service *themed_module;
 
-/* switch_service.fonts. */
+/* switch_service.fonts, fonts_begin, fonts_step and fonts_percent. */
 int fonts_reopen(const char *id);
+void fonts_begin(const char *id);
+int fonts_step(void);
+uint32_t fonts_percent(void);
 
 #endif

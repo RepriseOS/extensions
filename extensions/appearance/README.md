@@ -17,6 +17,8 @@ Adds Settings > Appearance, after Brightness, with ten rows:
 | Now Playing Cover | shows the Now Playing cover tilted with its reflection, or flat. Its Theme value uses the theme's choice, tilted for Classic |
 | Cover Corners | sets the corners of the covers in Now Playing and Cover Flow: square or rounded. The covers in rental details and on a TV follow it. Its Theme value uses the theme's choice, square for Classic |
 
+Each theme keeps its own choices for every row except Theme and Dark Mode. Classic keeps its own too. The rows show the choices of the current theme. A theme you choose for the first time starts with all of them on Theme. Dark Mode applies to every theme.
+
 Full applies to the main menu, Music, Videos, Photos, Extras and the list of calendars. These menus stay split, because their preview shows content or describes the row:
 
 - Clocks, Voice Memos, Alarms and Stopwatch
@@ -44,6 +46,8 @@ If a theme fails to load, the row you changed shows the error. Turning the exten
 ## Fonts
 
 Font changes the text of the menus and screens. It works with every theme, Classic included.
+
+A font change takes about five seconds. A page with a bar shows how far it is. Theme, Dark Mode and Accent show the page only when the disk takes a while to answer, or when the theme brings another font. For these three, a second line says that the page waits for the disk.
 
 | Value | Draws |
 |---|---|
@@ -119,5 +123,5 @@ The accents are Blue, Teal, Green, Yellow, Orange, Red, Pink, Purple, Graphite a
 | | |
 |---|---|
 | Default | off |
-| Memory | the main module; more while a theme is on, while glass panes are on, while the look or the font changes and while the Theme list is open |
+| Memory | the main module. A look other than Classic, Dark Mode on Auto, round covers, round bars, glass, full-width menus and a font each add a part once they are on, until the iPod restarts. A hard disk iPod keeps the parts for looks, covers, bars, glass and menus in memory. More while the look or the font changes and while the Appearance menu is open. While a font changes, its files are in memory, about 40 to 260 KB for the included fonts. A file over 512 KB stays on the disk. So does every file with less than 1 MB of memory to spare. The change takes longer then |
 | Settings | Theme, Font, Accent, Bar Corners, Glass, Dark Mode, Menu Layout, Menu Covers, Now Playing Cover, Cover Corners |

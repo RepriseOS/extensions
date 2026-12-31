@@ -24,7 +24,7 @@ size_t bidi_rtl_length(const char *text, size_t capacity)
             cp = cp << 6 | (byte & 0x3f);
         }
         int script = i == width ? script_of(cp) : -1;
-        rtl = script >= 0 && scripts[script].rtl;
+        rtl = cp == 0x200f || (script >= 0 && scripts[script].rtl);
     }
     return rtl && length < capacity ? length : 0;
 }

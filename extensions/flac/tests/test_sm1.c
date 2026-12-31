@@ -128,7 +128,13 @@ static uint32_t frame_file(const struct codec_module *c, void *framer, uint8_t *
     return count;
 }
 
-static void test_sm1_16bit(const char *flac_path, const char *pkt_path)
+static void advance_seed(struct codec_packet_source *source, uint32_t frames)
+{
+    for (unsigned i = 0; i < frames * 4; i++)
+        source->seed = 1664525u * source->seed + 1013904223u;
+}
+
+static void test_sm1(const char *flac_path, const char *pkt_path, int mono)
 {
     uint32_t size = 0;
     uint8_t *data = read_all(flac_path, &size);
@@ -136,7 +142,16 @@ static void test_sm1_16bit(const char *flac_path, const char *pkt_path)
     struct codec_format format = {0};
     void *framer = 0;
     assert(module->framer.open(&stream, &format, &framer) == CODEC_OPEN_STARTED);
-    assert(format.rate == 44100 && format.bits == 16 && format.channels == 2);
+    assert(format.rate == 44100 && format.bits == (mono ? 24 : 16) &&
+           format.channels == (mono ? 1 : 2));
+#ifndef FLAC_SM1_MONO24
+    if (mono) {
+        assert(!sm1->supports(&format));
+        module->framer.close(framer);
+        free(data);
+        return;
+    }
+#endif
     assert(sm1->supports(&format) == 1);
 
     struct frame_slice slices[16];
@@ -168,6 +183,8 @@ static void test_sm1_16bit(const char *flac_path, const char *pkt_path)
         assert(bytes > 0 && pkt != 0);
         assert(fwrite(&bytes, sizeof bytes, 1, pkt_fp) == 1);
         assert(fwrite(pkt, 1, bytes, pkt_fp) == bytes);
+        if (format.bits > 16)
+            advance_seed(&source, frames);
         total_frames += frames;
     }
     assert(total_frames == format.frames);
@@ -176,6 +193,7 @@ static void test_sm1_16bit(const char *flac_path, const char *pkt_path)
     module->decoder.reset(state, 0);
     feed.index = 0;
     source.limit = 64;
+    source.seed = 0x12345678;
     uint32_t replay_frames = 0;
     for (;;) {
         uint8_t *pkt = 0;
@@ -191,10 +209,39 @@ static void test_sm1_16bit(const char *flac_path, const char *pkt_path)
             assert(bytes > 21);
         assert(fwrite(&bytes, sizeof bytes, 1, pkt_fp) == 1);
         assert(fwrite(pkt, 1, bytes, pkt_fp) == bytes);
+        if (format.bits > 16)
+            advance_seed(&source, frames);
         replay_frames += frames;
     }
-    fclose(pkt_fp);
     assert(replay_frames == format.frames);
+    if (!mono) {
+        /* Seek into an output slot and within 18 frames of the next header. */
+        for (unsigned seek = 37; seek <= 174; seek += 137) {
+            module->decoder.reset(state, 0);
+            feed.index = 0;
+            target = seek;
+            uint32_t pos = seek;
+            while (pos < format.frames) {
+                uint8_t *packet = NULL;
+                uint32_t bytes = 0, frames = 0;
+                uint64_t first = 0;
+                assert(!sm1->packet(state, &source, &packet, &bytes, &first, &frames));
+                assert(first == pos && frames && frames <= source.limit);
+                if (pos == seek) {
+                    /* A nonzero START forces the slow decoder on the iPod. */
+                    assert(bytes > 21 && packet[4] == 1);
+                    assert(!packet[9] && !packet[10]);
+                    assert(!packet[11] && packet[12] == 192);
+                    assert(!packet[13] && packet[14] == seek);
+                }
+                assert(fwrite(&bytes, sizeof bytes, 1, pkt_fp) == 1);
+                assert(fwrite(packet, 1, bytes, pkt_fp) == bytes);
+                pos += frames;
+            }
+            assert(pos == format.frames);
+        }
+    }
+    fclose(pkt_fp);
 
     /* A damaged frame emits a silence record, even on a seek into its middle. */
     module->decoder.reset(state, 0);
@@ -230,7 +277,7 @@ static void test_crc(void)
     }
 }
 
-static void test_arm_24bit(const char *flac_path, uint32_t rate, uint8_t depth)
+static void test_arm(const char *flac_path, uint32_t rate, uint8_t bits, uint8_t depth)
 {
     uint32_t size = 0;
     uint8_t *data = read_all(flac_path, &size);
@@ -238,7 +285,7 @@ static void test_arm_24bit(const char *flac_path, uint32_t rate, uint8_t depth)
     struct codec_format format = {0};
     void *framer = 0;
     assert(module->framer.open(&stream, &format, &framer) == CODEC_OPEN_STARTED);
-    assert(format.rate == rate && format.depth == depth && format.bits == 24 &&
+    assert(format.rate == rate && format.depth == depth && format.bits == bits &&
            format.channels == 2);
     assert(sm1->supports(&format) == 0);
 
@@ -252,11 +299,11 @@ static void test_arm_24bit(const char *flac_path, uint32_t rate, uint8_t depth)
     int more = 0;
     int got =
         module->decoder.decode(state, slices[0].data, slices[0].bytes, planes, &more);
-    assert(got == 192);
-    int scale = 1 << (depth - 24);
-    for (int i = 0; i < 192; ++i) {
-        int32_t exp_l = (i * 1024 - 90000) * scale;
-        int32_t exp_r = (-i * 768 + 70000) * scale;
+    assert(got == (bits == 16 ? 4096 : 192));
+    int scale = 1 << (depth - bits);
+    for (int i = 0; i < got; ++i) {
+        int32_t exp_l = (bits == 16 ? i - 2048 : i * 1024 - 90000) * scale;
+        int32_t exp_r = (bits == 16 ? 2048 - i : -i * 768 + 70000) * scale;
         assert(planes[0][i] == exp_l);
         assert(planes[1][i] == exp_r);
     }
@@ -268,7 +315,7 @@ static void test_arm_24bit(const char *flac_path, uint32_t rate, uint8_t depth)
 
 int main(int argc, char **argv)
 {
-    assert(argc == 5);
+    assert(argc == 9);
     test_crc();
     const struct rv_descriptor *desc = rv_module_entry((rv_extension_handle)1);
     assert(desc && desc->service);
@@ -277,9 +324,12 @@ int main(int argc, char **argv)
     assert(sm1);
     assert(sm1->image && sm1->packet && sm1->supports);
 
-    test_sm1_16bit(argv[1], argv[2]);
-    test_arm_24bit(argv[3], 96000, 24);
-    test_arm_24bit(argv[4], 44100, 29);
+    test_sm1(argv[1], argv[2], 0);
+    test_sm1(argv[7], argv[8], 1);
+    test_arm(argv[3], 96000, 24, 24);
+    test_arm(argv[4], 44100, 24, 29);
+    test_arm(argv[5], 44100, 16, 29);
+    test_arm(argv[6], 48000, 16, 29);
 
     rv_free(0, dma.allocation);
     return 0;

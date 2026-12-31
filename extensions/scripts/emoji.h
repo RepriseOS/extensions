@@ -9,7 +9,9 @@ enum {
     EMOJI_OFF,
     EMOJI_LIMIT = 32,
     EMOJI_CENTRE = -0x8000,
-    FIELD_BYTES = 768
+    FIELD_BYTES = 768,
+    /* A drawn line: each emoji is up to a byte longer than in the field. */
+    LINE_BYTES = FIELD_BYTES + EMOJI_LIMIT
 };
 
 struct label_cache;
@@ -28,6 +30,7 @@ struct emoji_line {
 int emoji_enabled(void);
 void emoji_prefetch(const char *text);
 void emoji_mode(rv_extension_handle owner, int mode);
+/* `visual` holds LINE_BYTES. */
 int emoji_prepare(struct emoji_line *line, const char *text, char *visual,
                   struct label_cache *labels);
 /* A scrolling line: the copied window of the cached line, the cache width

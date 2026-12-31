@@ -25,6 +25,7 @@ with tempfile.TemporaryDirectory(prefix="appearance-tests-") as name:
         "rv_ui.h",
         "rv_theme.h",
         "rv_sites.h",
+        "rv_system.h",
         "rv_media.h",
         "osos-2.0.5.h",
     )

@@ -20,7 +20,7 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(
-    0, str(Path(os.environ.get("SDK", ROOT.parent / "osos-lab/rvx-sdk")).resolve())
+    0, str(Path(os.environ.get("SDK", ROOT.parent / "repriseos/rvx-sdk")).resolve())
 )
 import catalog_package
 import catalog_v2
@@ -442,7 +442,7 @@ FETCH_ERRORS = (
 )
 
 
-def generate(sources, out, fetch, rules=None):
+def generate(sources, out, fetch, rules=None, *, check_prereleases=False):
     index = out / "catalog-v1.json"
     old = published_entries(sources, index)
     for identifier, entry in list(old.items()):
@@ -455,6 +455,18 @@ def generate(sources, out, fetch, rules=None):
     held = set()
     for identifier, source in sources.items():
         try:
+            # A release can be marked as a prerelease after it entered v1.
+            previous = old.get(identifier, {}).get("release")
+            if (
+                check_prereleases
+                and previous
+                and any(
+                    r["tag_name"] == previous["tag"] and r["prerelease"]
+                    for r in all_releases(source["repo"])
+                )
+            ):
+                del old[identifier]
+                del entries[identifier]
             update = fetch(identifier, source, old.get(identifier))
             if update:
                 if (
@@ -506,10 +518,13 @@ def generate(sources, out, fetch, rules=None):
 
     # The installer offers a deprecated extension's update as its replacement.
     for identifier, entry in entries.items():
+        rule = (rules or {}).get(identifier, {})
+        if "replacement" in rule and rule["replacement"] not in entries:
+            rule = {}
         for key in ("deprecated", "replacement"):
             entry.pop(key, None)
-            if key in (rules or {}).get(identifier, {}):
-                entry[key] = rules[identifier][key]
+            if key in rule:
+                entry[key] = rule[key]
 
     for files in pending.values():
         catalog_v2.write_assets(out, files)
@@ -557,7 +572,8 @@ def generate_v2(sources, out, rules, packages=None):
 
         for version, release in candidates:
             saved = records.get(version)
-            if saved and saved["prerelease"] == release["prerelease"]:
+            if saved and (release["prerelease"] or not saved["prerelease"]):
+                saved["prerelease"] = release["prerelease"]
                 saved["changelog"] = release.get("body") or ""
                 continue
             try:
@@ -813,7 +829,7 @@ def main():
 
     default_out = "catalog" if args.mode == "preview" else "published"
     out = args.out or ROOT / "build" / default_out
-    errors = generate(sources, out, fetch, rules)
+    errors = generate(sources, out, fetch, rules, check_prereleases=args.mode == "sync")
     if not args.v1_only:
         packages = args.packages if args.mode == "preview" else None
         errors.extend(generate_v2(sources, out, rules, packages))

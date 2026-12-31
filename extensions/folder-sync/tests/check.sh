@@ -7,7 +7,7 @@ repo=$(cd "$tests/../../.." && pwd)
 workspace=$(dirname "$repo")
 fixtures="$workspace/output/folder-sync/fixtures"
 python=${PYTHON:-python3.11}
-firmware=${FOLDER_SYNC_FIRMWARE:-"$workspace/osos-lab/build/reprise.bin"}
+firmware=${FOLDER_SYNC_FIRMWARE:-"$workspace/repriseos/build/reprise.bin"}
 export SDK=${SDK:-"$(dirname "$(dirname "$firmware")")/rvx-sdk"}
 mode=${1:-host}
 
@@ -28,7 +28,7 @@ if [[ ! -f "$base" ]]; then
 fi
 build=$(mktemp -d /tmp/folder-sync-build.XXXXXXXX)
 trap 'rm -rf "$build"' EXIT
-cross=${CROSS_COMPILE:-"$workspace/osos-lab/toolchains/rockbox-arm/bin/arm-elf-eabi-"}
+cross=${CROSS_COMPILE:-"$workspace/repriseos/toolchains/rockbox-arm/bin/arm-elf-eabi-"}
 make -C "$repo" -j8 folder-sync SDK="$SDK" OUT="$build" CROSS_COMPILE="$cross" PYTHON="$python -B"
 vm=("$python" -Bu "$tests/emulator.py" --base "$base" --rvx "$build/Extensions/folder-sync.rvx")
 if [[ -n "$previous" ]]; then vm+=(--baseline "$previous"); fi

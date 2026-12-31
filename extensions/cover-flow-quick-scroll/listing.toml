@@ -1,0 +1,11 @@
+details = "Cover Flow moves faster the faster you turn the wheel. A slow turn moves album by album. A very fast turn jumps from letter to letter and shows the letter in a box, as in Apple's lists. With Library Sorting it follows the order you chose for Cover Flow. Oldest, Newest and Last Added jump by year. Nothing is added to the menus."
+
+icon = "assets/settings-cover-flow-quick-scroll.png"
+
+[[screenshots]]
+file = "screenshots/letter.png"
+alt = "Cover Flow during a very fast turn: album covers on both sides and a dark box with the letter Q in the middle, above the album and the artist Quartz Ensemble."
+
+[[screenshots]]
+file = "screenshots/year-dark.png"
+alt = "Cover Flow in the dark appearance, sorted by year with Library Sorting: a wide dark box shows 2004 above the album in the middle."

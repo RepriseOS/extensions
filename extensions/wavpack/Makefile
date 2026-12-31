@@ -8,8 +8,7 @@ decoder_SOURCES := decoder.c \
 decoder_ARM_SOURCES := split.S libwavpack/arm.S libwavpack/arml.S libwavpack/words.c libwavpack/unpack.c wv.c
 # Each function in its own section, so --gc-sections drops what the decoder
 # does not call (libwavpack keeps its encoder halves in the same files).
-# RV_LIBC_ARM: the decoder copies each block out of the cache.
-EXTRA_CFLAGS := -I../shared -DRV_LIBC_ARM -Iinclude -Ilibwavpack -DCODEC -ffunction-sections -fdata-sections
+EXTRA_CFLAGS := -I../shared -Iinclude -Ilibwavpack -DCODEC -ffunction-sections -fdata-sections
 include $(or $(SDK),$(error set SDK to an unpacked RVX SDK))/rv.mk
 # libwavpack as Rockbox ships it, warnings included.
 $(OUT)/decoder/libwavpack/%.o: CFLAGS += -w

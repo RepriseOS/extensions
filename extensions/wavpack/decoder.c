@@ -35,7 +35,7 @@ static enum codec_open_result open(struct codec_stream *stream,
         .rate = wv->rate,
         .frames = wv->samples,
         .channels = wv->channels,
-        .depth = WV_DEPTH,
+        .depth = wv->bits <= 16 && wv->rate <= CODEC_RATE_MAX ? 16 : WV_DEPTH,
         .bits = wv->bits > BITS_MAX ? BITS_MAX : wv->bits,
         .preroll = 0,
         .chunk_frames_max = wv->block_samples,
@@ -94,6 +94,18 @@ static int decode(void *state, const uint8_t *chunk, uint32_t bytes, int32_t **p
     return wv_decode(state, chunk, bytes, planes, more);
 }
 
+static int decode_pcm16(void *state, const uint8_t *chunk, uint32_t bytes,
+                        const int16_t **pcm, int *more)
+{
+    return wv_decode_pcm16(state, chunk, bytes, pcm, more);
+}
+
+static int decoder_interleaved(void *state, const uint8_t *chunk, uint32_t bytes,
+                               const int32_t **pcm, int *more)
+{
+    return wv_decode_interleaved(state, chunk, bytes, pcm, more);
+}
+
 static void reset(void *state, uint64_t start)
 {
     (void)start;
@@ -109,6 +121,8 @@ static void stop(void *state)
 static const struct codec_module service = {
     .framer = {open, next, seek, close},
     .decoder = {start, decode, reset, stop},
+    .pcm16 = decode_pcm16,
+    .interleaved = decoder_interleaved,
 };
 
 static const struct rv_descriptor module = {

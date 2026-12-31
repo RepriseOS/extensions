@@ -1,13 +1,13 @@
 id = "album-glow"
 name = "Album Glow"
 description = "A glow in the album's color behind the covers in Now Playing and Cover Flow."
-version = "0.3.1"
+version = "0.3.7"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
 api = "2.52"
 stability = "beta"
-category = "system"
+category = "display"
 
 [[module]]
 name = "main"

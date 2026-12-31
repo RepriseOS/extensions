@@ -15,6 +15,8 @@
 
 rv_extension_handle self;
 const struct main_service *main_module;
+const struct themed_service *themed_module;
+struct style_state *style_state;
 
 static int empty(const uint32_t *bits)
 {
@@ -58,11 +60,11 @@ static enum switch_result recover(struct look_state *s, const uint32_t *touched)
         memcpy(s->assets, restore, sizeof s->assets);
         s->stock_checked = 0;
     }
-    main_module->assets_drop();
-    main_module->style_reset();
-    main_module->tint_note_shades(NULL);
+    themed_module->assets_drop();
+    style_reset();
+    themed_module->tint_note_shades(NULL);
     main_module->glass_set(NULL);
-    main_module->tint_refresh();
+    themed_module->tint_refresh();
     return restored ? SWITCH_RECOVERED : SWITCH_RESTORE_FAILED;
 }
 
@@ -139,7 +141,7 @@ static enum switch_result switch_apply(struct rv_file *file, const struct look *
     int applied = pack_apply(&pack, target, s->assets);
     if (!applied && empty(target)) {
         /* Nothing changed: the look on the screen keeps its bitmaps. */
-        main_module->assets_reserve(0);
+        themed_module->assets_reserve(0);
         stock_close();
         return SWITCH_LOAD_FAILED;
     }
@@ -152,13 +154,13 @@ static enum switch_result switch_apply(struct rv_file *file, const struct look *
     }
     s->active = *look;
     memcpy(s->assets, target, sizeof s->assets);
-    main_module->assets_commit();
-    main_module->style_set((const uint8_t *)pack.style, look->id[0] != 0);
-    main_module->tint_note_shades((const uint8_t *)pack.style + RVT_STYLE_TINTS);
-    main_module->style_set_dark(look->dark);
+    themed_module->assets_commit();
+    themed_module->style_set((const uint8_t *)pack.style, look->id[0] != 0);
+    themed_module->tint_note_shades((const uint8_t *)pack.style + RVT_STYLE_TINTS);
+    style_set_dark(look->dark);
     main_module->glass_set(look->glass.bytes ? glass : NULL);
-    main_module->style_set_accent(look->accent);
-    main_module->tint_refresh();
+    style_set_accent(look->accent);
+    themed_module->tint_refresh();
     tint_accents(s);
     stock_close();
     return SWITCH_OK;
@@ -170,8 +172,8 @@ static enum switch_result switch_accent(unsigned accent)
     if (!stock_usable(s))
         return SWITCH_LOAD_FAILED;
     s->active.accent = accent;
-    main_module->style_set_accent(accent);
-    main_module->tint_refresh();
+    style_set_accent(accent);
+    themed_module->tint_refresh();
     if (!stock_restore(s->accented))
         return recover(s, s->assets);
     for (unsigned i = 0; i < BITMAP_WORDS; i++)
@@ -188,14 +190,15 @@ static void switch_restore_all(void)
     memset(s->assets, 0, sizeof s->assets);
     memset(s->accented, 0, sizeof s->accented);
     memset(&s->active, 0, sizeof s->active);
-    main_module->assets_drop();
-    main_module->style_reset();
-    main_module->tint_note_shades(NULL);
+    themed_module->assets_drop();
+    style_reset();
+    themed_module->tint_note_shades(NULL);
     main_module->glass_set(NULL);
 }
 
-static const struct switch_service service = {switch_apply, switch_accent,
-                                              switch_restore_all, fonts_reopen};
+static const struct switch_service service = {
+    switch_apply, switch_accent, switch_restore_all, fonts_reopen,
+    fonts_begin,  fonts_step,    fonts_percent};
 
 static const struct rv_descriptor module = {.size = sizeof module, .service = &service};
 
@@ -203,5 +206,7 @@ const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     self = handle;
     main_module = rv_module_service(self, 0);
+    themed_module = rv_module_service(self, THEMED_MODULE);
+    style_state = main_module->style;
     return &module;
 }

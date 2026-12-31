@@ -5,9 +5,8 @@
 //                          All Rights Reserved.                          //
 ////////////////////////////////////////////////////////////////////////////
 
-// Modified by the RepriseOS authors, 2026: read_code counts the bits of codes
-// above 255 with a count-leading-zeros instruction. It refills the bit buffer
-// three bytes at a time while fewer than eight bits are left.
+// Modified by the RepriseOS authors, 2026: count leading zeros for code lengths
+// and hybrid levels, refill three bytes at a time and read the sign with the code.
 
 // words.c
 
@@ -314,7 +313,7 @@ static void update_error_limit (struct words_data *w, uint32_t flags)
     }
 }
 
-static uint32_t read_code (Bitstream *bs, uint32_t maxcode);
+static uint32_t read_code (Bitstream *bs, uint32_t maxcode, unsigned *sign);
 
 // Read the next word from the bitstream "wvbits" and return the value. This
 // function can be used for hybrid or lossless streams, but since an
@@ -334,7 +333,8 @@ int32_t get_words (int32_t *buffer, int nsamples, uint32_t flags,
         nsamples *= 2;
 
     for (csamples = 0; csamples < nsamples; ++csamples) {
-        uint32_t ones_count, low, mid, high;
+        uint32_t ones_count, low, mid, range;
+        unsigned sign;
 
         if (!(flags & MONO_DATA))
             c = w->c + (csamples & 1);
@@ -427,16 +427,10 @@ int32_t get_words (int32_t *buffer, int nsamples, uint32_t flags,
                 bs->sr >>= ones_count + 1;
             }
 
-            if (w->holding_one) {
-                w->holding_one = ones_count & 1;
-                ones_count = (ones_count >> 1) + 1;
-            }
-            else {
-                w->holding_one = ones_count & 1;
-                ones_count >>= 1;
-            }
-
-            w->holding_zero = ~w->holding_one & 1;
+            uint32_t carry = w->holding_one;
+            w->holding_one = ones_count & 1;
+            w->holding_zero = w->holding_one ^ 1;
+            ones_count = (ones_count >> 1) + carry;
         }
 
         if ((flags & HYBRID_FLAG) && ((flags & MONO_DATA) || !(csamples & 1)))
@@ -444,7 +438,7 @@ int32_t get_words (int32_t *buffer, int nsamples, uint32_t flags,
 
         if (ones_count == 0) {
             low = 0;
-            high = GET_MED (0) - 1;
+            range = GET_MED (0) - 1;
             DEC_MED0 ();
         }
         else {
@@ -452,7 +446,7 @@ int32_t get_words (int32_t *buffer, int nsamples, uint32_t flags,
             INC_MED0 ();
 
             if (ones_count == 1) {
-                high = low + GET_MED (1) - 1;
+                range = GET_MED (1) - 1;
                 DEC_MED1 ();
             }
             else {
@@ -460,29 +454,32 @@ int32_t get_words (int32_t *buffer, int nsamples, uint32_t flags,
                 INC_MED1 ();
 
                 if (ones_count == 2) {
-                    high = low + GET_MED (2) - 1;
+                    range = GET_MED (2) - 1;
                     DEC_MED2 ();
                 }
                 else {
                     low += (ones_count - 2) * GET_MED (2);
-                    high = low + GET_MED (2) - 1;
+                    range = GET_MED (2) - 1;
                     INC_MED2 ();
                 }
             }
         }
 
-        mid = (high + low + 1) >> 1;
-
         if (!c->error_limit)
-            mid = read_code (bs, high - low) + low;
-        else while (high - low > c->error_limit) {
-            if (getbit (bs))
-                mid = (high + (low = mid) + 1) >> 1;
-            else
-                mid = ((high = mid - 1) + low + 1) >> 1;
+            mid = read_code (bs, range, &sign) + low;
+        else {
+            uint32_t high = low + range;
+            mid = (high + low + 1) >> 1;
+            while (high - low > c->error_limit) {
+                if (getbit (bs))
+                    mid = (high + (low = mid) + 1) >> 1;
+                else
+                    mid = ((high = mid - 1) + low + 1) >> 1;
+            }
+            sign = getbit (bs);
         }
 
-        *buffer++ = getbit (bs) ? ~mid : mid;
+        *buffer++ = mid ^ -sign;
 
         if (flags & HYBRID_BITRATE)
             c->slow_level = c->slow_level - ((c->slow_level + SLO) >> SLS) + mylog2 (mid);
@@ -491,17 +488,19 @@ int32_t get_words (int32_t *buffer, int nsamples, uint32_t flags,
     return (flags & MONO_DATA) ? csamples : (csamples / 2);
 }
 
-// Read a single unsigned value from the specified bitstream with a value
-// from 0 to maxcode. If there are exactly a power of two number of possible
+// Read a value from 0 to maxcode and its following sign bit.
+// If there are exactly a power of two number of possible
 // codes then this will read a fixed number of bits; otherwise it reads the
 // minimum number of bits and then determines whether another bit is needed
 // to define the code.
 
-static uint32_t read_code (Bitstream *bs, uint32_t maxcode)
+static uint32_t read_code (Bitstream *bs, uint32_t maxcode, unsigned *sign)
 {
-    if (!maxcode)
+    if (!maxcode) {
+        *sign = getbit (bs);
         return 0;
-    int bitcount = maxcode < 256 ? nbits_table [maxcode] : 32 - __builtin_clz (maxcode);
+    }
+    int bitcount = 32 - __builtin_clz (maxcode);
     uint32_t extras = (2u << (bitcount - 1)) - maxcode - 1, code;
 
     /* Refill within this buffer. At the end, getbits retains its wrap/error path. */
@@ -511,8 +510,26 @@ static uint32_t read_code (Bitstream *bs, uint32_t maxcode)
         bs->bc += 24;
         bs->ptr += 3;
     }
+    /* Consume the optional low bit and the sign in one reservoir update. */
+    if (bs->bc > bitcount) {
+        unsigned bits = bitcount - 1;
+        uint32_t tail = bs->sr >> bits;
+        code = bs->sr & ((1u << bits) - 1);
+
+        if (code >= extras) {
+            code = (code << 1) - extras + (tail & 1);
+            tail >>= 1;
+            ++bits;
+        }
+
+        *sign = tail & 1;
+        bs->sr = tail >> 1;
+        bs->bc -= bits + 1;
+        return code;
+    }
+
     getbits (&code, bitcount - 1, bs);
-    code &= (1L << (bitcount - 1)) - 1;
+    code &= (1u << (bitcount - 1)) - 1;
 
     if (code >= extras) {
         code = (code << 1) - extras;
@@ -521,6 +538,7 @@ static uint32_t read_code (Bitstream *bs, uint32_t maxcode)
             ++code;
     }
 
+    *sign = getbit (bs);
     return code;
 }
 
@@ -721,22 +739,11 @@ void flush_word (struct words_data *w, Bitstream *bs)
 
 static int mylog2 (uint32_t avalue)
 {
-    int dbits;
-
-    if ((avalue += avalue >> 9) < (1 << 8)) {
-        dbits = nbits_table [avalue];
-        return (dbits << 8) + log2_table [(avalue << (9 - dbits)) & 0xff];
-    }
-    else {
-        if (avalue < (1L << 16))
-            dbits = nbits_table [avalue >> 8] + 8;
-        else if (avalue < (1L << 24))
-            dbits = nbits_table [avalue >> 16] + 16;
-        else
-            dbits = nbits_table [avalue >> 24] + 24;
-
-        return (dbits << 8) + log2_table [(avalue >> (dbits - 9)) & 0xff];
-    }
+    avalue += avalue >> 9;
+    if (!avalue)
+        return 0;
+    int leading = __builtin_clz (avalue);
+    return ((32 - leading) << 8) + log2_table [((avalue << leading) >> 23) & 0xff];
 }
 
 // This function returns the log2 for the specified 32-bit signed value.

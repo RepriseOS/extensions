@@ -77,6 +77,11 @@ static void add_damage(const uint8_t *bitmap, struct rect rect)
         damage->right = rect.right;
 }
 
+void frame_copy_changed(const uint8_t *bitmap, const int32_t rect[4])
+{
+    add_damage(bitmap, (struct rect){rect[0], rect[1], rect[2], rect[3]});
+}
+
 static void on_redraw(uint8_t *window, const struct rect *rect, const void *next)
 {
     add_damage(RV_FIELD(window, Window_draw_bitmap, const uint8_t *), *rect);
@@ -89,7 +94,9 @@ static void add_context_damage(const uint8_t *context, const struct rect *rect)
     int32_t y = RV_FIELD(context, GraphicsContext_origin_y, int32_t);
     struct rect moved = {rect->top + y, rect->left + x, rect->bottom + y,
                          rect->right + x};
-    add_damage(RV_FIELD(context, GraphicsContext_bitmap, const uint8_t *), moved);
+    const uint8_t *bitmap = RV_FIELD(context, GraphicsContext_bitmap, const uint8_t *);
+    add_damage(bitmap, moved);
+    list_overdrawn(bitmap, (const int32_t *)&moved);
 }
 
 /* Some slides end by clearing the right part of the root window. */

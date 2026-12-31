@@ -33,12 +33,12 @@ static void colorize(uint8_t *bgra, const uint8_t *color)
         return;
     int brightness = color_brightness(stock);
     if (brightness >= STOCK_ACCENT_BRIGHTNESS)
-        main_module->color_mix(
+        themed_module->color_mix(
             shaded, color, white,
             divide((unsigned)(brightness - STOCK_ACCENT_BRIGHTNESS) * 255,
                    reciprocal(BRIGHTNESS_MAX - STOCK_ACCENT_BRIGHTNESS)));
     else
-        main_module->color_mix(
+        themed_module->color_mix(
             shaded, color, black,
             divide((unsigned)(STOCK_ACCENT_BRIGHTNESS - brightness) * 255,
                    reciprocal(STOCK_ACCENT_BRIGHTNESS)));
@@ -46,7 +46,7 @@ static void colorize(uint8_t *bgra, const uint8_t *color)
                           ? 255
                           : divide((unsigned)(chroma - GRAY_CHROMA) * 255,
                                    reciprocal(FULL_CHROMA - GRAY_CHROMA));
-    main_module->color_mix(shaded, stock, shaded, weight);
+    themed_module->color_mix(shaded, stock, shaded, weight);
     paint_bgra(bgra, shaded);
 }
 
@@ -103,7 +103,7 @@ static void hue(uint8_t *bgra, const uint8_t *color)
 static void open_corners(uint32_t index)
 {
     uint32_t width, height, stride;
-    uint8_t *rows = main_module->catalog_argb(index, &width, &height, &stride);
+    uint8_t *rows = themed_module->catalog_argb(index, &width, &height, &stride);
     if (!rows || width < 3 || height < 3)
         return;
     for (unsigned corner = 0; corner < 4; corner++) {
@@ -137,32 +137,31 @@ void accent_art_tint(const uint32_t *skip, uint32_t *touched)
      * take the accent fill's hue, except under Mono. The art lives in the
      * pack's bitmaps, which every look switch derives again. An accent change
      * in Classic dark is a look switch. */
-    int classic_dark = main_module->style_dark() && !main_module->style_from_theme();
+    int classic_dark = style_dark() && !style_from_theme();
     for (uint32_t i = 0; classic_dark && catalog_accent_art(i, &index, &role); i++) {
         if (index >= RVT_CATALOG_MAX || !bit_test(skip, index))
             continue;
         /* Classic dark substitutes white play and pause glyphs. Mono keeps
          * them white; painting keeps their alpha. */
-        if (role == RVT_ROLE_ACCENT_TEXT ||
-            (role == ACCENT_PLAYBACK && !main_module->style_mono()))
-            main_module->tint_each_pixel(
-                index, paint_bgra, main_module->style_color(RVT_ROLE_ACCENT_TEXT));
-        else if (role == ACCENT_HUE && !main_module->style_mono())
-            main_module->tint_each_pixel(
-                index, hue, main_module->style_color(RVT_ROLE_ACCENT_FILL));
+        if (role == RVT_ROLE_ACCENT_TEXT || (role == ACCENT_PLAYBACK && !style_mono()))
+            themed_module->tint_each_pixel(
+                index, paint_bgra, themed_module->style_color(RVT_ROLE_ACCENT_TEXT));
+        else if (role == ACCENT_HUE && !style_mono())
+            themed_module->tint_each_pixel(
+                index, hue, themed_module->style_color(RVT_ROLE_ACCENT_FILL));
     }
     /* The selected day's cell rounds its corners toward the stock white grid;
      * Classic dark's grid shows through them. */
-    uint32_t hilite = main_module->catalog_calendar_cell(CALENDAR_HILITE);
+    uint32_t hilite = themed_module->catalog_calendar_cell(CALENDAR_HILITE);
     if (classic_dark && hilite < RVT_CATALOG_MAX && !bit_test(skip, hilite)) {
         open_corners(hilite);
         bit_set(touched, hilite);
     }
-    if (!main_module->style_accent_art_active())
+    if (!style_accent_art_active())
         return;
     /* White highlight art follows on_accent only where it is not white, as
      * under Mono. Tinted bitmaps are in `skip`: the pack prepared them. */
-    const uint8_t *on_accent = main_module->style_color(RVT_ROLE_ON_ACCENT);
+    const uint8_t *on_accent = themed_module->style_color(RVT_ROLE_ON_ACCENT);
     int white_on_accent =
         on_accent[0] == 255 && on_accent[1] == 255 && on_accent[2] == 255;
     for (uint32_t i = 0; catalog_accent_art(i, &index, &role); i++) {
@@ -172,15 +171,15 @@ void accent_art_tint(const uint32_t *skip, uint32_t *touched)
         if (role == RVT_ROLE_ON_ACCENT) {
             if (white_on_accent)
                 continue;
-            main_module->tint_each_pixel(index, paint_bgra, on_accent);
+            themed_module->tint_each_pixel(index, paint_bgra, on_accent);
         } else if (role == ACCENT_HUE) {
-            main_module->tint_each_pixel(
-                index, retint, main_module->style_color(RVT_ROLE_ACCENT_FILL));
+            themed_module->tint_each_pixel(
+                index, retint, themed_module->style_color(RVT_ROLE_ACCENT_FILL));
         } else {
             if (role == ACCENT_PLAYBACK)
                 role = RVT_ROLE_ACCENT_FILL;
-            main_module->tint_each_pixel(index, colorize,
-                                         main_module->style_color((enum rvt_role)role));
+            themed_module->tint_each_pixel(
+                index, colorize, themed_module->style_color((enum rvt_role)role));
         }
         bit_set(touched, index);
     }

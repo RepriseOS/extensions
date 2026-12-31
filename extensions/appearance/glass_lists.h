@@ -17,9 +17,11 @@ struct surface {
 };
 
 int glass_surface(const void *view, const void *context, struct surface *s);
+/* Whether glass_paint has its memory, asked before each call of it. */
+int glass_ready(void);
 /* Draws a pane, the bytes of an element, into an RGB565 picture. */
-void glass_paint(uint16_t *picture, int width, int height, const struct glass_rect *at,
-                 const uint8_t *pane);
+struct glass_rect glass_paint(uint16_t *picture, int width, int height, int across,
+                              const struct glass_rect *at, const uint8_t *pane);
 /* All of the hooks, or none; whether they are bound now. */
 int glass_bind(const struct rv_hook *hooks, unsigned count, int bound, int wanted);
 

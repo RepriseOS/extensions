@@ -85,6 +85,12 @@ int needs_rebuild(const struct track *t)
     return 0;
 }
 
+/* Anything else in the field is from iTunes. */
+int has_own_sound_check(const uint8_t *header)
+{
+    return read_le32(header + 0x4c) == read_le32(header + LS_MARK + 8);
+}
+
 uint32_t mhod_len(uint32_t n16)
 {
     return 40 + n16;
@@ -193,6 +199,14 @@ int needs_art(const struct media_file *f, const struct track *old)
     return !(row->flags & LS_F_EMBEDDED) && f->cover->stamp != row->stamp;
 }
 
+/* The file is the same and its artwork is there, so a new row keeps it. */
+static int keeps_artwork(const struct media_file *f, const struct track *old)
+{
+    return old != NULL && !f->renamed && old->ours && old->info != NULL && old->info->bytes == f->size &&
+           old->info->mtime == mac_time(f->mtime) && (old->info->flags & LS_F_ART_CHECKED) &&
+           !needs_art(f, old);
+}
+
 struct embedded {
     struct cover image;
     uint64_t hash;
@@ -274,10 +288,10 @@ int make_track(struct media_file *f, uint32_t id, const struct track *old)
 {
     struct tags tg;
     struct audio_info ai;
-    uint32_t sr = 0, ms, kbps, aid = 0, n, hl = ls_state.tmpl_hl;
+    uint32_t sr = 0, ms, kbps, aid = 0, sound = 0, n, hl = ls_state.tmpl_hl;
     uint64_t ns = 0;
     const uint8_t *title, *ar, *aa;
-    int titlen, arn, aan, yl, fromname, kindlen;
+    int titlen, arn, aan, yl, fromname, kindlen, keep_art;
     uint8_t *h, *q;
 
     union {
@@ -291,7 +305,8 @@ int make_track(struct media_file *f, uint32_t id, const struct track *old)
     }
 
     LS_FORMAT(ls_state.full_path, sizeof(ls_state.full_path), "%s%s", ls_state.options->root, f->path);
-    if (read_audio(ls_state.full_path, &ai, &tg, 1) < 0) {
+    keep_art = keeps_artwork(f, old);
+    if (read_audio(ls_state.full_path, &ai, &tg, !keep_art) < 0) {
         return 0;
     }
 
@@ -379,10 +394,13 @@ int make_track(struct media_file *f, uint32_t id, const struct track *old)
     h[0x78] = 1;
     fsr.f = (float)sr;
     write_le32(h + 0x88, fsr.u);
+    write_le32(h + 0xb8, ai.start_padding);
     write_le64(h + 0xbc, ns);
+    write_le32(h + 0xc8, ai.end_padding);
     write_le32(h + 0xd0, ai.is_audiobook ? 8u : 1u);
     write_le32(h + 0x120, aid);
     memcpy(h + 0x124, ls_state.header + 0x24, 8);
+    write_le32(h + 0xf8, ai.gapless_bytes);
     write_le32(h + 0x12c, f->size);
     write_le64(h + 0x134, 0x808080808080ULL);
     write_le32(h + 0x168, 1);
@@ -393,6 +411,12 @@ int make_track(struct media_file *f, uint32_t id, const struct track *old)
         for (unsigned j = 0; j < sizeof(keep) / sizeof(keep[0]); ++j) {
             memcpy(h + keep[j][0], old->h + keep[j][0], keep[j][1]);
         }
+    }
+
+    /* A value from iTunes stays. */
+    if (!read_le32(h + 0x4c) || old->own_sound_check) {
+        sound = sound_check(&tg, ai.filetype == FT_OPUS);
+        write_le32(h + 0x4c, sound);
     }
 
     /* Match Finder's unplayed, gapless and tail fields. */
@@ -417,10 +441,14 @@ int make_track(struct media_file *f, uint32_t id, const struct track *old)
         if (!tg.n[T_ARTIST] && !tg.n[T_ALBUMARTIST]) {
             fl |= LS_F_NOARTIST;
         }
+        if (keep_art) {
+            fl |= old->info->flags & (LS_F_NO_COVER | LS_F_ART_CHECKED | LS_F_TRACK_ART | LS_F_EMBEDDED);
+            write_le32(h + LS_MARK + 12, old->info->stamp);
+        }
         memcpy(h + LS_MARK, "RFS1", 4);
         write_le16(h + LS_MARK + 4, LS_VER);
         write_le16(h + LS_MARK + 6, fl);
-        write_le32(h + LS_MARK + 8, ls_state.options->now);
+        write_le32(h + LS_MARK + 8, sound);
         if (fl & LS_F_NOALBUM) {
             ++ls_state.result->noalbum;
         }
@@ -456,7 +484,11 @@ int make_track(struct media_file *f, uint32_t id, const struct track *old)
     ++n;
     write_le32(h + 8, (uint32_t)(q - h));
     write_le32(h + 12, n);
-    if (!embedded_cover(f)) {
+    if (keep_art) {
+        if (old->info->flags & LS_F_EMBEDDED) {
+            f->cover = NULL;
+        }
+    } else if (!embedded_cover(f)) {
         artwork_failed(f);
     }
 

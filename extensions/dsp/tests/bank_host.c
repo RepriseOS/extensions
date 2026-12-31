@@ -24,14 +24,22 @@ uint32_t test_irq_calls(void)
     return irq_calls;
 }
 
-static struct bank bank = {0};
+static struct bank_set setting; /* what the effect's settings ask for */
+static void publish(void);
+static struct dsp_effect_slot slot = {.type = &bank_effect, .publish = publish};
+
+static void publish(void)
+{
+    bank_publish(&slot, &setting);
+}
 
 void test_publish(const struct bank_set *set)
 {
-    bank_publish(&bank, set);
+    setting = *set;
+    publish();
 }
 
 void test_process(int16_t *samples, uint32_t frames, uint32_t rate)
 {
-    bank_process(&bank, samples, frames, rate);
+    dsp_effect_process(&slot, samples, frames, rate);
 }

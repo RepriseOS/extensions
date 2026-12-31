@@ -19,8 +19,8 @@ uint32_t catalog_crc(uint32_t index)
 
 uint32_t catalog_file_offset(uint32_t index)
 {
-    return CATALOG_FILE_OFFSET +
-           (uint32_t)(main_module->catalog_data(index) - main_module->catalog_data(0));
+    return CATALOG_FILE_OFFSET + (uint32_t)(themed_module->catalog_data(index) -
+                                            themed_module->catalog_data(0));
 }
 
 int catalog_accent_art(uint32_t i, uint32_t *index, uint8_t *role)

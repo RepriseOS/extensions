@@ -67,6 +67,11 @@ void glow_make_even_map(struct glow_map *map, uint16_t background,
                         const uint8_t rgb[3]);
 /* `picture` holds the plain background. */
 void glow_paint(uint16_t *picture, const struct glow_map *map);
+/* The same for `count` squares of a row, and the plain background where the map has no
+ * light. */
+void glow_paint_squares(uint16_t *picture, const struct glow_map *map,
+                        uint16_t background, int column, int row, int count);
+void glow_fill_squares(uint16_t *picture, uint32_t two, int column, int row, int count);
 /* Eight points of a colour. */
 uint32_t glow_sum(uint16_t color);
 

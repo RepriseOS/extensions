@@ -24,6 +24,7 @@ with tempfile.TemporaryDirectory(prefix="album-glow-tests-") as name:
             f"-I{root.parent}",
             str(root / "contracts.c"),
             str(root.parent / "glow.c"),
+            str(root.parent.parent / "shared/cover_color.c"),
             "-lm",
             "-o",
             str(executable),

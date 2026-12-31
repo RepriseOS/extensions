@@ -14,6 +14,7 @@
 
 #include "../fix.h"
 #include "osos-2.0.5.h"
+#include "rv_system.h"
 
 enum { SETTLE_US = 500000, SERIES_US = 1500000, REFRESH_US = 2000000 };
 
@@ -47,7 +48,7 @@ static void on_draw(void *view, void *context, const int32_t *clip, const void *
 {
     int own_layer = !RV_FIELD(view, GLAlbumArtView_composite_copy, uint8_t) &&
                     !RV_FIELD(view, GLAlbumArtView_composite_buffer, uint8_t);
-    uint32_t now = Clock_GetMicroseconds();
+    uint32_t now = rv_clock_us();
     int partial = is_partial(view, clip);
     int series = now - asked_at < SERIES_US;
     asked_at = now;

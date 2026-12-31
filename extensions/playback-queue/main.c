@@ -12,6 +12,7 @@
 #include "queue.h"
 #include "../file-info/service.h"
 #include "../shared/menu_visibility.h"
+#include "../song-covers/service.h"
 #include "osos-2.0.5.h"
 #include "rv_api.h"
 #include "rv_media.h"
@@ -127,9 +128,14 @@ static void queue_closed(const struct rv_context *ctx)
     rv_timer_cancel(self, &refresh_timer);
 }
 
+static const struct song_covers_list covers = {queue_rows, queue_item};
+
 static uint32_t song_count(const struct rv_context *ctx)
 {
-    (void)ctx;
+    const struct song_covers_service *song_covers =
+        rv_extension_service(SONG_COVERS_ID);
+    if (song_covers)
+        song_covers->show(&covers, ctx->controller);
     return queue_rows();
 }
 
@@ -354,7 +360,7 @@ static int clear_chosen(const struct rv_context *ctx, uint32_t index)
 static const rv_text_id clear_buttons[] = {RV_TEXT(clear, label),
                                            RV_TEXT_STOCK(cancel)};
 
-static const struct rv_screen screens[] = {
+static struct rv_screen screens[] = {
     RV_SCREEN_DYNAMIC_LIST(
         "queue", RV_TEXT(up_next), song_count, song_row, .dynamic.select = song_select,
         .layout = RV_LAYOUT_FULL, .dynamic.detail = RV_DETAIL_BELOW,
@@ -404,11 +410,21 @@ static const struct rv_setting settings[] = {
 
 static int first_load = 1;
 
+/* Extensions start one after another. Song Covers can start after this one. */
+static void choose_rows(void *arg)
+{
+    (void)arg;
+    if (rv_extension_service(SONG_COVERS_ID))
+        screens[0].dynamic.detail = RV_DETAIL_BELOW_COVER;
+}
+
 static void changed(uint16_t key)
 {
     if (key == RV_SETTING_KEY_ALL) {
         int import = first_load;
         first_load = 0;
+        if (import)
+            rv_timer_start(self, 1, 0, choose_rows, NULL);
         migrate_menu_visibility(self, import, OLD_MENU_KEY, KEY_IN_MUSIC, 1,
                                 KEY_IN_MAIN, 0);
     }

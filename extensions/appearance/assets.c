@@ -2,12 +2,12 @@
 
 #include "assets.h"
 #include "ext.h"
-#include "look.h"
 #include "osos-2.0.5.h"
 #include "pixel.h"
 #include "rv_libc.h"
 #include "rv_theme.h"
 #include "rvt.h"
+#include "services.h"
 #include "style.h"
 #include "theme.h"
 #include "tint.h"
@@ -82,7 +82,8 @@ static int replacement_read(uint32_t owner, uint32_t asset, void *out, uint32_t 
 {
     struct rv_file *file;
     const struct asset_entry *entry = find(owner, asset);
-    if (!entry || stored != entry->bytes || !look_file_open(look_active(), &file))
+    if (!entry || stored != entry->bytes ||
+        !look_file_open(&main_module->state->active, &file))
         return 0;
     int whole = rv_file_seek(self, file, entry->offset) == RV_OK &&
                 read_exact(file, out, stored);

@@ -58,6 +58,7 @@ static int same(const char *a, const char *b)
 static struct reprise_extension *listed;
 static uint16_t *core_index; /* each one's index for reprise_extension */
 static uint32_t listed_count, listed_capacity;
+static uint32_t installed_count; /* the core's count when `listed` was read */
 static int logging_selected;
 static uint32_t page = NO_PAGE; /* the entry the page shows */
 static char title[40];
@@ -145,6 +146,7 @@ static int before(const struct reprise_extension *a, const struct reprise_extens
     X(effects, REPRISE_CATEGORY_EFFECTS, RV_TEXT(effects), "effects", 0)               \
     X(media, REPRISE_CATEGORY_MEDIA, RV_TEXT(media), "media", 0)                       \
     X(codecs, REPRISE_CATEGORY_CODECS, RV_TEXT(codecs), "codecs", 0)                   \
+    X(display, REPRISE_CATEGORY_DISPLAY, RV_TEXT(display), "display", 0)               \
     X(system, REPRISE_CATEGORY_SYSTEM, RV_TEXT(system), "system", 0)                   \
     X(other, REPRISE_CATEGORY_OTHER, RV_TEXT(other), "other", 0)                       \
     X(libraries, REPRISE_CATEGORY_NONE, RV_TEXT(libraries), "libraries",               \
@@ -182,7 +184,6 @@ static uint32_t row_of(const struct reprise_extension *e)
 }
 
 static char line[48];  /* a row's second line, formatted when asked */
-static char meter[24]; /* the list's pane: "4 Installed" */
 
 /* Reads the list from the core and sorts it in place, by insertion: a few
  * dozen at most. Then marks each category's run. The list is empty when the
@@ -190,6 +191,7 @@ static char meter[24]; /* the list's pane: "4 Installed" */
 static void read_list(void)
 {
     uint32_t count = reprise_extension_count ? (reprise_extension_count)() : 0;
+    installed_count = count;
     if (count > UINT16_MAX)
         count = UINT16_MAX;
     if (count > listed_capacity) {
@@ -219,7 +221,6 @@ static void read_list(void)
             c->first = i;
         c->count++;
     }
-    put_counted(meter, meter + sizeof meter, RV_TEXT(installed), listed_count);
 }
 
 /* A row's state into `out`: "On", or what keeps it from running. */
@@ -335,7 +336,9 @@ static uint32_t list_count(const struct rv_context *ctx)
     (void)ctx;
     if (!reprise_extension_count || !reprise_extension || !reprise_extension_library)
         return 0; /* the screen's empty text names what is missing */
-    read_list();
+    /* The core asks for the count with every text of every row. */
+    if (!listed || installed_count != (reprise_extension_count)())
+        read_list();
     list_row_count = FIXED_ROWS;
     for (uint32_t c = 0; c < CATEGORIES; c++)
         if (categories[c].count || c == ROW_libraries)
@@ -799,6 +802,35 @@ static void page_draw(const struct rv_context *ctx, int width, int height)
         rv_gfx_text(LEFT, y, RV_FONT_TITLE, PROBLEM, why);
 }
 
+/* The state the last switch of the open page asked for. The core saves after the
+ * switch moved and puts it back when that fails, so a timer looks for a while. */
+enum { SAVE_CHECK_MS = 500, SAVE_CHECKS = 20 };
+static int asked_startup;
+static struct rv_timer *save_timer;
+static uint32_t save_checks;
+
+/* Reports a switch the core put back, once, and closes the restart question. */
+static int save_failed(void)
+{
+    if (page >= listed_count || startup_switch(core_index[page]) == asked_startup)
+        return 0;
+    asked_startup = startup_switch(core_index[page]);
+    rv_timer_cancel(self, &save_timer);
+    rv_ui_invalidate(self, NULL);
+    rv_ui_refresh(self, "extensions");
+    if (rv_ui_push(self, "save-error", NULL) != RV_OK)
+        return 0;
+    (void)RV_OPTIONAL(rv_ui_close, RV_NOT_FOUND, self, "restart");
+    return 1;
+}
+
+static void check_save(void *arg)
+{
+    (void)arg;
+    if (!save_failed() && !--save_checks)
+        rv_timer_cancel(self, &save_timer);
+}
+
 static int page_input(const struct rv_context *ctx, const struct rv_input *input)
 {
     if (page >= listed_count)
@@ -822,6 +854,10 @@ static int page_input(const struct rv_context *ctx, const struct rv_input *input
             rv_ui_push(self, "save-error", NULL);
             return 1;
         }
+        asked_startup = flipped(startup);
+        save_checks = SAVE_CHECKS;
+        if (!save_timer)
+            save_timer = rv_timer_start(self, SAVE_CHECK_MS, 1, check_save, NULL);
         rv_ui_invalidate(ctx->self, NULL);
         rv_ui_refresh(self, "extensions");
         if (RV_OPTIONAL(reprise_restart_pending, 0))
@@ -837,8 +873,10 @@ static int restart_chosen(const struct rv_context *ctx, uint32_t index)
 {
     (void)ctx;
     if (index)
-        return 1;
+        return !save_failed();
     (void)RV_OPTIONAL(reprise_restart, RV_NOT_FOUND);
+    if (save_failed())
+        return 0;
     return rv_ui_push(self, "restart-error", NULL) != RV_OK;
 }
 
@@ -848,6 +886,7 @@ static const rv_text_id dismiss[] = {RV_TEXT(dismiss)};
 static void page_closed(const struct rv_context *ctx)
 {
     (void)ctx;
+    rv_timer_cancel(self, &save_timer);
     page = NO_PAGE;
 }
 
@@ -860,7 +899,9 @@ static void page_closed(const struct rv_context *ctx)
 
 static const char *meter_text(const struct rv_context *ctx)
 {
+    static char meter[24]; /* "4 Installed" */
     (void)ctx;
+    put_counted(meter, meter + sizeof meter, RV_TEXT(installed), listed_count);
     return meter;
 }
 

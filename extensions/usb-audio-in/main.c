@@ -10,27 +10,29 @@
  *   output follows the host's clock from it.
  * - Interface 2 is a HID consumer control. Play/Pause, Next and Previous
  *   send their keys to the computer, and so do the clicks of a headphone
- *   remote's centre button. The volume of the wheel and of the remote sends
- *   keys once the computer has set the volume.
+ *   remote's centre button. The wheel and remote try host volume keys once
+ *   audio streams; an unpolled key falls back to local volume.
  * - The computer's volume control sets the iPod's volume, which keeps the
- *   stream at full scale. A computer that never sets it leaves the wheel
- *   and the remote on the iPod's volume.
+ *   stream at full scale.
  * - The status screen shows the stream and the volume, and keeps the
  *   display on, as the stock disk-mode screen does. */
 
 #include "rv_api.h"
 #include "rv_libc.h"
+#include "rv_media.h"
 #include "rv_menus.h"
 #include "rv_pcm.h"
 #include "rv_ui.h"
 #include "rv_usb.h"
+#include "service.h"
 #include "uac.h"
 
 static rv_extension_handle self;
 
 enum { MODE = 1 };
 enum { MODE_ASK, MODE_DISK, MODE_AUDIO };
-enum { BAR_MS = 1500, KEY_WAIT_MS = 500, RING_FRAMES = 4096, STREAM_INTERFACE = 1 };
+enum { BAR_MS = 1500, KEY_WAIT_MS = 500, REOPEN_IDLE_MS = 10000, REOPEN_WAKE_MS = 500,
+       RING_FRAMES = 4096, STREAM_INTERFACE = 1 };
 enum { REMOTE_DB = 2 }; /* a remote's volume key on the iPod's volume */
 enum { KEY_PLAY = 0xcd, KEY_NEXT = 0xb5, KEY_PREVIOUS = 0xb6, KEY_LOUDER = 0xe9, KEY_QUIETER = 0xea };
 
@@ -80,8 +82,11 @@ static struct rv_usb_transfer key;
 static uint8_t report[4] __attribute__((aligned(4)));
 static struct rv_timer *bar_timer;
 static struct rv_timer *key_timer; /* runs while the host may answer a volume key */
+static struct rv_timer *reopen_timer;
+static struct rv_timer *wake_timer;
 static uint8_t chose, showing_bar, audio_open, output_open, shown_streaming, shown_muted;
 static volatile uint8_t releasing; /* a key's release is queued or in flight */
+static volatile uint8_t host_key_seen; /* the host polled a HID press */
 static uint32_t shown_rate;
 static int16_t shown_volume, key_volume;
 static uint8_t volume_seen; /* the host's first volume, its restore, came */
@@ -146,6 +151,8 @@ static const struct rv_pcm_source source = {
 static void key_done(struct rv_usb_transfer *t)
 {
     if (t->result == RV_OK && (report[0] | report[1])) {
+        if (t->actual == 2)
+            host_key_seen = 1;
         report[0] = report[1] = 0;
         if (rv_usb_submit(self, t) == RV_OK)
             return;
@@ -153,20 +160,17 @@ static void key_done(struct rv_usb_transfer *t)
     releasing = 0;
 }
 
-/* 1 when the key went out. */
-static int press(uint16_t usage)
+static void press(uint16_t usage)
 {
     if (key.busy || releasing)
-        return 0;
+        return;
     releasing = 1;
     report[0] = usage & 0xff;
     report[1] = usage >> 8;
     key = (struct rv_usb_transfer){.data = report, .bytes = 2, .endpoint = RV_USB_EP_83,
                                    .done = key_done};
-    if (rv_usb_submit(self, &key) == RV_OK)
-        return 1;
-    releasing = 0;
-    return 0;
+    if (rv_usb_submit(self, &key) != RV_OK)
+        releasing = 0;
 }
 
 static void hide_bar(void *arg)
@@ -187,15 +191,15 @@ static void show_bar(void)
     rv_ui_refresh(self, "audio");
 }
 
-/* A host that answers a volume key with no volume of its own leaves the
- * wheel on the iPod's volume. */
+/* A host that does not poll the HID key leaves the wheel on the iPod's
+ * volume. A polled key need not cause a USB Audio volume request. */
 static void key_unanswered(void *arg)
 {
     (void)arg;
     key_timer = NULL;
     if (uac.volume != key_volume)
         keys_answered = 1;
-    else if (!keys_answered)
+    else if (!keys_answered && !host_key_seen)
         uac.host_volume = 0;
 }
 
@@ -232,6 +236,9 @@ static void sync(void *arg)
  * open its own on the next. */
 static void stop_audio(void)
 {
+    rv_timer_cancel(self, &reopen_timer);
+    rv_timer_cancel(self, &wake_timer);
+    rv_timer_cancel(self, &key_timer);
     uac.streaming = uac.host_volume = 0;
     rv_pcm_close(self);
     output_open = 0;
@@ -249,9 +256,12 @@ static void start_audio(void)
     if (audio_open)
         return;
     ring = (struct rv_pcm_ring){.frames = rv_alloc(self, RING_FRAMES * 4), .size = RING_FRAMES};
-    uac.streaming = uac.muted = uac.host_volume = 0;
+    uac.streaming = uac.muted = 0;
+    /* Try the host's volume keys once it streams. key_unanswered falls back
+     * to the iPod's volume if the host never polls HID. */
+    uac.host_volume = 1;
     volume_seen = keys_answered = 0;
-    rv_timer_cancel(self, &key_timer);
+    host_key_seen = 0;
     int result = !ring.frames ? RV_NO_MEMORY : rv_usb_open(self, &function, NULL);
     if (result == RV_OK && (result = rv_usb_select(self, RV_USB_FUNCTION)) != RV_OK)
         rv_usb_close(self);
@@ -273,7 +283,7 @@ static void start_audio(void)
     rv_ui_push(self, "audio", NULL);
 }
 
-/* A refused disk, as while USB Debug holds it, leaves the iPod charging. */
+/* A refused disk, as while Developer Tools holds it, leaves the iPod charging. */
 static void select_disk(void)
 {
     if (rv_usb_select(self, RV_USB_DISK) != RV_OK)
@@ -304,6 +314,22 @@ static void usb_event(void *arg, enum rv_usb_event event)
     rv_ui_close(self, "ask");
     rv_ui_close(self, "audio");
 }
+
+/* Without the watch a waiting computer gets the disk. */
+static void prefer_disk(int on)
+{
+    if (!on) {
+        rv_usb_watch(self, usb_event, NULL);
+        return;
+    }
+    rv_usb_watch(self, NULL, NULL);
+    if (audio_open)
+        stop_audio();
+    rv_ui_close(self, "ask");
+    rv_ui_close(self, "audio");
+}
+
+static const struct usb_audio_in_service service = {prefer_disk};
 
 static void open_audio(void *arg)
 {
@@ -394,9 +420,11 @@ static int audio_input(const struct rv_context *ctx, const struct rv_input *in)
     if (!delta)
         return in->kind == RV_INPUT_WHEEL || audio_open || in->button != RV_BUTTON_MENU;
     if (uac.host_volume && uac.streaming) {
-        /* A key past either end of the range brings no answer. */
-        int at_end = delta > 0 ? uac.volume >= 0 : uac.volume <= UAC_MIN_DB * UAC_STEP;
-        if (press(delta > 0 ? KEY_LOUDER : KEY_QUIETER) && !key_timer && !at_end) {
+        press(delta > 0 ? KEY_LOUDER : KEY_QUIETER);
+        /* Even at a volume limit, or with an earlier key still queued,
+         * a polling host will complete a press. Probe once per connection
+         * unless a later USB volume request restores host control. */
+        if (!key_timer && !host_key_seen && !keys_answered) {
             key_volume = uac.volume;
             key_timer = rv_timer_start(self, KEY_WAIT_MS, 0, key_unanswered, NULL);
         }
@@ -413,18 +441,52 @@ static int audio_input(const struct rv_context *ctx, const struct rv_input *in)
 static void audio_opened(const struct rv_context *ctx)
 {
     (void)ctx;
+    rv_timer_cancel(self, &reopen_timer);
+    rv_timer_cancel(self, &wake_timer);
     shown_volume = uac.volume;
-    volume_seen = uac.host_volume;
-    keys_answered = 0;
-    rv_timer_cancel(self, &key_timer);
+}
+
+/* Backlight timeout may be queued at the same 10-second deadline as the
+ * reopen. Wake after that event so the returned screen remains lit. */
+static void wake_audio(void *arg)
+{
+    (void)arg;
+    wake_timer = NULL;
+    if (!audio_open)
+        return;
+    void *power = PowerController_Get();
+    if (power) {
+        PowerController_HandleBacklightOn(power);
+        PowerController_ApplyBacklight(power, 0, PowerState_BacklightOn);
+    }
+}
+
+/* Now Playing returns after 10 seconds without button or wheel input. */
+static void reopen_audio(void *arg)
+{
+    (void)arg;
+    reopen_timer = NULL;
+    if (!audio_open)
+        return;
+    uint32_t idle = rv_input_idle_ms();
+    if (idle < REOPEN_IDLE_MS) {
+        reopen_timer = rv_timer_start(self, REOPEN_IDLE_MS - idle, 0, reopen_audio, NULL);
+        return;
+    }
+    if (rv_ui_push(self, "audio", NULL) == RV_OK)
+        wake_timer = rv_timer_start(self, REOPEN_WAKE_MS, 0, wake_audio, NULL);
+    else
+        reopen_timer = rv_timer_start(self, REOPEN_IDLE_MS, 0, reopen_audio, NULL);
 }
 
 static void audio_closed(const struct rv_context *ctx)
 {
     (void)ctx;
-    rv_timer_cancel(self, &key_timer);
     rv_timer_cancel(self, &bar_timer);
+    rv_timer_cancel(self, &wake_timer);
     showing_bar = 0;
+    if (audio_open && !reopen_timer)
+        reopen_timer = rv_timer_start(self, REOPEN_IDLE_MS, 0, reopen_audio, NULL);
 }
 
 static const rv_text_id ask_buttons[] = {RV_TEXT(disk), RV_TEXT(audio)};
@@ -453,7 +515,7 @@ static void unload(void)
     rv_usb_watch(self, NULL, NULL);
     if (audio_open)
         stop_audio();
-    key_timer = bar_timer = NULL;
+    key_timer = bar_timer = reopen_timer = wake_timer = NULL;
 }
 
 static const struct rv_descriptor descriptor = {
@@ -461,6 +523,7 @@ static const struct rv_descriptor descriptor = {
     RV_SETTINGS(settings),
     RV_SCREENS(screens),
     RV_ENTRIES(entries),
+    .service = &service,
     .unload = unload,
 };
 

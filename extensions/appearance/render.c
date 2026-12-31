@@ -13,7 +13,6 @@
 #include "render.h"
 #include "catalog.h"
 #include "ext.h"
-#include "glass_views.h"
 #include "osos-2.0.5.h"
 #include "rv_libc.h"
 #include "pixel.h"

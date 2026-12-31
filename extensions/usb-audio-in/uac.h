@@ -17,7 +17,7 @@ struct uac_control {
     uint32_t rate;
     int16_t volume; /* dB in UAC_STEP units */
     uint8_t muted, streaming;
-    uint8_t host_volume; /* the host has set the volume: it controls it */
+    uint8_t host_volume; /* route volume keys to the host while streaming */
 };
 
 /* A GET request's reply into `out`; its length, 0 to stall. */

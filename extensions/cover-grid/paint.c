@@ -5,11 +5,12 @@
 #include "scale.h"
 #include "osos-2.0.5.h"
 #include "rv_canvas.h"
+#include "rv_system.h"
 #include <stddef.h>
 
 const uint8_t *stock_bitmap(uint32_t id)
 {
-    return ResourceService_GetBitmap(UI_GetResourceService(), id);
+    return rv_stock_bitmap(id);
 }
 
 int bmap_width(const uint8_t *bmap)
@@ -22,6 +23,12 @@ int bmap_height(const uint8_t *bmap)
 {
     const int32_t *bounds = (const int32_t *)(bmap + BMap_bounds);
     return bounds[2] - bounds[0];
+}
+
+int rect_inside(const struct rv_rect *clip, int x, int y, int width, int height)
+{
+    return x >= clip->x && y >= clip->y && x + width <= clip->x + clip->width &&
+           y + height <= clip->y + clip->height;
 }
 
 int meets(const struct rv_rect *clip, int x, int y, int width, int height)

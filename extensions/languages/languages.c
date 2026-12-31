@@ -105,7 +105,7 @@ int languages_valid(const uint8_t *b, uint32_t bytes)
 {
     const uint32_t *w = (const uint32_t *)b;
     if (bytes < 28 || w[0] != 3 || w[2] != 1 || w[1] > bytes || w[3] != Resource_String ||
-        w[6] > w[1] || w[4] > (w[1] - w[6]) / 12)
+        w[6] > w[1] || w[4] > w[1] || w[4] * 12 > w[1] - w[6])
         return 0;
     const uint32_t *e = (const uint32_t *)(b + w[6]);
     for (uint32_t i = 0; i < w[4]; i++, e += 3)

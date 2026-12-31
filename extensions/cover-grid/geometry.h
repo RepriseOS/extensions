@@ -28,6 +28,10 @@ enum {
     GRID_FULL_ROWS = 2,
     GRID_VISIBLE_ROWS = GRID_FULL_ROWS + 1,
     GRID_VISIBLE_COVERS = GRID_COLUMNS * GRID_VISIBLE_ROWS,
+    /* Rows above the visible ones whose covers are kept loaded: two scrolls up. */
+    GRID_ROWS_ABOVE = 2 * GRID_FULL_ROWS,
+    /* Albums the artwork session loads before its centre, as measured. */
+    GRID_SESSION_BEHIND = 3,
 
     /* Cover Flow's track list: its header picture and rows. */
     CARD_WIDTH = 256,
@@ -55,15 +59,26 @@ static inline int grid_clamp(int value, int low, int high)
 }
 
 /* The first visible row after moving the selection to `index`: the selection
- * stays within the two full rows, scrolling by whole rows. */
+ * stays within the two full rows. Down scrolls by one row, as the third row
+ * shows what follows. Up puts the selection in the lower full row, so the row
+ * above it shows too and the row it left peeks in at the bottom. */
 static inline int grid_top_row(int top, int index)
 {
     int row = index / GRID_COLUMNS;
     if (row < top)
-        return row;
+        return row < GRID_FULL_ROWS ? 0 : row - GRID_FULL_ROWS + 1;
     if (row >= top + GRID_FULL_ROWS)
         return row - GRID_FULL_ROWS + 1;
     return top;
+}
+
+/* The album the artwork session is centred on at rest. It loads from
+ * GRID_SESSION_BEHIND albums before the centre on, so it starts
+ * GRID_ROWS_ABOVE rows above the visible ones and reaches far past them. */
+static inline int grid_center(int top)
+{
+    int row = top - GRID_ROWS_ABOVE;
+    return (row < 0 ? 0 : row) * GRID_COLUMNS + GRID_SESSION_BEHIND;
 }
 
 /* The top left of album `index`'s cell with `top` the first visible row; 0

@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "../engine.c"
+#include "../../crossfeed/crossfeed.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -17,6 +18,7 @@
 
 enum { BASS_PRESET = 8, FRAMES = 2048, D = DSP_LIMITER_FRAMES };
 
+_Alignas(4) uint8_t AudioOutputQueue[AudioOutputQueue_ring_bytes + 4];
 static uint8_t record[ThreeBandEQ_bytes + 16]; /* the last 16 bytes a guard */
 static unsigned int loads, resets, passes, irq_depth;
 
@@ -428,6 +430,56 @@ int main(void)
            32767.5);
     process(samples, FRAMES);
     assert(max_difference(samples, expected, FRAMES) <= 1);
+
+    /* The pump wrote fewer frames than EQ saw. Wrap is continuous, then a
+     * jump back to the rebuilt queue must discard all retained samples. */
+    RV_FIELD(AudioOutputQueue, AudioOutputQueue_ring_start, uint32_t) = 0x1000;
+    RV_FIELD(AudioOutputQueue, AudioOutputQueue_ring_bytes, uint32_t) = 0x2000;
+    RV_FIELD(AudioOutputQueue, AudioOutputQueue_write, uint32_t) = 0x2f00;
+    eq_output_frames(128);
+    RV_FIELD(AudioOutputQueue, AudioOutputQueue_write, uint32_t) = 0x1100;
+    memset(samples, 0, sizeof samples);
+    process(samples, D);
+    assert(samples[0] || samples[1]);
+    sine(samples, FRAMES, 100, 32767);
+    process(samples, FRAMES);
+    eq_output_frames(512);
+    RV_FIELD(AudioOutputQueue, AudioOutputQueue_write, uint32_t) = 0x1200;
+    memset(samples, 0, sizeof samples);
+    process(samples, 128);
+    for (unsigned int i = 0; i < 256; i++)
+        assert(samples[i] >= -1 && samples[i] <= 1);
+    /* With both limiters active, a continuous write carries the delayed
+     * audio across the boundary. A discontinuity must leave neither tail. */
+    crossfeed_publish(&(struct crossfeed_set){.mode = CROSSFEED_SIMPLE});
+    for (unsigned int jump = 0; jump <= 3; ++jump) {
+        RV_FIELD(AudioOutputQueue, AudioOutputQueue_write, uint32_t) = 0x2000;
+        for (unsigned int i = 0; i < 1024; ++i)
+            samples[i] = 16000;
+        process(samples, 512);
+        eq_output_frames(512);
+        dsp_effect_process(&crossfeed_slot, samples, 512, 44100);
+        RV_FIELD(AudioOutputQueue, AudioOutputQueue_write, uint32_t) =
+            jump ? 0x1200 : 0x2800;
+        /* An empty pump still submits its frame count without running EQ. */
+        if (jump == 2)
+            eq_output_frames(0);
+        if (jump == 3) {
+            eq_output_frames(128);
+            RV_FIELD(AudioOutputQueue, AudioOutputQueue_write, uint32_t) = 0x1400;
+        }
+        memset(samples, 0, sizeof samples);
+        process(samples, 128);
+        eq_output_frames(128);
+        dsp_effect_process(&crossfeed_slot, samples, 128, 44100);
+        for (unsigned int i = 0; i < 4 * D; ++i) {
+            if (jump)
+                assert(samples[i] == 0);
+            else
+                assert(samples[i] > 10000);
+        }
+    }
+    cursor.expected = 0;
 
     /* An unsupported rate: nothing plays, for Apple's presets or Custom. */
     load(BASS_PRESET, 32000);

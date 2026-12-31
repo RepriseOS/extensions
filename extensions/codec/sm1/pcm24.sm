@@ -1,8 +1,9 @@
 ; SPDX-License-Identifier: GPL-3.0-only
 ; Mode 3 uses a single stereo slot. The ARM packet is big-endian u16
 ; sample count, format byte, reserved byte, RNG low/high u16, then interleaved samples.
-; Modes 0/1 carry BE/LE S24, 32 carries LE S16, and 64..94 carry LE
+; Modes 0/1 carry BE/LE S24, 32/33 carry stereo/mono LE S16, and 64..94 carry LE
 ; S32 with the fractional shift in bits 0..3 and TPDF enabled by bit 4.
+; 128+shift and 160+shift carry two or one S32 planes (shifts 9..14).
 .mode 3
 .pass init
         ldi s3, #0
@@ -32,10 +33,12 @@
 .macro nop() {
         alu s0, s0, s0, #0
 }
+; ALU stream reads are MSB first, zero extended, with width minus one (§1729).
 .macro byte(dst) {
-        x16.getb #7, #7
-        x02.asrc dst, A15
-        alu dst, dst, s14, #16
+        alu.m dst, s0, s0, #0x20, #0, #7
+}
+.macro word_be(dst) {
+        alu.m dst, s0, s0, #0x20, #0, #15
 }
 .macro load(dst, adr) {
         lde e6, #adr
@@ -87,11 +90,27 @@
 }
 .macro tap16(c) {
         ldi s3, #c
-        x03.tapa s12, #8, s3, s5, s7, #2, R6
+        x03.tap s12, #8, s3, s5, s7
+        x03.tap s4, #12, s3, s10, s11
 }
-.macro dot16(tap_reg) {
-        xindex_off(tap_reg)
-        x03.tap0a s12, #8, s0, s5, s7, #2, R6
+; A8/A12 advance through the two mirrored rings. Share each coefficient
+; across independent 48-bit sums, borrowing the ring cursors until rounding.
+.macro stereo_dot16() {
+        store(10, FIR_EVEN)
+        ldi s6, #(RODD - 1)
+        alu s6, s6, s11, #14
+        x17.mve e6, s6
+        x19.a3 s0, R7, e6, #25, #2, #0
+        x12.aset #6, R7
+        ldi s6, #(LODD - 1)
+        alu s6, s6, s11, #14
+        xindex_off(s6)
+        alu s11, s11, s14, #14
+        ldi s4, #31
+        x18.and s11, s11, s4
+        store(11, FIR_ODD)
+        x03.tap0 s12, #8, s0, s5, s7
+        x03.tap0 s4, #12, s0, s10, s11
         tap16(-2)
         tap16(7)
         tap16(-19)
@@ -129,27 +148,24 @@
         byte(dst)
         byte(s5)
         byte(s6)
-        ldi s4, #-8
-        alu s5, s4, s5, #6
-        ldi s4, #-16
-        alu s6, s4, s6, #6
-        alu dst, dst, s5, #14
+        alu.m s6, s0, s6, #0, #0, #8
+        alu.m s6, s6, s5, #0, #0, #8
         alu dst, dst, s6, #14
+}
+; Keep the low limb separate until rounding so positive full scale cannot wrap.
+.macro signed_high16() {
+        alu.m s10, s0, s10, #0, #0, #8
+        alu.m s10, s10, s11, #0, #0, #8
+        alu.m s10, s0, s10, #3, #0, #8
 }
 .macro read_be24(dst) {
-        byte(s6)
-        byte(s5)
+        word_be(s6)
         byte(dst)
-        ldi s4, #-8
-        alu s5, s4, s5, #6
-        ldi s4, #-16
-        alu s6, s4, s6, #6
-        alu dst, dst, s5, #14
+        alu.m s6, s0, s6, #0, #0, #8
         alu dst, dst, s6, #14
 }
-.macro q16_finish_dither_core() {
-        ldi s6, #9
-        alu s12, s6, s9, #6
+.macro q16_split() {
+        alu.m s12, s0, s9, #3, #0, #9
         alu s4, s14, s5, #6
         alu s12, s12, s4, #14
         ldi s6, #511
@@ -158,58 +174,40 @@
         alu s7, s6, s7, #8
         alu s9, s9, s7, #14
         x18.and s4, s5, s14
-        ldi s6, #-8
-        alu s4, s6, s4, #6
+        alu.m s4, s0, s4, #0, #0, #8
         alu s9, s9, s4, #14
+}
+; Saturate to 24 bits before the signed shift back to 16.
+.macro clip16(a, b) {
+        alu.m s3, a, b, #1, #0, #8
+        alu.m s3, s0, s3, #3, #0, #8
+}
+.macro q16_round() {
+        ldi s3, #257
+        alu.m s9, s9, s3, #3, #0, #9
+        clip16(s12, s9)
+}
+.macro q16_finish_dither_core() {
+        q16_split()
         random_byte_c(s8)
         alu s7, s7, s7, #14
         alu s9, s9, s7, #14
         random_byte_c(s8)
         alu s7, s7, s7, #14
         alu s9, s9, s7, #16
-        ldi s3, #257
-        alu s9, s9, s3, #14
-        ldi s6, #9
-        alu s9, s6, s9, #6
-        alu s3, s12, s9, #14
-        ldi s6, #-8
-        alu s3, s6, s3, #7
-        ldi s6, #8
-        alu s3, s6, s3, #6
+        q16_round()
 }
 .macro q16_finish_dither() {
         q16_finish_dither_core()
-        x17.sty e7, #3, #0
-        x18.eagu e7, e7, #2
+        x17.styi e7, #3, #0, e7
 }
 .macro q16_finish_nodither_core() {
-        ldi s6, #9
-        alu s12, s6, s9, #6
-        alu s4, s14, s5, #6
-        alu s12, s12, s4, #14
-        ldi s6, #511
-        x18.and s9, s9, s6
-        ldi s6, #16
-        alu s7, s6, s7, #8
-        alu s9, s9, s7, #14
-        x18.and s4, s5, s14
-        ldi s6, #-8
-        alu s4, s6, s4, #6
-        alu s9, s9, s4, #14
-        ldi s3, #257
-        alu s9, s9, s3, #14
-        ldi s6, #9
-        alu s9, s6, s9, #6
-        alu s3, s12, s9, #14
-        ldi s6, #-8
-        alu s3, s6, s3, #7
-        ldi s6, #8
-        alu s3, s6, s3, #6
+        q16_split()
+        q16_round()
 }
 .macro q16_finish_nodither() {
         q16_finish_nodither_core()
-        x17.sty e7, #3, #0
-        x18.eagu e7, e7, #2
+        x17.styi e7, #3, #0, e7
 }
 .include "dither.sm"
 dsp_entry:
@@ -230,11 +228,7 @@ enabled:
         ldi s15, #0x100
         x18.mpy s3, s4, s15, s15
         alu s15, s3, s14, #16
-        byte(s9)
-        ldi s6, #-8
-        alu s9, s6, s9, #6
-        byte(s3)
-        alu s9, s9, s3, #14
+        word_be(s9)
         alu s4, s9, s0, #14
         ptst p3, s0, #29, #11
         jmp #3, #3, empty
@@ -256,63 +250,46 @@ enabled:
         nop()
         nop()
         ; Each packet supplies its initial RNG state (seeks and track changes).
-        byte(s1)
-        alu s1, s6, s1, #6
-        byte(s3)
-        alu s1, s1, s3, #14
-        byte(s2)
-        alu s2, s6, s2, #6
-        byte(s3)
-        alu s2, s2, s3, #14
+        word_be(s1)
+        word_be(s2)
         lde e7, #0x80
-        ; Dispatch once per packet: 32 (packed S16), 0/1 (BE/LE S24), 64..94 (wide S32).
+        ; Dispatch once per packet: 32/33 (packed S16), 0/1 (BE/LE S24), 64..94 (wide S32).
         ldi s4, #32
         alu s4, s8, s4, #16
         ptst p3, s0, #29, #11
-        jmp #3, #3, packed_loop
+        jmp #3, #3, packed_setup
         nop()
         nop()
         ptst p3, s0, #13, #11
         jmp #2, #3, wide_setup
         nop()
         nop()
-        ; S24 BE (s8 == 0) or LE (s8 == 1). Keep 0xf35f in s8 and 128 in s13.
+        ; S24 BE (s8 == 0) or LE (s8 == 1). Keep the aligned RNG addend in s8.
         alu s4, s8, s0, #14
         ldi s8, #-3233
-        x18.and s8, s8, s15
+        ldi s6, #-8
+        alu s8, s6, s8, #6
         ptst p3, s0, #29, #11
         jmp #3, #3, be24_loop
-        ldi s13, #128
+        ldi s13, #8
         nop()
 
 le24_loop:
         byte(s12)
         byte(s11)
         byte(s10)
-        ; Separate signed high 16 and unsigned low 8 to avoid Q23 overflow.
-        ldi s6, #-16
-        alu s10, s6, s10, #6
-        ldi s6, #8
-        alu s10, s6, s10, #6
-        alu s10, s10, s11, #14
+        signed_high16()
         random_byte_c(s8)
         alu s12, s12, s7, #14
         random_byte_c(s8)
         alu s12, s12, s7, #16
-        alu s12, s12, s13, #14
-        ldi s6, #8
-        alu s12, s6, s12, #6
-        alu s3, s10, s12, #14
-        ldi s6, #-8
-        alu s3, s6, s3, #7
-        ldi s6, #8
-        alu s3, s6, s3, #6
-        alu s9, s9, s14, #16
-        alu s4, s9, s0, #14
+        alu s12, s13, s12, #7
+        clip16(s10, s12)
+        alu s4, s9, s14, #16
         ptst p3, s0, #29, #11
         jmp #2, #3, le24_loop
-        x17.sty e7, #3, #0
-        x18.eagu e7, e7, #2
+        alu s9, s4, s0, #14
+        x17.styi e7, #3, #0, e7
         jmp #1, #0, ready
         nop()
         nop()
@@ -321,52 +298,67 @@ be24_loop:
         byte(s10)
         byte(s11)
         byte(s12)
-        ldi s6, #-16
-        alu s10, s6, s10, #6
-        ldi s6, #8
-        alu s10, s6, s10, #6
-        alu s10, s10, s11, #14
+        signed_high16()
         random_byte_c(s8)
         alu s12, s12, s7, #14
         random_byte_c(s8)
         alu s12, s12, s7, #16
-        alu s12, s12, s13, #14
-        ldi s6, #8
-        alu s12, s6, s12, #6
-        alu s3, s10, s12, #14
-        ldi s6, #-8
-        alu s3, s6, s3, #7
-        ldi s6, #8
-        alu s3, s6, s3, #6
-        alu s9, s9, s14, #16
-        alu s4, s9, s0, #14
+        alu s12, s13, s12, #7
+        clip16(s10, s12)
+        alu s4, s9, s14, #16
         ptst p3, s0, #29, #11
         jmp #2, #3, be24_loop
-        x17.sty e7, #3, #0
-        x18.eagu e7, e7, #2
+        alu s9, s4, s0, #14
+        x17.styi e7, #3, #0, e7
         jmp #1, #0, ready
         nop()
         nop()
 
+packed_setup:
+        alu s4, s9, s0, #14
 packed_loop:
         byte(s12)
         byte(s3)
-        ldi s6, #-8
-        alu s3, s6, s3, #6
-        alu s3, s3, s12, #14
-        alu s9, s9, s14, #16
-        alu s4, s9, s0, #14
+        alu.m s3, s0, s3, #0, #0, #8
+        alu s4, s4, s14, #16
         ptst p3, s0, #29, #11
         jmp #2, #3, packed_loop
-        x17.sty e7, #3, #0
-        x18.eagu e7, e7, #2
+        alu s3, s3, s12, #14
+        x17.styi e7, #3, #0, e7
+        jmp #1, #0, ready
+        nop()
+        nop()
+
+; The header counts output samples. Each input supplies one stereo pair.
+mono_setup:
+        alu s4, s14, s9, #6
+mono_loop:
+        byte(s12)
+        byte(s3)
+        alu.m s3, s0, s3, #0, #0, #8
+        alu s3, s3, s12, #14
+        alu s4, s4, s14, #16
+        ptst p3, s0, #29, #11
+        jmp #2, #3, mono_loop
+        x17.styi e7, #3, #0, e7
+        x17.styi e7, #3, #0, e7
         jmp #1, #0, ready
         nop()
         nop()
 
 wide_setup:
+        ldi s4, #33
+        alu s4, s8, s4, #16
+        ptst p3, s0, #29, #11
+        jmp #3, #3, mono_setup
+        nop()
+        nop()
         ldi s4, #15
         x18.and s13, s8, s4
+        ldi s4, #128
+        alu s4, s8, s4, #16
+        ptst p3, s0, #13, #11
+        jmp #2, #3, planar_setup
         ldi s4, #16
         x18.and s4, s8, s4
         ; s8 = shift - 16 (negative left-shift amount), kept constant per packet.
@@ -380,85 +372,118 @@ wide_setup:
 wide_dither_loop:
         byte(s12)
         byte(s3)
-        ldi s6, #-8
-        alu s3, s6, s3, #6
+        alu.m s3, s0, s3, #0, #0, #8
         alu s12, s12, s3, #14
         byte(s11)
         byte(s10)
-        ldi s6, #-16
-        alu s10, s6, s10, #6
-        ldi s6, #8
-        alu s10, s6, s10, #6
-        alu s10, s10, s11, #14
+        signed_high16()
         alu s10, s8, s10, #7
-        ldi s6, #-6
-        alu s10, s6, s10, #7
-        ldi s6, #6
-        alu s10, s6, s10, #6
-        random_byte()
+        alu.m s10, s0, s10, #1, #0, #6
+        alu.m s10, s0, s10, #3, #0, #6
+        ldi s11, #-3233
+        alu.m s11, s0, s11, #0, #0, #8
+        random_step(s11)
         alu s6, s0, s8, #16
         alu s7, s6, s2, #6
         alu s12, s12, s7, #14
-        random_byte()
+        random_step(s11)
         alu s6, s0, s8, #16
         alu s7, s6, s2, #6
         alu s12, s12, s7, #16
-        alu s6, s0, s13, #16
-        alu s3, s6, s14, #6
-        alu s3, s14, s3, #6
-        alu s12, s12, s3, #14
-        alu s12, s13, s12, #6
-        alu s3, s10, s12, #14
-        ldi s6, #-8
-        alu s3, s6, s3, #7
-        ldi s6, #8
-        alu s3, s6, s3, #6
-        alu s9, s9, s14, #16
-        alu s4, s9, s0, #14
+        alu s12, s13, s12, #7
+        clip16(s10, s12)
+        alu s4, s9, s14, #16
         ptst p3, s0, #29, #11
         jmp #2, #3, wide_dither_loop
-        x17.sty e7, #3, #0
-        x18.eagu e7, e7, #2
+        alu s9, s4, s0, #14
+        x17.styi e7, #3, #0, e7
         jmp #1, #0, ready
         nop()
         nop()
 
 wide_nodither_setup:
-        ; s1 and s2 are unused without dither; keep round bias in s1.
-        alu s6, s0, s13, #16
-        alu s1, s6, s14, #6
-        alu s1, s14, s1, #6
+        ldi s2, #-8
+        ldi s4, #9
+        alu s4, s13, s4, #16
+        ptst p3, s0, #13, #11
+        jmp #2, #3, high24_loop
+        ldi s11, #8
+        alu s1, s13, s11, #16
 wide_nodither_loop:
         byte(s12)
         byte(s3)
-        ldi s6, #-8
-        alu s3, s6, s3, #6
+        alu.m s3, s0, s3, #0, #0, #8
         alu s12, s12, s3, #14
         byte(s11)
         byte(s10)
-        ldi s6, #-16
-        alu s10, s6, s10, #6
-        ldi s6, #8
-        alu s10, s6, s10, #6
-        alu s10, s10, s11, #14
+        signed_high16()
         alu s10, s8, s10, #7
-        ldi s6, #-6
-        alu s10, s6, s10, #7
-        ldi s6, #6
-        alu s10, s6, s10, #6
-        alu s12, s12, s1, #14
-        alu s12, s13, s12, #6
-        alu s3, s10, s12, #14
-        ldi s6, #-8
-        alu s3, s6, s3, #7
-        ldi s6, #8
-        alu s3, s6, s3, #6
+        alu.m s10, s0, s10, #1, #0, #6
+        alu.m s10, s0, s10, #3, #0, #6
+        alu s12, s13, s12, #7
+        clip16(s10, s12)
+        alu s4, s9, s14, #16
+        ptst p3, s0, #29, #11
+        jmp #2, #3, wide_nodither_loop
+        alu s9, s4, s0, #14
+        x17.styi e7, #3, #0, e7
+        jmp #1, #0, ready
+        nop()
+        nop()
+
+; At shifts >= 9 the rounding bit survives discarding the low byte.
+.macro high24() {
+        byte(s3)
+        read_le24(s3)
+        alu s3, s1, s3, #7
+        alu s3, s2, s3, #7
+        alu s3, s11, s3, #6
+}
+planar_setup:
+        ldi s2, #-8
+        ldi s11, #8
+        alu s1, s13, s11, #16
+        alu s9, s14, s9, #6
+        ldi s4, #160
+        alu s4, s8, s4, #16
+        ptst p3, s0, #13, #11
+        jmp #2, #3, single_loop
+        ldi s12, #2
+        alu s4, s9, s0, #14
+plane_loop:
+        high24()
+        alu s4, s4, s14, #16
+        ptst p3, s0, #29, #11
+        jmp #2, #3, plane_loop
+        x17.styi e7, #3, #0, e7
+        x18.eagu e7, e7, #2
+        alu s12, s12, s14, #16
+        alu s4, s12, s0, #14
+        ptst p3, s0, #29, #11
+        jmp #2, #3, plane_loop
+        lde e7, #0x81
+        alu s4, s9, s0, #14
+        jmp #1, #0, ready
+        nop()
+        nop()
+single_loop:
+        high24()
+        alu s4, s4, s14, #16
+        ptst p3, s0, #29, #11
+        jmp #2, #3, single_loop
+        x17.styi e7, #3, #0, e7
+        x17.styi e7, #3, #0, e7
+        jmp #1, #0, ready
+        nop()
+        nop()
+high24_loop:
+        high24()
         alu s9, s9, s14, #16
         alu s4, s9, s0, #14
         ptst p3, s0, #29, #11
-        jmp #2, #3, wide_nodither_loop
-        x17.sty e7, #3, #0
-        x18.eagu e7, e7, #2
+        jmp #2, #3, high24_loop
+        nop()
+        x17.styi e7, #3, #0, e7
         jmp #1, #0, ready
         nop()
         nop()
@@ -487,23 +512,19 @@ fir_entry:
         alu s9, s6, s9, #6
         store(9, FIR_REM)
         ; Read 4-byte PRNG seed into FIR_SEEDL / FIR_SEEDH.
-        ldi s6, #-8
-        byte(s1)
-        alu s1, s6, s1, #6
-        byte(s3)
-        alu s1, s1, s3, #14
-        byte(s2)
-        alu s2, s6, s2, #6
-        byte(s3)
-        alu s2, s2, s3, #14
+        word_be(s1)
+        word_be(s2)
         store(1, FIR_SEEDL)
         store(2, FIR_SEEDH)
-        rimm R6, #1
         ; Decode endianness (bit 0 == 0 => BE) and dither (bit 4 == 0 => dither).
         ldi s3, #1
         x18.and s4, s8, s3
         alu s4, s3, s4, #16
         store(4, FIR_BE)
+        ldi s4, #128
+        alu s4, s8, s4, #16
+        ptst p3, s0, #13, #11
+        jmp #2, #3, planar_setup
         ldi s4, #16
         x18.and s4, s8, s4
         alu s4, s4, s0, #14
@@ -636,7 +657,8 @@ fir_start_dispatch:
         x18.and s1, s1, s15
         x18.and s2, s2, s15
         ldi s8, #-3233
-        x18.and s8, s8, s15
+        ldi s6, #-8
+        alu s8, s6, s8, #6
         load(s10, FIR_EVEN)
         load(s11, FIR_ODD)
         lde e7, #0x80
@@ -695,18 +717,14 @@ fir_ld_ewrap:
         alu s6, s6, s4, #14
         xindex_off(s6)
         xwrite(3)
-        ldi s6, #(LODD - 1)
-        alu s6, s6, s11, #14
-        dot16(s6)
+        stereo_dot16()
         q16_finish_dither()
         xindex_lit(RCENT - 2)
         x03.xrd s9, #2, #0
-        ldi s6, #(RODD - 1)
-        alu s6, s6, s11, #14
-        alu s11, s11, s14, #14
-        ldi s4, #31
-        x18.and s11, s11, s4
-        dot16(s6)
+        alu s5, s10, s0, #14
+        alu s7, s11, s0, #14
+        load(s10, FIR_EVEN)
+        load(s11, FIR_ODD)
         q16_finish_dither_core()
         alu s13, s13, s14, #16
         alu s4, s13, s0, #14
@@ -715,8 +733,6 @@ fir_ld_ewrap:
         x17.sty e7, #3, #0
         x18.eagu e7, e7, #2
 fir_save_state_exit:
-        store(10, FIR_EVEN)
-        store(11, FIR_ODD)
         store(1, FIR_SEEDL)
         store(2, FIR_SEEDH)
         jmp #1, #0, ready
@@ -767,18 +783,14 @@ fir_ln_ewrap:
         alu s6, s6, s4, #14
         xindex_off(s6)
         xwrite(3)
-        ldi s6, #(LODD - 1)
-        alu s6, s6, s11, #14
-        dot16(s6)
+        stereo_dot16()
         q16_finish_nodither()
         xindex_lit(RCENT - 2)
         x03.xrd s9, #2, #0
-        ldi s6, #(RODD - 1)
-        alu s6, s6, s11, #14
-        alu s11, s11, s14, #14
-        ldi s4, #31
-        x18.and s11, s11, s4
-        dot16(s6)
+        alu s5, s10, s0, #14
+        alu s7, s11, s0, #14
+        load(s10, FIR_EVEN)
+        load(s11, FIR_ODD)
         q16_finish_nodither_core()
         alu s13, s13, s14, #16
         alu s4, s13, s0, #14
@@ -841,18 +853,14 @@ fir_bd_ewrap:
         alu s6, s6, s4, #14
         xindex_off(s6)
         xwrite(3)
-        ldi s6, #(LODD - 1)
-        alu s6, s6, s11, #14
-        dot16(s6)
+        stereo_dot16()
         q16_finish_dither()
         xindex_lit(RCENT - 2)
         x03.xrd s9, #2, #0
-        ldi s6, #(RODD - 1)
-        alu s6, s6, s11, #14
-        alu s11, s11, s14, #14
-        ldi s4, #31
-        x18.and s11, s11, s4
-        dot16(s6)
+        alu s5, s10, s0, #14
+        alu s7, s11, s0, #14
+        load(s10, FIR_EVEN)
+        load(s11, FIR_ODD)
         q16_finish_dither_core()
         alu s13, s13, s14, #16
         alu s4, s13, s0, #14
@@ -908,18 +916,14 @@ fir_bn_ewrap:
         alu s6, s6, s4, #14
         xindex_off(s6)
         xwrite(3)
-        ldi s6, #(LODD - 1)
-        alu s6, s6, s11, #14
-        dot16(s6)
+        stereo_dot16()
         q16_finish_nodither()
         xindex_lit(RCENT - 2)
         x03.xrd s9, #2, #0
-        ldi s6, #(RODD - 1)
-        alu s6, s6, s11, #14
-        alu s11, s11, s14, #14
-        ldi s4, #31
-        x18.and s11, s11, s4
-        dot16(s6)
+        alu s5, s10, s0, #14
+        alu s7, s11, s0, #14
+        load(s10, FIR_EVEN)
+        load(s11, FIR_ODD)
         q16_finish_nodither_core()
         alu s13, s13, s14, #16
         alu s4, s13, s0, #14

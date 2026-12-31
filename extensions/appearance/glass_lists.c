@@ -15,7 +15,7 @@
 #include "rv_sites.h"
 #include "rv_ui.h"
 #include "rvt.h"
-#include "style.h"
+#include "services.h"
 
 enum {
     MARGIN = GLASS_AROUND * GLASS_CELL, /* what the glass reads around the pane */
@@ -155,6 +155,96 @@ static int higher(int a, int b)
     return a > b ? a : b;
 }
 
+/* The last pane of Search and what was behind it. The letters lie on the pane, so the
+ * wheel redraws it over the same list. It is there while Search shows. */
+static struct kept {
+    int left, top, width, height;
+    struct glass_rect pane; /* the part that the glass changed */
+    uint32_t pixels[];      /* what was behind, then that part as it became */
+} *kept;
+
+static void drop_kept(void)
+{
+    rv_free(self, kept);
+    kept = NULL;
+}
+
+/* 1 when the pane is in the layer again. */
+static int put_kept(uint8_t *layer, int stride, int left, int top, int width,
+                    int height)
+{
+    if (!kept || kept->left != left || kept->top != top || kept->width != width ||
+        kept->height != height ||
+        !glass_same(layer, stride, kept->pixels, width, height))
+        return 0;
+    const struct glass_rect *p = &kept->pane;
+    glass_copy(layer + p->top * stride + p->left * 4, stride,
+               (const uint8_t *)(kept->pixels + width * height), p->width * 4, p->width,
+               p->height);
+    return 1;
+}
+
+/* Without memory for it, every redraw draws the pane. */
+static void keep_behind(const uint8_t *layer, int stride, int left, int top, int width,
+                        int height)
+{
+    if (kept && (kept->width != width || kept->height != height))
+        drop_kept();
+    if (!kept)
+        kept = rv_alloc(self, sizeof *kept + 2 * (uint32_t)(width * height) *
+                                                 sizeof *kept->pixels);
+    if (!kept)
+        return;
+    kept->left = left;
+    kept->top = top;
+    kept->width = width;
+    kept->height = height;
+    glass_copy((uint8_t *)kept->pixels, width * 4, layer, stride, width, height);
+}
+
+static void keep_pane(const uint8_t *layer, int stride, const struct glass_rect *pane)
+{
+    if (!kept)
+        return;
+    kept->pane = *pane;
+    glass_copy((uint8_t *)(kept->pixels + kept->width * kept->height), pane->width * 4,
+               layer + pane->top * stride + pane->left * 4, stride, pane->width,
+               pane->height);
+}
+
+/* The part of the layer from (left, top) of the view on, with the pane drawn over it; 0
+ * without memory. `field` is the view's surface when the text field of Search is on the
+ * pane, which is then kept. */
+static int draw_new(const struct over *o, const uint8_t *pane, uint8_t *layer,
+                    int stride, int left, int top, int width, int height,
+                    const struct surface *field)
+{
+    int across = (width + 1) & ~1;
+    if (!glass_ready())
+        return 0;
+    uint16_t *picture = rv_alloc(self, (uint32_t)(across * height) * sizeof *picture);
+    if (!picture)
+        return 0;
+    if (field)
+        keep_behind(layer, stride, left, top, width, height);
+    struct glass_rect at = {(int16_t)(o->at.left - left), (int16_t)(o->at.top - top),
+                            o->at.width, o->at.height};
+    glass_take(picture, across, width, height, layer, stride);
+    struct glass_rect new = glass_paint(picture, width, height, across, &at, pane);
+    glass_put(picture + new.top * across + new.left, across, new.width, new.height,
+              layer + new.top * stride + new.left * 4, stride);
+    rv_free(self, picture);
+    if (field) {
+        struct glass_bar bar = {.radius = pane[RVT_GLASS_EXTRA + 4]};
+        const struct glass_rect place = {FIELD_LEFT, FIELD_TOP, FIELD_WIDTH,
+                                         FIELD_HEIGHT};
+        memcpy(bar.groove, pane + RVT_GLASS_EXTRA, 4);
+        glass_draw_bar(field->pixels, field->stride, &place, 0, &bar, &field->all);
+        keep_pane(layer, stride, &new);
+    }
+    return 1;
+}
+
 /* The pane between the list and what is on it; 0 without memory. A view's clip ends at
  * its own edges, but the redraw has all around it, see widen_redraw(). */
 static int draw_over(const struct over *o, const uint8_t *pane, const void *view,
@@ -171,23 +261,11 @@ static int draw_over(const struct over *o, const uint8_t *pane, const void *view
         lower(o->at.top + o->at.height + MARGIN, s.all.top + s.all.height) - top;
     if (width < MARGIN || height < MARGIN)
         return 1;
-    uint16_t *picture = rv_alloc(self, (uint32_t)(width * height) * sizeof *picture);
-    if (!picture)
-        return 0;
     uint8_t *layer = s.pixels + top * s.stride + left * 4;
-    struct glass_rect at = {(int16_t)(o->at.left - left), (int16_t)(o->at.top - top),
-                            o->at.width, o->at.height};
-    glass_take(picture, width, height, layer, s.stride);
-    glass_paint(picture, width, height, &at, pane);
-    glass_put(picture, width, height, layer, s.stride);
-    rv_free(self, picture);
-    if (o->element == RVT_GLASS_SEARCH) {
-        struct glass_bar field = {.radius = pane[RVT_GLASS_EXTRA + 4]};
-        const struct glass_rect place = {FIELD_LEFT, FIELD_TOP, FIELD_WIDTH,
-                                         FIELD_HEIGHT};
-        memcpy(field.groove, pane + RVT_GLASS_EXTRA, 4);
-        glass_draw_bar(s.pixels, s.stride, &place, 0, &field, &s.all);
-    }
+    if (o->element != RVT_GLASS_SEARCH)
+        return draw_new(o, pane, layer, s.stride, left, top, width, height, NULL);
+    if (!put_kept(layer, s.stride, left, top, width, height))
+        return draw_new(o, pane, layer, s.stride, left, top, width, height, &s);
     return 1;
 }
 
@@ -198,8 +276,11 @@ static uint32_t show_template(void *view, uint32_t shown, const void *next)
         if (id != o->template)
             continue;
         o->view = View_FindViewById(view, o->view_id);
-        if (o->element == RVT_GLASS_SEARCH)
-            place_text(view);
+        if (o->element != RVT_GLASS_SEARCH)
+            continue;
+        place_text(view);
+        if (!shown)
+            drop_kept();
     }
     return rv_hook_next(next, (uint32_t)view, shown, 0, 0, 0, 0);
 }
@@ -254,7 +335,7 @@ static uint32_t draw_color(uint32_t context, uint32_t rgba, uint32_t view,
                            const void *next)
 {
     if (glass_lists_hold((const void *)view))
-        rgba = (uint32_t)style_color(RVT_ROLE_TEXT);
+        rgba = (uint32_t)main_module->style_color(RVT_ROLE_TEXT);
     return rv_hook_next(next, context, rgba, view, 0, 0, 0);
 }
 
@@ -263,9 +344,9 @@ static uint32_t key_color(uint32_t context, uint32_t rgba, uint32_t view,
                           const void *next)
 {
     if (glass_lists_hold((const void *)view))
-        rgba = (uint32_t)style_color(rgba == view + KeyboardView_selected_letter_color
-                                         ? RVT_ROLE_ON_ACCENT
-                                         : RVT_ROLE_TEXT);
+        rgba = (uint32_t)main_module->style_color(
+            rgba == view + KeyboardView_selected_letter_color ? RVT_ROLE_ON_ACCENT
+                                                              : RVT_ROLE_TEXT);
     return rv_hook_next(next, context, rgba, view, 0, 0, 0);
 }
 
@@ -293,6 +374,7 @@ static const struct rv_hook hooks[] = {
 int glass_lists_follow(int wanted)
 {
     bound = glass_bind(hooks, RV_COUNT(hooks), bound, wanted);
+    drop_kept(); /* the look can be another */
     const void *box = overs[1].view;
     if (box)
         place_text(RV_FIELD(box, View_parent, void *));

@@ -3,6 +3,7 @@
 #ifndef SURROUND_H
 #define SURROUND_H
 
+#include "dsp.h"
 #include <stdint.h>
 
 /* What the settings say, in the units the engine uses: whether it plays, the
@@ -29,10 +30,9 @@ enum {
  * below 0.45 of the rate; integer throughout, for the pump task. */
 uint32_t surround_coefficient(unsigned int hz, unsigned int rate);
 
-/* surround.c: `publish` leaves a set for the pump task from any task;
- * `process` runs the set that plays on `frames` interleaved stereo S16 frames in
- * place, on the pump task only. */
+/* surround.c: the slot the pump task runs. `publish` leaves a set for it, on the
+ * UI task. */
+extern struct dsp_effect_slot surround_slot;
 void surround_publish(const struct surround_set *set);
-void surround_process(int16_t *samples, uint32_t frames, uint32_t rate);
 
 #endif

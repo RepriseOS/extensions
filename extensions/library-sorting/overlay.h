@@ -18,6 +18,9 @@ uint32_t add_glyphs(uint32_t model, uint32_t property, uint32_t set, const void 
 uint32_t show_digits_image(uint32_t model, uint32_t visible, uint32_t argument,
                            uint32_t method, const void *next);
 
+/* The service's widen_box. */
+int overlay_widen(int wide);
+
 /* On unload: the overlay gets Apple's box back. */
 void overlay_unload(void);
 

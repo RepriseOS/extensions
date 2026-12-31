@@ -6,7 +6,7 @@ Connects the iPod to accessories that speak iAP2 over USB, the protocol of curre
 
 The iPod picks the protocol on each plug-in:
 
-- An accessory that asks for iAP2 gets iAP2.
+- An accessory that asks for iAP2 gets iAP2. With under 22 KiB of free memory it gets Apple's iAP1.
 - An accessory that asks for iAP2 and then stalls gets Apple's iAP1. The stall is a missing reply, authentication or identification. An accessory that starts over twice before it identifies itself has stalled too. So has one that stops reading before it identifies itself or in the 3 seconds after, unless its USB audio has started. To switch, the iPod restarts its USB connection for half a second. The cable stays plugged in. The accessory gets iAP1 until it is unplugged.
 - An accessory that ran iAP2 for 10 seconds and then stalls gets iAP2 again. The iPod restarts its USB connection. An accessory that repeats its packets for 8 seconds and acknowledges none of the iPod's has stalled too. After two restarts that do not lead to another 10 seconds of iAP2, the accessory gets iAP1.
 - An accessory that speaks only iAP1 gets Apple's iAP1, as without the extension.
@@ -33,5 +33,5 @@ The USB device descriptor reports USB 2.10 with a BOS descriptor, as Mercedes he
 | | |
 |---|---|
 | Default | off |
-| Memory | 74 KiB image and state; the core's accessory buffers, 20.5 KiB, from the first plug-in until restart; library and cover buffers while a car is connected |
+| Memory | 52 KiB image and state; 22 KiB more from the start of a connection until 5 seconds after it is unplugged; the core's accessory buffers, 20.5 KiB, from the first plug-in until restart; library and cover buffers while a car is connected |
 | Settings | Logging |

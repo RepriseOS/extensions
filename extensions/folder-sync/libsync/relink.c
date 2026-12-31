@@ -129,7 +129,7 @@ static int confirm_move(const struct destination *dest)
     if (header == NULL) {
         return -1;
     }
-    if (!audio.ns || audio.ns != read_le64(header + 0xbc) || audio.filetype != read_le32(header + 24)) {
+    if (!audio.v4_ns || !same_length(&audio, header) || audio.filetype != read_le32(header + 24)) {
         return 0;
     }
 
@@ -207,6 +207,7 @@ int relink_moves(void)
         dest = find_destination(old, files, count, path, other);
         if (dest != NULL) {
             dest->source = dest->source == -1 ? i : -2;
+            ls_state.old_tracks[i].own_sound_check = has_own_sound_check(old);
         }
     }
 

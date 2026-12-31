@@ -12,8 +12,10 @@ import wave
 import zlib
 from pathlib import Path
 
+import gapless
 import regressions
 import rescans
+import sound_check
 from regressions import SyncLog
 
 extension = Path(__file__).resolve().parents[1]
@@ -41,6 +43,18 @@ def library(podcast_group=False):
         grouped += playlist + record(b"mhip", 76, 76, 0, 0x100, 1, 0)
     data = tracks + albums + section(2, lists) + section(3, grouped)
     return record(b"mhbd", 244, len(data) + 244, 0, 0x19, 4) + data
+
+
+def composed_pairs():
+    """The canonical pairs with a mark from U+0300 to U+036F, as C initialisers."""
+    lines = []
+    for code in range(0x80, 0xD800):
+        parts = unicodedata.normalize("NFD", chr(code))
+        base = unicodedata.normalize("NFC", parts[:-1])
+        if len(base) == 1 and 0x300 <= ord(parts[-1]) <= 0x36F:
+            if unicodedata.normalize("NFC", parts) == chr(code):
+                lines.append(f"{{{ord(base)}, {ord(parts[-1])}, {code}}},\n")
+    return "".join(lines)
 
 
 def wav(path, bits=16, channels=2, rate=44100):
@@ -206,7 +220,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     sdk = (
         Path(sys.argv[1])
         if len(sys.argv) > 1
-        else extension.parents[2] / "osos-lab/rvx-sdk"
+        else extension.parents[2] / "repriseos/rvx-sdk"
     )
     flac_src = extension.parent / "flac"
     wav_src = extension.parent / "hires-wav"
@@ -224,7 +238,9 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
         "-ffunction-sections",
         "-Wl,-dead_strip" if sys.platform == "darwin" else "-Wl,--gc-sections",
         f"-I{sdk}",
+        f"-I{root}",
     ]
+    (root / "composed.inc").write_text(composed_pairs())
     volume = root / "volume"
     subprocess.run([*compiler, extension / "tests/volume.c", "-o", volume], check=True)
     subprocess.run([volume], check=True)
@@ -248,6 +264,8 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
                 *sorted((extension / "artwork").glob("*.c")),
                 extension / "jpeg/tjpgd.c",
                 extension / "tests/host.c",
+                extension / "tests/firmware.c",
+                "-lz",
                 "-o",
                 target,
             ]
@@ -256,7 +274,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     builds.append(subprocess.Popen(
         [*compiler, f"-I{extension}", *sorted((extension / "libsync").glob("*.c")),
          *sorted((extension / "libsync/audio").glob("*.c")), *sorted((extension / "artwork").glob("*.c")),
-         extension / "jpeg/tjpgd.c", extension / "tests/arena.c", "-o", arena]
+         extension / "jpeg/tjpgd.c", extension / "tests/arena.c", extension / "tests/firmware.c", "-lz", "-o", arena]
     ))
     for build in builds:
         assert build.wait() == 0, build.args
@@ -986,7 +1004,31 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     run("kept=4", "added=1", "skipped=7", "verified=1")
     assert ":Music:Lossless 24.M4A".encode("utf-16le") in db.read_bytes()
     run("kept=5", "skipped=7", "wrote=0")
+    asc = bytes.fromhex("f94844222cc04c00ae400084e0020000466cb000")
+    config = bytes((5, len(asc))) + asc
+    decoder = bytes((4, 13 + len(config), 0x40)) + bytes(12) + config
+    usac = box(b"mp4a", bytes(28) + box(b"esds", bytes(4) + decoder))
+    (album / "USAC.m4b").write_bytes(box(b"moov", sample_table([usac]) + timing))
+    run("kept=5", "skipped=8", "wrote=0")
+    assert "xHE-AAC (USAC)" in log.read_text()
     print("MP3 search boundaries, AAC descriptors, timing and 16/24-bit ALAC passed")
+
+    root = original_root / "gapless"
+    gapless.headers(root, run)
+    root = original_root / "gapless-moves"
+    gapless.moves(root, run, library)
+    root = original_root / "gapless-upgrade"
+    gapless.upgrade(root, run, library, jpeg, tagged_mp3(red_png(8)))
+    root = original_root / "sound-check"
+    sound_check.tags(root, run)
+    root = original_root / "sound-check-gains"
+    sound_check.every_gain(root, run)
+    root = original_root / "sound-check-changes"
+    sound_check.changes(root, run, library, jpeg)
+    root = original_root / "sound-check-marker"
+    sound_check.lost_marker(root, run, library)
+    root = original_root / "sound-check-ogg"
+    sound_check.ogg(root, run)
 
     root = original_root / "staging"
     db = root / "iPod_Control/iTunes/iTunesDB"

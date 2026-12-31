@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-HEADER = Path(os.environ.get("SDK", ROOT.parent / "osos-lab/rvx-sdk")) / "osos-2.0.5.h"
+HEADER = Path(os.environ.get("SDK", ROOT.parent / "repriseos/rvx-sdk")) / "osos-2.0.5.h"
 
 
 def check_sources(root, header):

@@ -2,6 +2,7 @@
 /* The log of a host's first USB requests, with those of a 2023 Ram 1500. */
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "osos-2.0.5.h"
@@ -29,6 +30,22 @@ uint32_t(rv_hook_next)(const void *next, uint32_t a, uint32_t b, uint32_t c, uin
 {
     (void)next, (void)a, (void)b, (void)c, (void)d, (void)e, (void)f;
     return answer;
+}
+
+static int blocks, no_memory;
+
+void *(rv_alloc)(rv_extension_handle self, uint32_t bytes)
+{
+    (void)self;
+    blocks += !no_memory;
+    return no_memory ? NULL : calloc(1, bytes);
+}
+
+void(rv_free)(rv_extension_handle self, void *block)
+{
+    (void)self;
+    blocks--;
+    free(block);
 }
 
 static uint8_t usb[USBDevice_bytes];
@@ -60,6 +77,7 @@ int main(void)
     assert(!requests_count());
     printf("ok   nothing is kept while recording is off\n");
 
+    assert(!blocks);
     requests_record(1);
     clock_now = 5000;
     send(1, "\x80\x06\x00\x01\x00\x00\x12\x00", 1);
@@ -113,14 +131,22 @@ int main(void)
     assert(requests_count() == REQUESTS + 4);
     assert(requests_get(REQUESTS - 1, &r) && !requests_get(REQUESTS, &r));
     expect(0, "USB 80 06 value 0100 index 0000 length 18 (device descriptor)");
-    struct request taken[REQUESTS];
-    assert(requests_take(taken) == REQUESTS + 4);
+    uint32_t total;
+    struct request_list *taken = requests_take(&total);
+    assert(total == REQUESTS + 4 && taken->kept == REQUESTS);
     assert(!requests_count() && !requests_get(0, &r));
-    assert(taken[0].setup[0] == 0x80 && taken[REQUESTS - 1].setup[1] == 0x0b);
+    assert(taken->requests[0].setup[0] == 0x80);
+    assert(taken->requests[REQUESTS - 1].setup[1] == 0x0b);
     send(1, "\xc0\x53\x00\x00\x00\x00\x04\x00", 1);
-    assert(requests_count() == 1 && taken[0].setup[0] == 0x80);
+    assert(requests_count() == 1 && taken->requests[0].setup[0] == 0x80);
+    (rv_free)(NULL, taken);
     requests_clear();
-    assert(!requests_count());
+    assert(!requests_count() && !blocks);
+    assert(!requests_take(&total) && !total);
+    /* Without memory the requests only count. */
+    no_memory = 1;
+    send(1, "\xc0\x53\x00\x00\x00\x00\x04\x00", 1);
+    assert(!requests_take(&total) && total == 1);
     printf("ok   the first requests of a plug stay\n");
     printf("iAP2 request tests passed\n");
     return 0;

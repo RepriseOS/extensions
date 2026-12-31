@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Run the host tests of Scripts: bidirectional order, the outlines asset and
-the glyphs drawn from it."""
+"""Run the host tests of Scripts: bidirectional order, its loads, the outlines
+asset and the glyphs drawn from it."""
 
 import os
 import subprocess
@@ -23,10 +23,9 @@ cc = [
     str(sdk),
 ]
 bidi = [
-    "-DSB_CONFIG_UNITY",
     "-I",
     str(vendor / "Headers"),
-    str(vendor / "Source" / "SheenBidi.c"),
+    str(root / "bidi_vendor.c"),
     str(root / "bidi.c"),
     str(root / "rtl.c"),
 ]
@@ -34,7 +33,14 @@ tests = {
     "test_marquee": [],
     "test_emoji": [*bidi, str(root / "script_table.c")],
     "test_bidi": [*bidi, str(root / "script_table.c")],
+    "test_bidi_tables": ["-I", str(vendor / "Headers")],
     "test_rtl": bidi,
+    "test_wrapped": [*bidi, str(root / "script_table.c")],
+    "test_load": [
+        str(root / "rtl.c"),
+        str(root / "script_table.c"),
+        str(root / "tests" / "load_stubs.c"),
+    ],
     "test_outlines": [str(root / "script_table.c")],
     "test_font_glyphs": [str(root / "script_table.c")],
 }

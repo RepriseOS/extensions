@@ -12,7 +12,7 @@ from rvt import bitmaps, lz, rvtfile
 
 # The SDK checkout the extensions build uses (the root Makefile default).
 SDK = Path(
-    os.environ.get("SDK", Path(__file__).resolve().parents[3] / "osos-lab" / "rvx-sdk")
+    os.environ.get("SDK", Path(__file__).resolve().parents[3] / "repriseos" / "rvx-sdk")
 )
 RVX = SDK / "rvx.py"
 

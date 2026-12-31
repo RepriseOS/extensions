@@ -85,9 +85,15 @@ decoder_ARM_SOURCES := \
 # Each function and object in its own section, so --gc-sections drops what the
 # decoder never calls, among it the 26 KB static decoder of
 # opus_decoder_create.
-# RV_LIBC_ARM: CELT moves its history and copies bands through memmove and memcpy on every frame.
-EXTRA_CFLAGS := -I../shared -DRV_LIBC_ARM -I../shared/ogg -Iinclude -Ilibopus -Ilibopus/celt -Ilibopus/silk -DHAVE_CONFIG_H \
+EXTRA_CFLAGS := -I../shared -I../shared/ogg -Iinclude -Ilibopus -Ilibopus/celt -Ilibopus/silk -DHAVE_CONFIG_H \
     -ffunction-sections -fdata-sections
+# Set OPUS_SM1_Q12=0 for packed stereo comparisons on hardware.
+ifeq ($(OPUS_SM1_DEEMPHASIS),1)
+decoder_ARM_SOURCES += sm1_packet.c
+EXTRA_CFLAGS += -DOPUS_SM1_Q12 -DOPUS_SM1_DEEMPHASIS
+else ifneq ($(OPUS_SM1_Q12),0)
+EXTRA_CFLAGS += -DOPUS_SM1_Q12
+endif
 include $(or $(SDK),$(error set SDK to an unpacked RVX SDK))/rv.mk
 # libopus as Rockbox ships it, warnings included.
 $(OUT)/decoder-arm/libopus/%.o: ARM_CFLAGS += -w
@@ -97,3 +103,14 @@ opus_o3 := $(addprefix $(OUT)/decoder-arm/libopus/celt/,bands.c.o vq.c.o entdec.
 $(opus_o2): ARM_CFLAGS += -O2
 $(opus_o3): ARM_CFLAGS += -O3
 $(opus_o2) $(opus_o3): Makefile
+
+
+ifeq ($(OPUS_SM1_DEEMPHASIS),1)
+X17 ?= x17
+$(OUT)/opus.x17i: sm1/opus.sm | $(OUT)
+	$(X17) image $< -o $@
+$(OUT)/opus.inc: $(OUT)/opus.x17i ../codec/sm1/image.py
+	$(PYTHON) ../codec/sm1/image.py $< $@.new && mv $@.new $@
+$(OUT)/decoder-arm/sm1_packet.c.o: ARM_CFLAGS += -I$(OUT) -O2
+$(OUT)/decoder-arm/sm1_packet.c.o: $(OUT)/opus.inc Makefile
+endif

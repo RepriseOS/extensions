@@ -66,15 +66,9 @@ static int decode(struct script_outlines *o, uint32_t bytes)
     return read_u16(o->offsets + o->glyph_count * 2) <= bytes - tables;
 }
 
-int outlines_load(rv_extension_handle self, int script)
+int outlines_keep(rv_extension_handle self, int script, uint8_t *data, uint32_t bytes)
 {
     struct script_outlines *o = &loaded[script];
-    if (o->data)
-        return 1;
-    uint32_t bytes = 0;
-    uint8_t *data = rv_asset_load(self, scripts[script].asset, &bytes);
-    if (!data)
-        return 0;
     struct script_outlines candidate = {.data = data};
     if (!decode(&candidate, bytes)) {
         rv_free(self, data);
@@ -86,6 +80,15 @@ int outlines_load(rv_extension_handle self, int script)
     __asm__ volatile("" ::: "memory");
     o->data = data;
     return 1;
+}
+
+int outlines_load(rv_extension_handle self, int script)
+{
+    if (outlines_loaded(script))
+        return 1;
+    uint32_t bytes = 0;
+    uint8_t *data = rv_asset_load(self, scripts[script].asset, &bytes);
+    return data && outlines_keep(self, script, data, bytes);
 }
 
 int outlines_loaded(int script)

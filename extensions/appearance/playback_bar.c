@@ -13,28 +13,25 @@
  * A redraw may cover a part of the bar only. The pixels it leaves alone are the same
  * before and after, and mixing them changes nothing. */
 
-#include "playback_bar.h"
-#include "catalog.h"
+#include "bmap.h"
+#include "catalog_bank.inc"
 #include "corner.h"
 #include "ext.h"
 #include "list_rows.h"
 #include "osos-2.0.5.h"
+#include "pixel.h"
 #include "rv_libc.h"
 #include "rv_sites.h"
 #include "rv_ui.h"
 #include "rvt.h"
-#include "style.h"
 
 enum {
-    ROUNDED_RADIUS = 5,
-    PILL_RADIUS = RVT_PLAYBACK_RADIUS_MAX, /* at most half the bar's height is used */
     COLUMNS = RVT_PLAYBACK_RADIUS_MAX,
     ROWS = 32,
     LEFT_END = 1,
     RIGHT_END = 2,
 };
 
-static int choice; /* the setting */
 static int radius; /* on the screen; 0 is Apple's bar */
 static int hooked;
 static const void *drawn_view;    /* the bar of this draw */
@@ -122,20 +119,36 @@ struct profile {
 };
 static struct profile profile;
 
+/* The bitmap of Apple's bank that holds `pixels`, NULL for another one. Its data length
+ * is the word before the data, which starts at BMap_payload or a word later. */
+static const uint8_t *bank_bitmap(const uint8_t *pixels, struct layout *art)
+{
+    uintptr_t at = (uintptr_t)pixels - CATALOG_BASE;
+    if (at < RVT_BMAP_HEADER_BYTES || at >= CATALOG_BANK_BYTES)
+        return NULL;
+    const uint8_t *data = pixels - RVT_BMAP_HEADER_BYTES;
+    for (uint32_t start = BMap_payload; start <= BMap_payload + 4; start += 4) {
+        uint32_t bytes = le32(data + start - 4), left = CATALOG_BANK_BYTES - at;
+        if (bytes < left && bmap_layout(data, start + bytes, art))
+            return data;
+    }
+    return NULL;
+}
+
 static int measure(struct profile *p, const uint8_t *cache)
 {
     uint8_t alpha[ROWS];
     struct layout art;
-    uint32_t index;
     unsigned most = 0;
-    if (!cache || !cache[BitmapCache_loaded] ||
-        !catalog_from_pixels(
-            RV_FIELD(cache + BitmapCache_bitmap, Bitmap_pixels, const uint8_t *),
-            &index) ||
-        !catalog_layout(index, &art) || art.height > ROWS ||
+    const uint8_t *data = cache && cache[BitmapCache_loaded]
+                              ? bank_bitmap(RV_FIELD(cache + BitmapCache_bitmap,
+                                                     Bitmap_pixels, const uint8_t *),
+                                            &art)
+                              : NULL;
+    if (!data || art.height > ROWS ||
         !(art.depth == 32 || (art.depth == 8 && art.colors)))
         return 0;
-    const uint8_t *data = catalog_data(index), *row = data + art.pixels;
+    const uint8_t *row = data + art.pixels;
     int rows = (int)art.height;
     for (int y = 0; y < rows; y++, row += art.stride) {
         if (art.depth == 32)
@@ -268,29 +281,10 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_FILTER(RV_SITE_ProgressBar_DrawMarkers_slot, draw_marks),
 };
 
-void playback_bar_set(int value)
-{
-    choice = value;
-}
-
-static int wanted_radius(void)
-{
-    switch (choice) {
-    case BAR_THEME:
-        return style_playback_radius();
-    case BAR_ROUNDED:
-        return ROUNDED_RADIUS;
-    case BAR_PILL:
-        return PILL_RADIUS;
-    default:
-        return 0;
-    }
-}
-
 /* All hooks, or none. */
-void playback_bar_follow(void)
+void playback_bar_shape(int wanted_radius)
 {
-    radius = wanted_radius();
+    radius = wanted_radius;
     if (radius && !under)
         under = rv_alloc(self, sizeof *under);
     int wanted = radius && under;

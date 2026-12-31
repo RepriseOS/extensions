@@ -20,7 +20,7 @@ root = Path(__file__).resolve().parent
 dsp = root.parents[1] / "dsp"
 shared = root.parents[1] / "shared"
 sys.path.insert(0, str(dsp / "tests"))
-from harness import build, labeller  # noqa: E402
+from harness import EFFECT, build, labeller  # noqa: E402
 from model import Limiter  # noqa: E402
 
 Q31 = 1 << 31
@@ -503,11 +503,11 @@ def process_tests(dll):
         dll.test_irq_calls.restype = ctypes.c_uint32
         return dll.test_irq_calls()
 
-    # Off leaves the stream alone.
+    # Off leaves the stream alone and allocates nothing.
     switch(Set(mode=0))
     frames = noise(count, 1, True)
     assert play(frames, 44100) == frames
-    assert interrupts(dll) == 2
+    assert not interrupts(dll) and not ctypes.c_int.in_dll(dll, "test_states").value
 
     # Simple, bit for bit against the reference, history carried across
     # blocks, restarted by a rate change; mono keeps both channels alike, at
@@ -643,6 +643,7 @@ with tempfile.TemporaryDirectory(prefix="crossfeed-tests-") as name:
         sdk / "rv_libc.c",
         dsp / "math.c",
         dsp / "limiter.c",
+        *(dsp / file for file in EFFECT),
     ] + [
         root.parent / name
         for name in ("crossfeed.c", "design.c", "labels.c", "modes.c", "response.c")

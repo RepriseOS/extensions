@@ -12,5 +12,6 @@ static inline int32_t cover_progress(int32_t gone)
     int32_t left = WHOLE_WAY - gone - LEFT_OUT;
     if (left <= 0)
         return WHOLE_WAY;
-    return WHOLE_WAY - left - left / (WHOLE_WAY / LEFT_OUT - 1);
+    /* left / 255, exact below WHOLE_WAY - 1 */
+    return WHOLE_WAY - left - ((left + 1 + (left >> 8)) >> 8);
 }

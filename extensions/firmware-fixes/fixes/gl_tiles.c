@@ -4,6 +4,7 @@
  * has its loop over a row of tiles, gl_depth_test.S its depth tests. */
 
 #include "../fix.h"
+#include "cover_tiles.h"
 
 void gl_polygon_tiles(void);
 void gl_triangle_tiles(void);
@@ -17,4 +18,5 @@ static const struct rv_hook hooks[] = {
     RV_HOOK_POINTER(RV_SITE_GLTile_TestDepthSpans_entry, gl_test_depth_spans),
 };
 
-const struct fix gl_tiles = FIX(hooks);
+const struct fix gl_tiles = {
+    .hooks = hooks, .count = RV_COUNT(hooks), .end = cover_tiles_rows_bound};

@@ -2,123 +2,32 @@
 /* Adapted from aurelian-th/ipod-things Folder Sync for RepriseOS, 2026-12-14. */
 
 #include "internal.h"
-
-#include "../tables.h"
-
-static uint32_t rol(uint32_t x, int s)
-{
-    return x << s | x >> (32 - s);
-}
-
-/* One round. `e` takes the result and the caller passes the words in turn. */
-#define ROUND(a, b, c, d, e, f, k, w)     \
-    do {                                  \
-        e += rol(a, 5) + (f) + (k) + (w); \
-        b = rol(b, 30);                   \
-    } while (0)
-#define FIVE(F, k)                                     \
-    do {                                               \
-        ROUND(a, b, c, d, e, F(b, c, d), k, w[i]);     \
-        ROUND(e, a, b, c, d, F(a, b, c), k, w[i + 1]); \
-        ROUND(d, e, a, b, c, F(e, a, b), k, w[i + 2]); \
-        ROUND(c, d, e, a, b, F(d, e, a), k, w[i + 3]); \
-        ROUND(b, c, d, e, a, F(c, d, e), k, w[i + 4]); \
-    } while (0)
-#define CHOOSE(b, c, d) (((c ^ d) & b) ^ d)
-#define PARITY(b, c, d) (b ^ c ^ d)
-#define MAJORITY(b, c, d) ((b & c) + ((b ^ c) & d))
-
-static void sha1_blk(uint32_t *h, const uint8_t *p)
-{
-    uint32_t w[80], a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
-    int i;
-
-    for (i = 0; i < 16; ++i) {
-        w[i] = (uint32_t)p[4 * i] << 24 | p[4 * i + 1] << 16 | p[4 * i + 2] << 8 | p[4 * i + 3];
-    }
-    for (; i < 80; ++i) {
-        w[i] = rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
-    }
-
-    for (i = 0; i < 20; i += 5) {
-        FIVE(CHOOSE, 0x5a827999);
-    }
-    for (; i < 40; i += 5) {
-        FIVE(PARITY, 0x6ed9eba1);
-    }
-    for (; i < 60; i += 5) {
-        FIVE(MAJORITY, 0x8f1bbcdc);
-    }
-    for (; i < 80; i += 5) {
-        FIVE(PARITY, 0xca62c1d6);
-    }
-
-    h[0] += a;
-    h[1] += b;
-    h[2] += c;
-    h[3] += d;
-    h[4] += e;
-}
+#include "osos-2.0.5.h"
 
 void sha1_init(struct sha1 *s)
 {
-    s->h[0] = 0x67452301;
-    s->h[1] = 0xefcdab89;
-    s->h[2] = 0x98badcfe;
-    s->h[3] = 0x10325476;
-    s->h[4] = 0xc3d2e1f0;
-    s->n = 0;
+    Sha1_Init(s);
 }
 
 /* data NULL feeds len zero bytes */
 void sha1_upd(struct sha1 *s, const void *data, uint32_t len)
 {
-    const uint8_t *p = data;
+    static const uint8_t zeros[64];
 
+    if (data != NULL) {
+        Sha1_Update(s, data, len);
+        return;
+    }
     while (len) {
-        uint32_t k = (uint32_t)(s->n & 63), c = 64 - k;
-
-        if (c > len) {
-            c = len;
-        }
-        if (!k && c == 64 && p != NULL) {
-            sha1_blk(s->h, p);
-        } else {
-            if (p != NULL) {
-                memcpy(s->b + k, p, c);
-            } else {
-                memset(s->b + k, 0, c);
-            }
-            if (k + c == 64) {
-                sha1_blk(s->h, s->b);
-            }
-        }
-        s->n += c;
-        len -= c;
-        if (p != NULL) {
-            p += c;
-        }
+        uint32_t n = len < sizeof(zeros) ? len : sizeof(zeros);
+        Sha1_Update(s, zeros, n);
+        len -= n;
     }
 }
 
 void sha1_fin(struct sha1 *s, uint8_t out[20])
 {
-    uint64_t bits = s->n * 8;
-    uint8_t pad = 0x80, len[8];
-    int i;
-
-    sha1_upd(s, &pad, 1);
-    sha1_upd(s, NULL, (uint32_t)((120 - (s->n & 63)) & 63));
-
-    for (i = 0; i < 8; ++i) {
-        len[i] = (uint8_t)(bits >> (56 - 8 * i));
-    }
-
-    sha1_upd(s, len, 8);
-
-    for (i = 0; i < 20; ++i) {
-        out[i] = (uint8_t)(s->h[i / 4] >> (24 - 8 * (i % 4)));
-    }
+    Sha1_Final(out, s);
 }
 
 static uint32_t gcd(uint32_t a, uint32_t b)
@@ -141,14 +50,14 @@ void h58_init(struct h58_ctx *c, const uint8_t fwid[8])
     for (i = 0; i < 4; ++i) {
         uint32_t a = fwid[2 * i], b = fwid[2 * i + 1];
         uint32_t l = (a && b) ? a * b / gcd(a, b) : 1, hi = (l >> 8) & 0xff, lo = l & 0xff;
-        y[4 * i] = h58_t1[hi];
-        y[4 * i + 1] = h58_t2[hi];
-        y[4 * i + 2] = h58_t1[lo];
-        y[4 * i + 3] = h58_t2[lo];
+        y[4 * i] = ITunesDB_HashKeyTables[hi];
+        y[4 * i + 1] = ITunesDB_HashKeyTables[256 + hi];
+        y[4 * i + 2] = ITunesDB_HashKeyTables[lo];
+        y[4 * i + 3] = ITunesDB_HashKeyTables[256 + lo];
     }
 
     sha1_init(&s);
-    sha1_upd(&s, h58_fixed, sizeof(h58_fixed));
+    sha1_upd(&s, ITunesDB_HashKeyPrefix, sizeof(ITunesDB_HashKeyPrefix));
     sha1_upd(&s, y, 16);
     memset(c->k, 0, sizeof(c->k));
     sha1_fin(&s, c->k);
