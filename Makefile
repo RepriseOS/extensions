@@ -5,8 +5,8 @@ extensions := album-artists album-glow appearance balance bass-enhancement batte
               channels chapter-marks chapter-menu clicker-modes codec compressor \
               cover-flow-antialiasing cover-flow-quick-scroll cover-grid crossfeed \
               developer-tools dsp dynamic-frame-rate equalizer eu-volume-limit extension-management \
-              fatigue-reduction file-info firmware-fixes flac folder-sync hires-wav homebrew \
-              iap-auth-bypass iap2 languages library-sorting \
+              fatigue-reduction file-info firmware-fixes flac folder-sync hires-alac hires-wav \
+              homebrew iap-auth-bypass iap2 languages library-sorting \
               music-recap night-shift opus playback-log playback-queue progress-indicator \
               scripts sleep-timer song-covers sound-menu surround usb-audio-in vorbis \
               wavpack
@@ -35,7 +35,7 @@ python_checks := album-artists album-glow appearance balance \
     compressor chapter-marks chapter-menu cover-flow-quick-scroll \
     cover-grid crossfeed dsp equalizer \
     fatigue-reduction file-info flac folder-sync \
-    hires-wav iap2 library-sorting music-recap \
+    hires-alac hires-wav iap2 library-sorting music-recap \
     opus scripts song-covers surround progress-indicator
 check_targets := $(addprefix check-,$(python_checks))
 

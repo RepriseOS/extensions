@@ -1,0 +1,18 @@
+id = "hires-alac"
+name = "Hi-Res ALAC"
+description = "Play 24-bit Apple Lossless files with dither instead of truncation, and 16-bit ones up to 96 kHz."
+version = "0.1.0"
+author = "RepriseOS contributors"
+note = "Decoder ported from Rockbox"
+license = "GPL-3.0-only"
+repository = "https://github.com/RepriseOS/extensions"
+api = "2.12"
+stability = "beta"
+category = "codecs"
+
+[libraries]
+required = ["codec"]
+
+[[module]]
+name = "main"
+trigger = "always"

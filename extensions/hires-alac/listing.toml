@@ -1,0 +1,3 @@
+details = "Plays 24-bit Apple Lossless (ALAC) files from the Music library, those iTunes syncs included, with dither to the 16 bits the iPod plays, where Apple's player drops the low 8 bits. It also plays 16-bit ALAC at 88.2 and 96 kHz, at half the rate. Other .m4a files, 16-bit ALAC up to 48 kHz and AAC, stay with Apple's player. Needs the Codec library."
+
+icon = "assets/codecs.png"
