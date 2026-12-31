@@ -222,6 +222,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
         if len(sys.argv) > 1
         else extension.parents[2] / "repriseos/rvx-sdk"
     )
+    subprocess.run([sys.executable, extension / "engine/check.py", sdk], check=True)
     flac_src = extension.parent / "flac"
     wav_src = extension.parent / "hires-wav"
     compiler = [
