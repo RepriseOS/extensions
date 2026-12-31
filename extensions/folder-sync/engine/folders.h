@@ -17,12 +17,13 @@ void folders_command(struct folders_watch *, const uint8_t *cbw);
 struct folders {
     struct tree tree; /* the folders as they are now */
     uint32_t *memory;
+    uint32_t volume; /* which one it is */
 };
 
 enum folders_state {
     FOLDERS_SAME,    /* as at the last commit: nothing to import */
     FOLDERS_CHANGED, /* tree says where. folders_free frees it */
-    FOLDERS_UNKNOWN, /* not FAT32, no memory or a disk error: no tree */
+    FOLDERS_UNKNOWN, /* another file system, no memory or a disk error: no tree */
 };
 
 /* Compares the folders with the last commit. `rules` stands for everything

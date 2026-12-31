@@ -2,6 +2,7 @@
 /* test_folders OLD NEW: a disk whose volume goes from OLD to NEW while a
  * computer has it, with every allocation, read and cache write failing once. */
 #include "folders.h"
+#include "osos-2.0.5.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,6 +48,126 @@ int rv_media_library_step_stop(void)
     return fails();
 }
 
+/* ---- A disk that a Mac formatted ---- */
+
+struct item {
+    uint32_t parent, id, kind, size, modified;
+    const char *name;
+};
+
+static const struct item *items;
+static unsigned char mac_header[512], mac_map[2][BLOCK];
+static _Alignas(8) unsigned char driver[1024];
+static int mac, access_open, record_open;
+
+enum { MAC_VOLUME = 2, MAC_CATALOG = 9 }; /* blocks */
+
+void *VolumeAccess_Init(void *access, uint32_t index)
+{
+    assert(!access_open++ && !index);
+    memset(access, 0, 16);
+    return access;
+}
+
+void *VolumeAccess_Destroy(void *access)
+{
+    assert(access_open-- == 1 && !record_open);
+    return access;
+}
+
+void *FileVolumeRef_GetFileSystem(void *access, int check)
+{
+    assert(access && check);
+    return mac && !fails() ? driver : NULL;
+}
+
+int FileVolume_ReadSectors(void *of, uint32_t sector, uint32_t count, void *out, uint32_t flags)
+{
+    (void)of;
+    assert(mac && sector == 2 && count == 1 && !flags);
+    memcpy(out, mac_header, 512);
+    return fails();
+}
+
+void *CatalogRecord_Init(void *record)
+{
+    assert(!record_open++);
+    memset(record, 0, CatalogRecord_bytes);
+    return record;
+}
+
+void *CatalogRecord_Destroy(void *record)
+{
+    assert(record_open-- == 1);
+    return record;
+}
+
+int Catalog_ReadFolderEntry(void *catalog, uint32_t folder, uint16_t index, void *record, uint32_t *id,
+                            uint16_t *kind)
+{
+    assert(access_open && catalog == driver + HfsVolume_catalog && index && id && kind);
+    if (fails()) {
+        return calls % 2 ? 0x30 : -36; /* the end, or an error */
+    }
+    for (const struct item *i = items; i->name; i++) {
+        if (i->parent == folder && !--index) {
+            RV_FIELD(record, CatalogRecord_kind, uint16_t) = (uint16_t)i->kind;
+            RV_FIELD(record, CatalogRecord_id, uint32_t) = i->id;
+            RV_FIELD(record, CatalogRecord_data_length, uint32_t) = i->size;
+            RV_FIELD(record, CatalogRecord_modify_date, uint32_t) = i->modified;
+            RV_FIELD(record, CatalogRecord_name, const char *) = i->name;
+            return 0;
+        }
+    }
+    return 0x30;
+}
+
+static const char *path_text;
+
+struct NativePath *NativePath_InitUtf8(struct NativePath *path, const char *text)
+{
+    path_text = text;
+    return path;
+}
+
+struct NativePath *NativePath_Destroy(struct NativePath *path)
+{
+    return path;
+}
+
+int HfsVolume_GetInfo(void *of, struct NativeString *path, void *out)
+{
+    assert(of == driver && path);
+    const struct item *found = NULL;
+    uint32_t parent = 2;
+    for (const char *p = path_text; *p; parent = found->id) {
+        size_t n = strcspn(p, "\\");
+        found = NULL;
+        for (const struct item *i = items; i->name && !found; i++) {
+            found = i->parent == parent && strlen(i->name) == n && !memcmp(i->name, p, n) ? i : NULL;
+        }
+        if (!found || fails()) {
+            return 7;
+        }
+        p += p[n] ? n + 1 : n;
+    }
+    uint16_t count = 0;
+    for (const struct item *i = items; i->name; i++) {
+        count += i->parent == parent;
+    }
+    ((unsigned char *)out)[HfsCatalogInfo_attributes] = 0x10;
+    RV_FIELD(out, HfsCatalogInfo_id, uint32_t) = parent;
+    RV_FIELD(out, HfsCatalogInfo_valence, uint16_t) = count;
+    return 0;
+}
+
+static void put_big(unsigned char *p, uint32_t value)
+{
+    for (int i = 0; i < 4; i++) {
+        p[i] = (unsigned char)(value >> (24 - 8 * i));
+    }
+}
+
 void *Fat_GetDrive(uint32_t drive)
 {
     return drive || fails() ? NULL : table;
@@ -67,6 +188,16 @@ int Disk_ReadBlocks(void *out, uint32_t block, uint32_t count)
     assert(count == 1);
     if (fails()) {
         return 1;
+    }
+    if (mac && block >= FIRMWARE) {
+        assert(block <= FIRMWARE + MAC_VOLUME);
+        memset(out, 0, BLOCK);
+        if (block == FIRMWARE + MAC_VOLUME) {
+            memcpy((char *)out + 1024, mac_header, 512);
+        } else {
+            memcpy(out, mac_map[block - FIRMWARE], BLOCK);
+        }
+        return 0;
     }
     const unsigned char *from = block == 0                    ? table
                                 : nested && block == FIRMWARE ? inner
@@ -201,6 +332,72 @@ static struct folders_watch start(void)
     return w;
 }
 
+/* Every folder is listed when the catalog changed, and none otherwise. */
+static unsigned mac_disk(void)
+{
+    enum { FOLDER = 1, FILE_KIND = 2 };
+    static const struct item before[] =
+        {
+            {2, 16, FOLDER, 0, 0, ".Trashes"},
+            {2, 17, FOLDER, 0, 0, "Music"},
+            {17, 18, FOLDER, 0, 0, "Album"},
+            {18, 19, FILE_KIND, 1000, 3782844801u, "Song.mp3"},
+            {18, 20, FILE_KIND, 1000, 3782844801u, "bad:name.mp3"},
+            {0, 0, 0, 0, 0, NULL},
+        },
+                             after[] = {
+                                 {2, 16, FOLDER, 0, 0, ".Trashes"},
+                                 {2, 17, FOLDER, 0, 0, "Music"},
+                                 {17, 18, FOLDER, 0, 0, "Album"},
+                                 {18, 19, FILE_KIND, 1000, 3782844801u, "Song.mp3"},
+                                 {18, 20, FILE_KIND, 1000, 3782844801u, "bad:name.mp3"},
+                                 {18, 21, FILE_KIND, 5, 3782844801u, "New.mp3"},
+                                 {0, 0, 0, 0, 0, NULL},
+                             };
+    mac = 1;
+    RV_FIELD(driver, 0, uint32_t) = (uint32_t)ADDR_HfsVolume_vtable;
+    driver[HfsVolume_mounted] = 1;
+    RV_FIELD(driver, HfsVolume_catalog + HfsCatalog_signature, uint16_t) = Hfs_PlusSignature;
+    memcpy(mac_header, "H+", 2);
+    put_big(mac_header + 40, BLOCK);
+    put_big(mac_header + 272 + 12, 3);
+    put_big(mac_header + 272 + 16, MAC_CATALOG);
+    put_big(mac_header + 272 + 20, 3);
+    memcpy(mac_map[0], "ER\x10", 3);
+    memcpy(mac_map[1], "PM", 2);
+    put_big(mac_map[1] + 4, 1);
+    put_big(mac_map[1] + 8, MAC_VOLUME);
+    memcpy(mac_map[1] + 48, "Apple_HFS", 10);
+    nested = 0;
+    unsigned points = 0;
+    for (int last = 0; !last; points++) {
+        items = before;
+        fail = 0;
+        struct folders_watch w = start();
+        calls = 0;
+        assert(check(&w, 1, 0, 0) == FOLDERS_SAME);
+        uint32_t quick = calls;
+        /* Song data and the volume header say nothing. */
+        computer(&w, MAC_VOLUME, 1);
+        computer(&w, MAC_VOLUME + MAC_CATALOG + 3, 400);
+        calls = 0;
+        assert(check(&w, 1, 0, 0) == FOLDERS_SAME && calls == quick);
+        computer(&w, MAC_VOLUME + MAC_CATALOG + 2, 1);
+        calls = 0;
+        assert(check(&w, 1, 0, 0) == FOLDERS_SAME && calls > quick);
+        items = after;
+        computer(&w, MAC_VOLUME + MAC_CATALOG, 1);
+        calls = 0;
+        fail = points + 1;
+        assert(check(&w, 1, 0, 1) != FOLDERS_SAME);
+        last = calls < fail;
+        fail = 0;
+        assert(check(&w, 1, 0, 1) != FOLDERS_UNKNOWN && check(&w, 1, 0, 1) == FOLDERS_SAME);
+    }
+    mac = 0;
+    return points;
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 3);
@@ -279,6 +476,7 @@ int main(int argc, char **argv)
             assert(check(&w, 1, 0, 1) == FOLDERS_CHANGED);
         }
     }
+    points += mac_disk();
     free(cache.data);
     free(volumes[0]);
     free(volumes[1]);

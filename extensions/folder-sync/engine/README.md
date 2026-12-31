@@ -114,6 +114,10 @@ after a restart, an unknown command, a changed disk layout or a damaged tree.
 It finds changes that a computer made. A manual sync asks for every folder, so
 that it also finds files that the iPod itself wrote.
 
+`hfs.c` lists the folders of an iPod that a Mac formatted. It asks the HFS+
+driver of the firmware. All names are in one catalog there, so a write to the
+catalog has every folder listed, and none otherwise.
+
 An import commits the tree once the library is saved. A failed import does not,
 so the next one finds the same changes.
 

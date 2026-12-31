@@ -125,7 +125,7 @@ static void run(enum rv_library_load reason)
         return;
     }
     uint32_t start = rv_clock_us();
-    struct sync_counts c = {.why = "the disk is not FAT32"};
+    struct sync_counts c = {.why = "the disk cannot be read"};
     enum sync_result r = SYNC_FAILED;
     struct tree_reader reader;
     void *volume = ui->folders->memory ? folders_open(self, &reader) : NULL;

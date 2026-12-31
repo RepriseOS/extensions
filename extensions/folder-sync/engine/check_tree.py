@@ -25,7 +25,7 @@ def compile(root, name, *sources):
 def main(root):
     device = None
     if len(sys.argv) > 1:
-        sources = ("folders.c", "tree.c", "fat.c", "writes.c", "test_folders.c")
+        sources = ("folders.c", "tree.c", "fat.c", "hfs.c", "writes.c", "test_folders.c")
         device = compile(root, "folders", f"-I{Path(sys.argv[1]).resolve()}", *sources)
     lister = compile(root, "fat", "fat.c", "test_fat.c")
     subprocess.run([compile(root, "writes", "writes.c", "test_writes.c")], check=True)

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "folders.h"
+#include "hfs.h"
 #include "osos-2.0.5.h"
 #include "rv_libc.h"
 
@@ -82,9 +83,70 @@ static int partition(const unsigned char *table, int i, uint32_t *first, uint32_
     return *first && *count;
 }
 
+/* The mounted volume. */
+struct disk {
+    struct tree_reader reader;
+    uint32_t id; /* another for another volume */
+    uint32_t at; /* of a sector that tells where the volume starts */
+    const unsigned char *sector;
+    _Alignas(LINE) unsigned char boot[FAT_SECTOR];
+
+    union {
+        struct fat_volume fat;
+        struct hfs_volume hfs;
+    } as;
+};
+
+/* Nonzero when nothing here can read it. */
+static int open_disk(struct disk *d)
+{
+    if (!hfs_open(&d->as.hfs)) {
+        d->reader = hfs_reader(&d->as.hfs);
+        d->id = hfs_id(&d->as.hfs);
+        d->at = HFS_HEADER;
+        d->sector = d->as.hfs.header;
+        return 0;
+    }
+    if (!Fat_GetDrive(0) || read_sectors(NULL, 0, d->boot, 1) ||
+        fat_open(&d->as.fat, (struct fat_disk){NULL, read_sectors}) != FAT_OK) {
+        return 1;
+    }
+    d->reader = tree_volume(&d->as.fat);
+    memcpy(&d->id, d->boot + SERIAL, 4);
+    d->at = 0;
+    d->sector = d->boot;
+    return 0;
+}
+
+static struct disk *disk_in(void *memory)
+{
+    return (void *)(((uintptr_t)memory + LINE - 1) & ~(uintptr_t)(LINE - 1));
+}
+
+static uint32_t big(const unsigned char *p)
+{
+    return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+/* The block of the HFS+ volume in a partition map of a Mac at `map`. */
+static int mac_volume(unsigned char *block, uint32_t map, uint32_t *start)
+{
+    for (uint32_t i = 1, count = 1; i <= count && i < 64; i++) {
+        if (Disk_ReadBlocks(block, map + i, 1) || block[0] != 'P' || block[1] != 'M') {
+            return 1;
+        }
+        count = big(block + 4);
+        if (!memcmp(block + 48, "Apple_HFS", 9)) {
+            *start = big(block + 8);
+            return 0;
+        }
+    }
+    return 1;
+}
+
 /* The computer sees the disk from the end of the firmware partition. Where the
  * volume starts in there, in blocks. Nonzero when that is not certain. */
-static int volume_start(unsigned char *block, const unsigned char *boot, uint32_t *start)
+static int volume_start(unsigned char *block, const struct disk *d, uint32_t *start)
 {
     uint32_t first, count;
     *start = 0;
@@ -96,41 +158,40 @@ static int volume_start(unsigned char *block, const unsigned char *boot, uint32_
     if (Disk_ReadBlocks(block, seen, 1)) {
         return 1;
     }
-    if (!memcmp(block, boot, FAT_SECTOR)) {
+    if (!memcmp(block + d->at, d->sector, FAT_SECTOR)) {
         return 0;
     }
     /* A second partition table. */
-    if (block[510] != 0x55 || block[511] != 0xaa || !partition(block, 0, start, &count)) {
+    int mac = block[0] == 'E' && block[1] == 'R' && block[2] == BLOCK >> 8 && !block[3];
+    if (mac ? mac_volume(block, seen, start)
+            : block[510] != 0x55 || block[511] != 0xaa || !partition(block, 0, start, &count)) {
         return 1;
     }
-    return Disk_ReadBlocks(block, seen + *start, 1) || memcmp(block, boot, FAT_SECTOR);
+    return Disk_ReadBlocks(block, seen + *start, 1) || memcmp(block + d->at, d->sector, FAT_SECTOR);
 }
 
 struct scan {
-    struct fat_volume volume;
+    struct disk disk;
     struct writes sectors;
-    _Alignas(LINE) unsigned char boot[FAT_SECTOR];
+    _Alignas(LINE) unsigned char block[BLOCK];
 };
 
 static enum folders_state compare(rv_extension_handle owner, struct folders_watch *f, uint32_t rules, int all,
                                   struct folders *out, struct scan *s)
 {
-    if (read_sectors(NULL, 0, s->boot, 1) ||
-        fat_open(&s->volume, (struct fat_disk){NULL, read_sectors}) != FAT_OK) {
+    if (open_disk(&s->disk)) {
         return FOLDERS_UNKNOWN;
     }
-    uint32_t serial;
-    memcpy(&serial, s->boot + SERIAL, 4);
     struct tree old = {0};
     uint32_t *saved = load(owner, &old), stamp = saved ? saved[STAMP] : 0;
-    if (saved && (saved[VOLUME] != serial || saved[RULES] != rules)) {
+    if (saved && (saved[VOLUME] != s->disk.id || saved[RULES] != rules)) {
         rv_free(owner, saved);
         saved = NULL;
     }
     const struct writes *known = NULL;
     if (saved && !all && !f->unknown && stamp == f->stamp) {
         uint32_t start;
-        if (!volume_start(s->volume.window, s->boot, &start)) {
+        if (!volume_start(s->block, &s->disk, &start)) {
             writes_within(&s->sectors, &f->blocks, start, BLOCK_SECTORS);
             known = &s->sectors;
         }
@@ -139,6 +200,8 @@ static enum folders_state compare(rv_extension_handle owner, struct folders_watc
     if (known && tree_untouched(&old, known)) {
         state = FOLDERS_SAME;
     } else {
+        /* The catalog of a Mac's volume does not say which folder changed. */
+        known = s->disk.at ? NULL : known;
         uint32_t words = saved ? old.used + old.used / 4 + 2048 : FIRST_WORDS;
         enum tree_result result = TREE_FULL;
         for (; result == TREE_FULL && words <= MOST_WORDS; words *= 2) {
@@ -146,9 +209,9 @@ static enum folders_state compare(rv_extension_handle owner, struct folders_watc
             if (!out->memory) {
                 break;
             }
+            out->volume = s->disk.id;
             out->tree = (struct tree){.words = out->memory + SAVED_HEADER, .capacity = words};
-            struct tree_reader reader = tree_volume(&s->volume);
-            result = tree_build(&out->tree, &reader, saved ? &old : NULL, known);
+            result = tree_build(&out->tree, &s->disk.reader, saved ? &old : NULL, known);
             if (result != TREE_OK) {
                 folders_free(owner, out);
             }
@@ -187,11 +250,11 @@ enum folders_state folders_check(rv_extension_handle owner, struct folders_watch
         return FOLDERS_UNKNOWN;
     }
 #endif
-    void *memory = Fat_GetDrive(0) ? rv_alloc(owner, sizeof(struct scan) + LINE) : NULL;
+    void *memory = rv_alloc(owner, sizeof(struct scan) + LINE);
     if (!memory) {
         return FOLDERS_UNKNOWN;
     }
-    struct scan *s = (void *)(((uintptr_t)memory + LINE - 1) & ~(uintptr_t)(LINE - 1));
+    struct scan *s = (void *)disk_in(memory);
     enum folders_state state = compare(owner, f, rules, all, out, s);
     rv_free(owner, memory);
     return state;
@@ -205,6 +268,7 @@ static int with_library(rv_extension_handle owner, struct folders *f, const stru
         return 0;
     }
     now.tree.words = now.memory + SAVED_HEADER;
+    now.volume = f->volume;
     if (tree_commit(&now.tree, reader, &f->tree) != TREE_OK) {
         folders_free(owner, &now);
         return 0;
@@ -217,7 +281,6 @@ static int with_library(rv_extension_handle owner, struct folders *f, const stru
 void folders_commit(rv_extension_handle owner, struct folders_watch *f, uint32_t rules, struct folders *from,
                     const struct tree_reader *reader)
 {
-    static unsigned char boot[FAT_SECTOR] __attribute__((aligned(LINE)));
     struct rv_file *file;
     f->stamp = 0;
     (rv_cache_delete)(owner, tree_name);
@@ -225,14 +288,14 @@ void folders_commit(rv_extension_handle owner, struct folders_watch *f, uint32_t
         return;
     }
     uint32_t *p = from->memory, words = from->tree.used + SAVED_HEADER;
-    if (!p || read_sectors(NULL, 0, boot, 1)) {
+    if (!p) {
         return;
     }
     tree_settle(&from->tree);
     memset(p, 0, SAVED_HEADER * 4);
     p[MAGIC] = FORMAT;
     p[RULES] = rules;
-    memcpy(p + VOLUME, boot + SERIAL, 4);
+    p[VOLUME] = from->volume;
     p[STAMP] = Clock_GetMicroseconds() | 1;
     p[WORDS] = from->tree.used;
     p[CHECK] = check(p, words);
@@ -260,16 +323,15 @@ void folders_free(rv_extension_handle owner, struct folders *from)
 
 void *folders_open(rv_extension_handle owner, struct tree_reader *reader)
 {
-    void *memory = Fat_GetDrive(0) ? rv_alloc(owner, sizeof(struct fat_volume) + LINE) : NULL;
-    if (memory) {
-        struct fat_volume *v = (void *)(((uintptr_t)memory + LINE - 1) & ~(uintptr_t)(LINE - 1));
-        if (fat_open(v, (struct fat_disk){NULL, read_sectors}) == FAT_OK) {
-            *reader = tree_volume(v);
-            return memory;
-        }
+    void *memory = rv_alloc(owner, sizeof(struct disk) + LINE);
+    if (memory && open_disk(disk_in(memory))) {
         rv_free(owner, memory);
+        return NULL;
     }
-    return NULL;
+    if (memory) {
+        *reader = disk_in(memory)->reader;
+    }
+    return memory;
 }
 
 void folders_close(rv_extension_handle owner, void *memory)

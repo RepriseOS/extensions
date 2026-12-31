@@ -103,7 +103,7 @@ struct build {
     uint32_t node, waiting; /* waiting: folders to list, two words each from the end */
     uint64_t print;
     uint8_t lists;
-    uint8_t commits; /* unread folders are copied */
+    uint8_t commits; /* unread folders are copied, that of the library is listed */
     int full;
 };
 
@@ -231,7 +231,8 @@ static enum tree_result add(struct build *b, const struct tree_reader *v, uint32
     struct tree *t = b->t;
     uint32_t node = b->node = t->used, flags = 0;
     int unread = b->commits && was && (old->words[was + KIND] >> 8) & TREE_UNREAD;
-    if (was && (unread || !touched(old, was, w))) {
+    int renewed = b->commits && kind == TREE_DATABASE;
+    if (was && !renewed && (b->commits || !touched(old, was, w))) {
         uint32_t words = old->words[was + LENGTH];
         uint32_t *n = append(b, words);
         if (!n) {
@@ -368,17 +369,8 @@ enum tree_result tree_build(struct tree *t, const struct tree_reader *v, const s
 
 enum tree_result tree_commit(struct tree *to, const struct tree_reader *v, struct tree *from)
 {
-    struct writes library = {0};
     tree_settle(from);
-    for (uint32_t at = 1; at < from->used; at += from->words[at + LENGTH]) {
-        const uint32_t *n = from->words + at;
-        for (uint32_t i = HEADER; i < n[LENGTH] && (n[KIND] & 0xff) == TREE_DATABASE; i += item_words(n[i])) {
-            if (n[i] == OWNS) {
-                writes_add(&library, n[i + SECTOR], n[i + SECTORS]);
-            }
-        }
-    }
-    enum tree_result result = build(to, v, from, &library, 1);
+    enum tree_result result = build(to, v, from, NULL, 1);
     tree_settle(to);
     return result;
 }
