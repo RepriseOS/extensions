@@ -604,7 +604,7 @@ static const struct rv_hook hooks[] = {
 };
 
 static const struct rv_screen screens[] = {
-    RV_SCREEN_STOCK("apps", RV_TEXT(apps), RV_STOCK_SCREEN_GAMES,
+    RV_SCREEN_STOCK("apps", RV_TEXT(apps), RV_PLACE_GAMES,
                     .closed = apps_closed),
 };
 
