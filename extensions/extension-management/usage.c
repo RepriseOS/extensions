@@ -11,6 +11,7 @@
 
 #include "browse.h"
 #include "osos-2.0.5.h"
+#include "rv_system.h"
 #include "reprise.h"
 
 static uint32_t heap_word(uint32_t field)
@@ -50,11 +51,6 @@ static const struct {
                     RES_Capacity_Photos_Swatch_Bitmap},
     [FREE] = {0, RES_Capacity_Free_Segment, 0},
 };
-
-static const void *piece(uint32_t id)
-{
-    return ResourceService_GetBitmap(UI_GetResourceService(), id);
-}
 
 static int rows_of(const void *bmap)
 {
@@ -112,8 +108,9 @@ static void draw_bar(int width, const uint32_t *bytes)
     int widths[PARTS], x = BAR_LEFT;
     layout_parts(bytes, width - 2 * BAR_LEFT, widths);
     for (int i = 0; i < PARTS; i++) {
-        const void *left = piece(parts[i].pieces), *fill = piece(parts[i].pieces + 1),
-                   *right = piece(parts[i].pieces + 2);
+        const void *left = rv_stock_bitmap(parts[i].pieces),
+                   *fill = rv_stock_bitmap(parts[i].pieces + 1),
+                   *right = rv_stock_bitmap(parts[i].pieces + 2);
         if (!left || !fill || !right || !widths[i])
             continue;
         int from = x, to = x + widths[i];
@@ -137,7 +134,7 @@ static void draw_legend(int width, const uint32_t *bytes)
     rv_color ink = rv_gfx_stock_text(WHITE);
     for (int i = 0; i < FREE; i++) {
         int y = LEGEND_TOP + LEGEND_STEP * i;
-        const void *swatch = piece(parts[i].swatch);
+        const void *swatch = rv_stock_bitmap(parts[i].swatch);
         if (swatch)
             rv_gfx_bmap_rows(LEGEND_LEFT, y + (text_height - rows_of(swatch)) / 2,
                              swatch, rows_of(swatch), 0);

@@ -3,6 +3,7 @@
 #include "rv_audio.h"
 #include "rv_debug.h"
 #include "osos-2.0.5.h"
+#include "rv_system.h"
 
 /* Apple's code changes these outside this module. */
 #define CPU_LEVEL (*(volatile uint32_t *)&CpuSpeed_level)
@@ -125,7 +126,7 @@ static struct {
 
 void startup_boost(void)
 {
-    uint32_t now = Clock_GetMicroseconds();
+    uint32_t now = rv_clock_us();
     power.sampled = power.window = now;
     power.boosted = now;
     power.limit = SLOWEST;
@@ -162,7 +163,7 @@ static void request_limit(unsigned limit, uint32_t now)
 
 void startup_check_queue(void)
 {
-    uint32_t now = Clock_GetMicroseconds();
+    uint32_t now = rv_clock_us();
     unsigned state = CPU_LEVEL;
     if (state > SLOWEST)
         return;

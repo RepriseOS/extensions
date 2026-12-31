@@ -17,7 +17,7 @@ root = Path(__file__).resolve().parent
 dsp = root.parents[1] / "dsp"
 shared = root.parents[1] / "shared"
 sys.path.insert(0, str(dsp / "tests"))
-from harness import build  # noqa: E402
+from harness import EFFECT, build  # noqa: E402
 from model import SCALE, bishelf, peaking, power  # noqa: E402
 
 RATES = (44100, 48000)
@@ -182,7 +182,7 @@ with tempfile.TemporaryDirectory(prefix="bass-enhancement-tests-") as name:
     work = Path(name)
     sources = (
         [root / "host.c", sdk / "rv_libc.c"]
-        + [dsp / name for name in ("math.c", "limiter.c", "filter.c", "cascade.c")]
+        + [dsp / name for name in ("math.c", "limiter.c", "filter.c", "cascade.c", *EFFECT)]
         + [shared / "bank.c"]
         + [root.parent / name for name in ("design.c", "modes.c")]
     )

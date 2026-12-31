@@ -20,3 +20,7 @@ replacement = "firmware-fixes"
 [long-audio-fix]
 deprecated = "Part of Firmware Fixes."
 replacement = "firmware-fixes"
+
+[usb-debug]
+deprecated = "Part of Developer Tools."
+replacement = "developer-tools"

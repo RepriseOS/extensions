@@ -15,6 +15,7 @@
 #include "rates.h"
 #include "rv_libc.h"
 #include "rv_media.h"
+#include "rv_system.h"
 
 static rv_extension_handle self;
 
@@ -46,68 +47,79 @@ enum {
     COVER_JPEG_MAX = 64 * 1024,
 };
 
-/* Accessory task to UI task. */
-static uint32_t actions;
-static uint32_t seek_ms;
-static uint8_t seek_valid;
-static uint32_t jump_index, jump_ms;
-static uint8_t jump_valid;
-static uint8_t audio_wanted;
-static uint32_t audio_rate;
+/* What the two tasks share while an accessory is connected, on the heap. */
+struct media {
+    /* Accessory task to UI task. */
+    uint32_t actions;
+    uint32_t seek_ms;
+    uint8_t seek_valid;
+    uint32_t jump_index, jump_ms;
+    uint8_t jump_valid;
+    uint8_t audio_wanted;
+    uint32_t audio_rate;
 
-static uint8_t play_kind;
-static size_t play_count;
-static uint32_t play_start;
-static uint64_t play_collection;
-static uint8_t play_collection_type;
-static uint64_t play_start_item;
-/* The car's ids, in a block the UI task frees. */
-static uint64_t *play_items;
+    uint8_t play_kind;
+    size_t play_count;
+    uint32_t play_start;
+    uint64_t play_collection;
+    uint8_t play_collection_type;
+    uint64_t play_start_item;
+    /* The car's ids, in a block the UI task frees. */
+    uint64_t *play_items;
 
-/* UI task to accessory task. */
-static struct iap2_media_state shared_media;
-static uint32_t shared_media_gen, fed_media_gen, polled_connection;
+    /* UI task to accessory task. */
+    struct iap2_media_state shared_media;
+    uint32_t shared_media_gen, fed_media_gen, polled_connection;
 
-static uint8_t *art_buf;
-static size_t art_cap;
-static uint8_t art_state, art_cancel;
-static uint64_t art_key;
-static size_t art_len;
+    uint8_t *art_buf;
+    size_t art_cap;
+    uint8_t art_state, art_cancel;
+    uint64_t art_key;
+    size_t art_len;
 
-static uint8_t lib_active;
-static uint32_t lib_gen;
-static uint8_t lib_begin_state;
-static uint32_t lib_begin_gen, lib_begin_total;
-static char lib_begin_rev[IAP2_LIB_REVISION_MAX];
-/* Handed to the session with the begin slot; it gives them back through
- * on_playlists_done. */
-static struct iap2_library_playlist *lib_begin_lists;
-static size_t lib_begin_cap;
-static size_t lib_begin_list_count;
+    uint8_t lib_active;
+    uint32_t lib_gen;
+    uint8_t lib_begin_state;
+    uint32_t lib_begin_gen, lib_begin_total;
+    char lib_begin_rev[IAP2_LIB_REVISION_MAX];
+    /* Handed to the session with the begin slot; it gives them back through
+     * on_playlists_done. */
+    struct iap2_library_playlist *lib_begin_lists;
+    size_t lib_begin_cap;
+    size_t lib_begin_list_count;
 
-static struct iap2_library_item *lib_batch;
-static uint8_t lib_batch_state;
-static uint32_t lib_batch_gen, lib_batch_id;
-static size_t lib_batch_count;
-static uint8_t lib_batch_eof;
+    struct iap2_library_item *lib_batch;
+    uint8_t lib_batch_state;
+    uint32_t lib_batch_gen, lib_batch_id;
+    size_t lib_batch_count;
+    uint8_t lib_batch_eof;
 
-static uint8_t pl_pending;
-static uint32_t pl_gen;
-static size_t pl_index;
-static uint64_t pl_id;
-static uint64_t *pl_keys;
-static size_t pl_keys_cap;
-static uint8_t pl_state;
-static uint32_t pl_slot_gen;
-static size_t pl_slot_index, pl_slot_count;
+    uint8_t pl_pending;
+    uint32_t pl_gen;
+    size_t pl_index;
+    uint64_t pl_id;
+    uint64_t *pl_keys;
+    size_t pl_keys_cap;
+    uint8_t pl_state;
+    uint32_t pl_slot_gen;
+    size_t pl_slot_index, pl_slot_count;
 
-static uint64_t *q_keys;
-static size_t q_keys_cap;
-static uint8_t q_state;
-static uint32_t q_slot_sig;
-static size_t q_slot_count;
+    uint64_t *q_keys;
+    size_t q_keys_cap;
+    uint8_t q_state;
+    uint32_t q_slot_sig;
+    size_t q_slot_count;
 
-/* UI task only. */
+    /* media_feed's copy of shared_media, on the accessory task. */
+    struct iap2_media_state fed_media;
+
+    /* media_poll's track and the path of its file, on the UI task. */
+    struct iap2_media_state polled;
+    char path[258];
+};
+
+/* UI task only. The block above, for the length of a media_poll. */
+static struct media *ui;
 static uint8_t play_grace;
 static void *last_art_record;
 static uint32_t last_art_gen, last_art_connection;
@@ -324,145 +336,145 @@ static struct MediaList *find_list(struct MediaList **lists, uint32_t count, uin
 static uint32_t on_random(void *context)
 {
     (void)context;
-    return Clock_GetMicroseconds() ^ 0x5a5a9696u;
+    return rv_clock_us() ^ 0x5a5a9696u;
 }
 
 static void on_usb_audio(void *context, bool active, uint32_t rate)
 {
-    (void)context;
+    struct media *m = context;
     uint32_t irq = rv_irq_save();
-    audio_wanted = active;
-    audio_rate = rate;
+    m->audio_wanted = active;
+    m->audio_rate = rate;
     rv_irq_restore(irq);
 }
 
 static void on_artwork_done(void *context, uint64_t key, bool completed)
 {
-    (void)context;
+    struct media *m = context;
     (void)key;
     (void)completed;
     uint32_t irq = rv_irq_save();
-    if (art_state == SLOT_IN_USE) {
-        art_state = SLOT_IDLE;
-        art_cancel = 0;
+    if (m->art_state == SLOT_IN_USE) {
+        m->art_state = SLOT_IDLE;
+        m->art_cancel = 0;
     }
     rv_irq_restore(irq);
 }
 
 static void on_hid_action(void *context, iap2_remote_action_t action)
 {
-    (void)context;
+    struct media *m = context;
     if (action <= IAP2_REMOTE_NONE || (unsigned)action >= 32)
         return;
     uint32_t irq = rv_irq_save();
-    actions |= 1u << action;
+    m->actions |= 1u << action;
     rv_irq_restore(irq);
 }
 
 static void on_seek(void *context, uint32_t ms)
 {
-    (void)context;
+    struct media *m = context;
     uint32_t irq = rv_irq_save();
-    seek_ms = ms;
-    seek_valid = 1;
+    m->seek_ms = ms;
+    m->seek_valid = 1;
     rv_irq_restore(irq);
 }
 
 static void on_queue_jump(void *context, uint32_t index, uint32_t ms)
 {
-    (void)context;
+    struct media *m = context;
     uint32_t irq = rv_irq_save();
-    jump_index = index;
-    jump_ms = ms;
-    jump_valid = 1;
+    m->jump_index = index;
+    m->jump_ms = ms;
+    m->jump_valid = 1;
     rv_irq_restore(irq);
 }
 
 /* A new library request, or its end: drops the slots of the last one. */
-static void library_request(int active)
+static void library_request(struct media *m, int active)
 {
     uint32_t irq = rv_irq_save();
-    lib_gen++;
-    lib_active = active;
-    if (lib_begin_state == SLOT_READY)
-        lib_begin_state = SLOT_IDLE;
-    if (lib_batch_state == SLOT_READY)
-        lib_batch_state = SLOT_IDLE;
-    pl_pending = 0;
-    if (pl_state == SLOT_READY)
-        pl_state = SLOT_IDLE;
+    m->lib_gen++;
+    m->lib_active = active;
+    if (m->lib_begin_state == SLOT_READY)
+        m->lib_begin_state = SLOT_IDLE;
+    if (m->lib_batch_state == SLOT_READY)
+        m->lib_batch_state = SLOT_IDLE;
+    m->pl_pending = 0;
+    if (m->pl_state == SLOT_READY)
+        m->pl_state = SLOT_IDLE;
     rv_irq_restore(irq);
 }
 
 static void on_library_start(void *context, uint32_t mask, const char *revision)
 {
-    (void)context;
+    struct media *m = context;
     (void)mask;
     (void)revision;
-    library_request(1);
+    library_request(m, 1);
 }
 
 static void on_library_stop(void *context)
 {
-    (void)context;
-    library_request(0);
+    struct media *m = context;
+    library_request(m, 0);
 }
 
 static void on_library_batch_done(void *context, uint32_t batch)
 {
-    (void)context;
+    struct media *m = context;
     (void)batch;
     uint32_t irq = rv_irq_save();
-    if (lib_batch_state == SLOT_IN_USE)
-        lib_batch_state = SLOT_IDLE;
+    if (m->lib_batch_state == SLOT_IN_USE)
+        m->lib_batch_state = SLOT_IDLE;
     rv_irq_restore(irq);
 }
 
 static void on_playlist_keys_request(void *context, size_t index, uint64_t id)
 {
-    (void)context;
+    struct media *m = context;
     uint32_t irq = rv_irq_save();
-    if (lib_active) {
-        pl_gen = lib_gen;
-        pl_index = index;
-        pl_id = id;
-        pl_pending = 1;
+    if (m->lib_active) {
+        m->pl_gen = m->lib_gen;
+        m->pl_index = index;
+        m->pl_id = id;
+        m->pl_pending = 1;
     }
     rv_irq_restore(irq);
 }
 
 static void on_playlist_keys_done(void *context, size_t index, bool completed)
 {
-    (void)context;
+    struct media *m = context;
     (void)index;
     (void)completed;
     uint32_t irq = rv_irq_save();
-    if (pl_state == SLOT_IN_USE)
-        pl_state = SLOT_IDLE;
+    if (m->pl_state == SLOT_IN_USE)
+        m->pl_state = SLOT_IDLE;
     rv_irq_restore(irq);
 }
 
 static void on_queue_keys_done(void *context, bool completed)
 {
-    (void)context;
+    struct media *m = context;
     (void)completed;
     uint32_t irq = rv_irq_save();
-    if (q_state == SLOT_IN_USE)
-        q_state = SLOT_IDLE;
+    if (m->q_state == SLOT_IN_USE)
+        m->q_state = SLOT_IDLE;
     rv_irq_restore(irq);
 }
 
 static void on_play_current(void *context)
 {
-    (void)context;
+    struct media *m = context;
     uint32_t irq = rv_irq_save();
-    play_kind = PLAY_CURRENT;
+    m->play_kind = PLAY_CURRENT;
     rv_irq_restore(irq);
 }
 
 static void on_play_items(void *context, const uint8_t *ids, size_t count, uint32_t start)
 {
-    (void)context;
+    struct media *m = context;
     if (!ids || !count)
         return;
     size_t cap = 0;
@@ -480,11 +492,11 @@ static void on_play_items(void *context, const uint8_t *ids, size_t count, uint3
     for (size_t i = 0; i < count; i++)
         items[i] = read_be64(ids + (first + i) * 8);
     uint32_t irq = rv_irq_save();
-    uint64_t *old = play_items;
-    play_items = items;
-    play_count = count;
-    play_start = start - (uint32_t)first;
-    play_kind = PLAY_ITEMS;
+    uint64_t *old = m->play_items;
+    m->play_items = items;
+    m->play_count = count;
+    m->play_start = start - (uint32_t)first;
+    m->play_kind = PLAY_ITEMS;
     rv_irq_restore(irq);
     if (old)
         rv_free(self, old);
@@ -492,22 +504,22 @@ static void on_play_items(void *context, const uint8_t *ids, size_t count, uint3
 
 static void on_play_collection(void *context, uint64_t id, uint8_t type, uint32_t start)
 {
-    (void)context;
+    struct media *m = context;
     uint32_t irq = rv_irq_save();
-    play_collection = id;
-    play_collection_type = type;
-    play_start = start;
-    play_kind = PLAY_COLLECTION;
+    m->play_collection = id;
+    m->play_collection_type = type;
+    m->play_start = start;
+    m->play_kind = PLAY_COLLECTION;
     rv_irq_restore(irq);
 }
 
 static void on_play_special(void *context, uint8_t type, uint64_t start_item)
 {
-    (void)context;
+    struct media *m = context;
     (void)type;
     uint32_t irq = rv_irq_save();
-    play_start_item = start_item;
-    play_kind = PLAY_SPECIAL;
+    m->play_start_item = start_item;
+    m->play_kind = PLAY_SPECIAL;
     rv_irq_restore(irq);
 }
 
@@ -554,14 +566,13 @@ static const struct iap2_session_ops ops = {
     .on_play_library_special = on_play_special,
 };
 
-const struct iap2_session_ops *media_ops(void)
-{
-    return &ops;
-}
-
-void media_init(rv_extension_handle handle)
+struct media *media_open(rv_extension_handle handle, struct iap2_session_ops *out)
 {
     self = handle;
+    struct media *m = rv_alloc(self, sizeof *m);
+    *out = ops;
+    out->context = m;
+    return m;
 }
 
 /* ---- Accessory task: results into the session ---- */
@@ -574,9 +585,8 @@ static void release(uint8_t *state)
     rv_irq_restore(irq);
 }
 
-void media_feed(struct iap2_session *s, uint32_t connection)
+void media_feed(struct media *m, struct iap2_session *s, uint32_t connection)
 {
-    static struct iap2_media_state media;
     int set_media = 0, clear_art = 0, set_art = 0, begin = 0, batch = 0, keys = 0, queue = 0;
     uint64_t a_key = 0;
     const uint8_t *a_data = NULL;
@@ -590,79 +600,79 @@ void media_feed(struct iap2_session *s, uint32_t connection)
     bool b_eof = false;
 
     uint32_t irq = rv_irq_save();
-    if (shared_media_gen != fed_media_gen && polled_connection == connection) {
-        media = shared_media;
-        fed_media_gen = shared_media_gen;
+    if (m->shared_media_gen != m->fed_media_gen && m->polled_connection == connection) {
+        m->fed_media = m->shared_media;
+        m->fed_media_gen = m->shared_media_gen;
         set_media = 1;
     }
-    if (art_cancel) {
-        art_cancel = 0;
+    if (m->art_cancel) {
+        m->art_cancel = 0;
         clear_art = 1;
-        if (art_state == SLOT_READY)
-            art_state = SLOT_IDLE;
-    } else if (art_state == SLOT_READY && art_buf && art_len) {
-        art_state = SLOT_IN_USE;
-        a_key = art_key;
-        a_data = art_buf;
-        a_len = art_len;
+        if (m->art_state == SLOT_READY)
+            m->art_state = SLOT_IDLE;
+    } else if (m->art_state == SLOT_READY && m->art_buf && m->art_len) {
+        m->art_state = SLOT_IN_USE;
+        a_key = m->art_key;
+        a_data = m->art_buf;
+        a_len = m->art_len;
         set_art = 1;
     }
-    if (lib_begin_state == SLOT_READY) {
-        if (lib_active && lib_begin_gen == lib_gen) {
-            lib_begin_state = SLOT_IN_USE;
-            b_total = lib_begin_total;
-            copy_text(b_rev, sizeof b_rev, lib_begin_rev);
-            b_lists = lib_begin_list_count;
-            b_lists_ptr = lib_begin_lists;
-            lib_begin_lists = NULL;
-            lib_begin_cap = 0;
+    if (m->lib_begin_state == SLOT_READY) {
+        if (m->lib_active && m->lib_begin_gen == m->lib_gen) {
+            m->lib_begin_state = SLOT_IN_USE;
+            b_total = m->lib_begin_total;
+            copy_text(b_rev, sizeof b_rev, m->lib_begin_rev);
+            b_lists = m->lib_begin_list_count;
+            b_lists_ptr = m->lib_begin_lists;
+            m->lib_begin_lists = NULL;
+            m->lib_begin_cap = 0;
             begin = 1;
         } else {
-            lib_begin_state = SLOT_IDLE;
+            m->lib_begin_state = SLOT_IDLE;
         }
     }
-    if (lib_batch_state == SLOT_READY) {
-        if (lib_active && lib_batch_gen == lib_gen) {
-            b_id = lib_batch_id;
-            b_count = lib_batch ? lib_batch_count : 0;
-            b_eof = lib_batch_eof;
-            b_items = b_count ? lib_batch : NULL;
-            lib_batch_state = b_items ? SLOT_IN_USE : SLOT_IDLE;
+    if (m->lib_batch_state == SLOT_READY) {
+        if (m->lib_active && m->lib_batch_gen == m->lib_gen) {
+            b_id = m->lib_batch_id;
+            b_count = m->lib_batch ? m->lib_batch_count : 0;
+            b_eof = m->lib_batch_eof;
+            b_items = b_count ? m->lib_batch : NULL;
+            m->lib_batch_state = b_items ? SLOT_IN_USE : SLOT_IDLE;
             batch = 1;
         } else {
-            lib_batch_state = SLOT_IDLE;
+            m->lib_batch_state = SLOT_IDLE;
         }
     }
-    if (pl_state == SLOT_READY) {
-        if (lib_active && pl_slot_gen == lib_gen) {
-            k_index = pl_slot_index;
-            k_count = pl_keys ? pl_slot_count : 0;
-            k_ptr = k_count ? pl_keys : NULL;
-            pl_state = k_ptr ? SLOT_IN_USE : SLOT_IDLE;
+    if (m->pl_state == SLOT_READY) {
+        if (m->lib_active && m->pl_slot_gen == m->lib_gen) {
+            k_index = m->pl_slot_index;
+            k_count = m->pl_keys ? m->pl_slot_count : 0;
+            k_ptr = k_count ? m->pl_keys : NULL;
+            m->pl_state = k_ptr ? SLOT_IN_USE : SLOT_IDLE;
             keys = 1;
         } else {
-            pl_state = SLOT_IDLE;
+            m->pl_state = SLOT_IDLE;
         }
     }
-    if (q_state == SLOT_READY) {
-        q_sig = q_slot_sig;
-        q_count = q_keys ? q_slot_count : 0;
-        q_ptr = q_count ? q_keys : NULL;
-        q_state = q_ptr ? SLOT_IN_USE : SLOT_IDLE;
+    if (m->q_state == SLOT_READY) {
+        q_sig = m->q_slot_sig;
+        q_count = m->q_keys ? m->q_slot_count : 0;
+        q_ptr = q_count ? m->q_keys : NULL;
+        m->q_state = q_ptr ? SLOT_IN_USE : SLOT_IDLE;
         queue = 1;
     }
     rv_irq_restore(irq);
 
     if (set_media)
-        iap2_session_set_media(s, &media);
+        iap2_session_set_media(s, &m->fed_media);
 
     /* Before the first track the car hears the rate it set. */
     uint32_t host = RV_FIELD(USBAudioState, USBAudioState_host_rate, uint32_t);
     if (host >= 8000 && host <= 48000 && !s->media.has_track && s->media.sample_rate != host) {
         if (s->media_synced) {
-            struct iap2_media_state m = s->media;
-            m.sample_rate = host;
-            iap2_session_set_media(s, &m);
+            struct iap2_media_state media = s->media;
+            media.sample_rate = host;
+            iap2_session_set_media(s, &media);
         } else {
             s->media.sample_rate = host;
         }
@@ -670,58 +680,58 @@ void media_feed(struct iap2_session *s, uint32_t connection)
 
     if (clear_art) {
         iap2_session_clear_artwork(s);
-        release(&art_state);
+        release(&m->art_state);
     } else if (set_art) {
         iap2_session_set_artwork(s, a_key, a_data, a_len);
     }
     if (begin) {
         iap2_session_library_set_playlists(s, b_lists_ptr, b_lists);
         iap2_session_library_begin(s, b_total, b_rev);
-        release(&lib_begin_state);
+        release(&m->lib_begin_state);
     }
     if (batch && !iap2_session_library_supply_batch(s, b_id, b_items, b_count, b_eof) && b_items)
-        release(&lib_batch_state);
+        release(&m->lib_batch_state);
     if (keys && !iap2_session_library_supply_playlist_keys(s, k_index, k_ptr, k_count) && k_ptr)
-        release(&pl_state);
+        release(&m->pl_state);
     if (queue && !iap2_session_set_queue(s, q_sig, q_ptr, q_count) && q_ptr)
-        release(&q_state);
+        release(&m->q_state);
 }
 
-void media_disconnect(void)
+void media_disconnect(struct media *m)
 {
     uint32_t irq = rv_irq_save();
-    audio_wanted = 0;
-    actions = 0;
-    seek_valid = 0;
-    jump_valid = 0;
-    play_kind = PLAY_NONE;
-    uint64_t *items = play_items;
-    play_items = NULL;
-    if (art_state == SLOT_READY) {
-        art_state = SLOT_IDLE;
-        art_cancel = 0;
+    m->audio_wanted = 0;
+    m->actions = 0;
+    m->seek_valid = 0;
+    m->jump_valid = 0;
+    m->play_kind = PLAY_NONE;
+    uint64_t *items = m->play_items;
+    m->play_items = NULL;
+    if (m->art_state == SLOT_READY) {
+        m->art_state = SLOT_IDLE;
+        m->art_cancel = 0;
     }
-    lib_gen++;
-    lib_active = 0;
-    if (lib_begin_state == SLOT_READY)
-        lib_begin_state = SLOT_IDLE;
-    if (lib_batch_state == SLOT_READY)
-        lib_batch_state = SLOT_IDLE;
-    pl_pending = 0;
-    if (pl_state == SLOT_READY)
-        pl_state = SLOT_IDLE;
-    if (q_state == SLOT_READY)
-        q_state = SLOT_IDLE;
+    m->lib_gen++;
+    m->lib_active = 0;
+    if (m->lib_begin_state == SLOT_READY)
+        m->lib_begin_state = SLOT_IDLE;
+    if (m->lib_batch_state == SLOT_READY)
+        m->lib_batch_state = SLOT_IDLE;
+    m->pl_pending = 0;
+    if (m->pl_state == SLOT_READY)
+        m->pl_state = SLOT_IDLE;
+    if (m->q_state == SLOT_READY)
+        m->q_state = SLOT_IDLE;
     rv_irq_restore(irq);
     if (items)
         rv_free(self, items);
 }
 
-int media_audio_wanted(uint32_t *rate)
+int media_audio_wanted(struct media *m, uint32_t *rate)
 {
     uint32_t irq = rv_irq_save();
-    int wanted = audio_wanted;
-    *rate = audio_rate;
+    int wanted = m->audio_wanted;
+    *rate = m->audio_rate;
     rv_irq_restore(irq);
     return wanted;
 }
@@ -749,9 +759,9 @@ static void dispatch_remote(uint32_t mask, int has_seek, uint32_t ms)
     /* Play with nothing loaded plays all songs, as after a restart. */
     if ((mask & (1u << IAP2_REMOTE_PLAY_PAUSE | 1u << IAP2_REMOTE_PLAY)) && !player_has_track()) {
         uint32_t irq = rv_irq_save();
-        if (play_kind == PLAY_NONE) {
-            play_kind = PLAY_SPECIAL;
-            play_start_item = 0;
+        if (ui->play_kind == PLAY_NONE) {
+            ui->play_kind = PLAY_SPECIAL;
+            ui->play_start_item = 0;
         }
         rv_irq_restore(irq);
         mask &= ~(1u << IAP2_REMOTE_PLAY_PAUSE | 1u << IAP2_REMOTE_PLAY);
@@ -846,14 +856,14 @@ static int collection_matches(void *record, uint8_t type, uint32_t hash)
                                      MediaItem_composer_method};
     /* The car hashed the names as the library items carry them, cut to
      * their fields' sizes. */
-    static const uint8_t sizes[] = {0, sizeof lib_batch->artist, sizeof lib_batch->album,
-                                    sizeof lib_batch->album_artist, sizeof lib_batch->genre,
-                                    sizeof lib_batch->composer};
+    static const uint8_t sizes[] = {0, sizeof ui->lib_batch->artist, sizeof ui->lib_batch->album,
+                                    sizeof ui->lib_batch->album_artist, sizeof ui->lib_batch->genre,
+                                    sizeof ui->lib_batch->composer};
     if (type < 1 || type > 5)
         return 0;
     uint32_t raw[MediaItem_bytes / 4];
     struct MediaItem *item = (struct MediaItem *)raw;
-    char text[sizeof lib_batch->artist];
+    char text[sizeof ui->lib_batch->artist];
     int match = 0;
     MediaItem_InitFromRecord(item, record, 0);
     if (rv_item_valid(item)) {
@@ -1093,15 +1103,15 @@ static void play_list(uint8_t kind, const uint64_t *items, size_t count, uint32_
 static void dispatch_play(void)
 {
     uint32_t irq = rv_irq_save();
-    uint8_t kind = play_kind;
-    size_t count = play_count;
-    uint32_t start = play_start;
-    uint64_t collection = play_collection;
-    uint8_t type = play_collection_type;
-    uint64_t start_item = play_start_item;
-    uint64_t *items = play_items;
-    play_items = NULL;
-    play_kind = PLAY_NONE;
+    uint8_t kind = ui->play_kind;
+    size_t count = ui->play_count;
+    uint32_t start = ui->play_start;
+    uint64_t collection = ui->play_collection;
+    uint8_t type = ui->play_collection_type;
+    uint64_t start_item = ui->play_start_item;
+    uint64_t *items = ui->play_items;
+    ui->play_items = NULL;
+    ui->play_kind = PLAY_NONE;
     rv_irq_restore(irq);
     if (kind != PLAY_ITEMS && items) {
         rv_free(self, items);
@@ -1386,13 +1396,13 @@ static bool art_seek(void *context, uint64_t offset)
 static uint8_t *art_buffer(void *context, size_t bytes)
 {
     (void)context;
-    if (art_buf && art_cap >= bytes)
-        return art_buf;
-    if (art_buf)
-        rv_free(self, art_buf);
-    art_buf = rv_alloc(self, (uint32_t)bytes);
-    art_cap = art_buf ? bytes : 0;
-    return art_buf;
+    if (ui->art_buf && ui->art_cap >= bytes)
+        return ui->art_buf;
+    if (ui->art_buf)
+        rv_free(self, ui->art_buf);
+    ui->art_buf = rv_alloc(self, (uint32_t)bytes);
+    ui->art_cap = ui->art_buf ? bytes : 0;
+    return ui->art_buf;
 }
 
 /* The JPEG in the track's file. `path` is the text of MediaItem_GetPath. */
@@ -1501,20 +1511,20 @@ static size_t read_playlists(void)
     if (count > 256)
         count = 256;
     size_t want = count < IAP2_LIB_MAX_PLAYLISTS ? count : IAP2_LIB_MAX_PLAYLISTS;
-    if (want > lib_begin_cap) {
-        if (lib_begin_lists)
-            rv_free(self, lib_begin_lists);
-        lib_begin_lists = rv_alloc(self, (uint32_t)(want * sizeof *lib_begin_lists));
-        lib_begin_cap = lib_begin_lists ? want : 0;
+    if (want > ui->lib_begin_cap) {
+        if (ui->lib_begin_lists)
+            rv_free(self, ui->lib_begin_lists);
+        ui->lib_begin_lists = rv_alloc(self, (uint32_t)(want * sizeof *ui->lib_begin_lists));
+        ui->lib_begin_cap = ui->lib_begin_lists ? want : 0;
     }
-    for (uint32_t i = 0; i < count && n < lib_begin_cap; i++) {
+    for (uint32_t i = 0; i < count && n < ui->lib_begin_cap; i++) {
         int32_t pl = GameMetadata_LibraryGetPlaylistAt(lib, i);
         if (pl < 0)
             continue;
         uint16_t tracks = GameMetadata_PlaylistGetCount(pl);
         uint64_t id = GameMetadata_PlaylistGetPersistentId(pl);
         if (!GameMetadata_PlaylistIsOnTheGo(pl) && tracks && id) {
-            struct iap2_library_playlist *to = lib_begin_lists + n++;
+            struct iap2_library_playlist *to = ui->lib_begin_lists + n++;
             memset(to, 0, sizeof *to);
             to->persistent_id = id;
             /* The car gets at most LIST_MAX of its tracks. */
@@ -1534,8 +1544,9 @@ static size_t read_playlists(void)
 static void step_library(uint8_t phase)
 {
     uint32_t irq = rv_irq_save();
-    uint8_t active = lib_active, begin_state = lib_begin_state, batch_state = lib_batch_state;
-    uint32_t gen = lib_gen;
+    uint8_t active = ui->lib_active, begin_state = ui->lib_begin_state,
+            batch_state = ui->lib_batch_state;
+    uint32_t gen = ui->lib_gen;
     rv_irq_restore(irq);
     if (!active)
         return;
@@ -1559,12 +1570,12 @@ static void step_library(uint8_t phase)
                   (unsigned long)total);
         size_t lists = read_playlists();
         irq = rv_irq_save();
-        if (lib_active && lib_gen == gen && lib_begin_state == SLOT_IDLE) {
-            lib_begin_gen = gen;
-            lib_begin_total = total;
-            copy_text(lib_begin_rev, sizeof lib_begin_rev, revision);
-            lib_begin_list_count = lists;
-            lib_begin_state = SLOT_READY;
+        if (ui->lib_active && ui->lib_gen == gen && ui->lib_begin_state == SLOT_IDLE) {
+            ui->lib_begin_gen = gen;
+            ui->lib_begin_total = total;
+            copy_text(ui->lib_begin_rev, sizeof ui->lib_begin_rev, revision);
+            ui->lib_begin_list_count = lists;
+            ui->lib_begin_state = SLOT_READY;
             ui_lib_gen = gen;
             ui_lib_cursor = RV_FIELD(td, TrackData_records, void *);
             ui_lib_next_batch = 1;
@@ -1583,9 +1594,9 @@ static void step_library(uint8_t phase)
     }
     if (phase != IAP2_LIB_STREAMING_TRACKS)
         return;
-    if (!lib_batch)
-        lib_batch = rv_alloc(self, LIB_BATCH * sizeof *lib_batch);
-    if (!lib_batch)
+    if (!ui->lib_batch)
+        ui->lib_batch = rv_alloc(self, LIB_BATCH * sizeof *ui->lib_batch);
+    if (!ui->lib_batch)
         return;
     size_t n = 0;
     int eof = 1;
@@ -1595,7 +1606,7 @@ static void step_library(uint8_t phase)
         for (uint32_t scanned = 0; n < LIB_BATCH && scanned < 4096 && valid_record(record, td);
              scanned++) {
             if (audio_record(record))
-                populate_item(lib_batch + n++, record);
+                populate_item(ui->lib_batch + n++, record);
             record = RV_FIELD(record, MediaRecord_next, void *);
         }
         TrackData_ReleaseStringCaches(td);
@@ -1603,12 +1614,12 @@ static void step_library(uint8_t phase)
         ui_lib_cursor = record;
     }
     irq = rv_irq_save();
-    if (lib_active && lib_gen == gen && lib_batch_state == SLOT_IDLE) {
-        lib_batch_gen = gen;
-        lib_batch_id = ui_lib_next_batch++;
-        lib_batch_count = n;
-        lib_batch_eof = eof;
-        lib_batch_state = SLOT_READY;
+    if (ui->lib_active && ui->lib_gen == gen && ui->lib_batch_state == SLOT_IDLE) {
+        ui->lib_batch_gen = gen;
+        ui->lib_batch_id = ui_lib_next_batch++;
+        ui->lib_batch_count = n;
+        ui->lib_batch_eof = eof;
+        ui->lib_batch_state = SLOT_READY;
         ui_lib_done = eof;
     }
     rv_irq_restore(irq);
@@ -1617,12 +1628,12 @@ static void step_library(uint8_t phase)
 static void step_playlist_keys(void)
 {
     uint32_t irq = rv_irq_save();
-    if (pl_pending && (!lib_active || pl_gen != lib_gen))
-        pl_pending = 0;
-    int go = pl_pending && pl_state == SLOT_IDLE;
-    uint32_t gen = pl_gen;
-    size_t index = pl_index;
-    uint64_t id = pl_id;
+    if (ui->pl_pending && (!ui->lib_active || ui->pl_gen != ui->lib_gen))
+        ui->pl_pending = 0;
+    int go = ui->pl_pending && ui->pl_state == SLOT_IDLE;
+    uint32_t gen = ui->pl_gen;
+    size_t index = ui->pl_index;
+    uint64_t id = ui->pl_id;
     rv_irq_restore(irq);
     if (!go)
         return;
@@ -1635,23 +1646,24 @@ static void step_playlist_keys(void)
         list_records(find_list(lists, count, id), td, &(struct walk){0});
     found = matched_count;
     /* The block stays for the next playlist when that one fits. */
-    if (!pl_keys || found > pl_keys_cap) {
-        if (pl_keys)
-            rv_free(self, pl_keys);
-        pl_keys = list_block(found, sizeof *pl_keys, &pl_keys_cap);
+    if (!ui->pl_keys || found > ui->pl_keys_cap) {
+        if (ui->pl_keys)
+            rv_free(self, ui->pl_keys);
+        ui->pl_keys = list_block(found, sizeof *ui->pl_keys, &ui->pl_keys_cap);
     }
-    for (size_t i = 0; pl_keys && i < found && n < pl_keys_cap; i++)
-        pl_keys[n++] = record_id(matched[i]);
+    for (size_t i = 0; ui->pl_keys && i < found && n < ui->pl_keys_cap; i++)
+        ui->pl_keys[n++] = record_id(matched[i]);
     drop_matches();
-    if (!pl_keys)
+    if (!ui->pl_keys)
         return;
     irq = rv_irq_save();
-    if (lib_active && lib_gen == gen && pl_pending && pl_gen == gen && pl_state == SLOT_IDLE) {
-        pl_pending = 0;
-        pl_slot_gen = gen;
-        pl_slot_index = index;
-        pl_slot_count = n;
-        pl_state = SLOT_READY;
+    if (ui->lib_active && ui->lib_gen == gen && ui->pl_pending && ui->pl_gen == gen &&
+        ui->pl_state == SLOT_IDLE) {
+        ui->pl_pending = 0;
+        ui->pl_slot_gen = gen;
+        ui->pl_slot_index = index;
+        ui->pl_slot_count = n;
+        ui->pl_state = SLOT_READY;
     }
     rv_irq_restore(irq);
 }
@@ -1707,30 +1719,30 @@ static void step_queue(uint32_t connection, const struct iap2_session_summary *s
         goto unlock;
     }
     irq = rv_irq_save();
-    state = q_state;
+    state = ui->q_state;
     rv_irq_restore(irq);
     if (sig == q_sent_sig || state != SLOT_IDLE)
         goto unlock;
     /* The block stays for the next queue when that one fits. */
-    if (count && count <= LIST_MAX && count > q_keys_cap) {
-        if (q_keys)
-            rv_free(self, q_keys);
-        q_keys = list_block(count, sizeof *q_keys, &q_keys_cap);
+    if (count && count <= LIST_MAX && count > ui->q_keys_cap) {
+        if (ui->q_keys)
+            rv_free(self, ui->q_keys);
+        ui->q_keys = list_block(count, sizeof *ui->q_keys, &ui->q_keys_cap);
     }
-    int fits = count && count <= q_keys_cap && q_keys;
+    int fits = count && count <= ui->q_keys_cap && ui->q_keys;
     size_t n = 0;
-    for (uint32_t i = 0; fits && i < count && n < q_keys_cap; i++) {
+    for (uint32_t i = 0; fits && i < count && n < ui->q_keys_cap; i++) {
         struct MediaEntry *e = PlaybackList_GetEntryByIndex(view, i);
         void *record = e ? RV_FIELD(e, MediaEntry_song_record, void *) : NULL;
         if (valid_record(record, td))
-            q_keys[n++] = record_id(record);
+            ui->q_keys[n++] = record_id(record);
     }
     rv_player_unlock(player);
     irq = rv_irq_save();
-    if (q_state == SLOT_IDLE) {
-        q_slot_sig = sig;
-        q_slot_count = n;
-        q_state = SLOT_READY;
+    if (ui->q_state == SLOT_IDLE) {
+        ui->q_slot_sig = sig;
+        ui->q_slot_count = n;
+        ui->q_state = SLOT_READY;
     }
     rv_irq_restore(irq);
     q_sent_sig = sig;
@@ -1750,20 +1762,21 @@ static void free_idle(void **block, uint8_t *state)
     }
 }
 
-void media_poll(int active, uint32_t connection, const struct iap2_session_summary *summary,
-                uint32_t playback, uint8_t rates)
+void media_poll(struct media *m, int active, uint32_t connection,
+                const struct iap2_session_summary *summary, uint32_t playback, uint8_t rates)
 {
+    ui = m;
     playing_rate = playback;
     playing_rates = rates;
     uint32_t irq = rv_irq_save();
-    uint32_t mask = actions;
-    int has_seek = seek_valid;
-    int has_jump = jump_valid;
-    uint32_t jump = jump_index, jump_at = jump_ms;
-    uint32_t ms = seek_ms;
-    actions = 0;
-    seek_valid = 0;
-    jump_valid = 0;
+    uint32_t mask = ui->actions;
+    int has_seek = ui->seek_valid;
+    int has_jump = ui->jump_valid;
+    uint32_t jump = ui->jump_index, jump_at = ui->jump_ms;
+    uint32_t ms = ui->seek_ms;
+    ui->actions = 0;
+    ui->seek_valid = 0;
+    ui->jump_valid = 0;
     rv_irq_restore(irq);
 
     if (!active) {
@@ -1776,28 +1789,28 @@ void media_poll(int active, uint32_t connection, const struct iap2_session_summa
         q_seen_sig = q_sent_sig = q_stable = last_q_connection = 0;
         /* A cover or list published after the unplug has no taker. */
         irq = rv_irq_save();
-        if (art_state == SLOT_READY)
-            art_state = SLOT_IDLE;
-        if (lib_batch_state == SLOT_READY)
-            lib_batch_state = SLOT_IDLE;
-        if (pl_state == SLOT_READY)
-            pl_state = SLOT_IDLE;
-        if (q_state == SLOT_READY)
-            q_state = SLOT_IDLE;
+        if (ui->art_state == SLOT_READY)
+            ui->art_state = SLOT_IDLE;
+        if (ui->lib_batch_state == SLOT_READY)
+            ui->lib_batch_state = SLOT_IDLE;
+        if (ui->pl_state == SLOT_READY)
+            ui->pl_state = SLOT_IDLE;
+        if (ui->q_state == SLOT_READY)
+            ui->q_state = SLOT_IDLE;
         rv_irq_restore(irq);
-        free_idle((void **)&art_buf, &art_state);
-        if (!art_buf)
-            art_cap = 0;
-        free_idle((void **)&lib_batch, &lib_batch_state);
-        free_idle((void **)&pl_keys, &pl_state);
-        if (!pl_keys)
-            pl_keys_cap = 0;
-        free_idle((void **)&q_keys, &q_state);
-        if (!q_keys)
-            q_keys_cap = 0;
-        free_idle((void **)&lib_begin_lists, &lib_begin_state);
-        if (!lib_begin_lists)
-            lib_begin_cap = 0;
+        free_idle((void **)&ui->art_buf, &ui->art_state);
+        if (!ui->art_buf)
+            ui->art_cap = 0;
+        free_idle((void **)&ui->lib_batch, &ui->lib_batch_state);
+        free_idle((void **)&ui->pl_keys, &ui->pl_state);
+        if (!ui->pl_keys)
+            ui->pl_keys_cap = 0;
+        free_idle((void **)&ui->q_keys, &ui->q_state);
+        if (!ui->q_keys)
+            ui->q_keys_cap = 0;
+        free_idle((void **)&ui->lib_begin_lists, &ui->lib_begin_state);
+        if (!ui->lib_begin_lists)
+            ui->lib_begin_cap = 0;
         return;
     }
 
@@ -1807,22 +1820,21 @@ void media_poll(int active, uint32_t connection, const struct iap2_session_summa
         dispatch_jump(jump, jump_at);
     dispatch_play();
 
-    static struct iap2_media_state polled;
-    static char path[258];
     void *record;
     uint32_t gen;
-    poll_media(&polled, path, sizeof path, &record, &gen, connection != last_art_connection);
+    poll_media(&ui->polled, ui->path, sizeof ui->path, &record, &gen,
+               connection != last_art_connection);
 
     int art_ready = 0, art_drop = 0;
     size_t len = 0;
-    if (polled.has_track && record) {
+    if (ui->polled.has_track && record) {
         if (record != last_art_record || gen != last_art_gen || connection != last_art_connection) {
             irq = rv_irq_save();
-            int idle = art_state == SLOT_IDLE;
+            int idle = ui->art_state == SLOT_IDLE;
             rv_irq_restore(irq);
             if (idle) {
                 /* The song file's JPEG, else the iPod's copy of the cover. */
-                art_ready = extract_artwork(path, &len) ||
+                art_ready = extract_artwork(ui->path, &len) ||
                             database_cover(read_u64(record, MediaRecord_dbid), &len);
                 last_art_record = record;
                 last_art_gen = gen;
@@ -1838,16 +1850,16 @@ void media_poll(int active, uint32_t connection, const struct iap2_session_summa
     }
 
     irq = rv_irq_save();
-    shared_media = polled;
-    shared_media_gen++;
-    polled_connection = connection;
-    if (art_ready && art_state == SLOT_IDLE) {
-        art_key = polled.track_id;
-        art_len = len;
-        art_state = SLOT_READY;
-        art_cancel = 0;
-    } else if (art_drop && art_state != SLOT_IDLE) {
-        art_cancel = 1;
+    ui->shared_media = ui->polled;
+    ui->shared_media_gen++;
+    ui->polled_connection = connection;
+    if (art_ready && ui->art_state == SLOT_IDLE) {
+        ui->art_key = ui->polled.track_id;
+        ui->art_len = len;
+        ui->art_state = SLOT_READY;
+        ui->art_cancel = 0;
+    } else if (art_drop && ui->art_state != SLOT_IDLE) {
+        ui->art_cancel = 1;
     }
     rv_irq_restore(irq);
 
@@ -1856,23 +1868,11 @@ void media_poll(int active, uint32_t connection, const struct iap2_session_summa
     step_queue(connection, summary);
 }
 
-void media_free(void)
+void media_free(struct media *m)
 {
-    media_disconnect();
-    uint32_t irq = rv_irq_save();
-    art_state = lib_batch_state = pl_state = q_state = lib_begin_state = SLOT_IDLE;
-    rv_irq_restore(irq);
-    void **blocks[] = {(void **)&art_buf, (void **)&lib_batch, (void **)&pl_keys,
-                       (void **)&q_keys};
-    for (size_t i = 0; i < 4; i++)
-        if (*blocks[i]) {
-            rv_free(self, *blocks[i]);
-            *blocks[i] = NULL;
-        }
-    art_cap = pl_keys_cap = q_keys_cap = 0;
-    drop_matches();
-    if (lib_begin_lists)
-        rv_free(self, lib_begin_lists);
-    lib_begin_lists = NULL;
-    lib_begin_cap = 0;
+    media_disconnect(m);
+    void *blocks[] = {m->art_buf, m->lib_batch, m->pl_keys, m->q_keys, m->lib_begin_lists, m};
+    for (size_t i = 0; i < sizeof blocks / sizeof blocks[0]; i++)
+        if (blocks[i])
+            rv_free(self, blocks[i]);
 }

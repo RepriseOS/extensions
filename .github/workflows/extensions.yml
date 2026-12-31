@@ -1,29 +1,42 @@
 name: Build extensions
 on:
   pull_request:
-    paths-ignore: ['catalog/**', '.github/pull_request_template.md', '.github/workflows/submission.yml']
   push:
     branches: [main]
     tags: ['*/v*']
   workflow_dispatch:
+    inputs:
+      beta_tag:
+        description: 'Publish a prerelease from main (e.g. homebrew/v0.4.1). Leave blank to test only.'
+        type: string
+        required: false
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     runs-on: ubuntu-24.04
+    env:
+      CROSS_COMPILE: ${{ github.workspace }}/toolchains/rockbox-arm/bin/arm-elf-eabi-
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/rvx-sdk
+      - uses: ./.github/actions/eapp-sdk
       - name: Check firmware names
         run: python3 "$SDK/names.py" --header "$SDK/osos-2.0.5.h" --allow names.allow extensions themes tools
+      - name: Check copies of the Arcade engine
+        run: extensions/homebrew/arcade/update.sh --check
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: manz/x17
-          ref: a0a01fa4c9cb46eb2deee7ea82c097997bfb81a1
+          ref: baac4045f1fe96008e571ff4ed568b752f13ef12
           path: .x17
           persist-credentials: false
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
@@ -61,25 +74,53 @@ jobs:
             --prefix="$GITHUB_WORKSPACE/toolchains/rockbox-arm" \
             --builddir="$RUNNER_TEMP/rockbox-build" \
             --dlwhere="$RUNNER_TEMP/rockbox-download" --makeflags=-j8
-      - name: Build and check packages and catalog
-        env:
-          CROSS_COMPILE: ${{ github.workspace }}/toolchains/rockbox-arm/bin/arm-elf-eabi-
+      - name: Install ccache
+        run: command -v ccache || (sudo apt-get update && sudo apt-get install -y ccache)
+      - name: Restore compiler cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/ccache
+          key: ccache-v1-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: ccache-v1-${{ runner.arch }}-
+      - name: Enable compiler cache
+        run: |
+          ccache --max-size=200M
+          ccache --set-config=compiler_check=content
+          ccache --zero-stats
+          # Keep the cached toolchain intact and preserve the prefix for binutils.
+          bin="$RUNNER_TEMP/cached-arm"
+          mkdir -p "$bin"
+          ln -s "${CROSS_COMPILE}"* "$bin/"
+          printf '#!/bin/bash\nexec ccache "%s" "$@"\n' "${CROSS_COMPILE}gcc" > "$bin/wrapper"
+          chmod +x "$bin/wrapper"
+          mv -f "$bin/wrapper" "$bin/arm-elf-eabi-gcc"
+          echo "CROSS_COMPILE=$bin/arm-elf-eabi-" >> "$GITHUB_ENV"
+          echo /usr/lib/ccache >> "$GITHUB_PATH"
+      - name: Lint and build extension packages
         run: |
           pipx run ruff==0.12.12 check .
           pipx run ruff==0.12.12 format --check themes tools tests
           make -j8
-          make check
-          python3 tools/catalog.py preview
+      - name: Test extension packages
+        run: make -j4 --output-sync=target check
+      - name: Preview catalog
+        run: python3 tools/catalog.py preview
+      - name: Run catalog and theme tests
+        run: |
           python3 -m unittest discover -s tests
           python3 -m unittest discover -s themes/tests
+      - name: Compiler cache statistics
+        run: ccache --show-stats
       - name: Select tagged package
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || inputs.beta_tag != ''
+        env:
+          RELEASE_TAG: ${{ inputs.beta_tag || github.ref_name }}
         shell: bash
         run: |
           python3 - <<'PY'
           import os, shutil, tomllib
           from pathlib import Path
-          tag = os.environ["GITHUB_REF_NAME"]
+          tag = os.environ["RELEASE_TAG"]
           for path in Path("extensions").glob("*/manifest.toml"):
               doc = tomllib.loads(path.read_text())
               if tag == f"{doc['id']}/v{doc['version']}":
@@ -89,7 +130,7 @@ jobs:
           else:
               raise SystemExit(f"No extension matches {tag}")
           PY
-      - if: github.ref_type == 'tag'
+      - if: github.ref_type == 'tag' || inputs.beta_tag != ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release
@@ -97,7 +138,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: github.ref_type == 'tag' && github.event_name == 'push'
+    if: (github.ref_type == 'tag' && github.event_name == 'push') || (github.ref == 'refs/heads/main' && inputs.beta_tag != '')
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -112,8 +153,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ inputs.beta_tag || github.ref_name }}
+          BETA: ${{ inputs.beta_tag != '' }}
         run: |
+          if [[ "$BETA" == true ]]; then
+            refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG")
+            if jq -e --arg tag "refs/tags/$TAG" 'any(.[]; .ref == $tag)' <<< "$refs" >/dev/null; then
+              echo "::error::Choose an unused tag for the beta release"
+              exit 1
+            fi
+            gh release create "$TAG" release/*.rvx --target "$GITHUB_SHA" --prerelease --title "$TAG" --notes ""
+            exit 0
+          fi
           if ! gh release view "$TAG" > /dev/null 2>&1; then
             gh release create "$TAG" --verify-tag --draft --title "$TAG" --notes ""
           fi

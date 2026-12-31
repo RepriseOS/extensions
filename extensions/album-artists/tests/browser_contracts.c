@@ -17,12 +17,12 @@
 
 /* The host doubles as the core: counted blocks from alloc and free. */
 static unsigned live_blocks;
-static int fail_alloc;
+static int fail_alloc, failing;
 
 void *rv_alloc(rv_extension_handle s, uint32_t bytes)
 {
     (void)s;
-    if (fail_alloc && ++fail_alloc == 4)
+    if (fail_alloc && fail_alloc++ == failing)
         return NULL;
     void *block = calloc(1, bytes);
     assert(block);
@@ -394,21 +394,24 @@ static void expect_groups(const uint32_t *tokens, const char *letters, uint32_t 
 
 static void check_album_runs(void)
 {
-    const struct source source = {(struct MediaList *)list, NULL};
-    struct track tracks[6];
+    const struct source source = {(struct MediaList *)list, NULL, 0};
+    struct track *tracks;
+    uint32_t used;
     const uint32_t albums[] = {1, 1, 2, 1, 3, 1};
     for (unsigned i = 0; i < 6; i++)
         RV_FIELD(records[i], MediaRecord_album, uint32_t) = albums[i];
     tags[1].accepted = 0;
     tags[2].accepted = 0;
     pins++;
-    assert(collect_album_runs(browser, &source, 6, NULL, 0) == 3);
-    assert(collect_album_runs(browser, &source, 6, tracks, 3) == 3);
+    tracks = collect_album_runs(browser, &source, 6, &used);
+    assert(used == 3);
     assert(tracks[0].order == 0 && tracks[1].order == 4 && tracks[2].order == 5);
+    release(tracks);
     tags[0].accepted = 0;
     tags[1].accepted = 1;
-    assert(collect_album_runs(browser, &source, 6, tracks, 3) == 3);
-    assert(tracks[0].order == 1);
+    tracks = collect_album_runs(browser, &source, 6, &used);
+    assert(used == 3 && tracks[0].order == 1);
+    release(tracks);
     pins--;
     assert(build(browser) == 1);
     assert(groups_of(browser)->albums == 3);
@@ -647,6 +650,31 @@ int main(void)
     tags[2].sort_album_artist = 9;
     expect_groups((uint32_t[]){9, 11, 3, 1, 2}, "AATZZ", 5);
 
+    /* The list's album order is read from its entries once built. */
+    uint8_t *album_order = calloc(1, MediaOrder_entries + 6 * sizeof(void *));
+    RV_FIELD(album_order, MediaOrder_count, uint32_t) = 6;
+    RV_FIELD(album_order, MediaOrder_capacity, uint32_t) = 6;
+    for (unsigned i = 0; i < 6; i++)
+        ((void **)(album_order + MediaOrder_entries))[i] = entries[i];
+    RV_FIELD(list, MediaList_order_index + MediaOrderMode_Album * sizeof(void *),
+             void *) = album_order;
+    expect_groups((uint32_t[]){9, 11, 3, 1, 2}, "AATZZ", 5);
+    RV_FIELD(list, MediaList_order_index + MediaOrderMode_Album * sizeof(void *),
+             void *) = NULL;
+    free(album_order);
+
+    /* Two spellings of one name are one group, under the first song's. */
+    strings[5] = u"the clash";
+    tags[4].album_artist = 5;
+    tags[4].sort_album_artist = 7;
+    expect_groups((uint32_t[]){9, 11, 3, 1, 2}, "AATZZ", 5);
+    tags[0].album_artist = 5;
+    tags[4].album_artist = 1;
+    expect_groups((uint32_t[]){9, 11, 3, 5, 2}, "AATZZ", 5);
+    tags[0].album_artist = 1;
+    tags[4].sort_album_artist = 8;
+    strings[5] = u"Clash";
+
     /* Apple's own Album Artist order and jump table are consumed when complete. */
     native_order = calloc(1, MediaOrder_entries + 6 * sizeof(void *));
     RV_FIELD(native_order, MediaOrder_count, uint32_t) = 6;
@@ -683,8 +711,13 @@ int main(void)
     expect_groups(NULL, "", 0);
     for (unsigned i = 0; i < 6; i++)
         tags[i].accepted = 1;
-    fail_alloc = 1;
-    assert(!build(browser) && !live_blocks && !pins);
+    for (failing = 1; failing <= 9; failing++) {
+        if (failing == 8) /* a row's artwork, which it goes without */
+            continue;
+        fail_alloc = 1;
+        assert(!build(browser) && !live_blocks && !pins);
+        assert(fail_alloc > failing);
+    }
     fail_alloc = 0;
     reset_groups();
 

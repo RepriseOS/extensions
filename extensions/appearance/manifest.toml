@@ -1,13 +1,13 @@
 id = "appearance"
 name = "Appearance"
 description = "Dark Mode, Accent, fonts and themes that recolour the screens and replace the artwork."
-version = "0.6.3"
+version = "0.15.3"
 author = "RepriseOS contributors"
 license = "GPL-3.0-only"
 repository = "https://github.com/RepriseOS/extensions"
-api = "2.38"
+api = "2.63"
 stability = "beta"
-category = "system"
+category = "display"
 content = ["Themes", "Fonts"]
 
 [libraries]
@@ -21,12 +21,33 @@ trigger = "always"
 name = "switch"
 trigger = "manual"
 
-[[site]]
-name = "font_open"
-address = "SITE_FontFile_Construct_FT_New_Face_call"
-expected = 0xebfabc34
-kind = "call"
-argc = 4
+[[module]]
+name = "themed"
+trigger = "manual"
+
+[[module]]
+name = "corners"
+trigger = "manual"
+
+[[module]]
+name = "rows"
+trigger = "manual"
+
+[[module]]
+name = "glass"
+trigger = "manual"
+
+[[module]]
+name = "layout"
+trigger = "manual"
+
+[[module]]
+name = "fonts"
+trigger = "manual"
+
+[[module]]
+name = "folder"
+trigger = "manual"
 
 [[asset]]
 name = "settings-appearance"
@@ -46,6 +67,26 @@ kind = "icon"
 [[asset]]
 name = "settings-accent"
 file = "assets/settings-accent.png"
+kind = "icon"
+
+[[asset]]
+name = "settings-selection"
+file = "assets/settings-selection.png"
+kind = "icon"
+
+[[asset]]
+name = "settings-glass"
+file = "assets/settings-glass.png"
+kind = "icon"
+
+[[asset]]
+name = "settings-corners"
+file = "assets/settings-corners.png"
+kind = "icon"
+
+[[asset]]
+name = "settings-layout"
+file = "assets/settings-layout.png"
 kind = "icon"
 
 [[asset]]

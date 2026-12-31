@@ -1,6 +1,6 @@
 [package]
 copyright = ["RepriseOS contributors"]
-contributors = ["lgreitis (Maintainer)", "paviro (Maintainer)"]
+contributors = ["paviro (Maintainer)", "lgreitis (Maintainer)"]
 notice = """
 Playback through Apple's player is based on native codec playback by morgenman (RepriseOS pull request #110). The sort in qsort.c is adapted from it.
 """

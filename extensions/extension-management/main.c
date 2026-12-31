@@ -2,13 +2,16 @@
 
 /* Extensions: Settings > Extensions, after Legal, opens the list of the
  * installed extensions (browse.c, loaded while one of its screens is open).
- * The row's pane counts them: "4 Installed". */
+ * The row's pane counts them: "4 Installed". Settings > About shows the same
+ * number (about.c). */
 
+#include "about.h"
 #include "reprise.h"
 #include "rv_api.h"
 #include "rv_libc.h"
 #include "rv_menus.h"
 #include "rv_ui.h"
+#include "../shared/fill_text.h"
 
 static rv_extension_handle self;
 
@@ -20,7 +23,7 @@ static const char *installed(const struct rv_context *ctx)
     if (!reprise_extension_count)
         return "";
     rv_format_number(number, sizeof number, (reprise_extension_count)());
-    rv_format(caption, sizeof caption, rv_text(self, RV_TEXT(installed)), number);
+    fill_text(caption, sizeof caption, rv_text(self, RV_TEXT(installed)), number);
     return caption;
 }
 
@@ -39,5 +42,6 @@ static const struct rv_descriptor extension = {
 const struct rv_descriptor *rv_module_entry(rv_extension_handle handle)
 {
     self = handle;
+    about_start(handle);
     return &extension;
 }

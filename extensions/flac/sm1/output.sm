@@ -101,7 +101,63 @@ clear_history:
         ldi s7, #0
         history(0)
         ret()
+; Unfiltered 17..24-bit mono fits in one X word. Split the Q29 sample
+; at the S16 boundary so rounding and independent TPDF never overflow.
+.macro mono_channel() {
+        random_step(s13)
+        alu.m s7, s0, s2, #3, #0, #3
+        random_step(s13)
+        alu.m s6, s0, s2, #3, #0, #3
+        sub(s7, s7, s6)
+        add(s7, s7, s9)
+        ldi s6, #13
+        shift(s7, s6, s7)
+        add(s3, s8, s7)
+        ldi s6, #-8
+        alu s3, s6, s3, #7
+        alu.m s3, s0, s3, #3, #0, #8
+        x17.styi e7, #3, #0, e7
+}
+render_mono24:
+        ld(s10, OUTPUTS)
+        mov(s4, s10)
+        zero(next_record)
+        ld(s3, CENTRE)
+        xbase(s3, LDATA)
+        lde e7, #PLANE
+        ld(s11, WIDTH)
+        ldi s6, #24
+        sub(s11, s11, s6)
+        ld(s1, SEEDL)
+        ld(s2, SEEDH)
+        x18.and s1, s1, s15
+        x18.and s2, s2, s15
+        ldi s13, #-3233
+        ldi s6, #-8
+        shift(s13, s6, s13)
+mono_frame:
+        x03.tap0 s12, #8, s0, s5, s7
+        shift(s12, s11, s12)
+        alu.m s8, s0, s12, #3, #0, #8
+        ldi s6, #255
+        x18.and s9, s12, s6
+        alu.m s9, s0, s9, #0, #0, #5
+        ldi s6, #4096
+        add(s9, s9, s6)
+        mono_channel()
+        mono_channel()
+        sub(s4, s10, s14)
+        ptst p3, s0, #29, #11
+        jmp #2, #3, mono_frame
+        mov(s10, s4)
+        nop()
+        go(next_record)
 render:
+        ld(s4, MONO24)
+        ptst p3, s0, #29, #11
+        jmp #2, #3, render_mono24
+        nop()
+        nop()
         ld(s4, DIRECT)
         ptst p3, s0, #29, #11
         jmp #3, #3, render_start
@@ -353,10 +409,10 @@ convert:
         ld(s2, SEEDH)
         x18.and s1, s1, s15
         x18.and s2, s2, s15
-        random_byte()
+        random_step_imm()
         ldi s6, #3
         shift(s12, s6, s2)
-        random_byte()
+        random_step_imm()
         ldi s6, #3
         shift(s6, s6, s2)
         sub(s12, s12, s6)

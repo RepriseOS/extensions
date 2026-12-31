@@ -212,12 +212,32 @@ class ThemeTests(unittest.TestCase):
         cases = {
             "light.menu_covers_default: expected true or false": 'menu_covers_default = "off"\n',
             "light.rendering.flat_selection: expected true or false": "[light.rendering]\nflat_selection = 1\n",
-            "light.rendering.covers: unknown key; known: flat_icons, flat_now_playing": "[light.rendering]\ncovers = true\n",
+            "light.rendering.covers: unknown key; known: cover_radius, flat_icons": "[light.rendering]\ncovers = true\n",
+            "light.rendering.selection_bar_radius: expected a whole number from 0 to 11": "[light.rendering]\nselection_bar_radius = 12\n",
+            "light.rendering.playback_bar_radius: expected a whole number from 0 to 14": "[light.rendering]\nplayback_bar_radius = 15\n",
+            "light.rendering.list_artwork_radius: expected a whole number from 0 to 22": "[light.rendering]\nlist_artwork_radius = true\n",
+            "light.rendering.list_artwork_radius: needs selection_bar_radius above 0": "[light.rendering]\nlist_artwork_radius = 4\n",
+            "light.rendering.cover_radius: expected a whole number from 0 to 64": "[light.rendering]\ncover_radius = 65\n",
             "light.rendering.menu_covers: unknown key": "[light.rendering]\nmenu_covers = true\n",
         }
         for pattern, line in cases.items():
             with self.subTest(pattern):
                 self.rejects(pattern, "[light]\n" + line)
+
+    def test_corner_radii(self):
+        build = self.compile(
+            "[light.rendering]\nselection_bar_radius = 11\nlist_artwork_radius = 0\n"
+            "cover_radius = 64\nplayback_bar_radius = 14\n"
+            "[dark.rendering]\nselection_bar_radius = 6\n"
+        )
+        self.assertEqual(
+            self.pack(build)["radii"],
+            {"selection": 11, "playback": 14, "artwork": 0, "cover": 64},
+        )
+        self.assertEqual(
+            self.pack(build, "dark")["radii"],
+            {"selection": 6, "playback": 0, "artwork": None, "cover": 0},
+        )
 
     # Tints
 
@@ -254,7 +274,7 @@ class ThemeTests(unittest.TestCase):
             "light.tint.darkness_coverage: Alpha has no tint role": 'darkness_coverage = ["Alpha"]\n',
             "light.tint.darkness: expected one of": 'darkness = ["Alpha"]\n',
             "light.tint.solid_coverage: Alpha has no tint role": 'solid_coverage = ["Alpha"]\n',
-            "already takes its coverage from darkness": (
+            "Alpha is already in darkness_coverage": (
                 'icon_tint = ["Alpha"]\ndarkness_coverage = ["Alpha"]\n'
                 'solid_coverage = ["Alpha"]\n'
             ),

@@ -2,18 +2,19 @@
 
 /* Scripts: text in scripts Apple's fonts lack. Apple's scalable fonts take a
  * missing character's glyph from the script's outlines, drawn at the font's
- * size. Text holding a right-to-left script is drawn in visual order, cut at
- * its start when it overflows, and scrolls from the right in a marquee. A
- * script's outlines are read when its text first shows, or when Languages'
- * chosen language uses it. Apple's glyph pass then builds the characters
- * that have shown. */
+ * size; the module `bidi` does that. Text holding a right-to-left script is
+ * drawn in visual order, cut at its start when it overflows, and scrolls from
+ * the right in a marquee. A script's outlines are read when its text first
+ * shows, or when Languages' chosen language uses it. Apple's glyph pass then
+ * builds the characters that have shown. */
 
 #include "../languages/service.h"
 #include "../shared/glyphs.h"
+#include "../shared/text_views.h"
 #include "bidi.h"
+#include "bidi_service.h"
 #include "emoji.h"
 #include "rv_menus.h"
-#include "font_glyphs.h"
 #include "labels.h"
 #include "list_preload.h"
 #include "marquee.h"
@@ -25,13 +26,17 @@
 #include "rv_ui.h"
 #include "script_table.h"
 #include "scripts.h"
+#include "wrapped.h"
 
 enum {
     KEY_EMOJI = 1,
+    KEY_RTL, /* right-to-left text has shown: the bidi module loads at boot */
     MAX_FONT_SIZE = 80,
     READY_POLLS = 20,
     READY_POLL_MS = 250,
-    SLOW_POLL_MS = 1000
+    SLOW_POLL_MS = 1000,
+    RETRY_ROOM = 64 * 1024,
+    OUTLINES_ROOM = 8 * 1024 /* more than any script's outlines */
 };
 
 static rv_extension_handle self;
@@ -43,16 +48,40 @@ static uint8_t stale[SCRIPT_COUNT];
 static int timer_armed;
 static uint32_t polls;
 static struct label_cache *labels;
+/* A read of the package failed, with the most bytes free on the heap at such a
+ * failure. */
+static int held;
+static uint32_t held_free;
 
-void *bidi_allocate(size_t bytes)
+/* The read of a script's outlines off the UI task, with loads to follow. */
+static struct {
+    struct rv_file *file;
+    uint8_t *data;
+    uint32_t bytes; /* read, 0 until then */
+    int script;
+} ahead;
+
+static int unordered; /* the views may hold text set before the bidi module loaded */
+
+/* After a failure the package is read again when disk mode ends, or once the
+ * heap has more room and the disk is powered. */
+static int may_read(void)
 {
-    return rv_alloc(self, bytes);
+    uint32_t powered = 0;
+    if (!held)
+        return 1;
+    if (rv_heap_free_bytes() < held_free + RETRY_ROOM)
+        return 0;
+    Disk_GetPowerState(&powered);
+    return powered != 0;
 }
 
-void bidi_free(void *block)
+static void hold(void)
 {
-    if (block)
-        rv_free(self, block);
+    uint32_t bytes = rv_heap_free_bytes();
+    if (!held || bytes > held_free)
+        held_free = bytes;
+    held = 1;
 }
 
 static int has_shown(int script, uint32_t cp)
@@ -61,12 +90,40 @@ static int has_shown(int script, uint32_t cp)
     return seen[script][bit >> 3] >> (bit & 7) & 1;
 }
 
+/* 1 when the bidi module is loaded, which holds the outlines too. It stays, and
+ * loads at boot from then on. */
+static int load_bidi(void)
+{
+    if (bidi_loaded())
+        return 1;
+    if (rv_module_load(self, BIDI_MODULE) != RV_OK)
+        return 0;
+    bidi_link(rv_module_service(self, BIDI_MODULE));
+    unordered = bidi_wanted();
+    if (!rv_setting_get_int(self, KEY_RTL))
+        rv_setting_set_int(self, KEY_RTL, 1);
+    return bidi_loaded();
+}
+
+/* 1 when the script's outlines were read ahead. They move to a block of their
+ * size. */
+static int keep_ahead(int script)
+{
+    if (!ahead.bytes || ahead.script != script)
+        return 0;
+    uint8_t *data = rv_alloc(self, ahead.bytes);
+    if (!data)
+        return 0;
+    memcpy(data, ahead.data, ahead.bytes);
+    return outlines_keep(self, script, data, ahead.bytes);
+}
+
 /* 1 when the script's outlines are in memory. */
 static int load(int script)
 {
     if (outlines_loaded(script))
         return 1;
-    if (!outlines_load(self, script))
+    if (!load_bidi() || (!keep_ahead(script) && !outlines_load(self, script)))
         return 0;
     if (!labels && scripts[script].rtl) {
         labels = rv_alloc(self, sizeof *labels);
@@ -102,7 +159,7 @@ static int arm(uint32_t ms)
 /* A timer the heap has no room for leaves the script unwanted. */
 static void want(int script)
 {
-    if (script < 0 || wanted[script] || !arm(1))
+    if (script < 0 || wanted[script] || !may_read() || !arm(1))
         return;
     wanted[script] = 1;
 }
@@ -152,12 +209,97 @@ static void append_glyphs(void)
     FontCache_BuildAllGlyphs(GlyphStrikeKind_Append);
 }
 
-/* UI task. Reads the wanted outlines, then builds their characters once
- * Apple's glyph pass is done. */
+/* Text a view was given in its stored order is set again in visual order. */
+static void show_text(void)
+{
+    void *root = unordered ? UI_GetRootView() : NULL;
+    if (root) {
+        text_views_forget(root);
+        unordered = 0;
+    }
+    rv_ui_redraw(self);
+}
+
+static int needs_bidi(void)
+{
+    return !bidi_loaded() && (bidi_wanted() || rv_setting_get_int(self, KEY_RTL));
+}
+
+/* What the shown text and the settings ask for, 0 when a read failed. */
+static int read_wanted(void)
+{
+    if (needs_bidi() && !load_bidi())
+        return 0;
+    for (int s = 0; s < SCRIPT_COUNT; s++)
+        if (wanted[s] && !load(s))
+            return 0;
+    return 1;
+}
+
+static int reads_due(void)
+{
+    int due = needs_bidi();
+    for (int s = 0; s < SCRIPT_COUNT; s++)
+        due |= wanted[s] && !outlines_loaded(s);
+    return due;
+}
+
+static void load_and_build(int disk_runs);
+
+static void end_ahead(void)
+{
+    if (ahead.file)
+        rv_file_close(self, ahead.file);
+    if (ahead.data)
+        rv_free(self, ahead.data);
+    ahead.file = NULL;
+    ahead.data = NULL;
+    ahead.bytes = 0;
+}
+
+/* UI task. What the read did not bring loads on the UI task. */
+static void ahead_read(void *arg, int result, uint32_t got)
+{
+    (void)arg;
+    ahead.bytes = result == RV_OK ? got : 0;
+    load_and_build(1);
+    end_ahead();
+}
+
+/* A load on the UI task would hold the screen while the disk spins up. The
+ * outlines are read off it. The bidi module can only load on it, so the read
+ * also goes ahead of the module: it wakes the disk, and the firmware then has
+ * the package's place on the disk in memory. 0 when the read could not start. */
+static int read_ahead(void)
+{
+    if (ahead.file)
+        return 1;
+    ahead.script = 0;
+    for (int s = SCRIPT_COUNT - 1; s >= 0; s--)
+        if (wanted[s] && !outlines_loaded(s))
+            ahead.script = s;
+    ahead.data = rv_alloc(self, OUTLINES_ROOM);
+    if (ahead.data &&
+        rv_asset_open(self, scripts[ahead.script].asset, &ahead.file) != RV_OK)
+        ahead.file = NULL;
+    if (ahead.file && rv_file_read_async(self, ahead.file, ahead.data, OUTLINES_ROOM,
+                                         ahead_read, NULL) == RV_OK)
+        return 1;
+    end_ahead();
+    return 0;
+}
+
 static void load_wanted(void *arg)
 {
     (void)arg;
     timer_armed = 0;
+    load_and_build(0);
+}
+
+/* UI task. Reads the wanted outlines, then builds their characters once
+ * Apple's glyph pass is done. */
+static void load_and_build(int disk_runs)
+{
     static int initialised;
     if (!initialised) {
         initialised = 1;
@@ -165,14 +307,25 @@ static void load_wanted(void *arg)
     }
     want_ui_script();
     int rebuild = 0;
+    /* The block of a read that ends here takes room of its own. */
+    if (disk_runs || may_read()) {
+        if (!disk_runs && reads_due() && read_ahead())
+            return;
+        held = 0;
+        if (!read_wanted())
+            hold();
+    }
     for (int s = 0; s < SCRIPT_COUNT; s++) {
-        /* A full heap leaves the script unwanted, for the next string to retry. */
-        if (wanted[s] && !load(s))
+        /* A script that could not be read stays unwanted, for a later string. */
+        if (!outlines_loaded(s))
             wanted[s] = 0;
         rebuild |= stale[s];
     }
-    if (!rebuild)
+    if (!rebuild) {
+        if (unordered)
+            show_text();
         return;
+    }
     void *model = UI_GetSelectionModel();
     if (!model || !SelectionModel_GlyphsReady(model)) {
         arm(++polls <= READY_POLLS ? READY_POLL_MS : SLOW_POLL_MS);
@@ -182,7 +335,7 @@ static void load_wanted(void *arg)
     append_glyphs();
     for (int s = 0; s < SCRIPT_COUNT; s++)
         stale[s] = 0;
-    rv_ui_redraw(self);
+    show_text();
 }
 
 /* Apple's later passes rebuild each font's set with the loaded scripts'
@@ -247,6 +400,13 @@ static int observe(const char *text)
             see(cp);
     }
     return candidate;
+}
+
+/* Loads the module that orders right-to-left text once a text needed it. */
+static void load_order(void)
+{
+    if (bidi_wanted() && !bidi_loaded() && may_read())
+        arm(1);
 }
 
 struct marquee_draw {
@@ -342,20 +502,32 @@ static uint32_t draw_text(uint32_t view, uint32_t text, uint32_t style,
 {
     const char *logical = (const char *)(uintptr_t)text;
     int candidate = observe(logical);
-    char visual[FIELD_BYTES + 3];
+    char visual[LINE_BYTES + 3];
     struct emoji_line line;
     int emoji = candidate && emoji_prepare(&line, logical, visual + 3, labels);
+    uint8_t *native = (void *)(uintptr_t)view;
+    void *graphics = native + TextView_context;
+    int wraps = (RV_FIELD(native, View_flags, uint32_t) & LAYOUT_WRAP) != 0;
+    if (wraps && !emoji) {
+        /* The view keeps pointers into the text from one draw to the next. */
+        wrapped_begin(graphics, logical);
+        uint32_t drawn = rv_hook_next(next, view, text, style, 0, 0, 0);
+        wrapped_end();
+        load_order();
+        return drawn;
+    }
     const char *display =
         emoji ? line.text : label_visual(labels, logical, visual + 3, FIELD_BYTES);
-    if (display == logical)
+    if (display == logical) {
+        load_order();
         return rv_hook_next(next, view, text, style, 0, 0, 0);
+    }
 
     int rtl = bidi_starts_rtl(logical, FIELD_BYTES);
+    load_order();
     if (!emoji && !rtl)
         return rv_hook_next(next, view, (uintptr_t)display, style, 0, 0, 0);
 
-    uint8_t *native = (void *)(uintptr_t)view;
-    void *graphics = native + TextView_context;
     int32_t rect[4];
     View_GetLocalContentRect(native, rect);
     int width = rect[3] - rect[1];
@@ -381,7 +553,12 @@ static uint32_t draw_text(uint32_t view, uint32_t text, uint32_t style,
             }
         }
     }
+    /* `display` is on the stack: no draw may start from its line positions. */
+    if (wraps)
+        native[TextView_text_changed] = 1;
     uint32_t result = rv_hook_next(next, view, (uintptr_t)display, style, 0, 0, 0);
+    if (wraps)
+        native[TextView_text_changed] = 1;
     if (emoji && *display)
         emoji_paint(&line, graphics, rect, native[TextView_align],
                     text_baseline(native, graphics, rect), NULL);
@@ -395,12 +572,13 @@ static RV_ARM uint32_t set_marquee_text(uint32_t string, const void *next)
 {
     uint32_t original = rv_hook_next(next, string, 0, 0, 0, 0, 0);
     int candidate = observe((const char *)(uintptr_t)original);
-    char visual[FIELD_BYTES];
+    char visual[LINE_BYTES];
     const char *logical = (const char *)(uintptr_t)original;
     struct emoji_line line;
     const char *display = candidate && emoji_prepare(&line, logical, visual, labels)
                               ? line.text
-                              : bidi_visual(logical, visual, sizeof visual);
+                              : bidi_visual(logical, visual, FIELD_BYTES);
+    load_order();
     if (display == (const char *)(uintptr_t)original)
         return original;
     NativeString_AssignUtf8((void *)(uintptr_t)string, display);
@@ -464,7 +642,7 @@ static uint32_t draw_marquee(uint32_t view, uint32_t text, uint32_t style,
     int candidate = observe(logical);
     struct marquee_draw draw, *old = scrolling;
     draw.graphics = view + TextView_context;
-    char visual[FIELD_BYTES];
+    char visual[LINE_BYTES];
     scrolling =
         candidate && emoji_prepare(&draw.line, logical, visual, labels) ? &draw : NULL;
     struct marquee_draw *previous = rtl_marquee;
@@ -554,19 +732,26 @@ static uint32_t list_destroy(uintptr_t model, const void *next)
     return rv_hook_next(next, model, 0, 0, 0, 0, 0);
 }
 
+/* The package can be another one after disk mode. */
+static uint32_t disk_mode_exit(const void *next)
+{
+    held = 0;
+    return rv_hook_next(next, 0, 0, 0, 0, 0, 0);
+}
+
 static const struct rv_hook hooks[] = {
+    RV_HOOK_FILTER(RV_SITE_DiskModeExit_PopToMainScreen_call, disk_mode_exit),
     RV_HOOK_FILTER(RV_SITE_MediaListSelection_IndexedProperty_slot, list_property),
     RV_HOOK_FILTER(RV_SITE_MediaListSelection_Destroy_slot, list_destroy),
     RV_HOOK_FILTER(RV_SITE_MediaListSelection_Destroy_call, list_destroy),
     RV_HOOK_FILTER(RV_SITE_TextView_DrawString_entry, draw_text),
+    RV_HOOK_FILTER(RV_SITE_Text_DrawLine_entry, wrapped_line),
+    RV_HOOK_FILTER(RV_SITE_GraphicsContext_DrawUtf8Truncated_entry, wrapped_shortened),
     RV_HOOK_FILTER(RV_SITE_MarqueeTextView_SetText_GetUtf8_call, set_marquee_text),
     RV_HOOK_FILTER(RV_SITE_MarqueeTextView_Draw_slot, draw_marquee),
     RV_HOOK_FILTER(RV_SITE_MarqueeTextView_Draw_CopyVisibleRect_call, blit_marquee),
     RV_HOOK_FILTER(RV_SITE_MarqueeTextView_Draw_CopyWrappedRect_call, blit_marquee),
     RV_HOOK_FILTER(RV_SITE_UI_PreloadScreenGlyphs_BuildNormal_call, build_glyphs),
-    RV_HOOK_FILTER(RV_SITE_ScalableFont_GetGlyphIndex_slot, font_glyphs_index),
-    RV_HOOK_FILTER(RV_SITE_ScalableFont_GetGlyphMetrics_slot, font_glyphs_metrics),
-    RV_HOOK_FILTER(RV_SITE_ScalableFont_RenderGlyph_slot, font_glyphs_render),
 };
 
 static const rv_text_id styles[] = {
@@ -582,6 +767,7 @@ static const rv_text_id captions[] = {
     [EMOJI_OFF] = RV_TEXT(original),
 };
 static const struct rv_setting settings[] = {
+    RV_SETTING_BOOL(KEY_RTL, 0, 0),
     RV_SETTING_CHOICE(KEY_EMOJI, RV_TEXT(emoji), EMOJI_COLOUR, styles,
                       .captions = captions),
 };
@@ -596,7 +782,8 @@ static const struct rv_menu_entry entries[] = {
 
 static void change_style(uint16_t key)
 {
-    (void)key;
+    if (key == KEY_RTL)
+        return;
     list_forget(self, NULL);
     emoji_mode(self, rv_setting_get_int(self, KEY_EMOJI));
     rv_ui_redraw(self);

@@ -15,14 +15,15 @@ static int unity(const int32_t c[5])
 
 /* A set left meanwhile moves the generation again, and the next call takes
  * that one; a set left while an on/off fade lasts waits for its end. */
-static void take(struct bank *bank, uint32_t rate)
+static void take(void *state, uint32_t rate)
 {
+    struct bank *bank = state;
     struct bank_state *playing = &bank->playing;
     struct bank_set set;
-    unsigned int was = playing->on, same_rate = rate == bank->effect.rate;
+    unsigned int was = playing->on, same_rate = rate == bank->base.effect.rate;
     if (same_rate)
         bank->fading = *playing;
-    rv_handoff_take(&bank->effect.handoff, &set, &bank->next, sizeof set);
+    rv_handoff_take(&bank->base.effect.handoff, &set, &bank->next, sizeof set);
     playing->on = set.on && (rate == bank_rate(0) || rate == bank_rate(1));
     for (unsigned int i = 0; i < BANK_STAGES; i++) {
         const int32_t *c = set.coefficients[rate == bank_rate(1)][i];
@@ -42,8 +43,8 @@ static void take(struct bank *bank, uint32_t rate)
      * silence. A new rate alone keeps what the limiter holds, which plays out. */
     int turns_on = playing->on && !was;
     if (turns_on)
-        dsp_limiter_rest(&bank->limiter);
-    rv_effect_taken(&bank->effect, rate, turns_on ? DSP_LIMITER_FRAMES : 0);
+        dsp_limiter_rest(&bank->base.limiter);
+    rv_effect_taken(&bank->base.effect, rate, turns_on ? DSP_LIMITER_FRAMES : 0);
 }
 
 static int run(void *state, const int16_t *in, int32_t *out, uint32_t frames)
@@ -55,10 +56,12 @@ static int run(void *state, const int16_t *in, int32_t *out, uint32_t frames)
     return 1;
 }
 
-void bank_process(struct bank *bank, int16_t *samples, uint32_t frames, uint32_t rate)
-{
-    if (rv_effect_pending(&bank->effect, rate))
-        take(bank, rate);
-    dsp_fade_run_limited(&bank->effect.fade, &bank->limiter, run, &bank->playing,
-                         &bank->fading, samples, frames);
-}
+const struct dsp_effect bank_effect = {
+    .bytes = sizeof(struct bank),
+    .next = offsetof(struct bank, next),
+    .set_bytes = sizeof(struct bank_set),
+    .playing = offsetof(struct bank, playing),
+    .fading = offsetof(struct bank, fading),
+    .take = take,
+    .run = run,
+};

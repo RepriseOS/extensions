@@ -27,10 +27,16 @@ int tint_bmap(void *bmap, uint32_t bytes, const uint8_t *color);
  * contrast with the artwork; after a switch or accent change, once the pack's
  * records are applied. */
 void tint_refresh(void);
-/* Tints the stock accent artwork with its role, skipping bitmaps set in
- * `skip` (replaced by the pack), and sets each one it touched in `touched`.
- * Expects stock pixels. */
-void tint_accent_art(const uint32_t *skip, uint32_t *touched);
+/* Notes the greys of the bitmaps whose byte in `tints`, one per catalog bitmap, has
+ * RVT_TINT_SHADED. tint_refresh then draws them in shades of their role. Call it when
+ * the pack's art is in place and tint_refresh has yet to paint it. Without memory they
+ * are drawn flat. NULL forgets them. */
+void tint_note_shades(const uint8_t *tints);
+
+/* Calls `fn` for each palette entry of a paletted bitmap, or for each pixel of
+ * an ARGB bitmap that is not clear. */
+typedef void (*pixel_fn)(uint8_t *bgra, const uint8_t *color);
+void tint_each_pixel(uint32_t index, pixel_fn fn, const uint8_t *color);
 /* The colour for labels on an option bar well (catalog.h WELL_*): the text or
  * background role, whichever contrasts more with the well's centre art; NULL
  * keeps the stock colour (no pack, or clear art). The Now Playing well has one

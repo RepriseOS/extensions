@@ -1,11 +1,6 @@
 GNU GENERAL PUBLIC LICENSE
 Version 3, 29 June 2007
 
-Vorbis
-Copyright (C) RepriseOS contributors
-
-Rockbox MDCT routines
-
 Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/> Everyone is permitted to copy and distribute verbatim copies of this license document, but changing it is not allowed.
 
 Preamble
@@ -374,18 +369,6 @@ Creative Commons may be contacted at https://creativecommons.org/.
 –––––––––––––––––––––––––––––––––––––––––––
 GNU LESSER GENERAL PUBLIC LICENSE
 Version 2.1, February 1999
-
-FFmpeg Vorbis floor rendering
-Copyright (C) Denes Balatoni
-
-FFmpeg MDCT
-Copyright (C) 2002 The FFmpeg Project
-Copyright (C) 2010 Dave Hooper, Mohamed Tarek, Michael Giacomelli
-
-FFmpeg FFT
-Copyright (C) 2002 Fabrice Bellard
-Copyright (C) 2008 Loren Merritt
-Copyright (C) 2010 Dave Hooper, Mohamed Tarek, Michael Giacomelli
 
 Copyright (C) 1991, 1999 Free Software Foundation, Inc. 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA Everyone is permitted to copy and distribute verbatim copies of this license document, but changing it is not allowed.
 

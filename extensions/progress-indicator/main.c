@@ -5,6 +5,7 @@
 #include "rv_api.h"
 #include "rv_media.h"
 #include "rv_sites.h"
+#include "rv_system.h"
 #include "rv_ui.h"
 #include <stddef.h>
 
@@ -19,6 +20,11 @@ struct borrower {
     const void *native[2];
 };
 static struct borrower *borrowers;
+
+void *progress_allocate(uint32_t bytes)
+{
+    return rv_alloc(self, bytes);
+}
 
 static void *icon_of(void *model, unsigned selected)
 {
@@ -104,8 +110,8 @@ static uint32_t property(uintptr_t model_address, uint32_t type, uint32_t proper
     unsigned selected = property == Property_PodcastStatusSelected ||
                         property == Property_ITunesUStatusSelected;
     unsigned variant = (video ? 0 : 2) + (selected ? 0 : 1);
-    const void *native = ResourceService_GetBitmap(
-        UI_GetResourceService(), RES_MediaStatus_VideoSelected_Bitmap + variant);
+    const void *native =
+        rv_stock_bitmap(RES_MediaStatus_VideoSelected_Bitmap + variant);
     const void *bitmap = progress_bitmap(native, variant);
     if (!bitmap)
         return handled;

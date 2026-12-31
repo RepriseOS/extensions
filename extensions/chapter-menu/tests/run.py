@@ -18,6 +18,7 @@ with tempfile.TemporaryDirectory(prefix="chapter-menu-tests-") as name:
     def widen(match):
         key, value = match.groups()
         widened = ("MediaItem_", "NativeString_", "CppString_", "SongModel_")
+        widened += ("SongRecordExtension_",)
         if key.startswith(widened + ("MediaListController_",)):
             return f"#define {key} {int(value, 16) * 2:#x}"
         return match[0]

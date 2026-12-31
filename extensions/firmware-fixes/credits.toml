@@ -1,6 +1,7 @@
 [package]
 copyright = ["RepriseOS contributors"]
-contributors = ["kayboll", "lgreitis", "smspiegel", "paviro (Maintainer)"]
+contributors = ["paviro (Maintainer)", "kayboll", "lgreitis (Maintainer)", "smspiegel"]
+notice = "The fix for the slide of the About pages is based on RevisionOS by 0xAu (github.com/aurelian-th/ipod-things, source/firmware/core/core/ui/about.c at e2ced6c)."
 
 [[part]]
 name = "Cupertino Icons"

@@ -23,5 +23,5 @@ The Compressor row sits after Sound Check and says Off or On.
 | | |
 |---|---|
 | Default | off |
-| Memory | image only |
+| Memory | about 2 KB while on |
 | Settings | the switch and the six values |

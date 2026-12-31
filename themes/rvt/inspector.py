@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Validate an .rvt and describe it, against the catalog when one is given."""
 
-from rvt import assets, bitmaps, credits, derive, fonts, lz, rvtfile, style
+from rvt import assets, bitmaps, credits, derive, fonts, glass, lz, rvtfile, style
 from rvt.catalog import Catalog
 from rvt.errors import fail
 
@@ -101,7 +101,10 @@ def inspect_pack(
         record = by_index.get(index)
         if record is not None and record["kind"] not in rvtfile.PIXEL_KINDS:
             fail(where, f"tinted {label(index)} has a derived record")
-        if record is not None and coverage != "alpha":
+        if coverage == "shading":
+            if record is None:
+                fail(where, f"tinted {label(index)} has no art to keep the shading of")
+        elif record is not None and coverage != "alpha":
             fail(where, f"tinted {label(index)} takes its coverage from stock art")
         if entries is None:
             continue
@@ -168,6 +171,10 @@ def inspect(
         if font is not None:
             info = fonts.check(font, f"{key} font")
             font_info[key] = {k: info[k] for k in ("family", "outlines", "bytes")}
+    panes = {
+        appearance: glass.decode(header["glass"][appearance], f"{appearance} glass")
+        for appearance in header["glass"]
+    }
     return {
         "id": header["id"],
         "name": header["name"],
@@ -182,6 +189,7 @@ def inspect(
             appearance: inspect_pack(
                 body, count, bitmap_count, catalog, appearance, names
             )
+            | {"glass": panes.get(appearance, {})}
             for appearance, (body, count, bitmap_count) in header["packs"].items()
         },
     }
@@ -232,6 +240,16 @@ def describe(result: dict) -> str:
         for role, value in pack["colors"].items():
             lines.append(f"  {role:13} {value}")
         lines.append(f"  rendering     {', '.join(flags)}")
+        radii = pack["radii"]
+        artwork = (
+            "as the selection bar" if radii["artwork"] is None else radii["artwork"]
+        )
+        lines.append(
+            f"  corners       selection bar {radii['selection']}, "
+            f"playback bar {radii['playback']}, list artwork {artwork}, "
+            f"covers {radii['cover']}"
+        )
+        lines.append(f"  glass         {', '.join(pack['glass']) or 'none'}")
         kinds = ", ".join(f"{n} {kind}" for kind, n in counts(pack["records"]).items())
         lines.append(
             f"  bitmaps       {len(pack['records'])} records"

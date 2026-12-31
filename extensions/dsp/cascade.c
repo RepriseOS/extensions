@@ -26,6 +26,8 @@ void dsp_cascade_rest(struct dsp_stage *stages, unsigned int count)
 #ifdef DSP_ARM_CASCADE
 void dsp_cascade_channel(struct dsp_stage *stage, int32_t *samples, uint32_t frames,
                          unsigned int channel);
+void dsp_cascade_widen(const int16_t *in, int32_t *out, uint32_t frames);
+void dsp_cascade_narrow(int32_t *samples, uint32_t frames);
 
 _Static_assert(offsetof(struct dsp_stage, history) == 20 &&
                    offsetof(struct dsp_stage, error) == 52,
@@ -37,6 +39,20 @@ static void run(struct dsp_stage *stage, int32_t *samples, unsigned int frames)
     dsp_cascade_channel(stage, samples + 1, frames, 1);
 }
 #else
+/* S16 to nine fraction bits. */
+static void dsp_cascade_widen(const int16_t *in, int32_t *out, uint32_t frames)
+{
+    for (uint32_t i = 0; i < frames * 2; i++)
+        out[i] = (int32_t)in[i] * 512;
+}
+
+/* Back to the S16 scale, rounded. */
+static void dsp_cascade_narrow(int32_t *samples, uint32_t frames)
+{
+    for (uint32_t i = 0; i < frames * 2; i++)
+        samples[i] = (samples[i] >> 9) + ((samples[i] >> 8) & 1);
+}
+
 static void run(struct dsp_stage *stage, int32_t *samples, unsigned int frames)
 {
     const int32_t b0 = stage->b0, b1 = stage->b1, b2 = stage->b2, a1 = stage->a1,
@@ -77,11 +93,9 @@ void dsp_cascade_run(struct dsp_stage *stages, unsigned int count, const int16_t
 {
     if (!frames)
         return;
-    for (unsigned int i = 0; i < frames * 2; i++)
-        out[i] = (int32_t)in[i] * 512;
+    dsp_cascade_widen(in, out, frames);
     for (unsigned int i = 0; i < count; i++)
         if (!stages[i].bypass)
             run(&stages[i], out, frames);
-    for (unsigned int i = 0; i < frames * 2; i++)
-        out[i] = (out[i] >> 9) + ((out[i] >> 8) & 1);
+    dsp_cascade_narrow(out, frames);
 }

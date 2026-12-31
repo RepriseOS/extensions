@@ -42,6 +42,7 @@ enum route_why {
     WHY_DETECTS,
     WHY_BLOCKED,
     WHY_DEAF,
+    WHY_NO_MEMORY,
 };
 
 /* What the caller does after a call, as bits. */
@@ -99,6 +100,9 @@ void route_init(struct route_state *r);
 uint32_t route_active(struct route_state *r, uint32_t us, uint32_t passed);
 uint32_t route_inactive(struct route_state *r, uint32_t us);
 
+/* After route_active, without memory for iAP2: the plug gets iAP1. */
+void route_no_memory(struct route_state *r);
+
 /* The reconnect started at `us`, or failed to. */
 void route_reconnecting(struct route_state *r, uint32_t us, int started);
 
@@ -109,6 +113,7 @@ uint32_t route_link_packet(struct route_state *r);
 
 /* UI task, any time: with the cable out, an unplug older than the same-plug
  * window is forgotten, so the microsecond clock's wrap cannot join two plugs.
+ * After a reconnect that window is ROUTE_RECONNECT_US.
  * With the cable in, a plug where iAP2 failed goes on. */
 void route_idle(struct route_state *r, uint32_t us, int cable);
 

@@ -81,12 +81,18 @@ int block_fill(struct block_input *in, uint8_t *block, uint32_t bytes,
         if (take > left)
             take = (uint32_t)left;
         if (take) {
-            uint32_t got = in->read(in->context, in->position + loaded, block + loaded, take);
-            if (*stop == MediaStream_StopRequested)
-                return MediaParserResult_Stopped;
-            if (got != take)
-                return MediaParserResult_Failed;
-            loaded += got;
+            /* Already bounded by file size. Re-seek once on a short read,
+             * before any partial data reaches the framer. */
+            for (unsigned attempt = 0;; ++attempt) {
+                uint32_t got = in->read(in->context, in->position + loaded, block + loaded, take);
+                if (*stop == MediaStream_StopRequested)
+                    return MediaParserResult_Stopped;
+                if (got == take)
+                    break;
+                if (attempt || got > take)
+                    return MediaParserResult_Failed;
+            }
+            loaded += take;
         }
         /* Frame what has arrived. */
         for (;;) {

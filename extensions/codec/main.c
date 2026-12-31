@@ -13,6 +13,7 @@
 #include "rv_api.h"
 #include "rv_libc.h"
 #include "rv_sites.h"
+#include "rv_system.h"
 #include "rv_ui.h"
 #include "stream.h"
 
@@ -30,6 +31,7 @@ enum {
 
 static const struct codec *volatile bound[CODEC_BOUND_MAX];
 static codec_pcm16_decoder packed_decoders[CODEC_BOUND_MAX];
+static codec_interleaved_decoder wide_decoders[CODEC_BOUND_MAX];
 static const struct codec_sm1_decoder *native_decoders[CODEC_BOUND_MAX];
 /* Hook calls running codec code, which codec_unbind waits out. */
 static volatile uint32_t users;
@@ -56,13 +58,14 @@ static void done(void)
 }
 
 static void bind_decoder(const struct codec *codec, codec_pcm16_decoder pcm16,
-                         const struct codec_sm1_decoder *sm1)
+                         codec_interleaved_decoder wide, const struct codec_sm1_decoder *sm1)
 {
     int placed = 0;
     uint32_t state = rv_irq_save();
     for (int i = 0; i < CODEC_BOUND_MAX && !placed; i++) {
         if (!bound[i]) {
             packed_decoders[i] = pcm16;
+            wide_decoders[i] = wide;
             native_decoders[i] = sm1;
             bound[i] = codec;
             placed = 1;
@@ -75,12 +78,18 @@ static void bind_decoder(const struct codec *codec, codec_pcm16_decoder pcm16,
 
 static void bind_pcm16(const struct codec *codec, codec_pcm16_decoder pcm16)
 {
-    bind_decoder(codec, pcm16, 0);
+    bind_decoder(codec, pcm16, 0, 0);
+}
+
+void codec_bind_interleaved(const struct codec *codec, codec_pcm16_decoder pcm16,
+                            codec_interleaved_decoder wide)
+{
+    bind_decoder(codec, pcm16, wide, 0);
 }
 
 void codec_bind_sm1(const struct codec *codec, const struct codec_sm1_decoder *decoder)
 {
-    bind_decoder(codec, 0, decoder);
+    bind_decoder(codec, 0, 0, decoder);
 }
 
 const struct codec_sm1_decoder *codec_sm1_for(const struct codec *codec)
@@ -115,6 +124,19 @@ codec_pcm16_decoder decoder_pcm16_for(const struct codec *codec)
     return decode;
 }
 
+codec_interleaved_decoder decoder_interleaved_for(const struct codec *codec)
+{
+    codec_interleaved_decoder decode = 0;
+    uint32_t state = rv_irq_save();
+    for (int i = 0; i < CODEC_BOUND_MAX; i++)
+        if (bound[i] == codec) {
+            decode = wide_decoders[i];
+            break;
+        }
+    rv_irq_restore(state);
+    return decode;
+}
+
 void codec_unbind(const struct codec *codec)
 {
     uint32_t state = rv_irq_save();
@@ -122,11 +144,12 @@ void codec_unbind(const struct codec *codec)
         if (bound[i] == codec) {
             bound[i] = 0;
             packed_decoders[i] = 0;
+            wide_decoders[i] = 0;
             native_decoders[i] = 0;
         }
     rv_irq_restore(state);
     while (users)
-        Scheduler_YieldOrDelay(WAIT_STEP_MS);
+        rv_task_sleep(WAIT_STEP_MS);
     stream_release(codec);
     decoder_release(codec);
 }
@@ -232,6 +255,11 @@ static uint32_t on_upcoming(uint32_t engine, uint32_t path, uint32_t out_id, uin
     int unplayable = record && record[MediaRecord_flags_8f] & MediaRecordFlags8F_Unplayable;
     use();
     int status = unplayable ? -1 : (int)open_codec((const char *)path, &parser);
+    if (parser && !stream_prepare(parser)) {
+        stream_discard(parser);
+        parser = 0;
+        status = CODEC_OPEN_APPLE; /* as open_codec without memory */
+    }
     if (status == CODEC_OPEN_REFUSED) {
         if (record)
             record[MediaRecord_flags_8f] |= MediaRecordFlags8F_Unplayable;

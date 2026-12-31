@@ -36,8 +36,6 @@ enum {
     DELAY_ENTRIES = 2 * (300 * 48000 / 1000000),
 };
 
-static struct crossfeed_set next;
-
 /* Pump task only. */
 struct crossfeed_state {
     struct crossfeed_set set;
@@ -46,14 +44,12 @@ struct crossfeed_state {
     int32_t history[4], delay[DELAY_ENTRIES];
     uint32_t delay_index, delay_length;
 };
-static struct crossfeed_state playing, fading;
-static struct rv_effect effect;
-static struct dsp_limiter limiter;
 
-void crossfeed_publish(const struct crossfeed_set *set)
-{
-    rv_effect_publish(&effect, &next, set, sizeof next);
-}
+struct crossfeed_engine {
+    struct dsp_effect_state base;
+    struct crossfeed_set next;
+    struct crossfeed_state playing, fading;
+};
 
 /* Back to the S16 scale, rounded, for the limiter. */
 static inline int32_t output(int32_t sample)
@@ -67,38 +63,41 @@ static inline int32_t output(int32_t sample)
  * which rv_effect_pending says. The histories start over when the mode or the
  * rate changes, as in Rockbox; new Custom values keep them. A rate change comes
  * with a track, so it ends a fade instead of starting one. */
-static void take(uint32_t rate)
+static void take(void *state, uint32_t rate)
 {
-    unsigned int was = playing.set.mode, same_rate = rate == effect.rate;
+    struct crossfeed_engine *e = state;
+    struct crossfeed_state *playing = &e->playing;
+    struct rv_effect *effect = &e->base.effect;
+    unsigned int was = playing->set.mode, same_rate = rate == effect->rate;
     if (same_rate)
-        fading = playing;
-    rv_handoff_take(&effect.handoff, &playing.set, &next, sizeof playing.set);
-    const struct crossfeed_set *set = &playing.set;
+        e->fading = *playing;
+    rv_handoff_take(&effect->handoff, &playing->set, &e->next, sizeof playing->set);
+    const struct crossfeed_set *set = &playing->set;
     if (set->mode == CROSSFEED_CUSTOM) {
         struct crossfeed_custom custom;
         crossfeed_design(&custom, rate, set->direct_tenths, set->cross_tenths,
                          set->hf_tenths, set->cutoff_hz, set->precut_tenths);
-        playing.gain = custom.gain;
-        memcpy(playing.coefs, custom.coefs, sizeof playing.coefs);
+        playing->gain = custom.gain;
+        memcpy(playing->coefs, custom.coefs, sizeof playing->coefs);
     } else if (set->mode == CROSSFEED_SIMPLE) {
         /* 1 / (F.Rforward.C) and 1 / (F.Rcross.C). */
-        playing.coef1 = (int32_t)q31_ratio(2128, rate);
-        playing.coef2 = (int32_t)q31_ratio(1000, rate);
+        playing->coef1 = (int32_t)q31_ratio(2128, rate);
+        playing->coef2 = (int32_t)q31_ratio(1000, rate);
     }
     if (set->mode != was || !same_rate) {
-        playing.vcl = playing.vcr = playing.vdiff = 0;
-        memset(playing.history, 0, sizeof playing.history);
-        memset(playing.delay, 0, sizeof playing.delay);
-        playing.delay_index = 0;
-        playing.delay_length = 2 * (300 * rate / 1000000);
+        playing->vcl = playing->vcr = playing->vdiff = 0;
+        memset(playing->history, 0, sizeof playing->history);
+        memset(playing->delay, 0, sizeof playing->delay);
+        playing->delay_index = 0;
+        playing->delay_length = 2 * (300 * rate / 1000000);
     }
     /* Turning on, the limiter starts empty and fills while the old state plays
      * alone; turning on with a new rate has no fade, so its first 32 frames are
      * silence. A new rate alone keeps what the limiter holds, which plays out. */
     int turns_on = set->mode != CROSSFEED_OFF && was == CROSSFEED_OFF;
     if (turns_on)
-        dsp_limiter_rest(&limiter);
-    rv_effect_taken(&effect, rate, turns_on ? DSP_LIMITER_FRAMES : 0);
+        dsp_limiter_rest(&e->base.limiter);
+    rv_effect_taken(effect, rate, turns_on ? DSP_LIMITER_FRAMES : 0);
 }
 
 static void simple(struct crossfeed_state *state, const int16_t *in, int32_t *out,
@@ -170,10 +169,18 @@ static int run(void *state, const int16_t *in, int32_t *out, uint32_t frames)
     }
 }
 
-void crossfeed_process(int16_t *samples, uint32_t frames, uint32_t rate)
+static const struct dsp_effect type = {
+    .bytes = sizeof(struct crossfeed_engine),
+    .next = offsetof(struct crossfeed_engine, next),
+    .set_bytes = sizeof(struct crossfeed_set),
+    .playing = offsetof(struct crossfeed_engine, playing),
+    .fading = offsetof(struct crossfeed_engine, fading),
+    .take = take,
+    .run = run,
+};
+struct dsp_effect_slot crossfeed_slot = {.type = &type};
+
+void crossfeed_publish(const struct crossfeed_set *set)
 {
-    if (rv_effect_pending(&effect, rate))
-        take(rate);
-    dsp_fade_run_limited(&effect.fade, &limiter, run, &playing, &fading, samples,
-                         frames);
+    dsp_effect_publish(&crossfeed_slot, set, set->mode != CROSSFEED_OFF);
 }

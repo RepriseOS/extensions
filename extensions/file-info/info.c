@@ -112,7 +112,7 @@ static struct {
     uint8_t unknown; /* the requested field has no value */
     uint8_t rows[FIELDS];
     uint8_t count;
-    char value[24]; /* the longest is "4294967295 kbps" */
+    char value[64]; /* the longest is a date and time */
 } info;
 
 
@@ -194,7 +194,8 @@ static void ordinal(uint32_t value, uint32_t total)
                   (unsigned long)value, (unsigned long)total);
 }
 
-/* A local date and time from one of the DateTime getters: "2024-03-05 14:07".
+/* A local date and time from one of the DateTime getters, in the format of the
+ * interface language and the 24-hour setting: "Mar 5 2024 2:07 PM".
  * The record's own word is checked first, since a getter turns an unset
  * date into 1904. Release dates have no word; their getter says whether
  * the record has one. */
@@ -203,7 +204,6 @@ static void date(const void *item, uint32_t slot, int present)
     typedef int (*getter)(void *, const void *);
     typedef int (*release_getter)(const void *, void *);
     uint16_t when[DateTime_bytes / 2];
-    const uint8_t *w = (const uint8_t *)when;
     if (present && slot == MediaItem_release_date_method)
         present = RV_METHOD(item, slot, release_getter)(item, when);
     else if (present)
@@ -212,9 +212,15 @@ static void date(const void *item, uint32_t slot, int present)
         info.unknown = 1;
         return;
     }
-    rv_format(info.value, sizeof info.value, "%u-%02u-%02u %02u:%02u",
-              RV_FIELD(w, DateTime_year, uint16_t), w[DateTime_month], w[DateTime_day],
-              w[DateTime_hour], w[DateTime_minute]);
+    void *service = UI_GetResourceService();
+    struct DateTime *moment = (struct DateTime *)when;
+    int length = LanguageResourceService_FormatDate(
+        service, info.value, sizeof info.value, DateFormatKind_MediumDate, moment);
+    if (length)
+        info.value[length++] = ' ';
+    LanguageResourceService_FormatDate(service, info.value + length,
+                                       sizeof info.value - (uint32_t)length,
+                                       DateFormatKind_ShortTime, moment);
 }
 
 /* Sound Check's per-track adjustment, -255..255 for -100%..+100%. */
@@ -251,10 +257,10 @@ static const char *value(const void *item, enum field field)
     const uint8_t *r = record(item);
     switch (field) {
     case YEAR:
-        number(rv_item_value(item, MediaItem_year_method) & 0xffff, "");
+        number(rv_media_item_number(item, RV_MEDIA_NUMBER_YEAR), "");
         break;
     case DURATION: {
-        uint32_t ms = rv_item_value(item, MediaItem_duration_method);
+        uint32_t ms = rv_media_item_number(item, RV_MEDIA_NUMBER_DURATION_MS);
         if (ms)
             rv_format_duration(info.value, sizeof info.value, ms / 1000);
         else
@@ -262,25 +268,25 @@ static const char *value(const void *item, enum field field)
         break;
     }
     case CHAPTERS:
-        number(rv_item_value(item, MediaItem_chapter_count_method), "");
+        number(rv_media_item_number(item, RV_MEDIA_NUMBER_CHAPTER_COUNT), "");
         break;
     /* The record keeps the track and disc totals beside the ordinals. */
     case TRACK:
-        ordinal(rv_item_value(item, MediaItem_track_number_method) & 0xffff,
+        ordinal(rv_media_item_number(item, RV_MEDIA_NUMBER_TRACK),
                 RV_FIELD(r, MediaRecord_track_total, uint16_t));
         break;
     case DISC:
-        ordinal(rv_item_value(item, MediaItem_disc_number_method) & 0xffff,
+        ordinal(rv_media_item_number(item, RV_MEDIA_NUMBER_DISC),
                 RV_FIELD(r, MediaRecord_disc_total, uint16_t));
         break;
     case SAMPLE_RATE:
         sample_rate(RV_FIELD(r, MediaRecord_sample_rate, uint32_t));
         break;
     case BITRATE:
-        number(rv_item_value(item, MediaItem_bitrate_method) & 0xffff, " kbps");
+        number(rv_media_item_number(item, RV_MEDIA_NUMBER_BITRATE), " kbps");
         break;
     case FILE_SIZE: {
-        uint32_t bytes = rv_item_value(item, MediaItem_file_size_method);
+        uint32_t bytes = rv_media_item_number(item, RV_MEDIA_NUMBER_FILE_SIZE);
         if (bytes)
             rv_format(info.value, sizeof info.value, "%lu.%lu MiB",
                       (unsigned long)(bytes >> 20),
@@ -290,8 +296,8 @@ static const char *value(const void *item, enum field field)
         break;
     }
     case RATING: {
-        int32_t rating = (int32_t)rv_item_value(item, MediaItem_rating_method);
-        if (rating > 0 && rating <= 100)
+        uint32_t rating = rv_media_item_number(item, RV_MEDIA_NUMBER_RATING);
+        if (rating)
             rv_format(info.value, sizeof info.value, "%d/5", (int)(rating / 20));
         else
             rv_format(info.value, sizeof info.value, "%s",
@@ -321,12 +327,14 @@ static const char *value(const void *item, enum field field)
              RV_FIELD(r, MediaRecord_date_modified, uint32_t) != 0);
         break;
     case PLAY_COUNT:
-        rv_format(info.value, sizeof info.value, "%lu",
-                  (unsigned long)rv_item_value(item, MediaItem_play_count_method));
+        rv_format(
+            info.value, sizeof info.value, "%lu",
+            (unsigned long)rv_media_item_number(item, RV_MEDIA_NUMBER_PLAY_COUNT));
         break;
     case SKIP_COUNT:
-        rv_format(info.value, sizeof info.value, "%lu",
-                  (unsigned long)rv_item_value(item, MediaItem_skip_count_method));
+        rv_format(
+            info.value, sizeof info.value, "%lu",
+            (unsigned long)rv_media_item_number(item, RV_MEDIA_NUMBER_SKIP_COUNT));
         break;
     case ALBUM_ARTIST:
         return album_artist(item);

@@ -3,17 +3,20 @@
 #include "labels.h"
 #include "osos-2.0.5.h"
 #include "rv_libc.h"
+#include "rv_system.h"
 #include "rv_ui.h"
 
 /* A bucket contains (little-endian tile number, key length, UTF-8 key)
  * records. Compare the entire sequence, including modifiers and joiners. */
 enum {
-    SIDE = 15,
+    SIDE = 19,
     MASK = SIDE * SIDE,
     RGB = SIDE * SIDE * 2,
     BUCKET = 384,
     KEY = 32,
-    CACHE = 32
+    AWAKE_US = 1000 * 1000,
+    CACHE = 32,
+    GAP = 4 /* spaces that stand for an emoji in the drawn text */
 };
 
 enum { PENDING, PREFETCH, READY, MISSING, DEFERRED };
@@ -32,11 +35,31 @@ static struct rv_timer *timer;
 static unsigned count, speculative;
 static int style;
 
+/* The end of the last tile read off the UI task, and whether the disk ran
+ * then. It sleeps no sooner than AWAKE_US later. */
+static uint32_t read_at;
+static int ran;
+
+/* A tile read off the UI task: its bucket, then its pixels. No fill runs
+ * meanwhile, so the tile stays. */
+static struct loading {
+    struct rv_file *file;
+    struct tile *tile;
+    uint16_t *pixels;
+    uint8_t bucket[BUCKET];
+} *loading;
+
 static const char *const fonts[] = {
     [EMOJI_COLOUR] = "emoji-colour",
     [EMOJI_MONO] = "emoji-mono",
     [EMOJI_FLAT] = "emoji-flat",
 };
+
+/* Coverage of the three faint dots that stand for a PENDING tile. */
+#define DOTS_EDGE 0, 0, 0, 38, 72, 38, 0, 0, 38, 72, 38, 0, 0, 38, 72, 38, 0, 0, 0
+#define DOTS_MIDDLE 0, 0, 0, 72, 76, 72, 0, 0, 72, 76, 72, 0, 0, 72, 76, 72, 0, 0, 0
+static const uint8_t placeholder[MASK] = {
+    [8 * SIDE] = DOTS_EDGE, DOTS_MIDDLE, DOTS_EDGE};
 
 static void discard(struct tile **link)
 {
@@ -48,9 +71,22 @@ static void discard(struct tile **link)
     rv_free(self, t);
 }
 
+/* Closing the file cancels its read. */
+static void loading_end(void)
+{
+    if (!loading)
+        return;
+    rv_file_close(self, loading->file);
+    if (loading->pixels)
+        rv_free(self, loading->pixels);
+    rv_free(self, loading);
+    loading = NULL;
+}
+
 void emoji_mode(rv_extension_handle owner, int mode)
 {
     self = owner;
+    loading_end();
     rv_timer_cancel(self, &timer);
     speculative = 0;
     while (head)
@@ -65,14 +101,16 @@ static int read_asset(struct rv_file *file, unsigned offset, void *data, unsigne
            rv_file_read(self, file, data, size, &got) == RV_OK && got == size;
 }
 
-static int lookup(struct rv_file *file, const struct tile *t, uint8_t *bucket)
+static unsigned bucket_offset(const struct tile *t)
 {
     uint32_t hash = 0;
     for (unsigned i = 0; i < t->length; i++)
         hash = hash * 131 + t->key[i];
-    hash = (hash ^ (hash >> 16) ^ (hash >> 8)) & 255;
-    if (!read_asset(file, hash * BUCKET, bucket, BUCKET))
-        return -1;
+    return ((hash ^ (hash >> 16) ^ (hash >> 8)) & 255) * BUCKET;
+}
+
+static int find_slot(const struct tile *t, const uint8_t *bucket)
+{
     for (unsigned i = 0; i + 3 <= BUCKET;) {
         unsigned n = bucket[i + 2];
         if (!n || i + 3 + n > BUCKET)
@@ -82,6 +120,110 @@ static int lookup(struct rv_file *file, const struct tile *t, uint8_t *bucket)
         i += 3 + n;
     }
     return -1;
+}
+
+static int lookup(struct rv_file *file, const struct tile *t, uint8_t *bucket)
+{
+    return read_asset(file, bucket_offset(t), bucket, BUCKET) ? find_slot(t, bucket)
+                                                              : -1;
+}
+
+static unsigned tile_bytes(void)
+{
+    return MASK + (style == EMOJI_MONO ? 0 : RGB);
+}
+
+static void fill(void *arg);
+
+/* A read off the UI task is back. The disk can still sleep: the firmware keeps
+ * sectors in memory. */
+static void read_ended(void)
+{
+    uint32_t powered = 0;
+    Disk_GetPowerState(&powered);
+    ran = powered != 0;
+    read_at = rv_clock_us();
+}
+
+/* The tile has its pixels or is missing; the next ones follow. */
+static void tile_loaded(int ok)
+{
+    struct tile *t = loading->tile;
+    int redraw = t->state == PENDING;
+    read_ended();
+    t->state = MISSING;
+    if (ok) {
+        t->pixels = loading->pixels;
+        loading->pixels = NULL;
+        t->state = READY;
+    }
+    loading_end();
+    fill(NULL);
+    if (redraw)
+        rv_ui_redraw(self);
+}
+
+static void pixels_read(void *arg, int result, uint32_t got)
+{
+    (void)arg;
+    tile_loaded(result == RV_OK && got == tile_bytes());
+}
+
+static void bucket_read(void *arg, int result, uint32_t got)
+{
+    (void)arg;
+    int slot = result == RV_OK && got == BUCKET
+                   ? find_slot(loading->tile, loading->bucket)
+                   : -1;
+    unsigned bytes = tile_bytes();
+    if (slot < 0 || !(loading->pixels = rv_alloc(self, bytes)) ||
+        rv_file_seek(self, loading->file, 256 * BUCKET + slot * bytes) != RV_OK) {
+        tile_loaded(0);
+    } else if (rv_file_read_async(self, loading->file, loading->pixels, bytes,
+                                  pixels_read, NULL) != RV_OK) {
+        /* The queue is full. Once the disk runs, the tile can load here. */
+        loading_end();
+        read_ended();
+        fill(NULL);
+    }
+}
+
+/* 1 when a read has just come back and the disk is still powered. A disk that
+ * is spinning up is powered too. */
+static int disk_runs(void)
+{
+    uint32_t powered = 0;
+    if (ran && rv_clock_us() - read_at >= AWAKE_US)
+        ran = 0;
+    if (ran)
+        Disk_GetPowerState(&powered);
+    return powered != 0;
+}
+
+/* 1 when the first tile without pixels is on its way. Unless the disk runs, a
+ * read on the UI task could hold the screen until it has spun up. */
+static int load_ahead(void)
+{
+    struct tile *t = head;
+    while (t && t->state != PENDING && t->state != PREFETCH)
+        t = t->next;
+    if (!t)
+        return 0;
+    if (disk_runs() || !(loading = rv_alloc(self, sizeof *loading)))
+        return 0;
+    loading->tile = t;
+    loading->pixels = NULL;
+    if (rv_asset_open(self, fonts[style], &loading->file) != RV_OK) {
+        rv_free(self, loading);
+        loading = NULL;
+        return 0;
+    }
+    if (rv_file_seek(self, loading->file, bucket_offset(t)) == RV_OK &&
+        rv_file_read_async(self, loading->file, loading->bucket, BUCKET, bucket_read,
+                           NULL) == RV_OK)
+        return 1;
+    loading_end();
+    return 0;
 }
 
 /* Only the UI timer evicts entries borrowed by draws. An oversized
@@ -95,9 +237,10 @@ static void fill(void *arg)
     speculative = 0;
     struct rv_file *file = NULL;
     const char *name = fonts[style];
-    unsigned bytes = MASK + (style == EMOJI_MONO ? 0 : RGB);
+    unsigned bytes = tile_bytes();
     uint8_t bucket[BUCKET];
     unsigned rank = 0;
+    int redraw = 0;
     struct tile **link = &head;
     while (*link) {
         struct tile *t = *link;
@@ -110,11 +253,17 @@ static void fill(void *arg)
                 rv_free(self, t->pixels);
                 t->pixels = NULL;
             }
+            /* Its line shows the placeholder. */
+            redraw |= t->state == PENDING;
             t->state = DEFERRED;
         }
         link = &t->next;
     }
-    int redraw = 0;
+    if (load_ahead()) {
+        if (redraw)
+            rv_ui_redraw(self);
+        return;
+    }
     int opened = rv_asset_open(self, name, &file) == RV_OK;
     for (struct tile *t = head; t; t = t->next) {
         if (t->state != PENDING && t->state != PREFETCH)
@@ -182,7 +331,7 @@ static struct tile *request(const uint8_t *key, unsigned n, int prefetch)
     if ((!prefetch && t->state == PREFETCH) ||
         (t->state == DEFERRED && distance < CACHE))
         t->state = PENDING;
-    if ((t->state == PENDING || t->state == PREFETCH) && !timer) {
+    if ((t->state == PENDING || t->state == PREFETCH) && !timer && !loading) {
         timer = rv_timer_start(self, 1, 0, fill, NULL);
         if (!timer) {
             discard(insert);
@@ -371,6 +520,7 @@ int emoji_prepare(struct emoji_line *line, const char *text, char *visual,
         return 1;
     uint32_t found = 0;
     uint8_t *q = (void *)line->text;
+    unsigned end = strlen(line->text);
     for (unsigned i = 0; q[i]; i++) {
         if (q[i] == 0xe2 && q[i + 1] == 0x91 && (q[i + 2] & 0xe0) == 0xa0) {
             unsigned index = q[i + 2] - 0xa0;
@@ -378,16 +528,20 @@ int emoji_prepare(struct emoji_line *line, const char *text, char *visual,
                 return 0;
             found |= 1u << index;
             line->marks[index].offset = i;
-            memset(q + i, ' ', 3);
-            i += 2;
+            memmove(q + i + GAP, q + i + 3, end - i - 2);
+            memset(q + i, ' ', GAP);
+            end += GAP - 3;
+            i += GAP - 1;
         }
     }
     return found == (UINT32_MAX >> (32 - line->count));
 }
 
 /* An output pixel of a smaller tile covers up to three tile pixels per
- * axis while the side is 8 or more. first[i] is the first one.
+ * axis while the side is SMALLEST or more. first[i] is the first one.
  * weight[i] holds their shares of 256. */
+enum { SMALLEST = (SIDE + 1) / 2 };
+
 struct taps {
     uint8_t first[SIDE];
     uint16_t weight[SIDE][3];
@@ -397,14 +551,14 @@ static void area_taps(struct taps *taps, int side)
 {
     for (int i = 0; i < side; i++) {
         /* Output i covers [i * SIDE, (i + 1) * SIDE) in units of 1 / side
-         * tile pixel. Below 8 pixels it takes the nearest tile pixel. */
+         * tile pixel. Below SMALLEST it takes the nearest tile pixel. */
         int start = i * SIDE, end = start + SIDE, used = 0;
-        int first = side < 8 ? (start + end) / 2 / side : start / side;
+        int first = side < SMALLEST ? (start + end) / 2 / side : start / side;
         taps->first[i] = (uint8_t)first;
         for (int k = 0; k < 3; k++) {
             int from = (first + k) * side, to = from + side;
             int overlap = (end < to ? end : to) - (start > from ? start : from);
-            int share = side >= 8 && overlap > 0 && first + k < SIDE
+            int share = side >= SMALLEST && overlap > 0 && first + k < SIDE
                             ? overlap * 256 / SIDE
                             : 0;
             taps->weight[i][k] = (uint16_t)share;
@@ -471,6 +625,12 @@ static int marquee_left(void *graphics, const char *text, int cache_width,
     return destination_left - source_left + (inset > 0 ? inset : 0);
 }
 
+/* v / 255 for v up to 65534, without a call to the division routine. */
+static unsigned div255(unsigned v)
+{
+    return (v + 1 + (v >> 8)) >> 8;
+}
+
 static void blend(uint8_t *p, unsigned r, unsigned g, unsigned b, unsigned a)
 {
     /* Now Playing has a transparent text plane. */
@@ -482,12 +642,12 @@ static void blend(uint8_t *p, unsigned r, unsigned g, unsigned b, unsigned a)
         return;
     }
     if (p[3] == 255) {
-        p[0] = (b * a + p[0] * (255 - a) + 127) / 255;
-        p[1] = (g * a + p[1] * (255 - a) + 127) / 255;
-        p[2] = (r * a + p[2] * (255 - a) + 127) / 255;
+        p[0] = div255(b * a + p[0] * (255 - a) + 127);
+        p[1] = div255(g * a + p[1] * (255 - a) + 127);
+        p[2] = div255(r * a + p[2] * (255 - a) + 127);
         return;
     }
-    unsigned under = (p[3] * (255 - a) + 127) / 255;
+    unsigned under = div255(p[3] * (255 - a) + 127);
     unsigned opacity = under + a;
     p[0] = (b * a + p[0] * under) / opacity;
     p[1] = (g * a + p[1] * under) / opacity;
@@ -516,18 +676,24 @@ void emoji_paint(struct emoji_line *line, void *graphics, const int32_t *bounds,
     int y0 = RV_FIELD(gc, GraphicsContext_origin_y, int);
     int width = bounds[3] - bounds[1];
     int height = bounds[2] - bounds[0];
-    int space = GraphicsContext_MeasureUtf8(gc, "   ");
-    int side = space < height ? space : height;
+    int space = GraphicsContext_MeasureUtf8(gc, "    ");
+    int side = space - 1 < height ? space - 1 : height;
     if (side <= 0 || side > 80)
         return;
     if (side > SIDE)
         side = SIDE;
-    /* Centre the tile on the font's ascent and descent around the baseline. */
+    /* Centre the tile on the capitals, an odd pixel above. Helvetica's are a pixel lower than its
+     * ascent at the sizes of titles and detail lines. Theme fonts have the
+     * same ascent and capitals of about that height. */
     int top = bounds[0] + (height - side + 1) / 2;
     if (baseline != EMOJI_CENTRE) {
-        int ascent = GraphicsContext_GetFontAscent(gc);
-        int descent = GraphicsContext_GetFontDescent(gc);
-        top = baseline - ascent + ((ascent + descent - side + 1) >> 1);
+        int capitals = GraphicsContext_GetFontAscent(gc) - 1;
+        top = baseline - capitals + ((capitals - side) >> 1);
+        /* The line's box clips the tile. */
+        if (top > bounds[2] - side)
+            top = bounds[2] - side;
+        if (top < bounds[0])
+            top = bounds[0];
     }
     int left = bounds[1];
     if (marquee)
@@ -539,8 +705,7 @@ void emoji_paint(struct emoji_line *line, void *graphics, const int32_t *bounds,
             left += align == TextAlign_Center ? pad / 2 : pad;
     }
     const uint8_t *ink = gc + GraphicsContext_color;
-    int colour = style != EMOJI_MONO;
-    /* The song list uses the native size. Smaller text averages the tile. */
+    /* Titles use the native size. Smaller text averages the tile. */
     struct taps taps;
     if (side < SIDE)
         area_taps(&taps, side);
@@ -551,7 +716,8 @@ void emoji_paint(struct emoji_line *line, void *graphics, const int32_t *bounds,
     if (end > bounds[3] + x0)
         end = bounds[3] + x0;
     for (unsigned i = 0; i < line->count; i++) {
-        if (line->marks[i].tile->state != READY)
+        const struct tile *t = line->marks[i].tile;
+        if (t->state != READY && t->state != PENDING)
             continue;
         char *mark = line->text + line->marks[i].offset;
         *mark = 0;
@@ -567,8 +733,12 @@ void emoji_paint(struct emoji_line *line, void *graphics, const int32_t *bounds,
             stop = side;
         if (start >= stop)
             continue;
-        const uint16_t *tile = line->marks[i].tile->pixels;
-        const uint8_t *mask = (const uint8_t *)tile + (colour ? RGB : 0);
+        /* The placeholder and Monochrome tiles take the text colour. */
+        int colour = t->state == READY && style != EMOJI_MONO;
+        const uint16_t *tile = t->pixels;
+        const uint8_t *mask = t->state == PENDING
+                                  ? placeholder
+                                  : (const uint8_t *)tile + (colour ? RGB : 0);
         for (int row = 0; row < side; row++) {
             int y = top + row + y0;
             if (y < 0 || y >= area[2] || y < clip[0] || y >= clip[2])

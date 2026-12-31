@@ -188,6 +188,15 @@ static int32_t *allocate_pcm(const struct oggopus_decoder *d, uint32_t frames)
 
 int oggopus_decoder_init(struct oggopus_decoder *d, const struct oggopus *opus)
 {
+#ifdef OPUS_SM1_DEEMPHASIS
+    d->total = opus->samples;
+    d->apply_gain = d->q12 && opus->gain != 0;
+    d->gain = d->apply_gain ? opus_sm1_gain(opus->gain) : 0;
+    /* The SM1 scalar multiplier accepts a signed 24-bit coefficient. */
+    if ((uint32_t)d->gain > 0x7fffff)
+        d->q12 = 0;
+    d->at = d->pending = d->more = 0;
+#endif
     d->channels = opus->channels;
     d->preskip = opus->preskip;
     d->skip = opus->preskip; /* dropped at the start */
@@ -240,18 +249,44 @@ static int packet_room(struct oggopus_decoder *d, uint32_t bytes)
     return 0;
 }
 
-/* Return interleaved frames after pre-skip, or a negative decode error. */
+#ifdef OPUS_SM1_Q12
+int opus_decode_celt_q12(OpusDecoder *st, const unsigned char *data,
+                         opus_int32 len, opus_int32 **planes);
+#endif
 static int decode_packet(struct oggopus_decoder *d, const uint8_t *packet, uint32_t bytes,
                          const int16_t **pcm)
 {
     uint32_t room = d->pcm_frames;
     int16_t *decoded = (int16_t *)(void *)(d->packed ? d->pcm : d->pcm + room);
-    int frames = opus_decode(d->decoder, packet, (opus_int32)bytes, decoded, (int)room, 0);
+    int frames = 0;
+#ifdef OPUS_SM1_Q12
+    if (d->q12) {
+#ifdef OPUS_SM1_DEEMPHASIS
+        int32_t *planes[3] = {NULL, NULL, d->history};
+#else
+        int32_t *planes[3] = {d->pcm, d->pcm + room};
+#endif
+        frames = opus_decode_celt_q12(d->decoder, packet, (opus_int32)bytes, planes);
+#ifdef OPUS_SM1_DEEMPHASIS
+        d->synthesis[0] = planes[0];
+        d->synthesis[1] = planes[1];
+#endif
+    }
+#endif
+    int wide = frames > 0;
+    if (!frames)
+        frames = opus_decode(d->decoder, packet, (opus_int32)bytes, decoded, (int)room, 0);
     if (frames <= 0)
         return frames < 0 ? -1 : 0;
     uint32_t first = d->skip < (uint32_t)frames ? d->skip : (uint32_t)frames;
     d->skip -= first;
-    *pcm = decoded + first * d->channels;
+#ifdef OPUS_SM1_DEEMPHASIS
+    d->trim = first;
+    d->wide_output = NULL;
+#else
+    d->wide_output = wide ? d->pcm + first : NULL;
+#endif
+    *pcm = wide ? NULL : decoded + first * d->channels;
     return frames - (int)first;
 }
 
@@ -272,16 +307,27 @@ int oggopus_decode(struct oggopus_decoder *d, const uint8_t *chunk, uint32_t byt
         opus_int16 size[48];
         uint8_t toc;
         d->count = d->next = 0;
+        /* A code-0 CELT packet fits the initial 20 ms buffer. */
+        if (bytes >= 3 && bytes <= 1276 && (chunk[0] & 0x83) == 0x80)
+            return decode_packet(d, chunk, bytes, pcm);
         int count = opus_packet_parse(chunk, (opus_int32)bytes, &toc, frames, size, 0);
         if (count <= 0)
             return -1;
         uint32_t length = (uint32_t)opus_packet_get_samples_per_frame(chunk, OGGOPUS_RATE);
         if (length > d->pcm_frames && widen_pcm(d))
             return -1;
-        if ((uint32_t)count * length <= d->pcm_frames)
+        int split = (uint32_t)count * length > d->pcm_frames;
+#ifdef OPUS_SM1_DEEMPHASIS
+        /* The SM1 filter borrows one CELT synthesis frame at a time. */
+        split |= d->q12 && (toc & 0x80) && count > 1;
+#endif
+        if (!split)
             return decode_packet(d, chunk, bytes, pcm);
-        if (packet_room(d, bytes))
+        if (packet_room(d, bytes)) {
+            if ((uint32_t)count * length <= d->pcm_frames)
+                return decode_packet(d, chunk, bytes, pcm);
             return -1;
+        }
         memcpy(d->packet, chunk, bytes);
         for (int i = 0; i < count; i++) {
             d->offset[i] = (uint32_t)(frames[i] - chunk);
@@ -307,6 +353,10 @@ int oggopus_decode(struct oggopus_decoder *d, const uint8_t *chunk, uint32_t byt
 void oggopus_reset(struct oggopus_decoder *d, uint64_t start)
 {
     opus_decoder_ctl(d->decoder, OPUS_RESET_STATE);
+#ifdef OPUS_SM1_DEEMPHASIS
+    d->at = start;
+    d->pending = d->more = 0;
+#endif
     d->skip = start ? 0 : d->preskip;
     d->count = d->next = 0;
 }

@@ -3,34 +3,11 @@
 #include "theme.h"
 #include "crc.h"
 #include "ext.h"
-#include "font_source.h"
 #include "fonts.h"
 #include "pixel.h"
 #include "rv_libc.h"
+#include "services.h"
 #include <stddef.h>
-
-#define FOLDER "Themes"
-#define SUFFIX ".rvt"
-/* The id of the built-in theme, which is the asset's name; a file of that
- * name in the folder is ignored. */
-#define RESERVED_ID "classic"
-
-static int id_valid(const char *id)
-{
-    uint32_t n = 0;
-    for (; n < RVT_ID_BYTES && id[n]; n++) {
-        char c = id[n];
-        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
-              (n && (c == '_' || c == '-'))))
-            return 0;
-    }
-    if (!n || n > RVT_ID_BYTES - 1)
-        return 0;
-    for (; n < RVT_ID_BYTES; n++)
-        if (id[n])
-            return 0;
-    return !!memcmp(id, RESERVED_ID, sizeof RESERVED_ID);
-}
 
 /* Printable UTF-8 up to the first NUL, zeros after it. */
 static int name_valid(const uint8_t *text, uint32_t size)
@@ -123,9 +100,9 @@ static int section_find(const uint8_t *header, uint32_t name, struct section *pl
         return entry[RVT_SECTION_KIND] == RVT_SECTION_DATA &&
                entry[RVT_SECTION_CODEC] == RVT_CODEC_RAW &&
                !le16(entry + RVT_SECTION_ZERO) &&
-               le32(entry + RVT_SECTION_SIZE) == place->bytes && place->offset % 4 == 0 &&
-               place->offset >= header_bytes(header) && place->bytes &&
-               place->bytes <= 0xffffffffu - place->offset;
+               le32(entry + RVT_SECTION_SIZE) == place->bytes &&
+               place->offset % 4 == 0 && place->offset >= header_bytes(header) &&
+               place->bytes && place->bytes <= 0xffffffffu - place->offset;
     }
     return 0;
 }
@@ -137,6 +114,13 @@ static int pack_place(const uint8_t *header, int dark, struct section *pack)
            pack->bytes >= RVT_PACK_HEADER_BYTES + RVT_STYLE_BYTES;
 }
 
+/* The glass of an appearance from a checked header; a theme may have none. */
+static void glass_place(const uint8_t *header, int dark, struct section *glass)
+{
+    if (!section_find(header, dark ? RVT_HASH_DARK_GLASS : RVT_HASH_LIGHT_GLASS, glass))
+        memset(glass, 0, sizeof *glass);
+}
+
 /* The place of font `font` (0 regular, 1 bold) from a checked header. */
 static int font_place(const uint8_t *header, uint32_t font, struct section *place)
 {
@@ -144,6 +128,19 @@ static int font_place(const uint8_t *header, uint32_t font, struct section *plac
                         font == FONT_BOLD ? RVT_HASH_FONT_BOLD : RVT_HASH_FONT_REGULAR,
                         place) &&
            place->bytes <= RVT_FONT_MAX;
+}
+
+/* The bundled source of the font family a checked theme header names; NULL for
+ * none and for a font this version lacks. */
+static const char *font_family(const uint8_t *header)
+{
+    const char *family = (const char *)header + RVT_HEADER_FONT_FAMILY;
+    if (family[RVT_FONT_FAMILY_BYTES - 1])
+        return NULL;
+    for (uint32_t i = 0; i < FONT_BUNDLED; i++)
+        if (!strcmp(family, main_module->font_bundled[i] + 1))
+            return main_module->font_bundled[i];
+    return NULL;
 }
 
 /* A checked header of theme `id` into `look`, or 0 for another id. */
@@ -178,39 +175,16 @@ static int stem_id(const char *entry, char id[RVT_ID_BYTES])
     uint32_t n = 0;
     while (entry[n])
         n++;
-    if (n < sizeof SUFFIX || n - (sizeof SUFFIX - 1) > RVT_ID_BYTES - 1)
+    if (n < sizeof THEME_SUFFIX || n - (sizeof THEME_SUFFIX - 1) > RVT_ID_BYTES - 1)
         return 0;
-    for (uint32_t i = 0; i < sizeof SUFFIX - 1; i++)
-        if (lower(entry[n - (sizeof SUFFIX - 1) + i]) != SUFFIX[i])
+    for (uint32_t i = 0; i < sizeof THEME_SUFFIX - 1; i++)
+        if (lower(entry[n - (sizeof THEME_SUFFIX - 1) + i]) != THEME_SUFFIX[i])
             return 0;
-    n -= sizeof SUFFIX - 1;
+    n -= sizeof THEME_SUFFIX - 1;
     memset(id, 0, RVT_ID_BYTES);
     for (uint32_t i = 0; i < n; i++)
         id[i] = lower(entry[i]);
-    return id_valid(id);
-}
-
-static void path_of(const char *id, char *path)
-{
-    memcpy(path, FOLDER "/", sizeof FOLDER);
-    uint32_t n = sizeof FOLDER;
-    while (*id)
-        path[n++] = *id++;
-    memcpy(path + n, SUFFIX, sizeof SUFFIX);
-}
-
-static int theme_file_open(const char *id, struct rv_file **file)
-{
-    char path[sizeof FOLDER + RVT_ID_BYTES + sizeof SUFFIX];
-    path_of(id, path);
-    return rv_content_open(self, path, file) == RV_OK;
-}
-
-int look_file_open(const struct look *look, struct rv_file **file)
-{
-    if (look->id[0])
-        return id_valid(look->id) && theme_file_open(look->id, file);
-    return rv_asset_open(self, RESERVED_ID, file) == RV_OK;
+    return theme_id_valid(id);
 }
 
 int look_header_place(const uint8_t *header, struct look *look, struct section *pack)
@@ -219,6 +193,7 @@ int look_header_place(const uint8_t *header, struct look *look, struct section *
         (look->id[0] && memcmp(header + RVT_HEADER_ID, look->id, RVT_ID_BYTES)))
         return 0;
     look->header_crc = le32(header + RVT_HEADER_CRC);
+    glass_place(header, look->dark, &look->glass);
     return pack_place(header, look->dark, pack);
 }
 
@@ -228,67 +203,20 @@ int look_pack_place(struct rv_file *file, struct look *look, struct section *pac
     return header_read(file, header) && look_header_place(header, look, pack);
 }
 
-int theme_font(const char *source, uint32_t font, struct rv_file **file,
-               struct section *place)
+int theme_font_place(const char *id, uint32_t font, uint8_t *header,
+                     struct rv_file **file, struct section *place, const char **family)
 {
-    uint8_t header[RVT_HEADER_MAX_BYTES];
-    const char *family = NULL;
-    if (source[0] == '@')
-        return font_asset(source, font, header, file, place);
-    if (source[0] == '/')
-        return font_folder_font(source, font, header, file, place);
-    if (!source[0] || !id_valid(source) || !theme_file_open(source, file))
+    *family = NULL;
+    if (!theme_id_valid(id) || !theme_file_open(id, file))
         return 0;
     if (header_read(*file, header) &&
-        !memcmp(header + RVT_HEADER_ID, source, RVT_ID_BYTES)) {
+        !memcmp(header + RVT_HEADER_ID, id, RVT_ID_BYTES)) {
         if (font_place(header, font, place))
             return 1;
-        family = font_family(header);
+        *family = font_family(header);
     }
     rv_file_close(self, *file);
-    return family && font_asset(family, font, header, file, place);
-}
-
-/* A regular font cut from a variable one can keep the name of its default
- * weight. */
-static void weight_drop(char *name)
-{
-    static const char *const weights[] = {" Thin", " ExtraLight", " Light"};
-    size_t n = strlen(name);
-    for (uint32_t i = 0; i < sizeof weights / sizeof *weights; i++) {
-        size_t w = strlen(weights[i]);
-        if (n > w && !strcmp(name + n - w, weights[i])) {
-            name[n - w] = 0;
-            return;
-        }
-    }
-}
-
-int theme_font_name(const char *id, char *out)
-{
-    uint8_t header[RVT_HEADER_MAX_BYTES];
-    struct rv_file *file;
-    struct section place;
-    int named = 0;
-    if (!id_valid(id) || !theme_file_open(id, &file))
-        return 0;
-    if (header_read(file, header) &&
-        !memcmp(header + RVT_HEADER_ID, id, RVT_ID_BYTES)) {
-        const char *family = font_family(header);
-        if (font_place(header, FONT_REGULAR, &place)) {
-            named = font_family_read(file, place.offset, header, out);
-            if (named)
-                weight_drop(out);
-        } else if (family) {
-            for (uint32_t i = 0; i < FONT_BUNDLED; i++)
-                if (!strcmp(font_bundled[i], family))
-                    rv_copy_utf8(out, RVT_NAME_BYTES,
-                                 rv_text(self, font_labels[FONT_FIRST_BUNDLED + i]));
-            named = 1;
-        }
-    }
-    rv_file_close(self, file);
-    return named;
+    return 0;
 }
 
 int theme_file_matches(const char *id, uint32_t crc)
@@ -312,7 +240,7 @@ static void count_entry(const char *entry, int is_folder, void *arg)
 uint32_t theme_count(void)
 {
     uint32_t n = 0;
-    rv_content_list(self, FOLDER, count_entry, &n);
+    rv_content_list(self, THEME_FOLDER, count_entry, &n);
     return n;
 }
 
@@ -351,7 +279,7 @@ uint32_t theme_scan(struct theme_entry *out, uint32_t capacity, int *overflow)
     struct look look;
     struct rv_file *file;
     uint8_t header[RVT_HEADER_MAX_BYTES];
-    rv_content_list(self, FOLDER, collect, &s);
+    rv_content_list(self, THEME_FOLDER, collect, &s);
     uint32_t kept = 0;
     for (uint32_t i = 0; i < s.count; i++) {
         if (!theme_file_open(out[i].id, &file))
@@ -379,6 +307,7 @@ enum theme_result theme_header(const uint8_t *header, const char *id, int dark,
         result = THEME_NOT_IN_APPEARANCE;
     }
     look->dark = dark;
+    glass_place(header, dark, &look->glass);
     return pack_place(header, dark, pack) ? result : THEME_UNAVAILABLE;
 }
 
@@ -388,7 +317,7 @@ enum theme_result theme_open(const char *id, int dark, struct rv_file **file,
     uint8_t header[RVT_HEADER_MAX_BYTES];
     enum theme_result result = THEME_UNAVAILABLE;
     *file = NULL;
-    if (!id_valid(id) || !theme_file_open(id, file))
+    if (!theme_id_valid(id) || !theme_file_open(id, file))
         return THEME_UNAVAILABLE;
     if (header_load(*file, header))
         result = theme_header(header, id, dark, look, pack);

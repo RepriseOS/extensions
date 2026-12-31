@@ -6,6 +6,7 @@ Source: github.com/RepriseOS/extensions
 
 Contributors:
 paviro (Maintainer)
+lgreitis (Maintainer)
 
 Rockbox compressor by Jeffrey Goode. Source: github.com/Rockbox/rockbox, lib/rbcodec/dsp/compressor.c. Used for the compressor. GPL-2.0-or-later, used here under GPL-3.0-only.
 

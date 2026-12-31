@@ -21,9 +21,9 @@
 enum {
     DSP_LIMITER_SHIFT = 5,
     DSP_LIMITER_FRAMES = 1 << DSP_LIMITER_SHIFT, /* about 0.7 ms at 44.1 kHz */
-    DSP_LIMITER_RELEASE_SHIFT = 12,             /* about 90 ms at 44.1 kHz */
-    DSP_LIMITER_INPUT = (1 << 19) - 1,          /* the widest sample taken: +24 dB */
-    DSP_LIMITER_CHUNK_FRAMES = 16,
+    DSP_LIMITER_RELEASE_SHIFT = 12,              /* about 90 ms at 44.1 kHz */
+    DSP_LIMITER_INPUT = (1 << 19) - 1,           /* the widest sample taken: +24 dB */
+    DSP_LIMITER_CHUNK_FRAMES = 32,
 };
 
 #define DSP_LIMITER_UNITY (1 << 30)
@@ -70,6 +70,44 @@ void dsp_limiter_run(struct dsp_limiter *limiter, const int32_t *in, int16_t *ou
 void dsp_fade_run_limited(struct rv_fade *fade, struct dsp_limiter *limiter,
                          dsp_fade_wide_fn run, void *playing, void *fading,
                          int16_t *samples, uint32_t frames);
+
+/* An effect whose state is on the heap while it is on. The state is a struct
+ * that starts with a dsp_effect_state and holds the set that waits for the pump
+ * task and the two instances the fade runs between. */
+struct dsp_effect_state {
+    struct rv_effect effect;
+    struct dsp_limiter limiter;
+};
+
+struct dsp_effect {
+    uint16_t bytes;         /* of the state */
+    uint16_t next, set_bytes;
+    uint16_t playing, fading; /* offsets of the instances */
+    uint8_t waits_lead;     /* a set waits while a fade's lead runs */
+    /* Takes over the waiting set at `rate`, as rv_effect_taken describes. */
+    void (*take)(void *state, uint32_t rate);
+    dsp_fade_wide_fn run;
+};
+
+struct dsp_effect_slot {
+    const struct dsp_effect *type;
+    rv_extension_handle self; /* set in the module's entry */
+    void (*publish)(void);    /* leaves the set of the settings again; UI task */
+    struct rv_timer *retry;   /* runs while a set that is on has no state */
+    struct dsp_effect_state *volatile state;
+    uint32_t expected, rate;  /* pump task: the output's position and rate */
+    volatile uint8_t busy, on;
+};
+
+/* Leaves a set for the pump task; `on` 0 for one that passes the audio through.
+ * The first set that is on allocates the state. When that fails, the audio stays
+ * unchanged and the slot's `publish` runs each second until the state is there or
+ * the effect is off. UI task. */
+void (dsp_effect_publish)(struct dsp_effect_slot *slot, const void *set, int on);
+/* Runs the effect on `frames` interleaved stereo S16 frames in place. The state
+ * is freed on the UI task once Off has faded out. Pump task. */
+void (dsp_effect_process)(struct dsp_effect_slot *slot, int16_t *samples, uint32_t frames,
+                          uint32_t rate);
 
 /* Double precision without a math library, for filter designs and the curves
  * the editors draw: series that hold to double precision inside the stated

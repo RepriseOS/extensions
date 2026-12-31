@@ -33,8 +33,12 @@ int queue_changed(void);
  * row. Capacity includes the terminator; UTF-8 characters are kept whole. */
 void queue_text(uint32_t row, int artist, char *out, uint32_t capacity);
 
-/* Plays row `row`: the songs before it, the current one included,
- * leave the list. Earlier songs stay, so Previous still reaches them. */
+/* Row `row` into `item`, an empty struct MediaItem, which stays empty for a missing
+ * row. */
+void queue_item(uint32_t row, void *item);
+
+/* Plays row `row`. The songs before it stay in the list, so Previous reaches
+ * them. */
 void queue_play(uint32_t row);
 
 /* Captures the row a context menu opens on; 0 for a missing row. */

@@ -3,8 +3,8 @@
 #include "../shared/legacy.h"
 #include "../shared/utf8.h"
 #include "columns.h"
+#include "modules.h"
 #include "native.h"
-#include "playback_log_config.h"
 #include "rv_libc.h"
 #include "rv_menus.h"
 #include "rv_sites.h"
@@ -12,18 +12,6 @@
 
 rv_extension_handle self; /* not static: the host test's generated header declares it */
 
-enum {
-    KEY_ENABLED = 1,
-    KEY_FORMAT,
-    KEY_COLUMNS,
-    KEY_ORDER,
-    KEY_PODCASTS,
-    KEY_AUDIOBOOKS,
-    KEY_FILE_TYPE,
-};
-
-/* Format values; the outputs are the value plus one. */
-enum { FORMAT_SCROBBLER, FORMAT_DETAILED, FORMAT_BOTH };
 /* File Type values for the detailed report. */
 enum { FILE_TSV, FILE_CSV };
 
@@ -36,15 +24,25 @@ enum { FILE_TSV, FILE_CSV };
  * an even sequence that holds across the copy, so the row sees one whole
  * configuration. Rows are logged only from the AdvanceFinish, ReleaseFinish and
  * TrackSession_Complete hooks, which run with MediaPlayer_mutex held, so one reader
- * at a time uses `scratch`, `current` and `failed_outputs`. */
+ * at a time uses `current`, `buffers` and `failed_outputs`. */
 struct output {
     uint8_t outputs, podcasts, audiobooks, csv;
     struct playback_log_layout layout;
+};
+static struct output staging, current;
+
+/* The row being built, and the detailed report's header and file name for `current`.
+ * Allocated when logging is first on, before `enabled` is set, and kept until the
+ * extension unloads, as a hook may be in a row when logging goes off. */
+static struct buffers {
+    struct {
+        char data[2048];
+        unsigned size;
+    } line;
     uint32_t header_size;
     char header[PLAYBACK_LOG_HEADER_MAX];
     char name[PLAYBACK_LOG_NAME_MAX];
-};
-static struct output staging, scratch, current;
+} *buffers;
 static volatile uint32_t staging_sequence;
 static uint32_t current_sequence;
 static volatile uint8_t enabled;
@@ -65,11 +63,6 @@ enum ending { ENDED_END, ENDED_SKIP, ENDED_CHANGE };
 static const char scrobbler_path[] = ".scrobbler.log";
 static const char scrobbler_header[] =
     "#AUDIOSCROBBLER/1.1\n#TZ/UTC\n#CLIENT/RepriseOS\n";
-/* The config files of earlier versions, imported once. */
-static const char *const config_paths[] = {
-    "/Reprise/playback-log.cfg",
-    "iPod_Control\\Device\\playback-log.cfg",
-};
 
 static struct {
     struct track_session *object;
@@ -82,17 +75,13 @@ static struct {
 static int advancing;
 static char session[16];
 
-static struct {
-    char data[2048];
-    unsigned size;
-} line;
 /* Ends each field of the row being built: a tab, or a comma in a CSV report. */
 static char separator;
 
 static void raw(char c)
 {
-    if (line.size + 1 < sizeof(line.data))
-        line.data[line.size++] = c;
+    if (buffers->line.size + 1 < sizeof(buffers->line.data))
+        buffers->line.data[buffers->line.size++] = c;
 }
 
 static void append(const char *text)
@@ -183,29 +172,26 @@ static void field_media_text(struct osos_media_item *item, enum osos_media_text 
     raw(separator);
 }
 
-/* "YYYY-MM-DD HH:MM:SS" from seconds since 1970 (Howard Hinnant's civil date). */
+/* "YYYY-MM-DD HH:MM:SS" from seconds since 1970. */
 static void datetime(uint32_t seconds, char date_separator, char middle)
 {
-    uint32_t days = seconds / 86400, rest = seconds % 86400;
-    uint32_t z = days + 719468, era = z / 146097, doe = z - era * 146097;
-    uint32_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    uint32_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
-    uint32_t day = doy - (153 * mp + 2) / 5 + 1, month = mp < 10 ? mp + 3 : mp - 9;
-    decimal(yoe + era * 400 + (month <= 2), 4);
+    _Alignas(4) uint8_t date[DateTime_bytes];
+    DateTime_FromUnixSeconds(seconds, (struct DateTime *)date);
+    decimal(date[DateTime_year] | (uint32_t)date[DateTime_year + 1] << 8, 4);
     if (date_separator)
         raw(date_separator);
-    decimal(month, 2);
+    decimal(date[DateTime_month], 2);
     if (date_separator)
         raw(date_separator);
-    decimal(day, 2);
+    decimal(date[DateTime_day], 2);
     raw(middle);
-    decimal(rest / 3600, 2);
+    decimal(date[DateTime_hour], 2);
     if (date_separator)
         raw(':');
-    decimal(rest / 60 % 60, 2);
+    decimal(date[DateTime_minute], 2);
     if (date_separator)
         raw(':');
-    decimal(rest % 60, 2);
+    decimal(date[DateTime_second], 2);
 }
 
 /* Local clock and UTC as seconds since 1970, from one clock reading. */
@@ -235,8 +221,7 @@ static void utc_offset(uint32_t local, uint32_t utc)
 
 /* A layout-specific filename keeps old reports; checking the header also
  * protects against collisions or a file replaced while connected over USB. */
-static int detailed_header_matches(const struct output *out,
-                                   const struct osos_path *path)
+static int detailed_header_matches(const struct osos_path *path)
 {
     void *handle;
     if (osos_file_open(path, 1, &handle) != 0)
@@ -247,27 +232,27 @@ static int detailed_header_matches(const struct output *out,
     }
     char data[PLAYBACK_LOG_HEADER_MAX];
     uint32_t bytes = 0;
-    int valid = osos_file_read(handle, data, out->header_size, &bytes) == 0 &&
-                bytes == out->header_size;
+    int valid = osos_file_read(handle, data, buffers->header_size, &bytes) == 0 &&
+                bytes == buffers->header_size;
     osos_file_close(handle);
     for (unsigned i = 0; valid && i < bytes; i++)
-        valid = data[i] == out->header[i];
+        valid = data[i] == buffers->header[i];
     return valid ? 1 : -1;
 }
 
-static void write_line(const struct output *out, unsigned output)
+static void write_line(unsigned output)
 {
     if (failed_outputs & output)
         return;
     const char *header =
-        output == PLAYBACK_LOG_SCROBBLER ? scrobbler_header : out->header;
+        output == PLAYBACK_LOG_SCROBBLER ? scrobbler_header : buffers->header;
     uint32_t bytes = output == PLAYBACK_LOG_SCROBBLER ? sizeof(scrobbler_header) - 1
-                                                      : out->header_size;
+                                                      : buffers->header_size;
     struct osos_path path;
     osos_path_init(&path,
-                   output == PLAYBACK_LOG_SCROBBLER ? scrobbler_path : out->name);
+                   output == PLAYBACK_LOG_SCROBBLER ? scrobbler_path : buffers->name);
     int header_matches =
-        output == PLAYBACK_LOG_DETAILED ? detailed_header_matches(out, &path) : 1;
+        output == PLAYBACK_LOG_DETAILED ? detailed_header_matches(&path) : 1;
     if (header_matches < 0) {
         failed_outputs |= output;
         return;
@@ -290,8 +275,9 @@ static void write_line(const struct output *out, unsigned output)
             return;
         }
         /* A partial row cannot be retried without duplicating its prefix. */
-        if (osos_file_write(handle, line.data, line.size, &written) != 0 ||
-            written != line.size)
+        if (osos_file_write(handle, buffers->line.data, buffers->line.size, &written) !=
+                0 ||
+            written != buffers->line.size)
             failed_outputs |= output;
     }
     osos_file_close(handle);
@@ -372,10 +358,9 @@ static uint32_t percent_listened(uint32_t listened, uint32_t length)
     return whole * 100 + frac;
 }
 
-static void scrobble(const struct output *out, struct osos_media_item *item,
-                     uint32_t length, uint32_t elapsed)
+static void scrobble(struct osos_media_item *item, uint32_t length, uint32_t elapsed)
 {
-    line.size = 0;
+    buffers->line.size = 0;
     separator = '\t';
     field_media_text(item, OSOS_MEDIA_ARTIST);
     field_media_text(item, OSOS_MEDIA_ALBUM);
@@ -385,7 +370,7 @@ static void scrobble(const struct output *out, struct osos_media_item *item,
     field_text(qualified(length, elapsed) ? "L" : "S");
     field_number(listening.start_utc);
     raw('\n');
-    write_line(out, PLAYBACK_LOG_SCROBBLER);
+    write_line(PLAYBACK_LOG_SCROBBLER);
 }
 
 struct log_record {
@@ -528,12 +513,16 @@ static const struct output *output_now(void)
     if (sequence == current_sequence || sequence & 1)
         return &current;
     BARRIER();
-    scratch = staging;
+    struct output copy = staging;
     BARRIER();
     if (staging_sequence == sequence) {
-        current = scratch;
+        current = copy;
         current_sequence = sequence;
         failed_outputs = 0;
+        buffers->header_size = playback_log_header(
+            &current.layout, current.csv ? ',' : '\t', buffers->header);
+        playback_log_file_name(&current.layout, buffers->header, buffers->header_size,
+                               current.csv, buffers->name);
     }
     return &current;
 }
@@ -553,7 +542,7 @@ static void log_session(struct osos_media_item *item, uint8_t state, uint32_t po
     if (!playback_log_includes(kind, out->podcasts, out->audiobooks))
         return;
     if (out->outputs & PLAYBACK_LOG_SCROBBLER)
-        scrobble(out, item, length, elapsed);
+        scrobble(item, length, elapsed);
     if (!(out->outputs & PLAYBACK_LOG_DETAILED))
         return;
     uint32_t plays = osos_media_item_play_count(item);
@@ -561,13 +550,13 @@ static void log_session(struct osos_media_item *item, uint8_t state, uint32_t po
 
     uint32_t local, utc;
     clock_now(&local, &utc);
-    line.size = 0;
+    buffers->line.size = 0;
     separator = out->csv ? ',' : '\t';
     if (!session[0]) {
         datetime(local, 0, '-');
-        for (unsigned i = 0; i < line.size && i + 1 < sizeof(session); i++)
-            session[i] = line.data[i];
-        line.size = 0;
+        for (unsigned i = 0; i < buffers->line.size && i + 1 < sizeof(session); i++)
+            session[i] = buffers->line.data[i];
+        buffers->line.size = 0;
     }
 
     const struct log_record record = {
@@ -586,8 +575,8 @@ static void log_session(struct osos_media_item *item, uint8_t state, uint32_t po
     };
     for (unsigned i = 0; i < out->layout.count; i++)
         detailed_column(out->layout.columns[i], &record);
-    line.data[line.size - 1] = '\n';
-    write_line(out, PLAYBACK_LOG_DETAILED);
+    buffers->line.data[buffers->line.size - 1] = '\n';
+    write_line(PLAYBACK_LOG_DETAILED);
 }
 
 static void finish(struct track_session *session_object, uint32_t position,
@@ -699,80 +688,44 @@ static void configure(void)
     staging.audiobooks = (uint8_t)rv_setting_get_int(self, KEY_AUDIOBOOKS);
     staging.csv = rv_setting_get_int(self, KEY_FILE_TYPE) == FILE_CSV;
     playback_log_layout_build(&staging.layout, chosen_mask(), order);
-    staging.header_size =
-        playback_log_header(&staging.layout, staging.csv ? ',' : '\t', staging.header);
-    playback_log_file_name(&staging.layout, staging.header, staging.header_size, staging.csv,
-                           staging.name);
     BARRIER();
     staging_sequence++;
-    enabled = (uint8_t)rv_setting_get_int(self, KEY_ENABLED);
+    int on = rv_setting_get_int(self, KEY_ENABLED);
+    if (on && !buffers)
+        buffers = rv_alloc(self, sizeof *buffers);
+    BARRIER();
+    enabled = on && buffers;
 }
 
-static void store_int(uint16_t key, uint8_t type, int32_t value)
+/* Set after a boot that had no memory for the import. */
+static uint8_t import_due;
+
+static void run_import(void)
 {
-    rv_setting_write(self, key, type, &value, sizeof value);
+    import_due = rv_module_load(self, MODULE_IMPORT) != RV_OK;
+    if (import_due)
+        return;
+    const struct import_service *import = rv_module_service(self, MODULE_IMPORT);
+    import->run();
+    rv_module_unload(self, MODULE_IMPORT);
 }
 
-/* The first load imports the playback-log.cfg of an earlier version and deletes it.
- * A stored Format marks the import as done. Format is written last, and a reset
- * stores the default, so no reboot imports a file the delete left behind. A file
- * that fails to open or read is tried again on the next load. A file over 1 KiB gives the
- * defaults and stays, as earlier versions ignored it. */
+/* The first load imports the config file of an earlier version. A stored Format marks
+ * the import as done, and a reset stores the default, so no reboot imports a file that
+ * was left behind. */
 static void import_config(int first_load)
 {
-    uint32_t value;
-    if (rv_setting_read(self, KEY_FORMAT, &value, sizeof value) == sizeof value)
+    int32_t format;
+    if (rv_setting_read(self, KEY_FORMAT, &format, sizeof format) == sizeof format)
         return;
-    struct osos_path path;
-    void *file;
-    int found = 0, imported = 0;
-    for (unsigned i = 0; first_load && !found && i < 2; i++) {
-        osos_path_init(&path, config_paths[i]);
-        int error = osos_file_open(&path, 1, &file);
-        /* Only FileError_NotFound means the file is absent. */
-        if (error && error != (int)FileError_NotFound)
-            return;
-        found = !error;
+    if (first_load) {
+        run_import();
+        return;
     }
-    struct playback_log_config config;
-    playback_log_config_parse(&config, NULL, 0);
-    if (found) {
-        char data[PLAYBACK_LOG_CONFIG_MAX + 1];
-        uint32_t bytes = 0;
-        int error = osos_file_read(file, data, sizeof data, &bytes);
-        osos_file_close(file);
-        /* An empty file reads as FileError_EndOfFile. */
-        if (error && error != (int)FileError_EndOfFile)
-            return;
-        imported = bytes <= PLAYBACK_LOG_CONFIG_MAX;
-        playback_log_config_parse(&config, data, bytes);
-    }
-    if (imported) {
-        store_int(KEY_PODCASTS, RV_SETTING_TYPE_BOOL, config.podcasts);
-        store_int(KEY_AUDIOBOOKS, RV_SETTING_TYPE_BOOL, config.audiobooks);
-        uint32_t mask = 0;
-        for (unsigned i = 0; i < config.column_count; i++)
-            mask |= 1u << config.columns[i];
-        if (config.column_count != PLAYBACK_LOG_COLUMN_COUNT)
-            store_int(KEY_COLUMNS, RV_SETTING_TYPE_INT,
-                      (int32_t)playback_log_setting_from_mask(mask));
-        uint8_t listed[PLAYBACK_LOG_COLUMN_COUNT];
-        playback_log_order_from_list(listed, config.columns, config.column_count);
-        unsigned custom = 0;
-        for (unsigned i = 0; i < PLAYBACK_LOG_COLUMN_COUNT; i++)
-            custom |= listed[i] != i;
-        if (custom)
-            rv_setting_write(self, KEY_ORDER, RV_SETTING_TYPE_BLOB, listed,
-                             sizeof listed);
-    }
-    store_int(KEY_FORMAT, RV_SETTING_TYPE_INT, config.format - 1);
-    /* Asks the store to save the marker and the imported settings first. */
+    import_due = 0;
+    format = FORMAT_SCROBBLER;
+    rv_setting_write(self, KEY_FORMAT, RV_SETTING_TYPE_INT, &format, sizeof format);
     rv_setting_flush();
-    /* The /Reprise file wins over the old path's, which goes with it. */
-    for (unsigned i = 0; imported && i < 2; i++) {
-        osos_path_init(&path, config_paths[i]);
-        osos_file_delete(&path);
-    }
 }
 
 static int settings_ready, loading;
@@ -787,6 +740,12 @@ static void changed(uint16_t key)
         migrate_switch(self, !settings_ready, KEY_ENABLED, 0x474f4c50, 1, 1, 0,
                        RV_SETTING_TYPE_BOOL);
         import_config(!settings_ready);
+        loading = 0;
+        load_order();
+    } else if (import_due) {
+        /* A Format the user stores would mark the import as done. */
+        loading = 1;
+        run_import();
         loading = 0;
         load_order();
     }

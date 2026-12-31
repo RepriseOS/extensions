@@ -60,7 +60,10 @@ struct wv_decoder {
     uint32_t left;     /* frames of the block still to decode, 0 between blocks */
     uint8_t channels;
     int32_t interleaved[2 * WV_SLICE];
-    int32_t right[WV_SLICE];
+    union {
+        int32_t right[WV_SLICE];
+        int16_t packed[2 * WV_SLICE];
+    };
 };
 
 void wv_split_stereo(int32_t *interleaved, int32_t *right, uint32_t frames);
@@ -73,6 +76,11 @@ int wv_decoder_init(struct wv_decoder *d, const struct wv *wv,
  * starts a block, no chunk continues the last one. */
 int wv_decode(struct wv_decoder *d, const uint8_t *chunk, uint32_t bytes, int32_t **planes,
               int *more);
+int wv_decode_pcm16(struct wv_decoder *d, const uint8_t *chunk, uint32_t bytes,
+                    const int16_t **pcm, int *more);
+/* Borrow libwavpack's WV_DEPTH samples until the next decode. */
+int wv_decode_interleaved(struct wv_decoder *d, const uint8_t *chunk, uint32_t bytes,
+                          const int32_t **pcm, int *more);
 /* After a seek: a block in progress is dropped. */
 void wv_reset(struct wv_decoder *d);
 /* Frees the block copy, before the state itself. */

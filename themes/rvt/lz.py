@@ -16,56 +16,64 @@ from rvt import rvtfile
 
 WINDOW = rvtfile.LZ_WINDOW
 MIN_MATCH = rvtfile.LZ_MIN_MATCH
-CHAIN = 48  # earlier positions tried per match search
+CHAIN = 512  # earlier positions tried per match search
+LONG_MATCH = 273  # a match this long ends the search for a longer one
 
 
-def lz_match(data, i, positions):
-    """Longest match for data[i:] among earlier positions in the window."""
-    best_length = best_distance = 0
-    limit = len(data) - i
-    for j in reversed(positions[-CHAIN:]):
-        distance = i - j
-        if distance > WINDOW:
-            break
-        length = MIN_MATCH
-        while length < limit and data[j + length] == data[i + length]:
-            length += 1
-        if length > best_length:
-            best_length, best_distance = length, distance
-            if length == limit:
-                break
-    return best_length, best_distance
+def lz_matches(data):
+    """(length, distance) of the longest match at each position, or (0, 0)."""
+    heads = {}
+    matches = []
+    length = distance = 0
+    for i in range(len(data)):
+        limit = len(data) - i
+        # The match before goes on here, one byte shorter.
+        length = max(length - 1, 0)
+        if length < MIN_MATCH:
+            length = distance = 0
+        chain = heads.setdefault(data[i : i + MIN_MATCH], [])
+        if limit >= MIN_MATCH:
+            if length < LONG_MATCH:
+                for j in reversed(chain[-CHAIN:]):
+                    if i - j > WINDOW or length == limit:
+                        break
+                    if data[j + length] != data[i + length]:
+                        continue
+                    found = MIN_MATCH
+                    while found < limit and data[j + found] == data[i + found]:
+                        found += 1
+                    if found > length:
+                        length, distance = found, i - j
+            chain.append(i)
+        matches.append((length, distance))
+    return matches
 
 
 def lz_encode(data):
-    """The lz stream for `data`: greedy matching with one step of lookahead."""
-    heads = {}
-    items = []
-
-    def remember(i):
-        if i + MIN_MATCH <= len(data):
-            chain = heads.setdefault(data[i : i + MIN_MATCH], [])
-            chain.append(i)
-            if len(chain) > 2 * CHAIN:
-                del chain[:CHAIN]
-
-    def search(i):
-        if i + MIN_MATCH > len(data):
-            return 0, 0
-        return lz_match(data, i, heads.get(data[i : i + MIN_MATCH], []))
-
-    i = 0
-    pending = search(0)
-    while i < len(data):
-        length, distance = pending
-        if length:
-            remember(i)
-            ahead = search(i + 1)
-            if ahead[0] > length + 1:
-                items.append(bytes((data[i],)))
-                i += 1
-                pending = ahead
+    """The shortest lz stream of these matches for `data`."""
+    matches = lz_matches(data)
+    # Bits from each position to the end: a literal takes 9, a match 17 and 8
+    # for each further length byte.
+    bits = [0] * (len(data) + 1)
+    lengths = [1] * len(data)
+    for i in range(len(data) - 1, -1, -1):
+        bits[i] = bits[i + 1] + 9
+        longest = matches[i][0]
+        for length in (*range(MIN_MATCH, min(longest, LONG_MATCH) + 1), longest):
+            if length < MIN_MATCH:
                 continue
+            cost = 17 + bits[i + length]
+            if length >= MIN_MATCH + 15:
+                cost += 8 * ((length - MIN_MATCH - 15) // 255 + 1)
+            if cost < bits[i]:
+                bits[i], lengths[i] = cost, length
+    items = []
+    i = 0
+    while i < len(data):
+        length, distance = lengths[i], matches[i][1]
+        if length == 1:
+            items.append(bytes((data[i],)))
+        else:
             extra = length - MIN_MATCH
             nibble = min(extra, 15)
             match = bytes((nibble << 4 | (distance - 1) >> 8, (distance - 1) & 0xFF))
@@ -73,14 +81,7 @@ def lz_encode(data):
                 extra -= 15
                 match += b"\xff" * (extra // 255) + bytes((extra % 255,))
             items.append(match)
-            for k in range(i + 1, i + length):
-                remember(k)
-            i += length
-        else:
-            items.append(bytes((data[i],)))
-            remember(i)
-            i += 1
-        pending = search(i)
+        i += length
     out = bytearray()
     for group in range(0, len(items), 8):
         chunk = items[group : group + 8]

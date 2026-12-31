@@ -1,11 +1,6 @@
 GNU GENERAL PUBLIC LICENSE
 Version 3, 29 June 2007
 
-FLAC
-Copyright (C) RepriseOS contributors
-
-Rockbox FLAC ARM routines
-
 Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/> Everyone is permitted to copy and distribute verbatim copies of this license document, but changing it is not allowed.
 
 Preamble
@@ -357,13 +352,6 @@ Creative Commons may be contacted at https://creativecommons.org/.
 –––––––––––––––––––––––––––––––––––––––––––
 GNU LESSER GENERAL PUBLIC LICENSE
 Version 2.1, February 1999
-
-FFmpeg FLAC decoder
-Copyright (C) 2003-2004 Alex Beregszaszi
-Copyright (C) 2003-2004 Michael Niedermayer
-
-FFmpeg bit reader
-Copyright (C) 2004 Michael Niedermayer
 
 Copyright (C) 1991, 1999 Free Software Foundation, Inc. 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA Everyone is permitted to copy and distribute verbatim copies of this license document, but changing it is not allowed.
 

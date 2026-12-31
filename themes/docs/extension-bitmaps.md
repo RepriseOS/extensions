@@ -13,12 +13,17 @@ Regenerate this page with `python3 tools/extension_bitmaps_doc.py`.
 
 | Id | Asset | Size | Format | Palette | Menu |
 |---|---|---|---|---|---|
+| `album-glow` | `settings-album-glow` | 78x121 | mask8 | - | yes |
 | `appearance` | `settings-accent` | 78x121 | mask8 | - | yes |
 | `appearance` | `settings-appearance` | 78x121 | mask8 | - | yes |
+| `appearance` | `settings-corners` | 78x121 | mask8 | - | yes |
 | `appearance` | `settings-cover` | 78x121 | mask8 | - | yes |
 | `appearance` | `settings-covers` | 78x121 | mask8 | - | yes |
 | `appearance` | `settings-font` | 78x121 | mask8 | - | yes |
+| `appearance` | `settings-glass` | 78x121 | mask8 | - | yes |
+| `appearance` | `settings-layout` | 78x121 | mask8 | - | yes |
 | `appearance` | `settings-moon` | 78x121 | mask8 | - | yes |
+| `appearance` | `settings-selection` | 78x121 | mask8 | - | yes |
 | `appearance` | `settings-theme` | 78x121 | mask8 | - | yes |
 | `balance` | `settings-balance` | 78x121 | mask8 | - | yes |
 | `bass-enhancement` | `settings-bass-enhancement` | 78x121 | mask8 | - | yes |
@@ -26,8 +31,13 @@ Regenerate this page with `python3 tools/extension_bitmaps_doc.py`.
 | `channels` | `settings-channels` | 78x121 | mask8 | - | yes |
 | `compressor` | `settings-compressor` | 78x121 | mask8 | - | yes |
 | `crossfeed` | `settings-crossfeed` | 78x121 | mask8 | - | yes |
+| `developer-tools` | `record` | 78x121 | mask8 | - | yes |
+| `developer-tools` | `settings-developer` | 78x121 | mask8 | - | yes |
+| `developer-tools` | `settings-overlay` | 78x121 | mask8 | - | yes |
+| `developer-tools` | `usb-debugging` | 78x121 | mask8 | - | yes |
 | `equalizer` | `settings-eq` | 78x121 | mask8 | - | yes |
 | `extension-management` | `codecs` | 78x121 | mask8 | - | yes |
+| `extension-management` | `display` | 78x121 | mask8 | - | yes |
 | `extension-management` | `effects` | 78x121 | mask8 | - | yes |
 | `extension-management` | `extensions` | 78x121 | mask8 | - | yes |
 | `extension-management` | `libraries` | 78x121 | mask8 | - | yes |
@@ -52,4 +62,3 @@ Regenerate this page with `python3 tools/extension_bitmaps_doc.py`.
 | `surround` | `settings-surround` | 78x121 | mask8 | - | yes |
 | `usb-audio-in` | `settings-computer` | 78x121 | mask8 | - | yes |
 | `usb-audio-in` | `status-headphones` | 94x101 | bgra8888 | - | no |
-| `usb-debug` | `settings-usb-debug` | 78x121 | mask8 | - | yes |

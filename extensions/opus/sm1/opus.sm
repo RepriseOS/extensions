@@ -1,0 +1,255 @@
+; SPDX-License-Identifier: GPL-3.0-only
+; BE16 output sample count, mode, gain flag. 32/33: packed stereo/mono LE16.
+; Filtered packets with gain append the Q16 multiplier as one LE32 word.
+; 34/35: two LE32 histories then two LE32 CELT planes, ARMv5E/generic.
+; 36/37: one LE32 history and a single CELT plane, duplicated on output.
+.mode 3
+.pass init
+        ldi s3, #0
+        lde e6, #0
+        x17.sty e6, #3, #0
+        ldi s3, #1
+        lde e6, #1
+        x17.sty e6, #3, #0
+        ldi s3, #0x2000
+        lde e6, #2
+        x17.sty e6, #3, #0
+        ldi s3, #0
+        lde e6, #3
+        x17.sty e6, #3, #0
+        ldi s3, #16
+        lde e6, #4
+        x17.sty e6, #3, #0
+        ldi s3, #0
+        lde e6, #5
+        x17.sty e6, #3, #0
+        lde e6, #6
+        x17.sty e6, #3, #0
+        lde e6, #0x2150
+        x17.sty e6, #3, #0
+        x17.halt
+.pass decoder
+.macro nop() {
+        alu s0, s0, s0, #0
+}
+.macro biased_byte(dst) {
+        x16.getb #7, #7
+        x02.asrc dst, A15
+}
+.macro byte(dst) {
+        biased_byte(dst)
+        alu dst, dst, s14, #16
+}
+.macro load(dst, adr) {
+        lde e6, #adr
+        ldy dst, e6
+}
+.macro store(src, adr) {
+        lde e6, #adr
+        x17.sty e6, #(src & 7), #(src >> 3)
+}
+
+; Signed high 24 bits and unsigned low byte. The low product fits in one
+; limb and MACF folds it into the 48-bit Q15 product before truncation.
+.macro input32(hi, lo) {
+        byte(lo)
+        ; A15 adds one to each byte. Fold the upper correction into the
+        ; first shift, then subtract the other two biases modulo 24 bits.
+        biased_byte(hi)
+        biased_byte(s5)
+        biased_byte(s6)
+        alu.m s6, s0, s6, #0, #4, #8
+        alu.m s6, s6, s5, #0, #0, #8
+        x0e s5, #257, #14, hi, hi, s6, #0, #1, #1
+        alu hi, hi, s5, #17
+}
+.macro filtered_sample() {
+        input32(s3, s12)
+        x0e s6, #8, #14, s12, s12, s2, #0, #1, #1
+        alu s5, s6, s12, #8
+        alu s3, s3, s1, #14
+        x0e s6, #255, #14, s3, s3, s5, #0, #1, #1
+        x18.and s12, s12, s6
+        x18.mpy s5, s6, s12, s11
+        alu s5, s5, s5, #14
+        x18.macf s1, #5, s3, s8, s10, s5, s2
+        alu s2, s7, s2, #8
+        x18.and s2, s2, s15
+        alu.m s3, s0, s3, #4, #0, #4
+        ldi s6, #-8
+        alu s3, s6, s3, #7
+        alu.m s3, s0, s3, #3, #0, #8
+        alu s4, s4, s14, #16
+        ptst p3, s0, #29, #11
+}
+dsp_entry:
+        ldi s0, #0
+        load(s12, 0x2150)
+        ptst p3, s0, #31, #11
+        jmp #2, #3, enabled
+        nop()
+        nop()
+        ldi s12, #1
+        ldi s14, #4
+        ld0e.sen #0, #3
+        ldi s3, #1
+        store(3, 0x2150)
+enabled:
+        ldi s14, #1
+        byte(s9)
+        ldi s6, #-8
+        alu s9, s6, s9, #6
+        byte(s3)
+        alu s9, s9, s3, #14
+        alu s4, s9, s0, #14
+        ptst p3, s0, #29, #11
+        jmp #3, #3, empty
+        nop()
+        nop()
+        ldi s4, #1920
+        alu s4, s4, s9, #16
+        ptst p3, s0, #13, #11
+        jmp #3, #3, empty
+        nop()
+        nop()
+        alu s3, s9, s0, #14
+        store(3, 6)
+        byte(s8)
+        byte(s3)
+        store(3, 0x2153)
+        lde e7, #0x80
+        ldi s4, #32
+        alu s4, s8, s4, #16
+        ptst p3, s0, #29, #11
+        jmp #3, #3, packed_setup
+        ldi s4, #33
+        alu s4, s8, s4, #16
+        ptst p3, s0, #29, #11
+        jmp #3, #3, mono_setup
+        ldi s4, #34
+        alu s4, s8, s4, #16
+        ; ARM smulwb drops bit 15 before doubling. Generic C shifts by 15.
+        ldi s15, #254
+        x18.and s5, s4, s14
+        alu s15, s15, s5, #14
+        input32(s1, s2)
+        alu s9, s14, s9, #6
+        ldi s8, #27853
+        ldi s7, #-8
+        alu s8, s7, s8, #6
+        ldi s10, #0
+        ldi s11, #27853
+        ldi s5, #2
+        alu s4, s4, s5, #16
+        ptst p3, s0, #13, #11
+        jmp #2, #3, mono_filter
+        alu s4, s9, s0, #14
+        ldi s7, #16
+        input32(s3, s12)
+        store(12, 0x2151)
+        ; Preserve all 24 bits of the right channel history in s13.
+        alu s13, s3, s0, #14
+        store(10, 0x2152)
+plane:
+        alu s4, s9, s0, #14
+sample:
+        filtered_sample()
+        jmp #2, #3, sample
+        x17.styi e7, #3, #0, e7
+        x18.eagu e7, e7, #2
+        load(s4, 0x2152)
+        ptst p3, s0, #29, #11
+        jmp #2, #3, finish_filter
+        alu s1, s13, s0, #14
+        lde e7, #0x81
+        load(s2, 0x2151)
+        store(14, 0x2152)
+        jmp #1, #0, plane
+        nop()
+        nop()
+mono_filter:
+        filtered_sample()
+        jmp #2, #3, mono_filter
+        x17.styi e7, #3, #0, e7
+        x17.styi e7, #3, #0, e7
+finish_filter:
+        load(s4, 0x2153)
+        ptst p3, s0, #29, #11
+        jmp #3, #3, ready
+        lde e7, #0x80
+        nop()
+        input32(s11, s12)
+        ldi s8, #-8
+        alu s11, s8, s11, #6
+        alu s11, s11, s12, #14
+        ldi s1, #15
+        ldi s2, #-9
+        ldi s7, #8
+        load(s4, 6)
+gain_loop:
+        ; libopus applies header gain after SIG2WORD16 and clips to +/-32767.
+        ldy s3, e7
+        x18.mpy s5, s6, s3, s11
+        alu s5, s1, s5, #8
+        alu s6, s2, s6, #6
+        alu.m s3, s6, s5, #4, #0, #1
+        alu s3, s3, s14, #16
+        alu s3, s8, s3, #7
+        alu s3, s7, s3, #6
+        alu s3, s3, s14, #14
+        alu s3, s8, s3, #7
+        alu s4, s4, s14, #16
+        ptst p3, s0, #29, #11
+        jmp #2, #3, gain_loop
+        alu s3, s7, s3, #6
+        x17.styi e7, #3, #0, e7
+        jmp #1, #0, ready
+        nop()
+        nop()
+packed_setup:
+        alu s4, s9, s0, #14
+        ldi s6, #-8
+packed_loop:
+        byte(s12)
+        byte(s3)
+        alu s3, s6, s3, #6
+        alu s4, s4, s14, #16
+        ptst p3, s0, #29, #11
+        jmp #2, #3, packed_loop
+        alu s3, s3, s12, #14
+        x17.styi e7, #3, #0, e7
+        jmp #1, #0, ready
+        nop()
+        nop()
+
+; The header counts output samples. Each input supplies one stereo pair.
+mono_setup:
+        alu s4, s14, s9, #6
+        ldi s6, #-8
+mono_loop:
+        byte(s12)
+        byte(s3)
+        alu s3, s6, s3, #6
+        alu s3, s3, s12, #14
+        alu s4, s4, s14, #16
+        ptst p3, s0, #29, #11
+        jmp #2, #3, mono_loop
+        x17.styi e7, #3, #0, e7
+        x17.styi e7, #3, #0, e7
+        jmp #1, #0, ready
+        nop()
+        nop()
+
+empty:
+        ldi s3, #0
+        store(3, 6)
+ready:
+        ldi s3, #1
+        store(3, 5)
+        load(s3, 0xfd94)
+        x18.or s3, s3, s14
+        store(3, 0xfd94)
+        ldi s3, #0
+        store(3, 0xfd95)
+        store(3, 0xfd80)
+        x17.halt
