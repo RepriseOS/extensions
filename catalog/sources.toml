@@ -58,6 +58,11 @@ repo = "RepriseOS/repriseos-extensions"
 path = "extensions/playback-queue"
 tag_prefix = "playback-queue/v"
 
+[song-radio]
+repo = "RepriseOS/repriseos-extensions"
+path = "extensions/song-radio"
+tag_prefix = "song-radio/v"
+
 [equalizer]
 repo = "RepriseOS/repriseos-extensions"
 path = "extensions/equalizer"

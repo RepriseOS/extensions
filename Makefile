@@ -8,7 +8,7 @@ extensions := album-artists album-glow appearance balance bass-enhancement batte
               fatigue-reduction file-info firmware-fixes flac folder-sync hires-wav homebrew \
               iap-auth-bypass iap2 languages library-sorting \
               music-recap night-shift opus playback-log playback-queue progress-indicator \
-              scripts sleep-timer song-covers sound-menu surround usb-audio-in vorbis \
+              scripts sleep-timer song-covers song-radio sound-menu surround usb-audio-in vorbis \
               wavpack
 
 .PHONY: all $(extensions)
@@ -59,6 +59,9 @@ check-native:
 	$(CC) $(TEST_FLAGS) $(call text_flags,playback-log) extensions/playback-log/test.c \
 	    -o "$(OUT)/test-playback-log"
 	"$(OUT)/test-playback-log"
+	$(CC) $(TEST_FLAGS) extensions/song-radio/test.c extensions/song-radio/radio.c \
+	    -o "$(OUT)/test-song-radio"
+	"$(OUT)/test-song-radio"
 	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test.c -o "$(OUT)/test-firmware-fixes"
 	"$(OUT)/test-firmware-fixes"
 	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_music_fade.c -o "$(OUT)/test-music-fade"

@@ -36,6 +36,7 @@ Every effect except Balance and Channels uses the included [DSP library](extensi
 | [Progress Indicator](extensions/progress-indicator/) | Shows a half-filled status circle for partially played podcasts and iTunes U items. |
 | [Sleep Timer](extensions/sleep-timer/) | Sets Apple's sleep timer from the Now Playing context menu and shows the minutes left in Now Playing. |
 | [Song Covers](extensions/song-covers/) | Shows the album cover beside every song in Songs, playlists and Genius lists. |
+| [Song Radio](extensions/song-radio/) | Builds a mix from the current song and adds it to the iPod's playback list. |
 
 ## Codecs
 
