@@ -26,15 +26,37 @@ def composed_pairs():
     for code in range(0x80, 0xD800):
         parts = unicodedata.normalize("NFD", chr(code))
         base = unicodedata.normalize("NFC", parts[:-1])
-        if len(base) == 1 and 0x300 <= ord(parts[-1]) <= 0x36F and unicodedata.normalize("NFC", parts) == chr(code):
+        if (
+            len(base) == 1
+            and 0x300 <= ord(parts[-1]) <= 0x36F
+            and unicodedata.normalize("NFC", parts) == chr(code)
+        ):
             yield f"{{{ord(base)}, {ord(parts[-1])}, {code}}},\n"
 
 
 def compile_host(root, sdk):
     (root / "composed.inc").write_text("".join(composed_pairs()))
-    flags = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-fsanitize=address,undefined"]
+    flags = [
+        "-std=c11",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-O1",
+        "-g",
+        "-fsanitize=address,undefined",
+    ]
+    flags += [
+        "-Wno-address",
+        "-Wno-extra",
+    ]  # GCC: RV_OPTIONAL with functions that are always there
     include = [f"-I{root}", f"-I{Path(sdk).resolve()}", "-I../../codec"]
-    command = [os.environ.get("CC", "cc"), *flags, "-fno-sanitize-recover=all", *include, *SOURCES]
+    command = [
+        os.environ.get("CC", "cc"),
+        *flags,
+        "-fno-sanitize-recover=all",
+        *include,
+        *SOURCES,
+    ]
     subprocess.run([*command, "-o", root / "sync"], cwd=HERE, check=True)
     return root / "sync"
 
@@ -49,7 +71,9 @@ def wav(path, bits=16, channels=2, rate=44100, frames=500):
 
 def flac(path, channels=2):
     header = bytearray(34)
-    struct.pack_into(">Q", header, 10, (44100 << 44) | ((channels - 1) << 41) | (15 << 36) | 44100)
+    struct.pack_into(
+        ">Q", header, 10, (44100 << 44) | ((channels - 1) << 41) | (15 << 36) | 44100
+    )
     path.write_bytes(b"fLaC\x80\0\0\x22" + header + bytes(8))
 
 
@@ -60,7 +84,9 @@ def mp3(path, title="", artist="", frames=4):
 
     tags = frame(b"TIT2", title) + frame(b"TPE1", artist)
     size = bytes((len(tags) >> shift) & 127 for shift in (21, 14, 7, 0))
-    path.write_bytes(b"ID3\3\0\0" + size + tags + (b"\xff\xfb\x90\0" + bytes(413)) * frames)
+    path.write_bytes(
+        b"ID3\3\0\0" + size + tags + (b"\xff\xfb\x90\0" + bytes(413)) * frames
+    )
 
 
 class Volume:
@@ -76,9 +102,17 @@ class Volume:
 
     def call(self, code, env):
         env = {"UBSAN_OPTIONS": "print_stacktrace=1", **os.environ, **env}
-        result = subprocess.run([self.exe, self.root], env=env, text=True, capture_output=True)
-        assert result.returncode == code, (result.returncode, result.stdout, result.stderr[-3000:])
-        self.fields = dict(field.split("=") for field in result.stdout.split(" | ")[0].split())
+        result = subprocess.run(
+            [self.exe, self.root], env=env, text=True, capture_output=True
+        )
+        assert result.returncode == code, (
+            result.returncode,
+            result.stdout,
+            result.stderr[-3000:],
+        )
+        self.fields = dict(
+            field.split("=") for field in result.stdout.split(" | ")[0].split()
+        )
         return result.stdout.strip()
 
     def run(self, *expected, fail=False, settled=True, **env):
@@ -88,11 +122,16 @@ class Volume:
         for field in expected:
             if field != "verified=1":
                 assert field in fields, (field, output, self.notes())
-        assert not list(self.db.parent.glob("*.rfs-new")) and not list(self.db.parent.glob("*.rfs-rows"))
+        assert not list(self.db.parent.glob("*.rfs-new")) and not list(
+            self.db.parent.glob("*.rfs-rows")
+        )
         if self.db.exists() and not fail:
             self.library = check_writer.parse(self.db.read_bytes())
         if not fail and settled and not env:
-            before, notes = self.db.read_bytes() if self.db.exists() else None, self.notes()
+            before, notes = (
+                self.db.read_bytes() if self.db.exists() else None,
+                self.notes(),
+            )
             again = self.call(0, {})
             assert "wrote=0" in again.split(), (output, again, notes, self.notes())
             assert before == (self.db.read_bytes() if self.db.exists() else None)
@@ -108,7 +147,10 @@ class Volume:
         for row in self.library[1]:
             paths[check_writer.word(row["head"], 16)] = row["text"][2].rsplit(":", 1)[1]
         found = [
-            [(row["text"][1], [paths[item[0]] for item in row["items"]]) for row in self.library[kind][1:]]
+            [
+                (row["text"][1], [paths[item[0]] for item in row["items"]])
+                for row in self.library[kind][1:]
+            ]
             for kind in (2, 3)
         ]
         assert found[0] == found[1]
@@ -129,7 +171,10 @@ def songs_and_history(new):
     (music / "Cover.gif").write_bytes(b"GIF")
     flac(music / "Refused.flac", channels=6)
     v.run("added=2", "skipped=1", "wrote=1", "again=0")
-    assert "ignored | Music/Cover.gif" in v.notes() and "skipped | Music/Refused.flac" in v.notes()
+    assert (
+        "ignored | Music/Cover.gif" in v.notes()
+        and "skipped | Music/Refused.flac" in v.notes()
+    )
     first = v.db.read_bytes()
     v.run("wrote=0", "reads=0", "tracks=2", TREE=str(v.tree))
     wav(music / "Third.wav")
@@ -140,7 +185,10 @@ def songs_and_history(new):
 
     def played(count):
         entry = struct.pack("<7I", 3, 123, 0, 80, 0, 0, 0)
-        plays.write_bytes(struct.pack("<4s3I", b"mhdp", 96, 28, count).ljust(96, b"\0") + entry * count)
+        plays.write_bytes(
+            struct.pack("<4s3I", b"mhdp", 96, 28, count).ljust(96, b"\0")
+            + entry * count
+        )
 
     played(3)
     v.run("wrote=0", TREE=str(v.tree))
@@ -160,7 +208,10 @@ def songs_and_history(new):
     song = next(r for r in v.library[1] if r["text"][1] == "Title")["head"][0x70:0x78]
     (music / "Old name.mp3").rename(music / "New name.mp3")
     v.run("moved=1", "added=0", "removed=0")
-    assert next(r for r in v.library[1] if r["text"][1] == "Title")["head"][0x70:0x78] == song
+    assert (
+        next(r for r in v.library[1] if r["text"][1] == "Title")["head"][0x70:0x78]
+        == song
+    )
     # Two alike files say nothing about which song is which.
     for name in ("left", "right"):
         (music / name).mkdir()
@@ -204,7 +255,15 @@ def unread(new):
     (v.root / "Music/A/One.wav").rename(v.root / "Music/C/Renamed.wav")
     (v.root / "Music/B/Three.wav").unlink()
     # The unread file can be the missing song.
-    v.run("moved=0", "added=0", "removed=1", "skipped=1", "again=1", "tracks=2", FAIL_OPEN="C/Renamed.wav")
+    v.run(
+        "moved=0",
+        "added=0",
+        "removed=1",
+        "skipped=1",
+        "again=1",
+        "tracks=2",
+        FAIL_OPEN="C/Renamed.wav",
+    )
     v.run("moved=0", "added=1", "removed=1")
     (v.root / "Music/C/Renamed.wav").rename(v.root / "Music/A/Again.wav")
     (v.root / "Music/B/Two.wav").unlink()
@@ -247,7 +306,11 @@ def playlists(new):
     )
     v.run("added=2", "playlists=3")
     first, second = "First.wav", "Second.wav"
-    three = [("Local", [second, first]), ("Mix", [first]), ("Mix", [second, first, first])]
+    three = [
+        ("Local", [second, first]),
+        ("Mix", [first]),
+        ("Mix", [second, first, first]),
+    ]
     assert v.lists() == three
     assert "Missing.wav" in v.notes()
     # Nothing is read twice, and a song that turns up joins its playlist.
@@ -266,7 +329,10 @@ def playlists(new):
     assert sorted(v.lists()) == sorted(three)
     (v.root / "hidden").rename(v.root / "Playlists")
     v.run("playlists=3", "removed=0")
-    export, path = other / "Export.m3u8", "Music/1. Reference library/Artist/Disc 1/First.wav"
+    export, path = (
+        other / "Export.m3u8",
+        "Music/1. Reference library/Artist/Disc 1/First.wav",
+    )
     export.write_text(
         f'{path}\n  "/{path}"\n/Volumes/Classic/{path}\n'
         + "C:\\Users\\Test\\" + path.replace("/", "\\") + "\n"
@@ -333,7 +399,9 @@ def spellings(new):
         b"\xef\xbb\xbf#PLAYLIST:Lunch \xed\xa0\xbc\xed\xbd\x94\r"
         + f"D:\\MUSIC\\{name}\\\U0001f354.WAV\r".encode()
     )
-    (lists / "Big.m3u8").write_text("#" + "x" * 8190 + "\n" + "../Music/Caf\u00e9.wav\r\n" * 22000)
+    (lists / "Big.m3u8").write_text(
+        "#" + "x" * 8190 + "\n" + "../Music/Caf\u00e9.wav\r\n" * 22000
+    )
     long = v.root / "Music" / ("A" * 120) / ("B" * 120)
     long.mkdir(parents=True)
     wav(long / "Track.wav")
@@ -372,11 +440,16 @@ def other_programs(new):
         v.db.write_bytes(unmarked)
         backup.write_bytes(proof) if proof else backup.unlink(missing_ok=True)
         v.run("tracks=4", "added=2", "removed=0", "foreign=2")
-        assert [r["raw"] for r in v.library[1]][:2] == [r["raw"] for r in check_writer.parse(unmarked)[1]]
+        assert [r["raw"] for r in v.library[1]][:2] == [
+            r["raw"] for r in check_writer.parse(unmarked)[1]
+        ]
     v.db.write_bytes(unmarked)
     backup.write_bytes(original)
     v.run("tracks=2", "moved=2", "added=0")
-    ids = [[r["head"][0x70:0x78] for r in rows] for rows in (v.library[1], check_writer.parse(original)[1])]
+    ids = [
+        [r["head"][0x70:0x78] for r in rows]
+        for rows in (v.library[1], check_writer.parse(original)[1])
+    ]
     assert ids[0] == ids[1] and v.db.read_bytes().count(b"RFS1") == 2
 
 
@@ -387,7 +460,9 @@ def updates(new):
         (v.root / folder).mkdir(parents=True)
     for i in range(3):
         wav(v.root / f"Music/Playlists/Mix/{i}.wav", frames=500 + i)
-    (v.root / "Playlists/One.m3u").write_text("../Music/Playlists/Mix/1.wav\nMissing.wav\n")
+    (v.root / "Playlists/One.m3u").write_text(
+        "../Music/Playlists/Mix/1.wav\nMissing.wav\n"
+    )
     v.run("added=3", "playlists=2")
     lists, songs = v.lists(), [row["raw"] for row in v.library[1]]
 
@@ -436,7 +511,9 @@ def failures(exe, root):
     (base / "Playlists/Some.m3u").write_text("../Music/A/3.wav\n../Music/B/0.wav\n\n")
     plays = base / "iPod_Control/iTunes/Play Counts"
     entry = struct.pack("<7I", 3, 123, 0, 80, 0, 0, 0)
-    plays.write_bytes(struct.pack("<4s3I", b"mhdp", 96, 28, 5).ljust(96, b"\0") + entry * 5)
+    plays.write_bytes(
+        struct.pack("<4s3I", b"mhdp", 96, 28, 5).ljust(96, b"\0") + entry * 5
+    )
     before = v.db.read_bytes()
     counts = {"FAIL": 0, "STOP_AT": 0}
     for variable in counts:
@@ -447,15 +524,31 @@ def failures(exe, root):
             shutil.copytree(base, root / "one")
             one = Volume.__new__(Volume)
             one.exe, one.root = exe, root / "one"
-            one.tree, one.db = root / "one.tree", root / "one/iPod_Control/iTunes/iTunesDB"
+            one.tree, one.db = (
+                root / "one.tree",
+                root / "one/iPod_Control/iTunes/iTunesDB",
+            )
             shutil.copyfile(v.tree, one.tree)
             env = {**os.environ, "TREE": str(one.tree), variable: str(counts[variable])}
-            result = subprocess.run([exe, one.root], env=env, text=True, capture_output=True)
+            result = subprocess.run(
+                [exe, one.root], env=env, text=True, capture_output=True
+            )
             assert result.returncode in (0, 1, 2), result.stderr[-3000:]
             fields = dict(f.split("=") for f in result.stdout.split(" | ")[0].split())
-            done = int(fields["calls" if variable == "FAIL" else "steps"]) < counts[variable]
-            data = one.db.read_bytes() if one.db.exists() else one.db.with_suffix(".rfs-old").read_bytes()
-            assert fields["wrote"] == "1" or data == before, (variable, counts[variable], result.stdout)
+            done = (
+                int(fields["calls" if variable == "FAIL" else "steps"])
+                < counts[variable]
+            )
+            data = (
+                one.db.read_bytes()
+                if one.db.exists()
+                else one.db.with_suffix(".rfs-old").read_bytes()
+            )
+            assert fields["wrote"] == "1" or data == before, (
+                variable,
+                counts[variable],
+                result.stdout,
+            )
             # The next import does the rest, and no history is lost.
             first = f"{variable}={counts[variable]}: {result.stdout}{one.notes()}"
             try:
@@ -466,9 +559,19 @@ def failures(exe, root):
             rows = {r["text"][2].rsplit(":", 1)[1]: r["head"] for r in one.library[1]}
             assert sorted(rows) == ["0.wav", "2.wav", "3.wav", "New.wav", "Other.mp3"]
             for name in ("0.wav", "2.wav", "3.wav", "Other.mp3"):
-                assert rows[name][31] == 80, (variable, counts[variable], name, result.stdout)
-            assert [(n, len(items)) for n, items in one.lists()] == [("Mix", 1), ("Some", 2)], (first, one.lists(), one.notes())
-    print(f"Imports: {counts['FAIL'] - 1} failed calls and {counts['STOP_AT'] - 1} stops, no history lost")
+                assert rows[name][31] == 80, (
+                    variable,
+                    counts[variable],
+                    name,
+                    result.stdout,
+                )
+            assert [(n, len(items)) for n, items in one.lists()] == [
+                ("Mix", 1),
+                ("Some", 2),
+            ], (first, one.lists(), one.notes())
+    print(
+        f"Imports: {counts['FAIL'] - 1} failed calls and {counts['STOP_AT'] - 1} stops, no history lost"
+    )
 
 
 def main(root, sdk):
@@ -477,7 +580,14 @@ def main(root, sdk):
     def new(name):
         return Volume(exe, root / name)
 
-    for case in (songs_and_history, unread, playlists, spellings, other_programs, updates):
+    for case in (
+        songs_and_history,
+        unread,
+        playlists,
+        spellings,
+        other_programs,
+        updates,
+    ):
         case(new)
         print(f"Imports: {case.__name__.replace('_', ' ')} passed", flush=True)
     failures(exe, root)
@@ -485,7 +595,9 @@ def main(root, sdk):
         v = new(f"cycles-{scenario}")
 
         def run(*expected, v=v, **env):
-            return v.run(*expected, **({"TREE": str(v.tree)} if env.get("EJECT") else {}))
+            return v.run(
+                *expected, **({"TREE": str(v.tree)} if env.get("EJECT") else {})
+            )
 
         rescans.cycles(v.root, run, wav, scenario, int(os.getenv("CYCLES", "6")))
 

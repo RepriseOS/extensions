@@ -15,7 +15,7 @@ SOURCES = ["install.c", "records.c", "test_install.c", "../tests/firmware.c"]
 
 def main(root, sdk):
     exe = root / "install"
-    (root / "composed.inc").touch()
+    (root / "composed.inc").write_text("{0x41, 0x300, 0xC0},\n")
     flags = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-fsanitize=address,undefined"]
     include = [f"-I{root}", f"-I{Path(sdk).resolve()}"]
     command = [os.environ.get("CC", "cc"), *flags, "-fno-sanitize-recover=all", *include, *SOURCES, "-o", exe]

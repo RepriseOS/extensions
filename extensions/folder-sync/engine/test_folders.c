@@ -183,7 +183,7 @@ static enum folders_state check(struct folders_watch *w, uint32_t rules, int all
     enum folders_state state = folders_check(NULL, w, rules, all, &now);
     assert(state == FOLDERS_CHANGED || !now.memory);
     if (state == FOLDERS_CHANGED && commit) {
-        folders_commit(NULL, w, rules, &now);
+        folders_commit(NULL, w, rules, &now, NULL);
     }
     folders_free(NULL, &now);
     assert(!live && !cache.open);

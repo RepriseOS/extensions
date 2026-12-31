@@ -38,8 +38,8 @@ static int show(void *ctx, const struct fat_entry *e)
                            : 'f',
                f->path, e->name, e->size, e->modified);
     }
-    if (e->folder && count < 4096 && strlen(f->path) + strlen(e->name) + 2 < sizeof f->path) {
-        snprintf(pending[count].path, sizeof f->path, "%s/%s", f->path, e->name);
+    if (e->folder && count < 4096 &&
+        snprintf(pending[count].path, sizeof f->path, "%s/%s", f->path, e->name) < (int)sizeof f->path) {
         pending[count++].cluster = e->cluster;
     }
     return 0;

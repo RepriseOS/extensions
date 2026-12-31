@@ -169,7 +169,7 @@ static enum folders_state compare(rv_extension_handle owner, struct folders_watc
         f->stamp = stamp;
     } else if (state == FOLDERS_SAME) {
         /* The same files, but the folders own other sectors now. */
-        folders_commit(owner, f, rules, out);
+        folders_commit(owner, f, rules, out, NULL);
     }
     if (state == FOLDERS_SAME) {
         folders_free(owner, out);
@@ -197,13 +197,34 @@ enum folders_state folders_check(rv_extension_handle owner, struct folders_watch
     return state;
 }
 
-void folders_commit(rv_extension_handle owner, struct folders_watch *f, uint32_t rules, struct folders *from)
+static int with_library(rv_extension_handle owner, struct folders *f, const struct tree_reader *reader)
+{
+    struct folders now = {.tree = {.capacity = f->tree.used + 2048}};
+    now.memory = rv_alloc(owner, (now.tree.capacity + SAVED_HEADER) * 4);
+    if (!now.memory) {
+        return 0;
+    }
+    now.tree.words = now.memory + SAVED_HEADER;
+    if (tree_commit(&now.tree, reader, &f->tree) != TREE_OK) {
+        folders_free(owner, &now);
+        return 0;
+    }
+    folders_free(owner, f);
+    *f = now;
+    return 1;
+}
+
+void folders_commit(rv_extension_handle owner, struct folders_watch *f, uint32_t rules, struct folders *from,
+                    const struct tree_reader *reader)
 {
     static unsigned char boot[FAT_SECTOR] __attribute__((aligned(LINE)));
-    uint32_t *p = from->memory, words = from->tree.used + SAVED_HEADER;
     struct rv_file *file;
     f->stamp = 0;
     (rv_cache_delete)(owner, tree_name);
+    if (reader && !with_library(owner, from, reader)) {
+        return;
+    }
+    uint32_t *p = from->memory, words = from->tree.used + SAVED_HEADER;
     if (!p || read_sectors(NULL, 0, boot, 1)) {
         return;
     }
@@ -235,4 +256,25 @@ void folders_free(rv_extension_handle owner, struct folders *from)
         rv_free(owner, from->memory);
     }
     from->memory = NULL;
+}
+
+void *folders_open(rv_extension_handle owner, struct tree_reader *reader)
+{
+    void *memory = Fat_GetDrive(0) ? rv_alloc(owner, sizeof(struct fat_volume) + LINE) : NULL;
+    if (memory) {
+        struct fat_volume *v = (void *)(((uintptr_t)memory + LINE - 1) & ~(uintptr_t)(LINE - 1));
+        if (fat_open(v, (struct fat_disk){NULL, read_sectors}) == FAT_OK) {
+            *reader = tree_volume(v);
+            return memory;
+        }
+        rv_free(owner, memory);
+    }
+    return NULL;
+}
+
+void folders_close(rv_extension_handle owner, void *memory)
+{
+    if (memory) {
+        rv_free(owner, memory);
+    }
 }

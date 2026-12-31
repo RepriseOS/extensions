@@ -31,7 +31,12 @@ enum folders_state {
  * changes that no computer made. Needs the mounted disk. */
 enum folders_state folders_check(rv_extension_handle, struct folders_watch *, uint32_t rules, int all,
                                  struct folders *);
-/* After the library holds what `folders` lists. Saves the tree in the cache. */
-void folders_commit(rv_extension_handle, struct folders_watch *, uint32_t rules, struct folders *);
+/* After the library holds what `folders` lists. Saves the tree in the cache.
+ * The reader is for a library that the import replaced, or NULL. */
+void folders_commit(rv_extension_handle, struct folders_watch *, uint32_t rules, struct folders *,
+                    const struct tree_reader *);
+/* Reads single folders. Returns what folders_close takes, NULL on an error. */
+void *folders_open(rv_extension_handle, struct tree_reader *);
+void folders_close(rv_extension_handle, void *);
 void folders_free(rv_extension_handle, struct folders *);
 #endif
