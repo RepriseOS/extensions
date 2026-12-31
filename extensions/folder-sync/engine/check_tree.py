@@ -1,10 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Update the folder tree across random changes that mtools makes."""
+"""Update the folder tree across random changes that mtools makes.
+
+The path of the RVX SDK as an argument adds the checks of the device code.
+"""
 
 import os
 import random
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -19,6 +23,10 @@ def compile(root, name, *sources):
 
 
 def main(root):
+    device = None
+    if len(sys.argv) > 1:
+        sources = ("folders.c", "tree.c", "fat.c", "writes.c", "test_folders.c")
+        device = compile(root, "folders", f"-I{Path(sys.argv[1]).resolve()}", *sources)
     lister = compile(root, "fat", "fat.c", "test_fat.c")
     exe = compile(root, "tree", "tree.c", "fat.c", "writes.c", "test_tree.c")
     random.seed(1)
@@ -54,6 +62,8 @@ def main(root):
         shutil.copyfile(image, old)
         change(image, root, step, scan(lister, image)[0])
         last = update()[1]
+        if device and step == 0:
+            subprocess.run([device, old, image], check=True)
     print(f"{STEPS} changes: the updated tree matched a new one. Last: {last}")
 
 

@@ -72,6 +72,24 @@ int writes_touch(const struct writes *w, uint32_t first, uint32_t count)
     return count && low < w->count && (w->range[low].first <= first || w->range[low].first - first < count);
 }
 
+void writes_within(struct writes *to, const struct writes *from, uint32_t start, uint32_t scale)
+{
+    to->count = 0;
+    for (uint32_t i = 0; i < from->count; i++) {
+        uint32_t first = from->range[i].first, last = from->range[i].last;
+        if (last < start) {
+            continue;
+        }
+        first = first < start ? 0 : first - start;
+        last -= start;
+        if (first > UINT32_MAX / scale) {
+            continue;
+        }
+        to->range[to->count].first = first * scale;
+        to->range[to->count++].last = last >= UINT32_MAX / scale ? UINT32_MAX : last * scale + scale - 1;
+    }
+}
+
 static uint32_t big(const uint8_t *p, unsigned bytes)
 {
     uint32_t value = 0;

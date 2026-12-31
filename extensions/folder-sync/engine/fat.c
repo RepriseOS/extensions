@@ -40,20 +40,24 @@ enum fat_result fat_open(struct fat_volume *v, struct fat_disk disk)
     if (b[510] != 0x55 || b[511] != 0xaa) {
         return FAT_UNSUPPORTED;
     }
-    uint32_t cluster = b[13], reserved = half(b + 14), tables = b[16], sectors = word(b + 32);
-    uint32_t table = word(b + 36);
-    if (half(b + 11) != FAT_SECTOR || !cluster || (cluster & (cluster - 1)) || !reserved || !tables ||
-        half(b + 17) || half(b + 22) || !table || half(b + 42)) {
+    /* A volume may count in larger sectors. Here a sector always has 512 bytes. */
+    uint32_t unit = half(b + 11) / FAT_SECTOR, cluster = b[13] * unit, tables = b[16];
+    uint32_t reserved = half(b + 14) * unit, table = word(b + 36), sectors = word(b + 32);
+    if (half(b + 11) % FAT_SECTOR || !unit || unit > 8 || (unit & (unit - 1)) || !cluster ||
+        (cluster & (cluster - 1)) || !reserved || !tables || half(b + 17) || half(b + 22) || !table ||
+        half(b + 42)) {
         return FAT_UNSUPPORTED;
     }
-    if (tables > 2 || table > (UINT32_MAX - reserved) / tables) {
+    if (tables > 2 || table > (UINT32_MAX - reserved) / tables / unit) {
         return FAT_DAMAGED;
     }
+    table *= unit;
     v->fat = reserved;
     v->data = reserved + tables * table;
-    if (sectors <= v->data) {
+    if (sectors > UINT32_MAX / unit || sectors * unit <= v->data) {
         return FAT_DAMAGED;
     }
+    sectors *= unit;
     v->sectors_per_cluster = cluster;
     v->clusters = (sectors - v->data) / cluster;
     v->root = word(b + 44);

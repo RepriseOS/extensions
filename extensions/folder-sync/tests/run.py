@@ -225,7 +225,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     subprocess.run([sys.executable, extension / "engine/check.py", sdk], check=True)
     if shutil.which("mformat"):
         for check in ("check_fat.py", "check_tree.py"):
-            subprocess.run([sys.executable, extension / "engine" / check], check=True)
+            subprocess.run([sys.executable, extension / "engine" / check, sdk], check=True)
     else:
         print("The FAT32 folder reader needs mtools for its checks: skipped")
     flac_src = extension.parent / "flac"

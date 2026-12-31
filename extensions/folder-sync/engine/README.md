@@ -46,11 +46,25 @@ stays marked until a later listing works.
 `writes.c` records the blocks a computer wrote. A full record joins ranges, so
 it can name blocks nobody wrote. It never leaves out a written block.
 
+## After an eject
+
+`folders.c` answers whether an import has work. The main module passes it every
+disk command of a computer. After the eject it loads the saved tree and lists
+the folders with a written block. It lists every folder when it is not certain:
+after a restart, an unknown command, a changed disk layout or a damaged tree.
+It finds changes that a computer made. A manual sync asks for every folder, so
+that it also finds files that the iPod itself wrote.
+
+An import commits the tree once the library is saved. A failed import does not,
+so the next one finds the same changes.
+
 ## Host checks
 
 `python3 check_fat.py` compares the folder reader with volumes that mtools
 wrote. `python3 check_tree.py` updates a tree across random changes and compares
-it with a new one. Both need mtools and Python 3.10. `STEPS=300` makes more changes.
+it with a new one. Both need mtools and Python 3.10.
+With the RVX SDK directory as an argument it also fails every allocation, read
+and cache write once. `STEPS=300` makes more changes.
 
 Run `python3 check.py` for AddressSanitizer and UndefinedBehaviorSanitizer.
 Pass the pinned RVX SDK directory as `python3 check.py "$SDK"` to include

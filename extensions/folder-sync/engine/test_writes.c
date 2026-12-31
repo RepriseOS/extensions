@@ -58,6 +58,17 @@ int main(void)
     writes_add(&w, 0, 1);
     valid(&w);
     assert(w.count == 2 && writes_touch(&w, UINT32_MAX, 1) && !writes_touch(&w, 1, 5));
+    struct writes inside;
+    w.count = 0;
+    writes_add(&w, 2, 1);
+    writes_add(&w, 90, 20);
+    writes_add(&w, 200, 1);
+    writes_add(&w, UINT32_MAX - 1, 2);
+    writes_within(&inside, &w, 100, 8);
+    assert(inside.count == 2 && inside.range[0].first == 0 && inside.range[0].last == 79);
+    assert(inside.range[1].first == 800 && inside.range[1].last == 807);
+    writes_within(&inside, &w, 100, 1);
+    assert(inside.count == 3 && inside.range[2].last == UINT32_MAX - 100);
     command("\x2a\0\x00\x01\x02\x03\0\x01\x04\0\0\0\0\0\0", DISK_WRITES, 0x10203, 0x104);
     command("\xaa\0\x00\x01\x02\x03\0\0\x01\x04\0\0\0\0\0", DISK_WRITES, 0x10203, 0x104);
     command("\x8a\0\0\0\0\0\x00\x01\x02\x03\0\0\x01\x04\0", DISK_WRITES, 0x10203, 0x104);

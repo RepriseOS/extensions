@@ -19,6 +19,10 @@ struct writes {
 void writes_add(struct writes *, uint32_t first, uint32_t count);
 int writes_touch(const struct writes *, uint32_t first, uint32_t count);
 
+/* The writes on one partition: its first unit is `start`, and a unit of `from`
+ * becomes `scale` of `to`. */
+void writes_within(struct writes *to, const struct writes *from, uint32_t start, uint32_t scale);
+
 enum disk_command { DISK_READS, DISK_WRITES, DISK_UNKNOWN };
 /* Decodes a USB mass storage command block wrapper. DISK_UNKNOWN stands for a
  * command that may change the disk in a way first and count do not describe. */

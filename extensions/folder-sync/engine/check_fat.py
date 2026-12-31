@@ -61,12 +61,13 @@ def tree(root):
     return found
 
 
-def create(root, image, cluster):
+def create(root, image, cluster, sector=512):
     size = max(66000 * cluster, 70000)
     with open(image, "wb") as f:
-        f.truncate(size * 512)
-    fat(image, "mformat", "-F", "-T", str(size), "-c", str(cluster), "::")
-    source = root / f"source-{cluster}"
+        f.truncate(size * sector)
+    code = str((sector // 128).bit_length() - 1)
+    fat(image, "mformat", "-F", "-T", str(size), "-S", code, "-c", str(cluster), "::")
+    source = root / f"source-{sector}-{cluster}"
     for path in ("Music", "Music/Artist \u00d6", "Music/Artist \u00d6/Deep/Deeper", "Music/Empty", "Music/Many"):
         (source / path).mkdir(parents=True, exist_ok=True)
     for i, name in enumerate(NAMES):
@@ -142,9 +143,9 @@ def main(root):
         cwd=HERE,
         check=True,
     )
-    for cluster in (1, 8):
-        image = root / f"volume-{cluster}.img"
-        source, before = create(root, image, cluster)
+    for sector, cluster in ((512, 1), (512, 8), (4096, 1)):
+        image = root / f"volume-{sector}-{cluster}.img"
+        source, before = create(root, image, cluster, sector)
         entries, extents = scan(exe, image)
         expected = tree(source)
         found = {
@@ -157,7 +158,7 @@ def main(root):
         assert set(extents) == {"", *(path for path, value in entries.items() if value[0] == "d")}
         grown = changes(exe, image, root, cluster)
         assert grown
-        print(f"{cluster} sectors per cluster: {len(entries)} entries, {STEPS} changes, {grown} grown folders")
+        print(f"{sector}-byte sectors, {cluster} per cluster: {len(entries)} entries, {STEPS} changes, {grown} grown folders")
         print(subprocess.check_output([exe, image, "1"], text=True).strip())
 
 

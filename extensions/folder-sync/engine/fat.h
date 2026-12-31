@@ -8,7 +8,7 @@ enum { FAT_SECTOR = 512, FAT_WINDOW = 32768, FAT_NAME = 766 };
 
 struct fat_disk {
     void *handle;
-    /* Reads whole sectors, counted from the start of the volume. Nonzero on
+    /* Reads sectors of 512 bytes, counted from the start of the volume. Nonzero on
      * error or cancellation. */
     int (*read)(void *handle, uint32_t sector, void *out, uint32_t count);
 };
