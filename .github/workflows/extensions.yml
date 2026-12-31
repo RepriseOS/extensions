@@ -1,7 +1,6 @@
 name: Build extensions
 on:
   pull_request:
-    paths-ignore: ['catalog/**', '.github/pull_request_template.md', '.github/workflows/submission.yml']
   push:
     branches: [main]
     tags: ['*/v*']
