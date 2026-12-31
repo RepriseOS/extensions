@@ -1,7 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #ifndef FOLDER_RECORDS_H
 #define FOLDER_RECORDS_H
-#include "catalog.h"
+#include <stddef.h>
+#include <stdint.h>
+
+enum { BLOCK_BYTES = 16384 };
+
+struct source {
+    void *handle;
+    uint32_t size;
+    /* Read exactly n bytes. Nonzero on error or cancellation. */
+    int (*read)(void *handle, uint32_t offset, void *out, uint32_t n);
+};
+
+enum result { COMPLETE, INVALID, IO_ERROR, STOPPED };
 
 /* The nested records of iTunesDB and ArtworkDB, through one window. */
 struct cursor {

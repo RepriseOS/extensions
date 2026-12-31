@@ -2,7 +2,7 @@
 #ifndef FOLDER_WRITER_H
 #define FOLDER_WRITER_H
 #include "order.h"
-#include "records.h"
+#include "catalog.h"
 
 /* Writes a new iTunesDB from the old one in a single pass. Songs go straight
  * from the old file to the new one. What stays in memory is an entry per song
@@ -12,10 +12,14 @@ enum { SECTIONS_MOST = 32, HEAD_BYTES = 1024, FIRST_BYTES = 512, TEXT_MOST = 102
 
 enum section_kind { SECTION_SONGS = 1, SECTION_LISTS = 2, SECTION_PODCASTS = 3, SECTION_ALBUMS = 4 };
 
-enum {
-    OUR_SONG = 0x31534652,
-    OUR_LIST = 0x52465331
-}; /* in our song rows, and the high word of our playlist IDs */
+/* The high word of our playlist IDs. Folder Sync 0.1 used the second one for
+ * some folders. */
+enum { OUR_LIST = 0x52465331, OUR_OLD_LIST = 0x52465332 };
+
+static inline int list_is_ours(const unsigned char *head)
+{
+    return word(head + 32) == OUR_LIST || word(head + 32) == OUR_OLD_LIST;
+}
 
 /* Where the parts of a database are. */
 struct library {
@@ -43,9 +47,10 @@ struct plays {
 struct edit {
     const char *path;          /* "Music/Artist/Song.mp3", NULL to keep it */
     const struct plays *plays; /* NULL for none */
-    uint32_t mark, sound;      /* with set_mark: the words behind OUR_SONG */
+    uint32_t mark;             /* with set_mark: OUR_SONG and the word behind it */
+    uint32_t sound;            /* with set_sound: the word after that */
     uint32_t art, art_bytes;   /* with set_art: its image, 0 for none */
-    uint8_t set_mark, set_art;
+    uint8_t set_mark, set_sound, set_art;
 };
 
 struct list {
@@ -120,6 +125,8 @@ void writer_begin(struct writer *, const struct writer_setup *);
 int writer_keep(struct writer *, uint32_t at, const struct edit *);
 /* A new or replaced row from row_build. id 0 takes a new ID. */
 int writer_add(struct writer *, unsigned char *row, uint32_t bytes, uint32_t id);
+/* What an entry of Play Counts changes in the head of a row. */
+void row_plays(unsigned char *head, uint32_t size, const struct plays *);
 int writer_finish(struct writer *, const struct lists *);
 /* After writer_finish: record_sum over the file. */
 uint32_t writer_sum(const struct writer *);

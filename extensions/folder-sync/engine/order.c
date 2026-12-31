@@ -49,7 +49,7 @@ struct order_song *order_add(struct order *o)
 }
 
 /* Lower case for the scripts whose letters have simple pairs. */
-static uint32_t lower(uint32_t c)
+uint32_t order_lower(uint32_t c)
 {
     if (c < 128) {
         return c >= 'A' && c <= 'Z' ? c + 32 : c;
@@ -83,10 +83,10 @@ static uint32_t upper(uint32_t c)
 {
     static const uint16_t starts[] = {0, 32, 80, 37, 63};
     if (c >= 0x100 && c < 0x180) {
-        return c > 0x100 && lower(c - 1) == c && c != 0x131 ? c - 1 : c;
+        return c > 0x100 && order_lower(c - 1) == c && c != 0x131 ? c - 1 : c;
     }
     for (unsigned i = 1; c < 0x460 && i < sizeof starts / sizeof *starts; i++) {
-        if (c >= starts[i] && c - starts[i] != c && lower(c - starts[i]) == c) {
+        if (c >= starts[i] && c - starts[i] != c && order_lower(c - starts[i]) == c) {
             return c - starts[i];
         }
     }
@@ -127,7 +127,7 @@ void order_text(struct order *o, struct order_song *song, enum order_text which,
             c = 0x10000 + ((c - 0xd800) << 10) + ((p[i + 2] | (uint32_t)p[i + 3] << 8) - 0xdc00);
             i += 2;
         }
-        c = lower(c);
+        c = order_lower(c);
         if (!found && (is_digit(c) || is_letter(c))) {
             letter = is_digit(c) ? 0 : upper(c);
             found = 1;

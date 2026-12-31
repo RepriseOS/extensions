@@ -53,6 +53,8 @@ void order_sort(struct order *);
 /* The songs of one list of the database, by its number there. Valid until the
  * next call. */
 const uint32_t *order_list(struct order *, uint32_t kind);
+/* A letter in lower case, for the common scripts. */
+uint32_t order_lower(uint32_t c);
 /* The letter a song has in that list, 0 for a digit. Negative when the list
  * has no letters. */
 int order_letter(const struct order *, uint32_t kind, uint32_t song);

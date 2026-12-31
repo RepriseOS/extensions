@@ -40,7 +40,8 @@ static enum tree_result build(struct tree *t, const struct tree *old, const stru
 {
     reads = 0;
     assert(fat_open(&volume, (struct fat_disk){NULL, read_image}) == FAT_OK);
-    return tree_build(t, &volume, old, w);
+    struct tree_reader reader = tree_volume(&volume);
+    return tree_build(t, &reader, old, w);
 }
 
 static uint32_t find(const struct tree *t, uint64_t path, struct tree_folder *f)

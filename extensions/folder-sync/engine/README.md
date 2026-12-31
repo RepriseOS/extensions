@@ -1,31 +1,31 @@
-# Folder Sync catalog reader
+# Folder Sync import
 
-The reader walks an uncompressed little-endian iTunesDB. It exposes each track's
-record span, ID, modification word, file size and location. It decodes type 2
-UTF-16LE locations to relative UTF-8 paths. A missing location yields an empty
-path. An unsupported encoding or unsafe path rejects the read. The reader skips
-other datasets and does not authenticate the database.
+`sync.c` compares the library with the folders and writes a new library when
+they differ. It reads the old library once, lists the folders that changed and
+reads only new and changed files.
 
-## Cache contract
+## Matching files and songs
 
-The Folder Sync Index (`.fsi`) is a private, disposable file.
-The device adapter uses `rv_cache_open` for `catalog.fsi` in
-`/Reprise/Cache/Extensions/<id>/`. Cores without the cache API read the
-database directly. The caller supplies a unique generation for an immutable
-snapshot on one volume. Pass NULL if that cannot be established. Size or
-coarse modification time alone cannot identify a snapshot.
+`match.c` pairs files with the songs of the old library. A path matches without
+regard to case or to how accents are spelled. A song whose file is gone can have
+moved. It takes the file with the same name, size, time and parent folder, or
+one with fewer of these in common, as long as only one song and one file fit. A
+renamed file is found by its size and tags. Songs that look alike are never
+paired, since their play counts would be mixed up.
 
-A cache contains a version, database size and generation, followed by track
-records in database order and a footer with the record count and Adler-32.
-The checksum detects accidental damage. It cannot establish trust. Records
-are hints for locating source data. Verify the source before applying edits.
-A cache hit says nothing about changes to media files.
+A song stays when its file could be in a folder or a file that cannot be read.
+Then the folders are not committed, so the next import looks again. An import
+ends with an error when the Music folder is missing or has no songs left.
 
-The caller supplies aligned scratch space and a visitor. Copy anything needed
-after the callback returns. Keep all effects provisional until COMPLETE. The
-adapter calls restart to discard provisional results before retrying from the
-database. On cancellation or database failure the caller discards the results.
-The cache may be deleted at any time. It holds no user settings or history.
+Songs without the mark of Folder Sync belong to another program and stay. When
+that program dropped the marks, the last backup can prove which songs were ours.
+
+## Playlists
+
+`lists.c` reads M3U files and makes a playlist from each folder below
+`Playlists`. An entry can be relative, absolute, a Windows path or a file URL. A
+playlist keeps its songs when its file cannot be read or none of its entries has
+a song. Its ID holds a hash of its path. A stamp tells whether its file changed.
 
 ## Folder reader
 
@@ -114,19 +114,10 @@ it with a new one. Both need mtools and Python 3.10.
 With the RVX SDK directory as an argument it also fails every allocation, read
 and cache write once. `STEPS=300` makes more changes.
 
-Run `python3 check.py` for AddressSanitizer and UndefinedBehaviorSanitizer.
-Pass the pinned RVX SDK directory as `python3 check.py "$SDK"` to include
-the device adapter tests with simulated cache and database failures.
-Run `BENCH=1 python3 check.py` for median elapsed times including process
-startup. The comparison covers database traversal and cache traversal only.
-
-Build the inspection utility with
-`cc -std=c11 -O2 catalog.c inspect.c -o /tmp/folder-inspect`.
-Run `/tmp/folder-inspect iTunesDB "$(mktemp -d)" /path/to/volume`.
-Reuse the same private directory to exercise the cache. The utility replaces
-`catalog.fsi` in that directory. It identifies host files by device, inode,
-size and change time. The optional volume argument checks existing locations
-for missing files and size differences without following symbolic links.
+`python3 check_sync.py "$SDK"` imports real folders with the whole importer. It
+fails each call once and ends the import at each step, and checks that no play
+count is lost. After each import a second one that lists every folder has to
+find nothing. `SCENARIOS=8 CYCLES=20` makes more random edits.
 
 ## References
 

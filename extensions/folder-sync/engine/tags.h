@@ -2,7 +2,7 @@
 #ifndef FOLDER_TAGS_H
 #define FOLDER_TAGS_H
 #include <stdint.h>
-#include "catalog.h"
+#include "records.h"
 
 enum tag_text {
     TAG_TITLE,

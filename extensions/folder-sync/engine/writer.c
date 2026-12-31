@@ -450,7 +450,7 @@ static uint32_t album_id(struct writer *w, const struct row_texts *t)
     return a->id;
 }
 
-static void add_plays(unsigned char *head, uint32_t size, const struct plays *p)
+void row_plays(unsigned char *head, uint32_t size, const struct plays *p)
 {
     if (size >= 0x70) {
         put_word(head + 0x50, word(head + 0x50) + p->count);
@@ -523,10 +523,13 @@ int writer_keep(struct writer *w, uint32_t at, const struct edit *edit)
         put_word(w->head + 0x120, album_id(w, &(struct row_texts){words[0], words[1], words[2]}));
     }
     if (edit && edit->plays) {
-        add_plays(w->head, held, edit->plays);
+        row_plays(w->head, held, edit->plays);
     }
-    if (edit && ours && edit->set_mark) {
+    if (edit && held >= 0x268 && edit->set_mark) {
+        put_word(w->head + 0x258, OUR_SONG);
         put_word(w->head + 0x25c, edit->mark);
+    }
+    if (edit && held >= 0x268 && edit->set_sound) {
         put_word(w->head + 0x260, edit->sound);
     }
     if (edit && edit->set_art && held >= 0x164) {
@@ -843,11 +846,6 @@ static void keep_list(struct writer *w, uint32_t at, uint32_t *item)
     close_list(w, out, kept);
 }
 
-static int is_ours(const unsigned char *p)
-{
-    return word(p + 32) == OUR_LIST;
-}
-
 static void put_lists(struct writer *w, uint32_t kind, const struct lists *lists, const uint32_t master[2])
 {
     const struct section *s = section(w->library, kind);
@@ -866,7 +864,7 @@ static void put_lists(struct writer *w, uint32_t kind, const struct lists *lists
             w->failed = 1;
             return;
         }
-        if (!is_ours(p) || !i) {
+        if (!list_is_ours(p) || !i) {
             keep_list(w, at, &item);
             seen = 1;
             written++;
@@ -915,7 +913,7 @@ static void put_lists(struct writer *w, uint32_t kind, const struct lists *lists
                 looked = 0;
                 at = first;
             }
-            if (is_ours(p) && word(p + 28) == list.id) {
+            if (list_is_ours(p) && word(p + 28) == list.id) {
                 keep_list(w, here, &item);
                 written++;
                 break;

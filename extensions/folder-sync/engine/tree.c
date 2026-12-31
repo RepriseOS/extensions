@@ -70,6 +70,15 @@ int tree_ignores(const struct fat_entry *e)
     return e->name[0] == '.';
 }
 
+int tree_is_list(const char *name)
+{
+    const char *end = "";
+    for (; *name; name++) {
+        end = *name == '.' ? name + 1 : end;
+    }
+    return same_name(end, "m3u") || same_name(end, "m3u8");
+}
+
 /* The kind of a folder's folder, 0 for one that does not count. */
 static uint32_t kind_of(uint32_t parent, const char *name)
 {
@@ -93,6 +102,8 @@ struct build {
     struct tree *t;
     uint32_t node, waiting; /* waiting: folders to list, two words each from the end */
     uint64_t print;
+    uint8_t lists;
+    uint8_t commits; /* unread folders are copied */
     int full;
 };
 
@@ -135,6 +146,7 @@ static int entry(void *ctx, const struct fat_entry *e)
     uint32_t length = (uint32_t)strlen(e->name);
     b->print = mix(mix(b->print, facts, sizeof facts), e->name, length + 1);
     if (!kind) {
+        b->lists |= !e->folder && tree_is_list(e->name) ? TREE_LISTS : 0;
         return 0;
     }
     uint32_t *p = append(b, HOLDS_WORDS + length / 4 + 1);
@@ -213,18 +225,21 @@ static uint64_t path_hash(const struct tree *t, uint32_t item)
 }
 
 /* Adds one folder: a copy of its old record, or a new listing. */
-static enum tree_result add(struct build *b, struct fat_volume *v, uint32_t item, uint32_t cluster,
+static enum tree_result add(struct build *b, const struct tree_reader *v, uint32_t item, uint32_t cluster,
                             uint32_t kind, const struct tree *old, uint32_t was, const struct writes *w)
 {
     struct tree *t = b->t;
     uint32_t node = b->node = t->used, flags = 0;
-    if (was && !touched(old, was, w)) {
+    int unread = b->commits && was && (old->words[was + KIND] >> 8) & TREE_UNREAD;
+    if (was && (unread || !touched(old, was, w))) {
         uint32_t words = old->words[was + LENGTH];
         uint32_t *n = append(b, words);
         if (!n) {
             return TREE_FULL;
         }
         memcpy(n, old->words + was, words * 4);
+        flags = (n[KIND] >> 8) & (TREE_LISTS | TREE_UNREAD);
+        t->unread += unread;
         for (uint32_t i = HEADER; i < words; i += item_words(n[i])) {
             if ((n[i] & 0xff) == HOLDS) {
                 n[i + NODE] = 0;
@@ -239,8 +254,12 @@ static enum tree_result add(struct build *b, struct fat_volume *v, uint32_t item
         n[CLUSTER] = cluster;
         n[KIND] = kind;
         b->print = SEED;
+        b->lists = 0;
         struct fat_visitor visitor = {b, entry, owns};
-        enum fat_result result = item && circular(t, item) ? FAT_DAMAGED : fat_list(v, cluster, &visitor);
+        n[NAMED_BY] = item;
+        enum fat_result result =
+            item && circular(t, item) ? FAT_DAMAGED : v->list(v->handle, t, node, cluster, &visitor);
+        flags = b->lists;
         if (b->full) {
             return TREE_FULL;
         }
@@ -307,10 +326,22 @@ static void nearest(struct build *b, uint32_t after, uint32_t *item, uint32_t *w
     b->waiting--;
 }
 
-enum tree_result tree_build(struct tree *t, struct fat_volume *v, const struct tree *old,
-                            const struct writes *w)
+static enum fat_result list_cluster(void *handle, const struct tree *t, uint32_t at, uint32_t cluster,
+                                    const struct fat_visitor *visitor)
 {
-    struct build b = {.t = t};
+    (void)t, (void)at;
+    return fat_list(handle, cluster, visitor);
+}
+
+struct tree_reader tree_volume(struct fat_volume *v)
+{
+    return (struct tree_reader){v, v->root, list_cluster};
+}
+
+static enum tree_result build(struct tree *t, const struct tree_reader *v, const struct tree *old,
+                              const struct writes *w, int commits)
+{
+    struct build b = {.t = t, .commits = (uint8_t)commits};
     t->used = 1;
     t->folders = t->changed = t->unread = t->listed = 0;
     if (t->capacity < 1 + HEADER) {
@@ -326,6 +357,29 @@ enum tree_result tree_build(struct tree *t, struct fat_volume *v, const struct t
         after = t->words[item + AT];
         result = add(&b, v, item, after, t->words[item + SORT], old, was, w);
     }
+    return result;
+}
+
+enum tree_result tree_build(struct tree *t, const struct tree_reader *v, const struct tree *old,
+                            const struct writes *w)
+{
+    return build(t, v, old, w, 0);
+}
+
+enum tree_result tree_commit(struct tree *to, const struct tree_reader *v, struct tree *from)
+{
+    struct writes library = {0};
+    tree_settle(from);
+    for (uint32_t at = 1; at < from->used; at += from->words[at + LENGTH]) {
+        const uint32_t *n = from->words + at;
+        for (uint32_t i = HEADER; i < n[LENGTH] && (n[KIND] & 0xff) == TREE_DATABASE; i += item_words(n[i])) {
+            if (n[i] == OWNS) {
+                writes_add(&library, n[i + SECTOR], n[i + SECTORS]);
+            }
+        }
+    }
+    enum tree_result result = build(to, v, from, &library, 1);
+    tree_settle(to);
     return result;
 }
 

@@ -147,7 +147,8 @@ static enum folders_state compare(rv_extension_handle owner, struct folders_watc
                 break;
             }
             out->tree = (struct tree){.words = out->memory + SAVED_HEADER, .capacity = words};
-            result = tree_build(&out->tree, &s->volume, saved ? &old : NULL, known);
+            struct tree_reader reader = tree_volume(&s->volume);
+            result = tree_build(&out->tree, &reader, saved ? &old : NULL, known);
             if (result != TREE_OK) {
                 folders_free(owner, out);
             }

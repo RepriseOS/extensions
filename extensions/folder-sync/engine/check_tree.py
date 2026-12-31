@@ -28,6 +28,7 @@ def main(root):
         sources = ("folders.c", "tree.c", "fat.c", "writes.c", "test_folders.c")
         device = compile(root, "folders", f"-I{Path(sys.argv[1]).resolve()}", *sources)
     lister = compile(root, "fat", "fat.c", "test_fat.c")
+    subprocess.run([compile(root, "writes", "writes.c", "test_writes.c")], check=True)
     exe = compile(root, "tree", "tree.c", "fat.c", "writes.c", "test_tree.c")
     random.seed(1)
     image, old = root / "volume-8.img", root / "old.img"
