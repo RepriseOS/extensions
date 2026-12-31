@@ -73,6 +73,7 @@ static uint32_t read_row(struct cursor *c, uint32_t at, uint32_t end, struct tra
     row->persistent[1] = word(p + 0x74);
     row->ours = head == ROW_KNOWN && word(p + 0x258) == OUR_SONG;
     row->mark = row->ours ? word(p + 0x25c) : 0;
+    row->sound = row->ours ? word(p + 0x260) : 0;
     row->art = head == ROW_KNOWN ? word(p + 0x160) : 0;
     row->path[0] = 0;
     at = item.body;

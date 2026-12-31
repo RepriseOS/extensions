@@ -1018,6 +1018,8 @@ void writer_begin(struct writer *w, const struct writer_setup *s)
         }
         memcpy(w->head, p, s->library->header);
         memset(w->head + 0x58, 0, s->library->header >= 0x6c ? 20 : 0);
+        /* The signature of a computer, for the library that it wrote. */
+        memset(w->head + 0x72, 0, s->library->header >= 0xa0 ? 46 : 0);
         w->library_id[0] = word(p + 0x24);
         w->library_id[1] = word(p + 0x28);
     } else {

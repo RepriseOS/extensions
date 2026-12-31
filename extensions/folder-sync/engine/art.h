@@ -21,7 +21,7 @@ struct art {
 void art_plan(struct art *);
 /* Puts the cover into the row that song_build made. folder: of its file.
  * old: the head of the row it replaces, or NULL. */
-void art_apply(struct art *, uint32_t folder, const unsigned char *old, uint32_t old_bytes);
+void art_apply(struct art *, uint32_t folder, const unsigned char *old, uint32_t old_bytes, int keep);
 /* After the row has its persistent ID. */
 void art_own(struct art *, uint32_t id, const uint32_t persistent[2]);
 /* The visitor for song_build. */

@@ -138,6 +138,10 @@ fails each call once and ends the import at each step, and checks that no play
 count is lost. After each import a second one that lists every folder has to
 find nothing. `SCENARIOS=8 CYCLES=20` makes more random edits.
 
+`python3 check_history.py "$SDK"` updates libraries of older releases and of
+other programs. It also checks Sound Check, gapless playback, TV episodes,
+little memory and the limits: 32,768 songs and 4,096 playlists.
+
 ## References
 
 The implementation is original GPL-3.0-only code. No upstream source is

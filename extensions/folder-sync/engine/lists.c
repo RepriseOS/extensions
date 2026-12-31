@@ -465,7 +465,7 @@ static void resolve_file(struct playlists *l, struct sync_list *list, struct rea
     if (old) {
         old->claimed = 1;
     }
-    l->changed = 1;
+    list->fresh = 1;
 }
 
 static int by_name(const struct songs *s, const struct member *a, const struct member *b)
@@ -528,7 +528,7 @@ static void resolve_folder(struct playlists *l, struct sync_list *list)
     if (old) {
         old->claimed = 1;
     }
-    l->changed = 1;
+    list->fresh = 1;
 }
 
 static void sift(struct playlists *l, uint32_t root, uint32_t count)
@@ -586,7 +586,10 @@ int playlists_resolve(struct playlists *l)
             s->host->note(s->host->handle, NOTE_LIST, text_at(s, list->path), "more than 4096 playlists");
             list->kind = LIST_DROP;
             shown--;
+            const struct old_list *old = find_old(l, list->id);
+            l->changed |= old && old->claimed;
         }
+        l->changed |= list->fresh && list->kind != LIST_DROP;
     }
     s->host->release(s->host->handle, r);
     s->counts->lists = shown;

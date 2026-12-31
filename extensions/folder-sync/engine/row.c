@@ -264,6 +264,15 @@ static void keep_history(unsigned char *out, const unsigned char *old, uint32_t 
             memcpy(out + kept[i][0], old + kept[i][0], kept[i][1]);
         }
     }
+    /* The word at 0x260 is the Sound Check value that came from the tags.
+     * Another value is from iTunes and stays. */
+    uint32_t sound = word(old + 0x4c);
+    int ours = bytes >= 0x264 && word(old + 0x258) == MARK && word(old + 0x260) == sound &&
+               (word(old + 0x25c) & 0xffff) >= MARK_VERSION;
+    if (sound && !ours) {
+        put_word(out + 0x4c, sound);
+        put_word(out + 0x260, 0);
+    }
 }
 
 uint32_t row_build(unsigned char *out, const struct row_file *f, const struct tags *t)

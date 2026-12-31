@@ -40,13 +40,14 @@ enum known_state {
 struct known {
     uint64_t key;
     uint32_t at, id, size, modified, exact, name, parent;
-    uint32_t persistent[2], mark, file, place, art;
+    uint32_t persistent[2], mark, sound, file, place, art;
     uint32_t folder; /* NONE for one that is gone */
     uint32_t cover;  /* with new_art: the ID, 0 for none */
     uint8_t new_art;
     uint8_t state, ours, root;
     uint8_t hidden; /* its folder could not be read */
     uint8_t lent;   /* its mark came from the last backup: it may move, not go */
+    uint8_t again;  /* with KNOWN_UPDATE: its file did not change, an older version read it */
 };
 
 enum found_state { FOUND_NEW, FOUND_TAKEN, FOUND_UNREAD, FOUND_BAD };
@@ -56,7 +57,8 @@ struct found {
     uint64_t key;
     uint32_t path; /* in texts */
     uint32_t size, modified, name, parent, place, folder;
-    uint32_t content; /* of its tags, 0 for not read */
+    uint32_t length;  /* with the sample rate, 0 for not read */
+    uint32_t content; /* of its tags, 0 for none or not read */
     uint8_t state, root;
 };
 
@@ -75,8 +77,8 @@ struct sync_list {
     uint8_t changed;  /* its folder is */
     uint8_t file;     /* a playlist file, not a folder of songs */
     uint8_t resolved; /* a file with at least one song */
-    uint8_t shown;
-    uint32_t folder; /* in the tree */
+    uint8_t fresh;    /* not in the old library like this */
+    uint32_t folder;  /* in the tree */
 };
 
 /* A folder of the disk. */

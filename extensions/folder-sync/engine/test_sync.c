@@ -294,7 +294,9 @@ int rv_file_seek(rv_extension_handle owner, struct rv_file *file, uint32_t at)
 int rv_file_read(rv_extension_handle owner, struct rv_file *file, void *out, uint32_t n, uint32_t *got)
 {
     (void)owner;
-    ssize_t r = fails() ? -1 : pread(file->fd, out, n, file->position);
+    const char *at = getenv("SONG_READ_FAIL");
+    int bad = fails() || (at && file->position + n > (uint32_t)atoi(at));
+    ssize_t r = bad ? -1 : pread(file->fd, out, n, file->position);
     *got = r < 0 ? 0 : (uint32_t)r;
     file->position += *got;
     return r < 0 ? RV_NOT_FOUND : RV_OK;
@@ -312,7 +314,13 @@ int(codec_probe)(const char *path, struct codec_format *out)
 {
     (void)out;
     const char *end = strrchr(path, '.');
-    return end && !strcmp(end, ".flac") && !getenv("NOCODEC");
+    static const char *const names[] = {".flac", ".opus", ".ogg", ".wv"};
+    for (unsigned i = 0; end && i < 4; i++) {
+        if (!strcmp(end, names[i]) && !getenv("NOCODEC")) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 enum codec_open_result(codec_inspect)(const char *path, const struct codec_input *input,
@@ -324,6 +332,10 @@ enum codec_open_result(codec_inspect)(const char *path, const struct codec_input
     }
     if (input->read(input->context, 0, b, sizeof b) != sizeof b) {
         return CODEC_OPEN_RETRY;
+    }
+    if (strcmp(strrchr(path, '.'), ".flac")) {
+        *out = (struct codec_format){.rate = 48000, .channels = 2, .bits = 16, .frames = 48000};
+        return CODEC_OPEN_STARTED;
     }
     out->rate = (uint32_t)b[18] << 12 | b[19] << 4 | b[20] >> 4;
     out->channels = (b[20] >> 1 & 7) + 1;

@@ -8,7 +8,8 @@ enum { PATH_BYTES = 4096, ROW_KNOWN = 0x264, OUR_SONG = 0x31534652 };
 
 struct track {
     uint32_t offset, length, id, modified, size;
-    uint32_t persistent[2], mark, art; /* mark: the word behind OUR_SONG */
+    uint32_t persistent[2], art;
+    uint32_t mark, sound; /* the two words behind OUR_SONG */
     uint8_t ours;
     char path[PATH_BYTES]; /* Relative UTF-8. Empty without a location, or with one no file can have. */
 };

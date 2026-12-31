@@ -540,17 +540,23 @@ static int visit_row(void *ctx, const struct track *t)
 
 /* ---- Moves ---- */
 
-enum tier { BY_PARENT, BY_TIME, BY_NAME, BY_CONTENT, TIERS };
+enum tier { BY_PARENT, BY_TIME, BY_LENGTH, BY_CONTENT };
+
+/* What the tags of a song say. length: with the sample rate, 0 for not read. */
+struct content {
+    uint32_t length, tags;
+};
 
 struct trait {
-    uint32_t name, parent, size, modified, content;
+    uint32_t name, parent, size, modified;
+    struct content content;
 };
 
 static uint32_t trait_key(enum tier tier, const struct trait *t)
 {
     uint32_t hash = mixed((uint32_t)tier + 1, t->size);
     if (tier == BY_CONTENT) {
-        return t->content ? mixed(hash, t->content) | 1 : 0;
+        return t->content.tags ? mixed(hash, t->content.tags) | 1 : 0;
     }
     hash = mixed(hash, t->name);
     if (tier <= BY_TIME) {
@@ -558,6 +564,12 @@ static uint32_t trait_key(enum tier tier, const struct trait *t)
     }
     if (tier == BY_PARENT) {
         hash = mixed(hash, t->parent);
+    }
+    if (tier == BY_LENGTH) {
+        if (!t->content.length) {
+            return 0;
+        }
+        hash = mixed(hash, t->content.length);
     }
     return hash | 1;
 }
@@ -580,7 +592,7 @@ static struct pair *pair_of(struct pair *pairs, uint32_t mask, uint32_t key)
 
 /* Joins each lost song to the one file that looks like it. Two songs or two
  * files alike are left alone: a wrong pair would mix up their histories. */
-static int join(struct songs *s, enum tier tier, const uint32_t *contents)
+static int join(struct songs *s, enum tier tier, const struct content *contents)
 {
     uint32_t lost = 0, files = 0, size = 64;
     for (uint32_t i = 0; i < s->known.count; i++) {
@@ -605,7 +617,8 @@ static int join(struct songs *s, enum tier tier, const uint32_t *contents)
     }
     for (uint32_t i = 0; i < s->known.count; i++) {
         const struct known *k = known_at(s, i);
-        struct trait t = {k->name, k->parent, k->size, k->modified, contents ? contents[i] : 0};
+        struct trait t = {k->name, k->parent, k->size, k->modified,
+                          contents ? contents[i] : (struct content){0, 0}};
         uint32_t key = k->state == KNOWN_LOST ? trait_key(tier, &t) : 0;
         if (key) {
             struct pair *p = pair_of(pairs, size - 1, key);
@@ -614,7 +627,7 @@ static int join(struct songs *s, enum tier tier, const uint32_t *contents)
     }
     for (uint32_t i = 0; i < s->found.count; i++) {
         const struct found *f = found_at(s, i);
-        struct trait t = {f->name, f->parent, f->size, f->modified, f->content};
+        struct trait t = {f->name, f->parent, f->size, f->modified, {f->length, f->content}};
         uint32_t key = f->state == FOUND_NEW ? trait_key(tier, &t) : 0;
         if (key) {
             struct pair *p = pair_of(pairs, size - 1, key);
@@ -635,7 +648,7 @@ static int join(struct songs *s, enum tier tier, const uint32_t *contents)
 }
 
 /* What the tags say, from the row they make. */
-static uint32_t content_of(const unsigned char *row, uint32_t bytes)
+static struct content content_of(const unsigned char *row, uint32_t bytes)
 {
     uint32_t hash = mixed(7, word(row + 0x28)), known = 0;
     int untitled = word(row + 0x25c) & MARK_NO_TITLE;
@@ -652,7 +665,7 @@ static uint32_t content_of(const unsigned char *row, uint32_t bytes)
             known = 1;
         }
     }
-    return known ? hash | 1 : 0;
+    return (struct content){mixed(word(row + 0x28), word(row + 0x3c)) | 1, known ? hash | 1 : 0};
 }
 
 enum tags_result song_build(struct songs *s, const char *path, struct row_file *f, uint32_t *bytes,
@@ -687,13 +700,13 @@ static int join_by_content(struct songs *s, struct cursor *c)
         return 0;
     }
     /* Their sizes first, then what their tags say. */
-    uint32_t *contents = s->host->alloc(s->host->handle, (s->known.count + lost) * 4);
+    struct content *contents = s->host->alloc(s->host->handle, s->known.count * sizeof *contents + lost * 4);
     if (!contents) {
         s->failed = 1;
         return 1;
     }
-    uint32_t *sizes = contents + s->known.count;
-    memset(contents, 0, s->known.count * 4);
+    uint32_t *sizes = (uint32_t *)(contents + s->known.count);
+    memset(contents, 0, s->known.count * sizeof *contents);
     lost = 0;
     for (uint32_t i = 0; i < s->known.count; i++) {
         if (known_at(s, i)->state == KNOWN_LOST) {
@@ -713,7 +726,9 @@ static int join_by_content(struct songs *s, struct cursor *c)
         uint32_t bytes;
         enum tags_result r = song_build(s, text_at(s, f->path), &file, &bytes, NULL, NULL);
         if (r == TAGS_OK) {
-            f->content = content_of(s->row, bytes);
+            struct content content = content_of(s->row, bytes);
+            f->length = content.length;
+            f->content = content.tags;
             wanted = 1;
         } else {
             f->state = r == TAGS_IO ? FOUND_UNREAD : FOUND_BAD;
@@ -735,7 +750,7 @@ static int join_by_content(struct songs *s, struct cursor *c)
             contents[i] = content_of(p, row.end - k->at);
         }
     }
-    int failed = s->failed || (wanted && join(s, BY_CONTENT, contents));
+    int failed = s->failed || (wanted && (join(s, BY_LENGTH, contents) || join(s, BY_CONTENT, contents)));
     s->host->release(s->host->handle, contents);
     return failed;
 }
@@ -757,6 +772,7 @@ static int visit_backup(void *ctx, const struct track *t)
         if (k->persistent[0] == t->persistent[0] && k->persistent[1] == t->persistent[1]) {
             if (!k->ours && k->state == KNOWN_LOST) {
                 k->mark = t->mark;
+                k->sound = t->sound;
                 k->lent = 1;
                 b->lent++;
             }
@@ -867,8 +883,7 @@ static enum result match(struct songs *s, struct cursor *c, const struct section
     if (s->unread) {
         wait_for_unread(s);
     }
-    if (join(s, BY_PARENT, NULL) || join(s, BY_TIME, NULL) || join(s, BY_NAME, NULL) ||
-        join_by_content(s, c)) {
+    if (join(s, BY_PARENT, NULL) || join(s, BY_TIME, NULL) || join_by_content(s, c)) {
         return IO_ERROR;
     }
     for (uint32_t i = 0; i < s->known.count; i++) {

@@ -93,12 +93,11 @@ static void read_again(struct art *a, struct track *row)
     struct songs *s = a->s;
     for (uint32_t i = 0; i < s->known.count && !s->failed; i++) {
         struct known *k = known_at(s, i);
-        if (!k->ours || k->root == 1 || k->mark & MARK_READ || k->hidden || k->state > KNOWN_MOVED ||
-            k->state == KNOWN_UPDATE) {
+        int older = (k->mark & 0xffff) < MARK_VERSION;
+        if (!(k->ours || k->lent) || k->root == 1 || (k->mark & MARK_READ && !older) || k->hidden ||
+            k->state > KNOWN_MOVED || k->state == KNOWN_UPDATE || (k->state == KNOWN_KEEP && !k->ours) ||
+            (!older && !ready(a))) {
             continue;
-        }
-        if (!ready(a)) {
-            return;
         }
         if (k->state != KNOWN_MOVED) {
             uint32_t at = s->found.count;
@@ -111,6 +110,7 @@ static void read_again(struct art *a, struct track *row)
             k->file = at;
         }
         k->state = KNOWN_UPDATE;
+        k->again = (uint8_t)older;
     }
 }
 
@@ -154,7 +154,7 @@ void art_plan(struct art *a)
     }
 }
 
-void art_apply(struct art *a, uint32_t folder, const unsigned char *old, uint32_t old_bytes)
+void art_apply(struct art *a, uint32_t folder, const unsigned char *old, uint32_t old_bytes, int keep)
 {
     struct songs *s = a->s;
     unsigned char *h = s->row;
@@ -162,6 +162,10 @@ void art_apply(struct art *a, uint32_t folder, const unsigned char *old, uint32_
     enum cover_result r = COVER_BAD;
     if (s->tags->video) {
         r = COVER_LATER; /* what another program put there stays */
+    } else if (keep) {
+        r = COVER_LATER;
+        mark &= ~(uint32_t)MARK_NO_COVER;
+        put_word(h + 0x25c, s->tags->cover ? mark | MARK_COVER : mark);
     } else {
         if (s->tags->cover) {
             r = a->asked ? a->inside : COVER_LATER;

@@ -8,7 +8,7 @@ enum { ROW_HEAD = 624, ROW_BYTES = ROW_HEAD + 10 * (40 + 1024) };
 
 /* The word behind OUR_SONG: a version, then what is known of the song. */
 enum {
-    MARK_VERSION = 6,
+    MARK_VERSION = 6,        /* 5 had no Sound Check of tags, 4 no gapless playback */
     MARK_NO_TITLE = 1 << 16, /* the name of the file stands in */
     MARK_NO_ALBUM = 2 << 16,
     MARK_NO_ARTIST = 4 << 16,

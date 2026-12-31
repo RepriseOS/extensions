@@ -92,9 +92,10 @@ static const char *open_library(struct run *r)
 static const char *doubt(const struct run *r)
 {
     const struct songs *s = &r->songs;
-    uint32_t music = 0, stays = 0, gone = 0;
+    uint32_t music = 0, stays = 0, gone = 0, files = 0;
     for (uint32_t i = 0; i < s->known.count; i++) {
         const struct known *k = known_at(s, i);
+        files += k->ours && k->state != KNOWN_REMOVED;
         if (!k->ours || k->root) {
             continue;
         }
@@ -105,6 +106,10 @@ static const char *doubt(const struct run *r)
     for (uint32_t i = 0; i < s->found.count; i++) {
         const struct found *f = found_at(s, i);
         stays += f->state != FOUND_TAKEN && !f->root;
+        files += f->state == FOUND_NEW;
+    }
+    if (files > SONGS_MOST) {
+        return "too many files";
     }
     if (music && s->missing & 1) {
         return "there is no Music folder";
@@ -220,14 +225,20 @@ static int put_known(struct run *r, uint32_t i)
             return 1;
         }
         memcpy(r->head, p, held);
+        if (k->lent && held >= 0x264) {
+            put_word(r->head + 0x258, OUR_SONG);
+            put_word(r->head + 0x25c, k->mark);
+            put_word(r->head + 0x260, k->sound);
+        }
         if (edit.plays) {
             row_plays(r->head, held, edit.plays);
         }
         struct row_file file = {.modified = f->modified, .size = f->size, .old = r->head, .old_bytes = held};
-        enum tags_result read = song_build(s, path, &file, &bytes, art_visit, &r->art);
+        int keep = k->again && k->art;
+        enum tags_result read = song_build(s, path, &file, &bytes, keep ? NULL : art_visit, &r->art);
         r->done++;
         if (read == TAGS_OK) {
-            art_apply(&r->art, f->folder, r->head, held);
+            art_apply(&r->art, f->folder, r->head, held, keep);
             if (put_row(r, bytes, k->id)) {
                 return 1;
             }
@@ -241,17 +252,26 @@ static int put_known(struct run *r, uint32_t i)
             return 0;
         }
         skip(r, path, read);
-        if (read != TAGS_IO) {
+        if (k->again && read != TAGS_IO) {
+            /* An older version took the file, so the song stays as it is. */
+            edit.set_mark = edit.set_sound = 1;
+            edit.mark = (k->mark & 0xffff0000) | MARK_VERSION;
+        } else if (read != TAGS_IO) {
             r->counts->removed++;
             return 0;
         }
         /* The song as it was, until its file can be read. */
-        k->state = KNOWN_KEEP;
+        struct path_key now;
+        path_key(path, &now);
+        k->state = k->again && now.whole != k->key ? KNOWN_MOVED : KNOWN_KEEP;
     }
     if (k->state == KNOWN_MOVED) {
         edit.path = text_at(s, found_at(s, k->file)->path);
-        edit.set_mark = k->lent;
-        edit.mark = k->mark;
+        if (!edit.set_mark) {
+            edit.set_mark = edit.set_sound = k->lent;
+            edit.mark = k->mark;
+            edit.sound = k->sound;
+        }
         r->counts->moved++;
         changed(r, edit.path, "moved");
     }
@@ -264,7 +284,8 @@ static int put_known(struct run *r, uint32_t i)
         art_own(&r->art, k->cover, k->persistent);
         changed(r, "", k->cover ? "new cover" : "cover removed");
     }
-    if (writer_keep(&r->writer, k->at, edit.path || edit.plays || edit.set_art ? &edit : NULL)) {
+    if (writer_keep(&r->writer, k->at,
+                    edit.path || edit.plays || edit.set_art || edit.set_mark ? &edit : NULL)) {
         return 1;
     }
     k->place = r->order.count - 1;
@@ -287,7 +308,7 @@ static int put_found(struct run *r, uint32_t i)
         skip(r, path, read);
         return 0;
     }
-    art_apply(&r->art, f->folder, NULL, 0);
+    art_apply(&r->art, f->folder, NULL, 0, 0);
     if (put_row(r, bytes, 0)) {
         return 1;
     }

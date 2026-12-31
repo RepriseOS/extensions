@@ -228,6 +228,7 @@ with tempfile.TemporaryDirectory(prefix="folder-sync-") as tmp:
     subprocess.run([sys.executable, extension / "engine/check_install.py", sdk], check=True)
     subprocess.run([sys.executable, extension / "engine/check_picture.py", sdk], check=True)
     subprocess.run([sys.executable, extension / "engine/check_sync.py", sdk], check=True)
+    subprocess.run([sys.executable, extension / "engine/check_history.py", sdk], check=True)
     if shutil.which("mformat"):
         for check in ("check_fat.py", "check_tree.py"):
             subprocess.run([sys.executable, extension / "engine" / check, sdk], check=True)
