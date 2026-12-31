@@ -74,6 +74,21 @@ copied as they are. A deleted song leaves their playlists too.
 `order.c` makes the ten sorted lists. It keeps each text once, sorts all texts
 once and builds every list from that in linear time.
 
+## Putting the library in place
+
+`install.c` reads the new file back and compares it with what was written. It
+signs the file with the firmware's own key function and SHA-1. Then it renames
+the old library to `iTunesDB.rfs-old` and the new one to `iTunesDB`. The play
+counts wait in `Play Counts.rfs-pending` until the new library is in place,
+since it already holds them.
+
+`library_recover` runs before each import. It ends or takes back an import that
+was interrupted at any of these steps. The file names are those of Folder Sync
+0.1. It changes nothing when play counts have lost their library.
+
+`files.c` does this with the firmware's file calls. It never takes a failed
+open for a missing file.
+
 ## After an eject
 
 `folders.c` answers whether an import has work. The main module passes it every
@@ -90,7 +105,9 @@ so the next one finds the same changes.
 
 `python3 check_tags.py` reads the test files of the importer and damaged copies.
 `python3 check_writer.py` writes libraries, reads them back with its own parser
-and fails each read and write once.
+and fails each read and write once. `python3 check_order.py` compares the sorted
+lists with Python's sort. `python3 check_install.py "$SDK"` stops and fails each
+step of putting a library in place.
 `python3 check_fat.py` compares the folder reader with volumes that mtools
 wrote. `python3 check_tree.py` updates a tree across random changes and compares
 it with a new one. Both need mtools and Python 3.10.
