@@ -329,6 +329,14 @@ enum tree_result tree_build(struct tree *t, struct fat_volume *v, const struct t
     return result;
 }
 
+void tree_settle(struct tree *t)
+{
+    for (uint32_t at = 1; at < t->used; at = tree_next(t, at)) {
+        t->words[at + KIND] &= ~((uint32_t)TREE_CHANGED << 8);
+    }
+    t->changed = 0;
+}
+
 uint32_t tree_next(const struct tree *t, uint32_t at)
 {
     return at + t->words[at + LENGTH];

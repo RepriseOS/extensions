@@ -156,15 +156,22 @@ static enum folders_state compare(rv_extension_handle owner, struct folders_watc
             state = out->tree.changed || out->tree.unread ? FOLDERS_CHANGED : FOLDERS_SAME;
         }
     }
+    int kept = state == FOLDERS_SAME &&
+               (!out->memory || (out->tree.used == old.used &&
+                                 !memcmp(out->tree.words, old.words, old.used * sizeof *old.words)));
     if (saved) {
         rv_free(owner, saved);
     }
-    if (state == FOLDERS_SAME && out->memory) {
-        /* Equal, but the sectors may be others now. */
-        folders_commit(owner, f, rules, out);
-        folders_free(owner, out);
-    } else if (state == FOLDERS_SAME) {
+    if (kept) {
         f->blocks.count = 0;
+        f->unknown = 0;
+        f->stamp = stamp;
+    } else if (state == FOLDERS_SAME) {
+        /* The same files, but the folders own other sectors now. */
+        folders_commit(owner, f, rules, out);
+    }
+    if (state == FOLDERS_SAME) {
+        folders_free(owner, out);
     }
     return state;
 }
@@ -199,6 +206,7 @@ void folders_commit(rv_extension_handle owner, struct folders_watch *f, uint32_t
     if (!p || read_sectors(NULL, 0, boot, 1)) {
         return;
     }
+    tree_settle(&from->tree);
     memset(p, 0, SAVED_HEADER * 4);
     p[MAGIC] = FORMAT;
     p[RULES] = rules;

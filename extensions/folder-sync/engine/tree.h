@@ -51,6 +51,8 @@ int tree_path(const struct tree *, uint32_t at, char *out, uint32_t size);
 uint64_t tree_hash(const char *path);
 /* Whether words[0..used) from a file can be used as a tree. Sets the counts. */
 int tree_valid(struct tree *);
+/* Clears TREE_CHANGED: the library holds these folders. */
+void tree_settle(struct tree *);
 /* Files the importer never looks at. */
 int tree_ignores(const struct fat_entry *);
 #endif

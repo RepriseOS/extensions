@@ -17,6 +17,7 @@ struct rv_file {
 static struct rv_file cache;
 static unsigned char *volumes[2], *volume, table[BLOCK], inner[BLOCK];
 static uint32_t blocks, nested;
+static uint32_t saves;
 static uint32_t calls, fail, live; /* the fallible call that fails, 0 for none */
 
 static int fails(void)
@@ -131,6 +132,7 @@ int rv_file_write(rv_extension_handle owner, struct rv_file *f, const void *data
 {
     assert(!owner && f->open);
     int bad = fails();
+    saves++;
     n = bad ? n / 2 : n; /* a full disk keeps the first part */
     if (f->position + n > f->size) {
         f->data = realloc(f->data, f->position + n);
@@ -230,10 +232,12 @@ int main(int argc, char **argv)
         assert(check(&w, 1, 0, 1) == FOLDERS_SAME);
         /* Another import or a manual one looks at every folder. */
         assert(check(&w, 2, 0, 0) == FOLDERS_CHANGED && check(&w, 1, 1, 0) == FOLDERS_SAME);
-        /* A restart loses the writes, not the tree. */
+        /* A restart loses the writes, not the tree. It is not saved again. */
         w = (struct folders_watch){0};
+        saves = 0;
         calls = 0;
-        assert(check(&w, 1, 0, 0) == FOLDERS_SAME && calls > quick && w.stamp);
+        assert(check(&w, 1, 0, 0) == FOLDERS_SAME && calls > quick && w.stamp && !saves);
+        assert(check(&w, 1, 0, 0) == FOLDERS_SAME);
         w = start();
         volume = volumes[1];
         w = (struct folders_watch){0};
