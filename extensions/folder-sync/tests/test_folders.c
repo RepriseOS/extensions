@@ -312,7 +312,7 @@ static enum folders_state check(struct folders_watch *w, uint32_t rules, int all
 {
     struct folders now;
     enum folders_state state = folders_check(NULL, w, rules, all, &now);
-    assert(state == FOLDERS_CHANGED || !now.memory);
+    assert(state == FOLDERS_CHANGED || (all && state == FOLDERS_SAME) || !now.memory);
     if (state == FOLDERS_CHANGED && commit) {
         folders_commit(NULL, w, rules, &now, NULL);
     }

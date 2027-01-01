@@ -53,8 +53,9 @@ def song(number, path, title="", artist="", album="", extra=b"", ours=False, siz
     return record(b"mhit", size, head, b"".join(parts), len(parts))
 
 
-def album(number, name, by):
-    return record(b"mhia", 88, [(16, number)], text(200, name) + text(201, by), 2)
+def album(number, name, by, representative=0):
+    fields = [(16, number), (0x20, representative & 0xFFFFFFFF), (0x24, representative >> 32)]
+    return record(b"mhia", 88, fields, text(200, name) + text(201, by), 2)
 
 
 def item(track, number, group=0, parent=0):
@@ -248,6 +249,7 @@ def updates(bench):
     assert word(moved["head"], 0x160) == 55 and moved["head"][0xA4] == 1
     for row in new[1]:
         assert (word(row["head"], 0x50), word(row["head"], 0x58), row["head"][31]) == (2, 900, 60)
+        assert word(row["head"], 0x98) == 1
         assert len(row["head"]) < 0xA4 or (word(row["head"], 0x9C), word(row["head"], 0xA0)) == (1, 800)
     assert [row["text"][1] for row in new[2]] == ["My iPod", "Desktop mix", "Smart", "New \u00e4", "Empty", "Ours too"]
     assert [track for track, _, _ in new[2][1]["items"]] == [31, 40]
@@ -280,7 +282,7 @@ def fresh(bench):
     for i, (name, by) in enumerate(names):
         frames = b"".join(
             tag + struct.pack(">IH", len(value) + 1, 0) + b"\0" + value.encode()
-            for tag, value in ((b"TALB", name), (b"TPE1", by), (b"TRCK", str(9 - i)))
+            for tag, value in ((b"TALB", name), (b"TPE1", by), (b"TRCK", str(9 - i)), (b"TCMP", str(int(i == 1))))
         )
         size = len(frames)
         head = b"ID3\3\0\0" + bytes([size >> 21 & 127, size >> 14 & 127, size >> 7 & 127, size & 127])
@@ -292,6 +294,8 @@ def fresh(bench):
     library = bench.write(None, script)
     assert [(row["text"][200], row["text"][201]) for row in library[4]] == names[:3]
     assert [row["text"][1] for row in library[1]] == ["0", "1", "2", "3"]
+    assert [row["head"][0x1E] for row in library[1]] == [0, 1, 0, 0]
+    assert [row["head"][0x1E] for row in library[4]] == [0, 1, 0]
     assert [track for track, _, _ in library[2][1]["items"]] == [4, 1]
     for fail in range(1, bench.calls + 1):
         assert bench.write(None, script, fail, good=False) == 1
@@ -301,9 +305,41 @@ def fresh(bench):
     at = list(offsets(data))[1]
     data[at + 31] = 40
     struct.pack_into("<I", data, at + 0x50, 12)
+    struct.pack_into("<3I", data, at + 0x98, 8, 3, 900)
     replaced = keep(data, {1, 2, 3}) + f"add\tMusic/1.mp3\t0\tMP3 \t7\t8\t0\t{at}\nsame\t9\n"
-    row = bench.write(bytes(data), replaced)[1][1]["head"]
+    data[at + 0x1E] = 0
+    album_start = data.index(b"mhia", data.index(b"mhia") + 4)
+    data[album_start + 0x1E] = 0
+    rebuilt = bench.write(bytes(data), replaced)
+    row = rebuilt[1][1]["head"]
+    assert row[0x1E] == rebuilt[4][1]["head"][0x1E] == 1
     assert (word(row, 16), row[31], word(row, 0x50), word(row, 0x20), word(row, 0x68)) == (2, 40, 12, 7, 6)
+    assert struct.unpack_from("<3I", row, 0x98) == (8, 3, 900)
+
+
+def album_traversal(bench):
+    def persistent(number):
+        return (5 << 32) + number * 7
+
+    songs = [
+        song(i, f"Music/{title}.mp3", title, title, "Shared", extra=text(22, "Band"),
+             fields=[(0x120, group), (0x2C, track)])
+        for i, (title, group, track) in enumerate(
+            [("A2", 1, 2), ("B1", 2, 1), ("A1", 1, 1), ("B2", 2, 2), ("A3", 1, 3)], 1)
+    ]
+    albums = [album(1, "Shared", "Band", persistent(1)), album(2, "Shared", "Band", persistent(4))]
+    master = playlist("iPod", [item(i, i) for i in range(1, 6)], 1)
+    old = database(songs, albums, [master])
+    result = bench.write(old, keep(old))
+    for section in (2, 3):
+        order = struct.unpack_from("<5I", result[section][0]["text"][52, 36], 72)
+        assert [result[1][idx]["text"][1] for idx in order] == ["A1", "A2", "A3", "B1", "B2"]
+    assert [row["raw"] for row in result[4]] == albums
+    result = bench.write(old, keep(old, {0}))
+    assert struct.unpack_from("<Q", result[4][0]["head"], 0x20)[0] == persistent(3)
+    assert result[4][1]["raw"] == albums[1]
+    result = bench.write(old, keep(old, {0, 2, 4}))
+    assert [row["raw"] for row in result[4]] == [albums[1]]
 
 
 def large(bench, songs):
@@ -324,6 +360,7 @@ def large(bench, songs):
 def main(root):
     bench = Bench(root, build(root))
     fresh(bench)
+    album_traversal(bench)
     old, script, calls = updates(bench)
     damage(bench, old, script)
     report = large(bench, 20000)

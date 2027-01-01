@@ -234,7 +234,7 @@ static enum folders_state compare(rv_extension_handle owner, struct folders_watc
         /* The same files, but the folders own other sectors now. */
         folders_commit(owner, f, rules, out, NULL);
     }
-    if (state == FOLDERS_SAME) {
+    if (state == FOLDERS_SAME && !all) {
         folders_free(owner, out);
     }
     return state;

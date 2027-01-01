@@ -251,7 +251,7 @@ static struct album *find_album(struct writer *w, uint64_t key, uint32_t by_id, 
 static struct album *new_album(struct writer *w, uint64_t text, uint32_t id, uint32_t slot)
 {
     uint32_t n = w->albums_count++;
-    w->albums[n] = (struct album){text, id, 0};
+    w->albums[n] = (struct album){.text = text, .id = id};
     w->slots[slot] = n * 2 + 1;
     return &w->albums[n];
 }
@@ -287,6 +287,14 @@ static int read_albums(struct writer *w)
             return 0;
         }
         uint32_t id = word(p + 16), n;
+        uint64_t representative = 0;
+        if (row.body - at >= 0x28) {
+            p = record_view(w->old, at + 0x20, 8, row.body);
+            if (!p) {
+                return 0;
+            }
+            representative = word(p) | (uint64_t)word(p + 4) << 32;
+        }
         uint64_t parts[2] = {text_hash(NULL, 0), text_hash(NULL, 0)};
         at = row.body;
         for (uint32_t i = 0; i < row.kind; i++, at = field.end) {
@@ -308,8 +316,9 @@ static int read_albums(struct writer *w)
             a = new_album(w, key, id, slot);
         } else {
             a = &w->albums[w->albums_count++];
-            *a = (struct album){key, id, 0};
+            *a = (struct album){.text = key, .id = id};
         }
+        a->representative = representative;
         if (id && !find_album(w, id, 1, &slot)) {
             w->slots[slot] = (uint32_t)(a - w->albums) * 2 + 2;
         }
@@ -318,10 +327,28 @@ static int read_albums(struct writer *w)
     return 1;
 }
 
-static void use(struct writer *w, struct album *a)
+static uint64_t persistent_id(const struct writer *w, uint32_t position)
 {
-    w->albums_used += !a->used;
-    a->used = 1;
+    const uint32_t *id = &w->names[2 * (position - 1)];
+    return id[0] | (uint64_t)id[1] << 32;
+}
+
+static void use(struct writer *w, struct album *a, int ours)
+{
+    uint32_t position = w->order->count;
+    uint64_t id = persistent_id(w, position);
+    if (!a->first) {
+        a->first = position;
+        w->albums_used++;
+    }
+    if (id && (!a->fallback || id < persistent_id(w, a->fallback))) {
+        a->fallback = position;
+    }
+    if (id && id == a->representative) {
+        a->chosen = position;
+    }
+    a->foreign |= !ours;
+    w->order->songs[position - 1].album = (uint32_t)(a - w->albums) + 1;
 }
 
 static void spill(struct writer *w, const void *data, uint32_t n)
@@ -355,7 +382,8 @@ struct taken {
     uint32_t bytes;
 };
 
-static void spill_album(struct writer *w, uint32_t id, const struct taken *name, const struct taken *by)
+static void spill_album(struct writer *w, uint32_t id, const struct taken *name, const struct taken *by,
+                        const unsigned char *song)
 {
     unsigned char b[88] = "mhia", t[40] = "mhod";
     uint32_t fields = !!name->bytes + !!by->bytes;
@@ -365,7 +393,8 @@ static void spill_album(struct writer *w, uint32_t id, const struct taken *name,
     put_word(b + 16, id);
     put_word(b + 20, random_word(w));
     put_word(b + 24, random_word(w));
-    put_word(b + 28, 2);
+    put_word(b + 28, 2u | (uint32_t)(song[0x1e] != 0) << 16);
+    memcpy(b + 0x20, song + 0x70, 8);
     spill(w, b, sizeof b);
     for (int i = 0; i < 2; i++) {
         const struct taken *v = i ? by : name;
@@ -418,6 +447,8 @@ static struct order_song *new_song(struct writer *w, const unsigned char *head, 
         w->failed = 1;
         return NULL;
     }
+    song->album = 0; /* no album row resolved yet */
+    song->compilation = head[0x1e] != 0;
     song->track = small(word(head + 0x2c));
     song->disc = size >= 0x60 ? small(word(head + 0x5c)) : 0;
     song->season = size >= 0xdc ? small(word(head + 0xd4)) : 0;
@@ -432,21 +463,26 @@ static struct order_song *new_song(struct writer *w, const unsigned char *head, 
     return song;
 }
 
-static uint32_t album_id(struct writer *w, const struct row_texts *t)
+static uint32_t album_id(struct writer *w, const struct row_texts *t, const unsigned char *song)
 {
     const struct taken *by = t->album_artist.bytes ? &t->album_artist : &t->artist;
     uint64_t key = album_key(text_hash(t->album.at, t->album.bytes), text_hash(by->at, by->bytes));
     uint32_t slot;
-    struct album *a = find_album(w, key, 0, &slot);
+    uint32_t previous = word(song + 0x120);
+    struct album *a = previous ? find_album(w, previous, 1, NULL) : NULL;
+    if (!a || a->text != key) {
+        a = find_album(w, key, 0, &slot);
+    }
     if (!a) {
         if (w->albums_count == w->albums_most) {
             w->failed = w->full = 1;
             return 0;
         }
         a = new_album(w, key, w->next_album++, slot);
-        spill_album(w, a->id, &t->album, by);
+        a->representative = persistent_id(w, w->order->count);
+        spill_album(w, a->id, &t->album, by, song);
     }
-    use(w, a);
+    use(w, a, 1);
     return a->id;
 }
 
@@ -466,9 +502,16 @@ void row_plays(unsigned char *head, uint32_t size, const struct plays *p)
     if (size >= 0xb4 && p->count) {
         head[0xb2] = 1; /* no longer new */
     }
-    if (size >= 0xa4 && p->skips) {
-        put_word(head + 0x9c, word(head + 0x9c) + p->skips);
-        put_word(head + 0xa0, p->last_skip);
+    if (p->skips) {
+        if (size >= 0x9c) {
+            put_word(head + 0x98, word(head + 0x98) + p->skips);
+        }
+        if (size >= 0xa0) {
+            put_word(head + 0x9c, word(head + 0x9c) + p->skips);
+        }
+        if (size >= 0xa4) {
+            put_word(head + 0xa0, p->last_skip);
+        }
     }
 }
 
@@ -517,10 +560,10 @@ int writer_keep(struct writer *w, uint32_t at, const struct edit *edit)
     uint32_t album = held >= 0x124 ? word(w->head + 0x120) : 0;
     struct album *a = album ? find_album(w, album, 1, NULL) : NULL;
     if (a) {
-        use(w, a);
+        use(w, a, ours);
     } else if (ours) {
         /* Another program numbered the albums again. */
-        put_word(w->head + 0x120, album_id(w, &(struct row_texts){words[0], words[1], words[2]}));
+        put_word(w->head + 0x120, album_id(w, &(struct row_texts){words[0], words[1], words[2]}, w->head));
     }
     if (edit && edit->plays) {
         row_plays(w->head, held, edit->plays);
@@ -596,7 +639,7 @@ int writer_add(struct writer *w, unsigned char *row, uint32_t bytes, uint32_t id
     if (!t.album_artist.bytes) {
         song->key[ORDER_ALBUM_ARTIST] = song->key[ORDER_ARTIST];
     }
-    put_word(row + 0x120, album_id(w, &t));
+    put_word(row + 0x120, album_id(w, &t, row));
     put(w, row, bytes);
     return w->failed;
 }
@@ -924,6 +967,14 @@ static void put_lists(struct writer *w, uint32_t kind, const struct lists *lists
     patch(w, start + 8, place(w) - start);
 }
 
+static uint32_t album_representative(const struct album *a)
+{
+    if (a->chosen) {
+        return a->chosen;
+    }
+    return a->representative && a->fallback ? a->fallback : a->first;
+}
+
 static void put_albums(struct writer *w)
 {
     const struct section *s = section(w->library, SECTION_ALBUMS);
@@ -933,8 +984,25 @@ static void put_albums(struct writer *w)
         for (uint32_t i = 0; i < count && !w->failed; i++, at = row.end) {
             if (!record_open(w->old, at, s->end, "mhia", 20, &row)) {
                 w->failed = 1;
-            } else if (w->albums[i].used) {
-                copy(w, at, row.end);
+            } else if (w->albums[i].first) {
+                const struct album *a = &w->albums[i];
+                uint32_t from = at;
+                if (!a->foreign && row.body - at >= 0x20) {
+                    unsigned char flag[2] = {w->order->songs[album_representative(a) - 1].compilation, 0};
+                    copy(w, from, at + 0x1e);
+                    put(w, flag, sizeof flag);
+                    from = at + 0x20;
+                }
+                if (a->representative && !a->chosen) {
+                    unsigned char id[8];
+                    uint64_t replacement = a->fallback ? persistent_id(w, a->fallback) : 0;
+                    put_word(id, (uint32_t)replacement);
+                    put_word(id + 4, (uint32_t)(replacement >> 32));
+                    copy(w, from, at + 0x20);
+                    put(w, id, sizeof id);
+                    from = at + 0x28;
+                }
+                copy(w, from, row.end);
             }
         }
     }
@@ -1055,6 +1123,12 @@ int writer_finish(struct writer *w, const struct lists *lists)
     put_albums(w);
     if (w->failed) {
         return 1;
+    }
+    for (uint32_t i = 0; i < w->order->count; i++) {
+        struct order_song *song = &w->order->songs[i];
+        const struct album *a = song->album ? &w->albums[song->album - 1] : NULL;
+        song->album = a ? a->first - 1 : i;
+        song->representative = a ? album_representative(a) - 1 : i;
     }
     order_sort(w->order);
     uint32_t master[2] = {random_word(w), random_word(w)};

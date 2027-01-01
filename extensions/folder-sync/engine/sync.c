@@ -251,14 +251,15 @@ static int put_known(struct run *r, uint32_t i)
             row_plays(r->head, held, edit.plays);
         }
         struct row_file file = {.modified = f->modified, .size = f->size, .old = r->head, .old_bytes = held};
-        int keep = k->again && k->art;
+        int keep = k->again && k->art && (!k->repair_art || r->art.off);
         enum tags_result read = song_build(s, path, &file, &bytes, keep ? NULL : art_visit, &r->art);
         r->done++;
         if (read == TAGS_OK) {
             art_apply(&r->art, f->folder, r->head, held, keep);
-            if (put_row(r, bytes, k->id)) {
+            if (s->failed || put_row(r, bytes, k->id)) {
                 return 1;
             }
+            path = text_at(s, f->path);
             struct path_key now;
             path_key(path, &now);
             r->counts->updated += now.whole == k->key;
@@ -326,12 +327,12 @@ static int put_found(struct run *r, uint32_t i)
         return 0;
     }
     art_apply(&r->art, f->folder, NULL, 0, 0);
-    if (put_row(r, bytes, 0)) {
+    if (s->failed || put_row(r, bytes, 0)) {
         return 1;
     }
     f->place = r->order.count - 1;
     r->counts->added++;
-    changed(r, path, "added");
+    changed(r, text_at(s, f->path), "added");
     return 0;
 }
 

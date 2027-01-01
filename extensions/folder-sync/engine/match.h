@@ -45,9 +45,10 @@ struct known {
     uint32_t cover;  /* with new_art: the ID, 0 for none */
     uint8_t new_art;
     uint8_t state, ours, root;
-    uint8_t hidden; /* its folder could not be read */
-    uint8_t lent;   /* its mark came from the last backup: it may move, not go */
-    uint8_t again;  /* with KNOWN_UPDATE: its file did not change, an older version read it */
+    uint8_t hidden;     /* its folder could not be read */
+    uint8_t lent;       /* its mark came from the last backup: it may move, not go */
+    uint8_t again;      /* with KNOWN_UPDATE: retry an unchanged song without retiring it */
+    uint8_t repair_art; /* the cover ID is missing from ArtworkDB */
 };
 
 enum found_state { FOUND_NEW, FOUND_TAKEN, FOUND_UNREAD, FOUND_BAD };
@@ -89,6 +90,7 @@ struct folder {
     uint32_t image;                               /* the ID of the picture */
     uint8_t flags, kind, lists;
     uint8_t rank;           /* of the picture's name, the least first */
+    uint8_t picture_listed; /* the directory was read for its picture */
     uint8_t looked, result; /* looked: result says how reading the picture went */
 };
 
@@ -134,6 +136,8 @@ static inline struct found *found_at(const struct songs *s, uint32_t i)
 /* Rebuilds the table over the old songs, and with `all` as they will be with
  * the new ones. */
 int songs_index(struct songs *, int all);
+/* Find the sidecar of a folder that was skipped during matching. */
+int songs_picture(struct songs *, struct folder *);
 uint32_t songs_find(const struct songs *, uint64_t key);
 
 /* Reads the old library, then the folders that changed, and pairs them. */

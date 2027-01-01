@@ -76,7 +76,9 @@ struct image *covers_find(const struct covers *c, uint32_t id)
     if (id && low < c->old && c->images[low].id == id) {
         return &c->images[low];
     }
-    for (uint32_t i = c->count; id && i--;) {
+    uint32_t first = c->unordered ? 0 : c->old;
+    for (uint32_t i = c->count; id && i > first;) {
+        i--;
         if (c->images[i].id == id) {
             return &c->images[i];
         }
@@ -125,6 +127,7 @@ static enum result read_image(struct covers *c, struct index *x, uint32_t at, ui
         return STOPPED;
     }
     i->id = word(p + 16);
+    c->unordered |= c->count > 1 && (i - 1)->id > i->id;
     i->bytes = word(p + 0x30);
     if (image.body - at >= IMAGE && word(p + 0x88) == MARK) {
         i->print = word(p + 0x8c);

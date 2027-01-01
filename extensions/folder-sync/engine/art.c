@@ -39,6 +39,9 @@ static enum cover_result of_folder(struct art *a, uint32_t index, uint32_t *id)
     struct songs *s = a->s;
     struct folder *f = index == NONE ? NULL : (struct folder *)s->folders.items + index;
     *id = 0;
+    if (f && songs_picture(s, f)) {
+        return COVER_LATER;
+    }
     if (!f || !f->picture) {
         return COVER_BAD;
     }
@@ -94,9 +97,12 @@ static void read_again(struct art *a, struct track *row)
     for (uint32_t i = 0; i < s->known.count && !s->failed; i++) {
         struct known *k = known_at(s, i);
         int older = (k->mark & 0xffff) < MARK_VERSION;
-        if (!(k->ours || k->lent) || k->root == 1 || (k->mark & MARK_READ && !older) || k->hidden ||
-            k->state > KNOWN_MOVED || k->state == KNOWN_UPDATE || (k->state == KNOWN_KEEP && !k->ours) ||
-            (!older && !ready(a))) {
+        if (!(k->ours || k->lent) || k->root == 1 || k->hidden || k->state > KNOWN_MOVED ||
+            k->state == KNOWN_UPDATE || (k->state == KNOWN_KEEP && !k->ours)) {
+            continue;
+        }
+        int missing_cover = k->art && ready(a) && !covers_find(&a->covers, k->art);
+        if (!missing_cover && !older && ((k->mark & MARK_READ) || !ready(a))) {
             continue;
         }
         if (k->state != KNOWN_MOVED) {
@@ -110,7 +116,8 @@ static void read_again(struct art *a, struct track *row)
             k->file = at;
         }
         k->state = KNOWN_UPDATE;
-        k->again = (uint8_t)older;
+        k->again = (uint8_t)(older || missing_cover);
+        k->repair_art = (uint8_t)missing_cover;
     }
 }
 

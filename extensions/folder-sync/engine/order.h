@@ -20,8 +20,10 @@ enum order_text {
 enum { ORDER_RECENT = 4096, ORDER_BUCKETS = 2048, ORDER_KEY_MOST = 120 };
 
 struct order_song {
-    uint32_t key[ORDER_TEXTS]; /* where the key is, after order_sort its rank */
+    uint32_t key[ORDER_TEXTS];      /* where the key is, after order_sort its rank */
+    uint32_t album, representative; /* first and representative song positions for sort 36 */
     uint16_t disc, track, season, episode;
+    uint8_t compilation;
 };
 
 struct order_entry {

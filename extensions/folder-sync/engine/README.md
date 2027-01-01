@@ -34,7 +34,10 @@ pixels takes 76 KB of memory and one that was saved in several passes 820 KB.
 `png.c` uses the zlib of the firmware. `scale.c` makes all sizes in one pass.
 
 `art.c` decides which song needs which cover. A song without a cover yet is
-read again when that failed before.
+read again when that failed before. An unchanged song is also checked again
+when its image ID is absent from a readable ArtworkDB. If the index is missing
+entirely, Folder Sync restores its covers from the media and folder pictures
+it can still read.
 
 ## Playlists
 
@@ -88,7 +91,11 @@ once. Memory holds the ID, the numbers and the sort keys of each song, about
 copied as they are. A deleted song leaves their playlists too.
 
 `order.c` makes the ten sorted lists. It keeps each text once, sorts all texts
-once and builds every list from that in linear time.
+once and builds every list from that in linear time. Sort type 36 keeps each
+album together and uses its representative's album artist and album name,
+with disc and track numbers ordering the songs. If a separate program's
+album representative no longer belongs to the album, Folder Sync uses the
+lowest surviving persistent song ID.
 
 ## Putting the library in place
 
@@ -135,3 +142,6 @@ describe the file format:
   shows the record layouts and the sorted lists (LGPL v2.1 or later).
 - [PodBox tagcache](https://github.com/anthonyfletcher/podbox/blob/781a0dc75fce73542e9c727a2e1886151037d132/apps-ipod/database/tagcache.c)
   describes optional in-memory path indexing and disk lookup (GPL v2 or later).
+- [iOpenPod sort type 36 research](https://github.com/TheRealSavi/iOpenPod/blob/a03fa8d44f1d90c7281723aa54321c08608937fe/docs/research/itunesdb-sort-36.md)
+  describes the album traversal index. [iOpenPod's album writer](https://github.com/TheRealSavi/iOpenPod/blob/a03fa8d44f1d90c7281723aa54321c08608937fe/src/iPodDB/library/_hidden_writing.py)
+  documents the representative fallback carried into this writer.

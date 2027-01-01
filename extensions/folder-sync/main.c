@@ -93,7 +93,7 @@ static void bar(const struct rv_context *ctx, uint32_t *value, uint32_t *maximum
 }
 
 /* What the import depends on besides the folders. */
-enum { RULES = 1 };
+enum { RULES = 2 };
 static struct folders_watch watch = {.unknown = 1};
 static struct folders folders;
 static enum folders_state state;
@@ -117,7 +117,7 @@ static int wanted(enum rv_library_load reason)
     set_progress(0, 0);
     set_status("");
     folders_free(sync_self, &folders);
-    /* A manual sync says that the library is up to date. */
+    /* A manual sync also checks library records when the folders match. */
     state = folders_check(sync_self, &watch, RULES, all, &folders);
     return state != FOLDERS_SAME || all;
 }

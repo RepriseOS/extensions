@@ -51,6 +51,7 @@ struct covers {
     struct cover_size sizes[COVER_SIZES];
     unsigned char *batch, *scratch;
     struct scale scale[COVER_SIZES + 1];
+    int unordered;                 /* the old index has IDs out of order */
     int there;                     /* ArtworkDB is there: */
     uint32_t part, list, list_end; /* the part with its images, their list and where that ends */
 };

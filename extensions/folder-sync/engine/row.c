@@ -257,8 +257,8 @@ static uint32_t as_float(uint32_t v)
 static void keep_history(unsigned char *out, const unsigned char *old, uint32_t bytes)
 {
     /* ID, rating, plays, dates and what the owner set. */
-    static const uint8_t kept[][2] = {{0x10, 4},  {0x1f, 1}, {0x40, 4}, {0x50, 12}, {0x68, 8},
-                                      {0x70, 12}, {0x9c, 8}, {0xa5, 2}, {0xb2, 1}};
+    static const uint8_t kept[][2] = {{0x10, 4}, {0x1f, 1}, {0x40, 4}, {0x50, 12}, {0x68, 8}, {0x70, 12},
+                                      {0x98, 4}, {0x9c, 4}, {0xa0, 4}, {0xa5, 2},  {0xb2, 1}};
     for (unsigned i = 0; i < sizeof kept / sizeof *kept; i++) {
         if ((uint32_t)kept[i][0] + kept[i][1] <= bytes) {
             memcpy(out + kept[i][0], old + kept[i][0], kept[i][1]);
@@ -268,7 +268,7 @@ static void keep_history(unsigned char *out, const unsigned char *old, uint32_t 
      * Another value is from iTunes and stays. */
     uint32_t sound = word(old + 0x4c);
     int ours = bytes >= 0x264 && word(old + 0x258) == MARK && word(old + 0x260) == sound &&
-               (word(old + 0x25c) & 0xffff) >= MARK_VERSION;
+               (word(old + 0x25c) & 0xffff) >= MARK_SOUND_CHECK;
     if (sound && !ours) {
         put_word(out + 0x4c, sound);
         put_word(out + 0x260, 0);
@@ -313,6 +313,7 @@ uint32_t row_build(unsigned char *out, const struct row_file *f, const struct ta
         put_word(h + 0xd8, t->episode);
         mark = MARK_VERSION;
     } else {
+        h[0x1e] = t->compilation != 0;
         put_word(h + 0x34, t->year);
         put_word(h + 0x38, t->bitrate);
         put_word(h + 0x3c, t->rate << 16);
@@ -335,6 +336,10 @@ uint32_t row_build(unsigned char *out, const struct row_file *f, const struct ta
     put_word(h + 0x260, t->video ? 0 : t->sound_check);
     if (f->old) {
         keep_history(h, f->old, f->old_bytes);
+        if (f->old_bytes >= 0x124) {
+            /* The writer keeps this album only if its grouping texts still match. */
+            put_word(h + 0x120, word(f->old + 0x120));
+        }
     }
     uint32_t n = ROW_HEAD, fields = 0, one;
     for (unsigned i = 0; i < sizeof texts / sizeof *texts; i++) {

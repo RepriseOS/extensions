@@ -69,8 +69,9 @@ struct lists {
 };
 
 struct album {
-    uint64_t text;
-    uint32_t id, used;
+    uint64_t text, representative;
+    uint32_t id, first, fallback, chosen; /* song positions plus one */
+    uint8_t foreign;                      /* at least one member belongs to another program */
 };
 
 struct writer {

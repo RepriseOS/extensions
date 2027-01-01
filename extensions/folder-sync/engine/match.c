@@ -333,6 +333,42 @@ static void meet_picture(struct listing *l, const struct fat_entry *e, uint8_t r
     }
 }
 
+static int visit_picture(void *ctx, const struct fat_entry *e)
+{
+    struct listing *l = ctx;
+    uint8_t rank = e->folder || e->foreign || tree_ignores(e) ? 0 : picture_rank(e->name);
+    if (rank) {
+        uint32_t length = (uint32_t)strlen(e->name);
+        if (l->used + length < NAME_MOST) {
+            memcpy(l->path + l->used, e->name, length + 1);
+            meet_picture(l, e, rank);
+        }
+    }
+    return l->s->failed;
+}
+
+int songs_picture(struct songs *s, struct folder *f)
+{
+    if (f->picture_listed) {
+        return 0;
+    }
+    struct tree_folder t;
+    struct listing l = {.s = s, .folder = f};
+    if (!tree_folder(s->in->tree, f->at, &t) || t.flags & TREE_UNREAD ||
+        !tree_path(s->in->tree, t.at, l.path, NAME_MOST)) {
+        return 1;
+    }
+    l.used = (uint32_t)strlen(l.path);
+    l.path[l.used++] = '/';
+    struct fat_visitor visitor = {&l, visit_picture, NULL};
+    if (s->in->reader->list(s->in->reader->handle, s->in->tree, t.at, t.cluster, &visitor) != FAT_OK) {
+        f->picture = 0;
+        return 1;
+    }
+    f->picture_listed = 1;
+    return 0;
+}
+
 static int visit_entry(void *ctx, const struct fat_entry *e)
 {
     struct listing *l = ctx;
@@ -490,6 +526,7 @@ static int list_folders(struct songs *s, struct listing *l)
             s->counts->why = "a folder cannot be read";
             return 1;
         }
+        l->folder->picture_listed = 1;
     }
     return 0;
 }

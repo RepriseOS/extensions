@@ -669,16 +669,25 @@ def covers(new):
     art.index.write_bytes(good)
     v.run("updated=1", "covers=1", "wrote=1")
     assert art.songs()["Music/Mix/I.mp3"][1] == RED
-    # A lost index: no new cover takes the ID of an old one.
-    top = max(number for number, _ in art.songs().values())
+    # A desktop rewrite drops one image. Repair only its song.
+    before = art.songs()
+    art.index.write_bytes(good)
+    v.run("updated=1", "covers=1", "added=0")
+    partial = art.songs()
+    assert partial["Music/Mix/I.mp3"][1] == RED
+    assert {path: cover for path, cover in partial.items() if not path.endswith("/I.mp3")} == {
+        path: cover for path, cover in before.items() if not path.endswith("/I.mp3")
+    }
+    # With no index or backup, recover embedded covers and folder pictures.
+    top = max(number for number, _ in partial.values())
     art.index.unlink()
     backup.unlink()
-    covered(mix / "J.mp3", png(33), "J")
-    v.run("added=1", "covers=1", settled=False)
+    v.run("wrote=1", "added=0")
     assert min(art.images()) > top
-    # A look at every folder finds that the pictures of folders are gone too.
-    v.tree.unlink()
-    v.run("covers=1", "updated=0", "added=0")
+    repaired = art.songs()
+    assert repaired["Music/Mix/A.mp3"][1] == RED
+    assert repaired["Music/Other/D.wav"][1] == RED
+    assert repaired["Music/Mix/F.mp3"][0] == 0
 
     def files():
         return {path: path.read_bytes() for path in art.folder.iterdir() if path != backup}

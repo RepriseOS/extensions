@@ -141,12 +141,11 @@ static void result(const struct sync_counts *c, enum sync_result r)
 
 static void run(enum rv_library_load reason)
 {
-    (void)reason;
     ui = rv_module_service(self, 0);
     if (!ui) {
         return;
     }
-    if (*ui->state == FOLDERS_SAME) { /* a manual sync */
+    if (*ui->state == FOLDERS_SAME && reason != RV_LIBRARY_LOAD_RELOAD) {
         ui->status(rv_text(self, RV_TEXT(result, up_to_date)));
         return;
     }

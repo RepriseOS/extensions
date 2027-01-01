@@ -45,6 +45,7 @@ struct order_song *order_add(struct order *o)
     }
     struct order_song *song = &o->songs[o->count++];
     memset(song, 0, sizeof *song);
+    song->album = song->representative = o->count - 1;
     return song;
 }
 
@@ -292,9 +293,17 @@ void order_sort(struct order *o)
     o->ranks = rank + 1;
 }
 
-enum field { BY_DISC = ORDER_TEXTS, BY_TRACK, BY_SEASON, BY_EPISODE };
+enum field {
+    BY_DISC = ORDER_TEXTS,
+    BY_TRACK,
+    BY_SEASON,
+    BY_EPISODE,
+    BY_GROUP,
+    BY_GROUP_ALBUM,
+    BY_GROUP_ARTIST
+};
 
-static uint32_t value(const struct order_song *s, int field)
+static uint32_t value(const struct order *o, const struct order_song *s, int field)
 {
     switch (field) {
     case BY_DISC:
@@ -305,6 +314,12 @@ static uint32_t value(const struct order_song *s, int field)
         return s->season;
     case BY_EPISODE:
         return s->episode;
+    case BY_GROUP:
+        return s->album;
+    case BY_GROUP_ALBUM:
+        return o->songs[s->representative].key[ORDER_ALBUM];
+    case BY_GROUP_ARTIST:
+        return o->songs[s->representative].key[ORDER_ALBUM_ARTIST];
     default:
         return s->key[field];
     }
@@ -314,14 +329,19 @@ static uint32_t value(const struct order_song *s, int field)
  * goes to list 1 or 2, whose number comes back. List 0 stays as it is. */
 static int sort_by(struct order *o, int field, int from)
 {
-    uint32_t most = field < ORDER_TEXTS ? o->ranks - 1 : 0xffff;
+    uint32_t most = 0xffff;
+    if (field == BY_GROUP) {
+        most = o->count ? o->count - 1 : 0;
+    } else if (field < ORDER_TEXTS || field == BY_GROUP_ALBUM || field == BY_GROUP_ARTIST) {
+        most = o->ranks - 1;
+    }
     for (uint32_t shift = 0; !shift || most >> shift; shift += 11) {
         int out = from == 1 ? 2 : 1;
         const uint32_t *a = o->lists[from];
         uint32_t *b = o->lists[out], *n = o->buckets, sum = 0;
         memset(n, 0, sizeof o->buckets);
         for (uint32_t i = 0; i < o->count; i++) {
-            n[value(&o->songs[i], field) >> shift & (ORDER_BUCKETS - 1)]++;
+            n[value(o, &o->songs[i], field) >> shift & (ORDER_BUCKETS - 1)]++;
         }
         for (uint32_t i = 0; i < ORDER_BUCKETS; i++) {
             uint32_t count = n[i];
@@ -329,7 +349,7 @@ static int sort_by(struct order *o, int field, int from)
             sum += count;
         }
         for (uint32_t i = 0; i < o->count; i++) {
-            b[n[value(&o->songs[a[i]], field) >> shift & (ORDER_BUCKETS - 1)]++] = a[i];
+            b[n[value(o, &o->songs[a[i]], field) >> shift & (ORDER_BUCKETS - 1)]++] = a[i];
         }
         from = out;
     }
@@ -357,7 +377,7 @@ enum {
     EPISODES = 31
 };
 
-enum { ALBUM_ARTISTS = 35, ALBUM_ARTISTS_TOO = 36 };
+enum { ALBUM_ARTISTS = 35, ALBUM_TRAVERSAL = 36 };
 
 const uint32_t *order_list(struct order *o, uint32_t kind)
 {
@@ -382,8 +402,13 @@ const uint32_t *order_list(struct order *o, uint32_t kind)
     case COMPOSERS:
         return o->lists[sort_by(o, ORDER_COMPOSER, 0)];
     case ALBUM_ARTISTS:
-    case ALBUM_ARTISTS_TOO:
         return o->lists[sort_by(o, ORDER_ALBUM_ARTIST, 0)];
+    case ALBUM_TRAVERSAL:
+        at = sort_by(o, BY_TRACK, as_added(o));
+        at = sort_by(o, BY_DISC, at);
+        at = sort_by(o, BY_GROUP, at);
+        at = sort_by(o, BY_GROUP_ALBUM, at);
+        return o->lists[sort_by(o, BY_GROUP_ARTIST, at)];
     default:
         at = as_added(o);
         if (o->shows) {
