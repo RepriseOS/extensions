@@ -131,5 +131,7 @@ describe the file format:
 
 - [iOpenPod chunk definitions](https://github.com/TheRealSavi/iOpenPod/tree/a03fa8d44f1d90c7281723aa54321c08608937fe/src/iPodDB/iTunesDB/shared/chunk_defs)
   document the on-disk fields for mhbd, mhsd, mhit and mhod (GPL v3).
+- [libgpod's iTunesDB writer](https://github.com/fadingred/libgpod/blob/4a8a33ef4bc58eee1baca6793618365f75a5c3fa/src/itdb_itunesdb.c)
+  shows the record layouts and the sorted lists (LGPL v2.1 or later).
 - [PodBox tagcache](https://github.com/anthonyfletcher/podbox/blob/781a0dc75fce73542e9c727a2e1886151037d132/apps-ipod/database/tagcache.c)
   describes optional in-memory path indexing and disk lookup (GPL v2 or later).

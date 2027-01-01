@@ -8,4 +8,6 @@ Contributors:
 lgreitis (Maintainer)
 paviro (Maintainer)
 
+The iTunesDB writer is based on the description of the file format in libgpod by Jorg Schuler and the gtkpod project (github.com/fadingred/libgpod, src/itdb_itunesdb.c at 4a8a33e) and in iOpenPod by John Gibbons (github.com/TheRealSavi/iOpenPod, src/iPodDB/iTunesDB/shared/chunk_defs at a03fa8d).
+
 The licence texts are in the LICENSE file.
