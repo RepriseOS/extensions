@@ -25,7 +25,8 @@ def main(root, sdk):
     data = bytearray((i * 7 + i // 256) % 256 for i in range(5000))
     for at, size in ((0x18, 8), (0x32, 20), (0x58, 20)):
         data[at : at + size] = bytes(size)
-    key = bytes((i % 8 + 1) * 11 + i for i in range(20))
+    # The firmware derives the key from the ID with its most significant byte first.
+    key = bytes((8 - i % 8) * 11 + i for i in range(20))
     assert signature == hmac.new(key, data, hashlib.sha1).hexdigest()
     print(f"Library install: {runs}")
 

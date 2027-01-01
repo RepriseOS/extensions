@@ -38,7 +38,8 @@ enum recovery library_recover(const struct library_folder *);
 int library_install(const struct library_folder *);
 
 /* Reads the new library back, compares it with what was written and signs it.
- * device_id: Platform_GetFireWireGuidBytes. buffer: any size from 512 bytes. */
+ * device_id: Platform_GetFireWireGuidBytes, least significant byte first.
+ * buffer: any size from 512 bytes. */
 enum result library_sign(const struct file_out *, const struct source *, uint32_t sum,
                          const unsigned char device_id[8], unsigned char *buffer, uint32_t bytes);
 

@@ -134,12 +134,16 @@ static enum result read_back(const struct source *in, uint32_t want, void *hash,
 enum result library_sign(const struct file_out *out, const struct source *in, uint32_t sum,
                          const unsigned char device_id[8], unsigned char *buffer, uint32_t bytes)
 {
-    unsigned char key[DIGEST], digest[DIGEST];
+    unsigned char id[8], key[DIGEST], digest[DIGEST];
     enum result result = INVALID;
     if (in->size < 244 || bytes < 512) {
         return INVALID;
     }
-    if (ITunesDB_DeriveHashKey(device_id, key)) {
+    /* The key comes from the ID with its most significant byte first. */
+    for (int i = 0; i < 8; i++) {
+        id[i] = device_id[7 - i];
+    }
+    if (ITunesDB_DeriveHashKey(id, key)) {
         return IO_ERROR;
     }
     /* The second try tells a bad read from a bad file. */
