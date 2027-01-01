@@ -8,9 +8,9 @@
  * to the output carries, and the most frames per read the parser reports. */
 enum { STREAM_OUTPUT_FRAMES_MAX = 4096 };
 
-/* A parser on the file at `path`, before a codec has started it; NULL when
- * the file fails to open or memory runs out. */
-struct codec_stream *stream_create(const char *path);
+/* A parser on the file at `path`, or on `from` when it is given, before a
+ * codec has started it; NULL when the file fails to open or memory runs out. */
+struct codec_stream *stream_create(const char *path, const struct codec_input *from);
 /* Runs the codec's open. On CODEC_OPEN_STARTED the stream is a live parser;
  * otherwise it stays as it was, for the next codec or stream_free. */
 enum codec_open_result stream_start(struct codec_stream *stream, const struct codec *codec,

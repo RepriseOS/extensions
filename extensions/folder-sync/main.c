@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-#include "progress.h"
+#include "engine/service.h"
 #include "../shared/fill_text.h"
 #include "rv_libc.h"
+#include "rv_sites.h"
 #include "rv_menus.h"
 #include "rv_ui.h"
 
 static rv_extension_handle sync_self;
 static volatile uint32_t parsed, total;
-static volatile int artwork;
 static char status[96];
 
 static struct rv_timer *timer;
@@ -28,22 +28,18 @@ static void closed(const struct rv_context *ctx)
     rv_timer_cancel(ctx->self, &timer);
 }
 
-static void set_progress(int count, int maximum, int is_artwork)
+static void set_progress(uint32_t count, uint32_t maximum)
 {
     uint32_t irq = rv_irq_save();
     parsed = count;
     total = maximum;
-    artwork = is_artwork;
     rv_irq_restore(irq);
 }
 
 static void set_status(const char *text)
 {
     uint32_t irq = rv_irq_save();
-    if (artwork) {
-        artwork = 0;
-        parsed = total;
-    }
+    parsed = total; /* the count makes room for the text */
     rv_copy_utf8(status, sizeof status, text);
     rv_irq_restore(irq);
 }
@@ -80,12 +76,9 @@ static const char *message(const struct rv_context *ctx)
     static char line[96];
     uint32_t irq = rv_irq_save();
     unsigned count = parsed, maximum = total;
-    int is_artwork = artwork;
     memcpy(line, status, sizeof line);
     rv_irq_restore(irq);
-    if (is_artwork)
-        count_text(line, sizeof line, rv_text(sync_self, RV_TEXT(progress, artwork)), count, maximum);
-    else if (maximum && count < maximum)
+    if (maximum && count < maximum)
         count_text(line, sizeof line, rv_text(sync_self, RV_TEXT(progress, songs)), count, maximum);
     return line;
 }
@@ -99,14 +92,34 @@ static void bar(const struct rv_context *ctx, uint32_t *value, uint32_t *maximum
     rv_irq_restore(irq);
 }
 
-static const struct sync_progress service = {set_status, set_progress};
+/* What the import depends on besides the folders. */
+enum { RULES = 2 };
+static struct folders_watch watch = {.unknown = 1};
+static struct folders folders;
+static enum folders_state state;
+
+static const struct sync_service service = {set_status, set_progress, &watch, &folders, &state, RULES};
+
+/* Runs before each disk command of a computer, on the USB task. */
+static uint32_t on_command(void *msc, const uint8_t *cbw, const void *next)
+{
+    folders_command(&watch, cbw);
+    return rv_hook_next(next, (uint32_t)msc, (uint32_t)cbw, 0, 0, 0, 0);
+}
+
+static const struct rv_hook hooks[] = {
+    RV_HOOK_FILTER(RV_SITE_USBMSC_ProcessCommandBlockWrapper_call, on_command),
+};
 
 static int wanted(enum rv_library_load reason)
 {
-    (void)reason;
-    set_progress(0, 0, 0);
+    int all = reason == RV_LIBRARY_LOAD_RELOAD;
+    set_progress(0, 0);
     set_status("");
-    return 1;
+    folders_free(sync_self, &folders);
+    /* A manual sync also checks library records when the folders match. */
+    state = folders_check(sync_self, &watch, RULES, all, &folders);
+    return state != FOLDERS_SAME || all;
 }
 
 static void manual(const struct rv_context *ctx) { rv_media_library_reload(ctx->self); }
@@ -135,6 +148,8 @@ static const struct rv_descriptor extension = {
     RV_SCREENS(screens),
     RV_ENTRIES(entries),
     .service = &service,
+    .hooks = hooks,
+    .hook_count = 1,
 };
 
 static const struct rv_library_step step = {

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Encoder padding in MP3 and AAC files, and libraries from marker version 4."""
 
+import os
 import struct
 
 RATE = 44100
@@ -87,10 +88,8 @@ def padding(data, pos):
     )
 
 
-def headers(root, run):
-    music = root / "Music"
-    music.mkdir(parents=True)
-    db = root / "iPod_Control/iTunes/iTunesDB"
+def cases():
+    """Files by name with their padding, as `padding` gives it."""
     whole = 12 * 1152
     song = (576, whole - 576 - 901, 901, 5 * len(FRAME))
     plain = (0, whole, 0, 0)
@@ -99,7 +98,7 @@ def headers(root, run):
     ticks = 20 * 1024
     itunes = (2112, ticks - 2112 - 517, 517, 0)
     unpadded = (0, ticks, 0, 0)
-    files = {
+    return {
         "LAME.mp3": (mp3(), song),
         "Lavc.mp3": (mp3(encoder=b"Lavc63.1."), song),
         "Lavf.mp3": (mp3(encoder=b"Lavf58.29"), song),
@@ -130,6 +129,13 @@ def headers(root, run):
         "Empty text.m4a": (aac(text=b""), unpadded),
         "Other name.m4a": (aac(name=b"iTunNORM"), unpadded),
     }
+
+
+def headers(root, run):
+    music = root / "Music"
+    music.mkdir(parents=True)
+    db = root / "iPod_Control/iTunes/iTunesDB"
+    files = cases()
     for name, (data, _) in files.items():
         (music / name).write_bytes(data)
     run(f"added={len(files)}", "skipped=0", "verified=1")
@@ -141,6 +147,13 @@ def headers(root, run):
     print("Encoder padding of MP3 and AAC files passed")
 
 
+def put(path, data, clock=[1600000000]):
+    """Writes a file with a time of its own: two of one second and size look the same."""
+    clock[0] += 60
+    path.write_bytes(data)
+    os.utime(path, (clock[0], clock[0]))
+
+
 def moves(root, run, library):
     """Songs without a sample count move by their duration, also without their marker."""
     old, new = root / "Music/Old", root / "Music/New"
@@ -148,20 +161,20 @@ def moves(root, run, library):
     db = root / "iPod_Control/iTunes/iTunesDB"
     db.parent.mkdir(parents=True)
     db.write_bytes(library())
-    (old / "01.mp3").write_bytes(FRAME * 12)
+    put(old / "01.mp3", FRAME * 12)
     run("added=1", "verified=1")
     # The same name and size at 192 kbit/s is another song.
     (old / "01.mp3").unlink()
     new.mkdir()
     other = b"\xff\xfb\xb0\0" + bytes(622)
-    (new / "01.mp3").write_bytes((other * 7).ljust(len(FRAME) * 12, b"\0"))
+    put(new / "01.mp3", (other * 7).ljust(len(FRAME) * 12, b"\0"))
     run("added=1", "removed=1", "moved=0", "verified=1")
     # So is one with the same name, size and bit rate at 48 kHz.
     (new / "01.mp3").unlink()
-    (old / "01.mp3").write_bytes((b"\xff\xfb\xb4\0" + bytes(572)) * 8 + bytes(len(FRAME) * 12 - 8 * 576))
+    put(old / "01.mp3", (b"\xff\xfb\xb4\0" + bytes(572)) * 8 + bytes(len(FRAME) * 12 - 8 * 576))
     run("added=1", "removed=1", "moved=0", "verified=1")
     (old / "01.mp3").unlink()
-    (new / "01.mp3").write_bytes((other * 7).ljust(len(FRAME) * 12, b"\0"))
+    put(new / "01.mp3", (other * 7).ljust(len(FRAME) * 12, b"\0"))
     run("added=1", "removed=1", "moved=0", "verified=1")
     (new / "01.mp3").rename(old / "01.mp3")
     run("added=0", "moved=1", "verified=1")
@@ -235,7 +248,7 @@ def upgrade(root, run, library, jpeg, tagged):
     data = db.read_bytes()
     found = rows(data)
     assert history(data) == history(bytes(old))
-    assert all(data[pos + 0x258 + 4] == 6 for pos in found.values())
+    assert all(data[pos + 0x258 + 4] == 7 for pos in found.values())
     assert padding(data, found["Moved.mp3"])[0] == 576
     assert padding(data, found["Song.m4a"])[0] == 2112
     assert {path.name: path.read_bytes() for path in art.iterdir()} == pictures

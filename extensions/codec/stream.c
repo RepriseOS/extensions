@@ -52,6 +52,7 @@ struct codec_stream {
     uint8_t silent; /* the placeholder */
     uint8_t pcm;    /* holds the decoder's sm1_pcm */
     uint32_t id;    /* Apple's stream id after the OpenStream call; STREAM_ID_NONE before */
+    const struct codec_input *from; /* the caller's file for codec_inspect; no `file` then */
     struct codec_format format;
     uint8_t pcm_order; /* raw 24-bit PCM: 1 big endian, 2 little endian */
     uint8_t stages; /* halvings to CODEC_RATE_MAX */
@@ -66,7 +67,7 @@ struct codec_stream {
     volatile uint8_t busy, held, framer;
     uint64_t cache_offset;
     uint32_t cache_bytes;
-    uint8_t cache_storage[CACHE_BYTES + CACHE_LINE_BYTES - 1]; /* last: a placeholder is allocated up to here */
+    uint8_t cache_storage[CACHE_BYTES + CACHE_LINE_BYTES - 1]; /* last: a stream without a file is allocated up to here */
 };
 
 rv_extension_handle codec_self;
@@ -201,6 +202,12 @@ uint32_t codec_read(struct codec_stream *stream, uint64_t offset, void *buffer, 
         return 0;
     if (bytes > stream->input.size - offset)
         bytes = (uint32_t)(stream->input.size - offset);
+    if (stream->from) {
+        done = stream->from->read(stream->from->context, offset, buffer, bytes);
+        if (done < bytes)
+            stream->short_read = 1;
+        return done;
+    }
     while (done < bytes) {
         uint64_t at = offset + done;
         uint64_t block = at & ~(uint64_t)(CACHE_BYTES - 1);
@@ -402,14 +409,20 @@ static const void *const vtable[MediaParser_vtable_bytes / sizeof(void *)] = {
 
 /* ---- opening and closing ---- */
 
-struct codec_stream *stream_create(const char *path)
+struct codec_stream *stream_create(const char *path, const struct codec_input *from)
 {
-    struct codec_stream *stream = rv_alloc(codec_self, sizeof *stream);
+    struct codec_stream *stream =
+        rv_alloc(codec_self, from ? offsetof(struct codec_stream, cache_storage) : sizeof *stream);
     if (!stream)
         return 0;
     stream->vtable = vtable;
     stream->id = STREAM_ID_NONE;
     stream->framer = FRAMER_CLOSED;
+    if (from) {
+        stream->from = from;
+        stream->input.size = from->size;
+        return stream;
+    }
     MediaFile_Construct(stream->file, path, WAVParser_FileBufferBytes, 0);
     stream->file_made = 1;
     if (MediaFile_Open(stream->file)) {
