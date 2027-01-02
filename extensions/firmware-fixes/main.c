@@ -39,6 +39,7 @@ static const struct fix *const fixes[] = {
     &title_clock,
     &accessory_wait,
     &clock_format,
+    &idle_clock_time,
     &copy_rows,
     &event_tables,
     &cover_paths,

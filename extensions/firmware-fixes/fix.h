@@ -46,6 +46,7 @@ extern const struct fix scrub_knob;
 extern const struct fix title_clock;
 extern const struct fix accessory_wait;
 extern const struct fix clock_format;
+extern const struct fix idle_clock_time;
 extern const struct fix copy_rows;
 extern const struct fix event_tables;
 extern const struct fix cover_paths;
