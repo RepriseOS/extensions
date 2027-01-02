@@ -69,6 +69,8 @@ check-native:
 	"$(OUT)/test-accessory-wait"
 	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_clock_format.c -o "$(OUT)/test-clock-format"
 	"$(OUT)/test-clock-format"
+	$(CC) $(TEST_FLAGS) extensions/firmware-fixes/test_idle_clock_time.c -o "$(OUT)/test-idle-clock-time"
+	"$(OUT)/test-idle-clock-time"
 	$(CC) $(TEST_FLAGS) extensions/dynamic-frame-rate/test.c -o "$(OUT)/test-frame-rate"
 	"$(OUT)/test-frame-rate"
 	$(CC) $(TEST_FLAGS) $(call text_flags,developer-tools) \
